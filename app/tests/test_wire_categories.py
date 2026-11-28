@@ -83,3 +83,25 @@ class NameFragmentTagTest(unittest.TestCase):
         for bad in ("#Khallet", "#Iman", "#Storm", "#Jabal", "#Shamali"):
             self.assertNotIn(bad, tail)
         self.assertIn("#Nablus", tail)
+
+
+class ObitAndJunk(unittest.TestCase):
+    """Nov 28 2026 (COS-75): Obituaries hold death notices only; incident deaths take their incident's category; page-title junk is not listed."""
+    def test_incident_deaths_are_not_obituaries(self):
+        import wire_timeline as W
+        self.assertEqual(W.cat_key("other", "The Twin Cities Uber driver victimized in a brutal attack by a customer in Hopkins has died", False), "crime")
+        self.assertNotEqual(W.cat_key("other", "Ilia Isaev, injured in the residential building explosion in Ponichala, has died", False), "deaths")
+        self.assertNotEqual(W.cat_key("obituary", "Man dies after police chase", False), "deaths")
+        self.assertEqual(W.cat_key("other", "Jimmy Carter dies at 100", False), "deaths")
+        self.assertEqual(W.cat_key("obituary", "Robert Smith, physicist who mapped the cosmos, dies at 91", False), "deaths")
+
+    def test_page_junk(self):
+        import wire_timeline as W, sqlite3
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        def row(t, r, n=1): return c.execute("select ? title, ? rank, ? n_items", (t, r, n)).fetchone()
+        self.assertTrue(W._page_junk(row('TechSpot - Article "1Password confirms data breach"', 3)))
+        self.assertTrue(W._page_junk(row("Whistleblowing and Protection Against Retaliation Policy.", 1)))
+        self.assertTrue(W._page_junk(row("Satellite fire hotspots: 76 detections (851 MW) near 30.0, -91.0", 1)))
+        self.assertFalse(W._page_junk(row("Satellite fire hotspots: 900 detections (9000 MW) near 1, 2", 6)))
+        self.assertFalse(W._page_junk(row("Croatia: Orange wind warning, 1 area - MeteoAlarm", 4)))
+        self.assertFalse(W._page_junk(row("Trump's Iran policy shifts", 2)))

@@ -2,7 +2,9 @@
 import json, os, re, sys, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import tempfile
 import wire_timeline as W
+W._LG_FILE = os.path.join(tempfile.mkdtemp(), "wire_lastgood.json")   # tests never touch the real state dir
 
 STATIC = os.path.join(os.path.dirname(W.__file__), "wire_timeline_static")
 STD = W._pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
@@ -66,7 +68,9 @@ class Ssr(unittest.TestCase):
             h = W.page_html()                                               # nothing in memory: status readout, client loads
             self.assertNotIn("tl_ssr", h); self.assertNotIn("BN_TL_BOOT", h)
             self.assertIn('id="tl_boot"', h); self.assertIn("BN_TL_FIRST", h)
-            put([row(1, "2026-11-28T05:10:00Z")], age=W._SSR_MAX_AGE + 5)   # too old: not shown
+            put([row(1, "2026-11-28T05:10:00Z")], age=W._SSR_MAX_AGE + 5)   # too old for the live copy: the last good page is painted, never the status panel (COS-75)
+            h2 = W.page_html(); self.assertIn("tl_ssr", h2); self.assertNotIn('id="tl_boot"', h2)
+            W._LG["out"] = None                                              # with no last good page either, the status readout is the fallback
             self.assertNotIn("tl_ssr", W.page_html())
             put([row(1, "2026-11-28T05:10:00Z")], age=45)                   # background-refreshed copy: shown
             self.assertIn("tl_ssr", W.page_html())
@@ -135,6 +139,20 @@ class Ssr(unittest.TestCase):
     def test_empty_page_renders_no_block(self):
         put([])
         self.assertNotIn("tl_ssr", W.page_html())
+
+    def test_empty_build_keeps_the_last_good_page_and_drops_qa_holds(self):
+        put([row(1, "2026-11-28T05:10:00Z"), row(2, "2026-11-28T05:09:00Z")])
+        put([])                                                            # an empty build must not replace the page that had stories
+        self.assertEqual([i["id"] for i in W._PC["v"][STD]["items"]], ["id001", "id002"])
+        self.assertIn("tl_ssr", W.page_html())
+        W._QAH["id001"] = "held"
+        try:
+            put([])
+            self.assertEqual([i["id"] for i in W._PC["v"][STD]["items"]], ["id002"])
+        finally:
+            W._QAH.pop("id001", None)
+        put([row(3, "2026-11-28T05:11:00Z")])                              # a real build replaces it
+        self.assertEqual([i["id"] for i in W._PC["v"][STD]["items"]], ["id003"])
 
 
 class Client(unittest.TestCase):

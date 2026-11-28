@@ -83,6 +83,16 @@ _DZ = re.compile(r"\b(outbreak|cholera|ebola|marburg|mpox|measles|dengue|malaria
 _WRECK = re.compile(r"\b(plane crash|air crash|airliner crash|crashed|mid-air|derail\w*|train crash|shipwreck|capsized|sank|sinking|multi-vehicle|pile-?up|traffic fatality|fatal crash|helicopter crash|vessel sunk|maritime accident|ferry (?:sink|capsiz)|road crash|car crash|bus crash|truck crash)\b", re.I)
 _INFRA = re.compile(r"\b(power outage|blackout|grid (?:fail|collapse|down)|substation|water main|boil[- ]water|pipeline (?:rupture|leak|explosion)|bridge collapse|dam (?:fail|breach|burst)|internet outage|fiber cut|gas leak|sewage (?:spill|overflow)|runway closed|port closed|rail (?:outage|suspended)|transformer fire)\b", re.I)
 _OBIT = re.compile(r"\b(obituar\w*|dies at \d+|has died|dead at \d+|passed away)\b", re.I)
+# Nov 28 2026 (Matt 6:39 PM ET: "two obituaries that aren't really obituaries, they're stories where somebody died"): a death caused by an
+# attack, crash, explosion, fire or other incident is that incident's category, never Obituaries. Only a plain death notice stays.
+_OBIT_INC = re.compile(r"\b(attack\w*|assault\w*|victim\w*|injur\w*|wound\w*|explosion|explod\w*|blast|bomb\w*|crash\w*|collision|collided|fire|blaze|"
+                       r"shot|shooting|gunm[ae]n|stabb\w*|murder\w*|kill\w*|slain|beaten|drown\w*|hit[- ]and[- ]run|accident|clash\w*|strike[sd]?|"
+                       r"overdose|poison\w*|collaps\w*|riot\w*|protest\w*|storm|flood\w*|quake|cyclone|hurricane|tornado|massacre|hostage\w*|"
+                       r"following|after being|died after|dies after|police|custody|suspect\w*|charged|arrest\w*)\b", re.I)
+_CRIME_V = re.compile(r"\b(attack\w*|assault\w*|victimi[sz]ed|beaten|slain|murder\w*|stabb\w*|shot|shooting|gunm[ae]n|killed by|custody|suspect\w*|charged|arrest\w*)\b", re.I)
+
+def _is_obit(t):
+    return bool(_OBIT.search(t)) and not _OBIT_INC.search(t)
 _CRIME = re.compile(r"\b(homicide|murder(?:ed)?|manslaughter|mass shooting|shooting|shot dead|stabbed|stabbing|robbery|burglary|carjack\w*|kidnapp\w*|arrested|serial (?:killer|rapist)|gang (?:violence|shooting)|sexual assault)\b", re.I)
 _SCANDAL = re.compile(r"\b(scandal|corruption|embezzl\w*|bribery|kickback|impeach\w*|ethics (?:probe|investigation)|cover-?up|campaign finance|resigned amid)\b", re.I)
 _UNREST = re.compile(r"\b(civil unrest|riot\w*|protest\w*|demonstrat\w*|looting|curfew|martial law|clashes with police|tear gas|anti-government)\b", re.I)
@@ -115,11 +125,13 @@ def cat_key(category, title, archive):
     # ("Geomagnetic Storm Watch" is space weather, not Weather & fire).
     if c in ("space weather", "space"): return "space"
     if archive and c == "cyber": return "cyber"   # archive CISA KEV rows: "Memory Corruption Vulnerability" is not a scandal
-    if c in ("obituary", "obituaries", "death", "deaths"): return "deaths"
+    if c in ("obituary", "obituaries", "death", "deaths"):
+        if not _OBIT_INC.search(t): return "deaths"
+        c = ""        # a stored death notice that describes an incident: classify by its text below
     if c in ("patent", "patents"): return "patents"   # Nov 27 2026 (pt1961u): its own Wire category
     if c in ("wreck", "wrecks", "crash", "crashes", "accident", "transport accident"): return "wreck"
     if c == "people":   # scanner [people] layer (sources_layers.py): keep it under People; its death notices go to Obituaries
-        return "deaths" if (_OBIT.search(t) or t.startswith("Death: ")) else "people"
+        return "deaths" if (_is_obit(t) or t.startswith("Death: ")) else "people"
     # Title-first: fix known quake-as-conflict (and similar) mislabels regardless of stored category.
     if _QK.search(t) or _AG.search(t): return "quake"
     if _DZ.search(t): return "disease"
@@ -128,7 +140,8 @@ def cat_key(category, title, archive):
     if c == "natural disaster":
         if _WX.search(tw): return "weather"
         return "hazard"
-    if _OBIT.search(t): return "deaths"
+    if _is_obit(t): return "deaths"
+    if _OBIT.search(t) and c != "war/conflict" and _CRIME_V.search(t): return "crime"   # someone died in an attack: Crime, not Obituaries
     if c != "war/conflict":
         if _UNREST.search(t): return "unrest"
         if _CRIME.search(t): return "crime"
@@ -390,6 +403,30 @@ def _social_junk(r):
         except Exception:
             return False
 
+# ---- page-title and boilerplate junk (Nov 28 2026 6:35 PM ET, Matt: "TechSpot - Article", the Africa CDC whistleblowing policy page and
+# rank-1 hotspot counts on the Wire). Display-side only: the scanner's score and rank are not touched and nothing is deleted; a live row
+# that matches is simply not listed. Rows with real corroboration (3+ sources) or rank 5+ are never hidden by these rules.
+_PJ_ARTICLE = re.compile(r"^[A-Za-z0-9][\w .&'+-]{1,40}\s[-\u2013\u2014|]\s(?:Article|Page|Home|Homepage|News|Press Release|Untitled)\b", re.I)
+_PJ_POLICY = re.compile(r"(?:^|\b)(?:[\w'&-]+\s+){0,5}(?:policy|policies|terms (?:of use|and conditions|of service)|privacy (?:notice|statement)|cookie (?:notice|policy)|code of conduct|disclaimer|accessibility statement|about us|contact us|site map|careers?|vacanc(?:y|ies)|tenders?|call for (?:proposals|applications|expressions of interest))\.?\s*$", re.I)
+_PJ_HOTSPOT = re.compile(r"^Satellite fire hotspots:\s*\d+\s+detections", re.I)
+
+def _page_junk(r):
+    try:
+        title = (r["title"] or "").strip()
+        rank = r["rank"]; rank = 0 if rank is None else int(rank)
+        n = int(r["n_items"] or 1) if "n_items" in r.keys() else 1
+    except Exception:
+        return False
+    if rank >= 5 or n >= 3 or not title:
+        return False
+    if _PJ_ARTICLE.search(title):
+        return True
+    if rank <= 2 and _PJ_POLICY.search(title) and len(title) <= 90:
+        return True
+    if rank <= 2 and _PJ_HOTSPOT.search(title):
+        return True
+    return False
+
 def _public_row(r, archive, strict=True):
     """Live clusters are held until story_writer has a write-up, tags and card. Archive items stay visible.
     strict (every public path): the item must also have passed the pre-publish validator (wire_check) with its photo card built.
@@ -397,6 +434,8 @@ def _public_row(r, archive, strict=True):
     if archive:
         return True
     if _social_junk(r):       # Nov 27 2026 (Matt): Bluesky-only rows reach the Wire only when they clearly report a concrete event
+        return False
+    if _page_junk(r):         # Nov 28 2026 (COS-75): generic page titles, policy pages, rank-1 hotspot counts
         return False
     if strict and _QAH:
         cid0 = r["id"] if "id" in r.keys() else r["cluster_id"]
@@ -902,6 +941,7 @@ def _reset_caches():
     with _PC_LK:
         _PC["v"].clear(); _PC["t"].clear()
     _PA.clear(); _XC.clear(); _SNAP.clear()
+    _LG["out"] = None; _LG["at"] = 0.0; _LG["saved"] = 0.0
 
 def _warming():
     return bool(getattr(_TL, "warm", False))
