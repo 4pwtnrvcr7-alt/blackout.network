@@ -910,13 +910,78 @@ def _pkey(before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win
     return (before, after, int(limit) if limit is not None else 100, q or "", bool(bg),
             lat, lon, r_mi, sev or "", cats or "", regs or "", time_win or "")
 
+# ---- last good first page (Nov 28 2026 6:24 PM ET, COS-75: Matt's phone showed the boot status panel and no stories).
+# The first page is built under a 2 s scan budget. When the registry sweep puts thousands of not-yet-public clusters at the top of the
+# newest-first scan (or a restart empties the in-memory validator verdicts), a build can come back with zero public rows. That empty page
+# was cached like any other, the server painted nothing, and /wire fell back to the boot panel. An empty build of the main first page now
+# never replaces a page that had stories: the last good rows are kept (minus any held by post-publish QA) for up to _LG_MAX_AGE, and a
+# copy is written to the state dir so a restart does not start from nothing. Real rows replace it on the next successful build.
+_LG_MAX_AGE = 6 * 3600.0
+_LG = {"out": None, "at": 0.0, "saved": 0.0}
+_LG_FILE = os.path.join(os.environ.get("BN_STATE_DIR", "/tmp/bn_state"), "wire_lastgood.json")
+_MAIN_KEY = None
+
+def _main_key():
+    global _MAIN_KEY
+    if _MAIN_KEY is None:
+        _MAIN_KEY = _pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
+    return _MAIN_KEY
+
+def _lg_load():
+    try:
+        with open(_LG_FILE, encoding="utf-8") as fh:
+            d = json.load(fh)
+        out, at = d.get("out"), float(d.get("at") or 0)
+        if isinstance(out, dict) and out.get("items") and time.time() - at < _LG_MAX_AGE:
+            _LG["out"], _LG["at"], _LG["saved"] = out, at, time.time()
+    except Exception:
+        pass
+
+def _lg_save(out):
+    """Remember a good main first page; at most one disk write a minute."""
+    now = time.time()
+    _LG["out"], _LG["at"] = out, now
+    if now - _LG["saved"] < 60:
+        return
+    _LG["saved"] = now
+    try:
+        os.makedirs(os.path.dirname(_LG_FILE), exist_ok=True)
+        tmp = _LG_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"at": now, "out": out}, fh)
+        os.replace(tmp, _LG_FILE)
+    except Exception:
+        pass
+
+def _lg_page():
+    """The last good main first page without rows QA has held since, or None."""
+    out = _LG.get("out")
+    if not out or time.time() - _LG["at"] > _LG_MAX_AGE:
+        return None
+    items = [it for it in (out.get("items") or []) if it.get("id") not in _QAH]
+    if not items:
+        return None
+    return dict(out, items=items, lastgood=True)
+
+_lg_load()
+
 def _pstore(key, out):
+    """Cache a built page. Returns what was stored (the last good page when this build of the main first page came back empty)."""
+    if key == _main_key():
+        if out.get("items"):
+            _lg_save(out)
+        else:
+            lg = _lg_page()
+            if lg is not None:
+                _WARM["lg_kept"] = _WARM.get("lg_kept", 0) + 1
+                out = lg
     with _PC_LK:
         _PC["v"][key] = out
         _PC["t"][key] = time.time()
         if len(_PC["v"]) > 64:
             for k in sorted(_PC["t"], key=_PC["t"].get)[:32]:
                 _PC["v"].pop(k, None); _PC["t"].pop(k, None); _PA.pop(k, None)
+    return out
 
 def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
          sev=None, cats=None, regs=None, time_win=None):
@@ -939,8 +1004,7 @@ def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None,
             return hit      # Nov 27 2026: a rebuild under load took 8-22 s and blocked the visitor; the warm thread is already rebuilding it
     start_warm()
     out = _page_build(*args)
-    _pstore(key, out)
-    return out
+    return _pstore(key, out)
 
 # ---- the one warm thread (name has no "loop": render_app's thread guard counts those)
 _STD = [dict(limit=100), dict(limit=100, sev="hi"), dict(limit=100, sev="mid"), dict(limit=100, sev="lo")]
@@ -1539,9 +1603,10 @@ def ssr_first_page():
     """(rows html, boot script, age in ms) from memory only, or None. Never builds a page, never waits on the warm thread."""
     key = _pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
     out = _PC["v"].get(key); at = _PC["t"].get(key, 0.0)
-    if not out or not out.get("items"): return None
+    if not out or not out.get("items") or time.time() - at > _SSR_MAX_AGE:
+        out, at = _lg_page(), _LG["at"]          # never a status panel while a last good page exists (COS-75)
+        if not out: return None
     age = time.time() - at
-    if age > _SSR_MAX_AGE: return None
     with _SSR_LK:
         if _SSR["src"] is not out:
             try: html_, boot = _ssr_render(out)
@@ -1818,7 +1883,7 @@ def handle_get(path, qs):
             _FRESH["t"] = time.time()
             try:
                 args = (before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
-                out = _page_build(*args); _pstore(_pkey(*args), out); _PA[_pkey(*args)] = (args, time.time())
+                out = _pstore(_pkey(*args), _page_build(*args)); _PA[_pkey(*args)] = (args, time.time())
                 try: out["scan"] = scan_stats()
                 except Exception: pass
                 return 200, out
