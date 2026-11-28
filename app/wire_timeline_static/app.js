@@ -251,13 +251,15 @@ function firstPayload(){
   if(P&&!botCur&&!Q&&!active())return Promise.resolve(P).then(function(j){return (j&&j.items)?j:api("limit="+lim()+"&"+qp())});
   return api((botCur?"before="+encodeURIComponent(botCur)+"&":"")+"limit="+lim()+"&"+qp());
 }
+/* COS-75 (Nov 28 2026): an empty or failed first page must never leave the boot panel as the page. Keep asking, following the scan cursor, with a growing pause. */
+var bootTry=0;function retryBoot(){if(items.length||bootTry>=30)return;bootTry++;setTimeout(function(){if(!items.length&&!loading.o){botEnd=false;loadOlder()}},Math.min(15000,1500*bootTry))}
 function loadOlder(){
   if(loading.o||botEnd)return Promise.resolve();loading.o=1;var g=gen;footState();
   return firstPayload().then(function(j){if(g!==gen)return;
     botCur=j.next;botEnd=!!j.end;if(!items.length&&j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}
     add(j.items,"bot");rebuild();layout();render();if(!loadSeen()||!loadSeen().top)saveSeen();
-    if(j.scan)paintBootScan(j.scan);if(items.length){paintBootRows(items.length);dropBoot()}
-  }).catch(function(){var n=$("tb_note"),b=$("tb_retry");if(n){n.hidden=false;n.textContent="The first page did not load."}if(b)b.hidden=false}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
+    if(j.scan)paintBootScan(j.scan);if(items.length){paintBootRows(items.length);dropBoot()}else retryBoot()
+  }).catch(function(){var n=$("tb_note"),b=$("tb_retry");if(n){n.hidden=false;n.textContent="The first page did not load."}if(b)b.hidden=false;retryBoot()}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
 }
 /* Nov 28 2026 (Matt 12:24 AM ET: "greeted with live data, no more loading time"): the server already painted the newest rows into #tl_ssr
    and embedded the same rows as BN_TL_BOOT. They become this list's first page with no request; the flow markup is swapped for the
