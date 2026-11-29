@@ -132,19 +132,26 @@ def _display_title(t, location=""):
         return t
 
 def _h1(full, what="", location=""):
-    """Nov 17 push C: short clean headline (theme._headline, display only); the full wording stays just below as the dek."""
+    """Complete page H1 for a Wire story. The dek is hidden when it restates the title."""
     try:
         import headline_clean as HC
         cleaned = HC.display_headline(full, location=location)
     except Exception:
         cleaned = full
     try:
-        import theme; short = theme._headline(cleaned, location=location)
+        import theme
+        title = theme._headline(cleaned, location=location, limit=0)
     except Exception:
-        short = cleaned
-    short = _cut(short)
-    dek = cleaned if short != cleaned else (what if what and what != cleaned else "")
-    return f'<h1 class="t">{S.E(short)}</h1>' + (f'<p class="dek">{S.E(dek)}</p>' if dek else "")
+        title = cleaned
+    dek = (what or "").strip()
+    try:
+        import headline_clean as HC
+        if dek and HC.dek_duplicates_title(title, dek):
+            dek = ""
+    except Exception:
+        if dek and dek == title:
+            dek = ""
+    return f'<h1 class="t">{S.E(title)}</h1>' + (f'<p class="dek">{S.E(dek)}</p>' if dek else "")
 
 def _preparing(cid):
     body = ('<p class="crumb"><a href="/wire">The Wire</a> › Story</p><h1 class="t">This story is being prepared</h1>'
@@ -280,7 +287,7 @@ def render(cid, since=""):
             + '<section class="card" id="follow" data-bnt-skip><h2>Follow this story</h2><p>Get an UPDATE in your BLACKOUT.NETWORK brief only when this story develops. '
               'Subscribers: tap “Follow this story” under the item in any brief. Not subscribed yet? <a href="/newsletter">Get the free morning/evening brief</a>.</p></section>'
               + g_follow + '<p class="meta"><a href="/wire">← Back to The Wire</a> · <a href="/scoring">How we score</a> · <a href="/newsletter">Newsletter</a></p>')
-    ld = {"@context": "https://schema.org", "@type": "NewsArticle", "headline": title[:110], "description": desc,
+    ld = {"@context": "https://schema.org", "@type": "NewsArticle", "headline": title, "description": desc,
           "datePublished": r.get("first_seen"), "dateModified": r.get("updated"), "url": f"{S.SITE}/wire/{cid}",
           "publisher": {"@type": "NewsMediaOrganization", "@id": f"{S.SITE}/#org", "name": S.BRAND, "url": S.SITE,
                         "logo": {"@type": "ImageObject", "url": f"{S.SITE}/icons/icon-512.png", "width": 512, "height": 512}},

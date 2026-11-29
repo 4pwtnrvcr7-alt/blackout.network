@@ -554,7 +554,7 @@ Hard rules, no exceptions:
 10. US style: write numbers with commas (11,613), dates like "Nov. 21", times in ET when the record gives them.
 
 Return ONE JSON object, no markdown, exactly these keys:
-{"headline": "<one plain sentence with the key fact, under 110 characters>",
+{"headline": "<complete headline with the key fact; do not truncate or end with an ellipsis; keep acronyms such as US, UK, EU, UN, NATO, FDA, EPA, CDC, WHO and FBI in their usual capitals>",
  "why_it_matters": "<one sentence bottom line>",
  "what_happened": "<2-3 sentences: who, what, where, when, with attribution>",
  "analysis": "<2-3 sentences on what this means, from the sources>",
@@ -564,7 +564,7 @@ Return ONE JSON object, no markdown, exactly these keys:
  "what_to_do": "<1-2 practical sentences>",
  "confidence": "High|Medium|Low", "confidence_why": "<which sources, and what is not confirmed>",
  "sources": ["<url from the S-list>", "..."],
- "story": {"headline": "<page H1, one sentence, under 140 characters>", "dek": "<one or two short sentences that add to the headline>",
+ "story": {"headline": "<page H1, the complete headline, no ellipsis; keep acronyms such as US, UK, EU, UN, NATO, FDA, EPA, CDC, WHO and FBI in their usual capitals>", "dek": "<one or two short sentences that add facts the headline does not already state>",
    "sections": {"happened": "<chronological narrative with dates, names, places and attribution; several short paragraphs separated by blank lines>",
                 "background": "<history and context ONLY from the sources, or empty string>",
                 "analysis": "<why it matters, who is affected, whether it is spreading or confirmed, whether the rank fits, in plain words>",
@@ -638,7 +638,7 @@ def validate(o, rank, fetched_urls, corpus):
     if note.get("risk") in _ORDER and _ORDER[note["risk"]] > _ORDER[band]: note["risk"] = band   # the page caps it too
     st = o.get("story") if isinstance(o.get("story"), dict) else {}
     secs = st.get("sections") if isinstance(st.get("sections"), dict) else {}
-    story = {"headline": " ".join(str(st.get("headline") or note["headline"]).split())[:180],
+    story = {"headline": " ".join(str(st.get("headline") or note["headline"]).split()),
              "dek": " ".join(str(st.get("dek") or "").split()),
              "sections": {k: str(secs.get(k) or "").strip() for k in ("happened", "background", "analysis", "watch")}}
     for k in ("happened", "analysis", "watch"):
@@ -1124,7 +1124,7 @@ def source_headline(r, al=None):
     import wire_check as WC
     cands = []
     def add(s):
-        s = _plain(s or "", 220)
+        s = _plain(s or "")
         if s and s not in cands:
             cands.append(s)
     add(r.get("title") or "")
@@ -1142,7 +1142,7 @@ def source_headline(r, al=None):
     loc = _plain(r.get("location") or "", 80)
     good = [c for c in cands if not WC.thin_headline(c)]
     picked = None
-    title = _plain(r.get("title") or "", 220)
+    title = _plain(r.get("title") or "")
     if title and not WC.thin_headline(title):
         picked = title
     elif good:
@@ -1156,9 +1156,12 @@ def source_headline(r, al=None):
             picked = None
     if not picked:
         return title
-    if len(picked) <= 110:
-        return WC.headline(picked)[0]
-    return WC.headline(picked[:109].rsplit(" ", 1)[0] + "…")[0]
+    try:
+        import headline_clean as HC
+        picked = HC.keep_acronyms(picked)
+    except Exception:
+        pass
+    return WC.headline(picked)[0]
 
 def rule_tags(r, al=None):
     """Rule-based hashtags only. Does not call x_share.hashtags() (that queues the paid tag model).
@@ -1262,7 +1265,7 @@ def _related(r, limit=5):
 
 def build_template(r, al):
     """Neutral wire write-up from scanner data only. No invented facts, quotes or numbers."""
-    title = _plain(r.get("title") or "Story", 140)
+    title = _plain(r.get("title") or "Story")
     bf = brief_fields(r.get("brief") or "")
     what = _plain(bf.get("what") or "", 500)
     raw_where = (bf.get("where") or r.get("location") or "").strip()
@@ -1297,7 +1300,7 @@ def build_template(r, al):
         tm = _et(a.get("event_time") or a.get("first_seen"))
         heads.append((src + off, tm, ht))
 
-    headline = source_headline(r, al) or (title if len(title) <= 110 else (title[:109].rsplit(" ", 1)[0] + "…"))
+    headline = source_headline(r, al) or title
     where_bit = f" in {loc}" if loc else ""
     when_bit = f", {when or ev or first}" if (when or ev or first) else ""
     lead = what or title
