@@ -18,8 +18,9 @@ def _ssr(n=50):   # first 50 rows server-rendered so the list shows before (or w
     except Exception: return '<div class="it">Waiting for the engine&hellip;</div>'
     t = lambda x: time.strftime("%I:%M:%S %p", time.localtime(x)) if x else "?"
     def lag(i):
-        if not i.get("pub"): return "?"
-        s = i["wire"] - i["pub"]; return f"{round(s)}s" if s < 90 else f"{s/60:.1f}m"
+        s = (i.get("wire") or 0) - (i.get("pub") or 0)
+        if not i.get("pub") or not (0 <= s < 21600): return "n/a"   # untrusted/future/stale source dates: no lag shown
+        return f"{round(s)}s" if s < 90 else f"{s/60:.1f}m"
     out, top = [], 0
     for i in (d.get("items") or [])[:n]:
         u = i.get("url") or ""; u = H.escape(u) if u.startswith(("http://", "https://")) else "#"
