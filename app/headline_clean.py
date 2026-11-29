@@ -184,6 +184,49 @@ def _place_phrase(rest, location, sea):
     return f" {rel} {_the(place)}{news}"
 
 
+
+# Acronyms that sentence-case or str.capitalize() mangle (Us, Nato, Fda, …).
+_ACRONYMS = ("US", "UK", "EU", "UN", "NATO", "FDA", "EPA", "CDC", "WHO", "FBI")
+_ACRO_MAP = {a.lower(): a for a in _ACRONYMS}
+_ACRO_AMBIG = {"us", "who"}  # lowercase pronouns; leave mid-sentence forms alone
+_ACRO_RX = re.compile(
+    r"(?<![A-Za-z])(" + "|".join(sorted(_ACRONYMS, key=len, reverse=True)) + r")(['’]s)?(?![A-Za-z])",
+    re.I,
+)
+
+
+def keep_acronyms(text):
+    """Restore usual capitals on known acronyms mangled by sentence case.
+
+    Leaves lowercase pronouns 'us' and 'who' alone, and a sentence-initial 'Who'.
+    """
+    def repl(m):
+        core, poss = m.group(1), m.group(2) or ""
+        key = core.lower()
+        if key not in _ACRO_MAP:
+            return m.group(0)
+        if key in _ACRO_AMBIG and core.islower():
+            return m.group(0)
+        if key == "who" and m.start() == 0 and core[:1].isupper() and core[1:].islower():
+            return m.group(0)
+        return _ACRO_MAP[key] + poss
+    return _ACRO_RX.sub(repl, text or "")
+
+
+def dek_duplicates_title(title, dek):
+    """True when the dek restates the headline, or the headline is only a cut of the dek."""
+    def norm(s):
+        s = re.sub(r"[….]+$", "", s or "")
+        return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+    t, d = norm(title), norm(dek)
+    if not d or not t:
+        return False
+    if d == t or d.startswith(t) or t.startswith(d):
+        return True
+    tw, dw = set(t.split()), set(d.split())
+    return bool(tw) and len(tw & dw) / len(tw) >= 0.8
+
+
 def display_headline(title, location=None):
     """Clean a story headline for the page H1 and the Share to X text.
 
@@ -209,4 +252,4 @@ def display_headline(title, location=None):
             kind = "quake"
         phrase = _place_phrase(q.group("rest") or "", location, sea)
         t = f"M{mag} {kind}{phrase}".strip()
-    return t or tidy_text(raw)
+    return keep_acronyms(t or tidy_text(raw))

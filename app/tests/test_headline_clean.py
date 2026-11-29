@@ -144,5 +144,47 @@ class ShareIntentText(unittest.TestCase):
         self.assertNotIn("GEOFON", unquote(href))
 
 
+class CompleteTitles(unittest.TestCase):
+    FULL = (
+        "Us army courts data center developers keep military bases powered potential grid outages"
+    )
+    DEK = "US Army courts data center developers to keep military bases powered in potential grid outages"
+
+    def test_keep_acronyms(self):
+        self.assertEqual(
+            HC.keep_acronyms(self.FULL),
+            "US army courts data center developers keep military bases powered potential grid outages",
+        )
+        self.assertEqual(
+            HC.keep_acronyms("Nato and the Fda warn the Who and the Fbi"),
+            "NATO and the FDA warn the WHO and the FBI",
+        )
+        self.assertEqual(HC.keep_acronyms("Uk and Un and Eu envoys meet"), "UK and UN and EU envoys meet")
+        # lowercase pronouns and a sentence-initial "Who" stay put
+        self.assertEqual(HC.keep_acronyms("They told us that the UK agreed"), "They told us that the UK agreed")
+        self.assertEqual(HC.keep_acronyms("Who said the CDC was ready"), "Who said the CDC was ready")
+
+    def test_dek_duplicates_cut_title(self):
+        cut = "Us army courts data center developers keep military bases powered potential…"
+        self.assertTrue(HC.dek_duplicates_title(cut, self.DEK))
+        self.assertFalse(HC.dek_duplicates_title(self.FULL, "A separate fact about grid backup contracts."))
+
+    def test_display_and_theme_keep_the_full_headline(self):
+        shown = HC.display_headline(self.FULL)
+        self.assertEqual(shown, "US army courts data center developers keep military bases powered potential grid outages")
+        self.assertNotIn("…", shown)
+        self.assertNotIn("\u2026", shown)
+        complete = theme._headline(self.FULL, limit=0)
+        self.assertEqual(complete, shown)
+        self.assertTrue(complete.startswith("US "))
+        # default limit still shortens long home-summary titles
+        long = "A " + ("very long word " * 20) + "end"
+        short = theme._headline(long)
+        self.assertTrue(len(short) <= 121)
+        self.assertTrue(short.endswith("\u2026") or short.endswith("…"))
+
+
+
+
 if __name__ == "__main__":
     unittest.main()

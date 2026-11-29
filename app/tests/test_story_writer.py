@@ -448,6 +448,24 @@ class SpendLedger(Base):
         self.assertTrue(WC.thin_headline("Fire"))
         self.assertFalse(WC.thin_headline("Warehouse fire spreads through Miami"))
 
+    def test_source_headline_is_complete_and_keeps_acronyms(self):
+        """Going forward, new Wire titles are not cut at 110 characters and keep US/NATO-style acronyms."""
+        import wire_check as WC
+        full = ("US Army courts data center developers to keep military bases "
+                "powered in potential grid outages across several states")
+        self.assertGreater(len(full), 110)
+        h = SW.source_headline({"title": full, "brief": "", "location": ""}, [])
+        self.assertEqual(h, full)
+        self.assertFalse(h.endswith("…") or h.endswith("..."))
+        self.assertFalse(WC.thin_headline(h), h)
+        mangled = "Us army courts data center developers to keep military bases powered in potential grid outages"
+        h2 = SW.source_headline({"title": mangled, "brief": "", "location": ""}, [])
+        self.assertTrue(h2.startswith("US "))
+        self.assertIn("potential grid outages", h2)
+        self.assertNotIn("under 110 characters", SW.SYSTEM)
+        self.assertIn("complete headline", SW.SYSTEM)
+        self.assertIn("keep acronyms such as US", SW.SYSTEM)
+
 
 
 class TestGoogleNewsResolve(unittest.TestCase):
