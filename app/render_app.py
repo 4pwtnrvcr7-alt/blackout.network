@@ -815,6 +815,25 @@ def relay(h):
     finally: _relay_sem.release()
 FALLBACK = WARMING.replace(b"content=20", b"content=8").replace(b"<h1>blackout.network</h1><p>Global threat monitoring</p>", b"<h1>BLACKOUT.NETWORK</h1><p>Global threat monitoring</p>").replace(b"Syncing the latest data&hellip;", b"Updating&hellip;")
 
+
+# ---------- private preview node (only when BN_PREVIEW_TOKEN is set; production never sets it) ----------
+PV_TOKEN = os.environ.get("BN_PREVIEW_TOKEN", "")
+def _pv_gate(h, path):
+    """Returns True when the request was answered here (blocked / redirected / robots). Signed /internal/* stays open (HMAC)."""
+    if len(PV_TOKEN) < 24 or path.startswith("/internal/"): return False
+    if path == "/robots.txt":
+        b = b"User-agent: *\nDisallow: /\n"; h.send_response(200); h.send_header("Content-Type", "text/plain"); h.send_header("Content-Length", str(len(b))); h.end_headers(); h.wfile.write(b); return True
+    pre = "/pv/" + PV_TOKEN
+    if path == pre or path.startswith(pre + "/"):
+        dest = path[len(pre):] or "/wire"
+        q = h.path.split("?", 1)[1] if "?" in h.path else ""
+        h.send_response(302); h.send_header("Location", dest + ("?" + q if q else ""))
+        h.send_header("Set-Cookie", f"bn_pv={PV_TOKEN}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax")
+        h.send_header("Content-Length", "0"); h.end_headers(); return True
+    ck = h.headers.get("Cookie") or ""
+    if any(c.strip() == "bn_pv=" + PV_TOKEN for c in ck.split(";")): return False
+    b = b"not found"; h.send_response(404); h.send_header("Content-Type", "text/plain"); h.send_header("Content-Length", str(len(b))); h.end_headers(); h.wfile.write(b); return True
+
 class RH(server.H):
     server_version = "Blackout/1.0"
     # Visitor counter env vars (analytics 2026-11-01): BN_INTERNAL_TOKEN (optional; our own tools send it as X-BN-Internal and those
@@ -831,10 +850,16 @@ class RH(server.H):
                 if c: self.send_header("Set-Cookie", c)
             except Exception: pass
         return r
+    def end_headers(self):
+        if len(PV_TOKEN) >= 24:
+            try: self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
+            except Exception: pass
+        return super().end_headers()
     def ip(self):
         return self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if _pv_gate(self, path): return
         try:
             import sitenav_ui
             sitenav_ui.set_page_path(path)
@@ -927,6 +952,7 @@ class RH(server.H):
         return super().do_GET()
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if _pv_gate(self, path): return
         if path == "/test/ingest" or path == "/test/ingest/":
             import wire2_test; return wire2_test.handle_post(self, path)
         if path == "/internal/sync/push": return self.send(*handle_push(self))
