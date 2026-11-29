@@ -718,6 +718,7 @@ def _handoff():
                             except FileNotFoundError: pass
                     if part not in done_parts: raise RuntimeError(f"export {part}: never reached the old instance")
                 HANDOFF["files"] = sum(done_parts.values()); _refresh_state()
+                _seed_wire_lastgood()
                 if has_data(): return _done("done", f"{HANDOFF['files']} files from instance {HANDOFF['peer_boot']}")
                 raise RuntimeError("export had no blackout.db")
             misses += 1; HANDOFF["detail"] = f"no live peer with data (HTTP {code})"
@@ -733,6 +734,22 @@ def _handoff():
         if misses >= HANDOFF_NOPEER_TRIES: return _done("gave_up", HANDOFF["detail"])
         time.sleep(10)
     _done("gave_up", "timeout: " + str(HANDOFF["detail"]))
+
+def _seed_wire_lastgood():
+    """Nov 29 2026: best effort. The first page the old instance is serving right now becomes this instance's last good Wire page, so /wire has
+    rows from its first request even when the old code had no wire_lastgood.db to hand over. Never raises, at most ~20 s."""
+    try:
+        import wire_timeline as WT
+        end = time.time() + 20
+        while time.time() < end:
+            try:
+                req = urllib.request.Request(HANDOFF_URL + "/api/wire_tl?limit=100&_=%d" % int(time.time()), headers={"Cache-Control": "no-store"})
+                with urllib.request.urlopen(req, timeout=8) as r: d = json.loads(r.read(4 << 20))
+                if WT.seed_lastgood(d):
+                    print(f"deploy handoff: Wire last good page seeded from the old instance ({len(d.get('items') or [])} rows)", flush=True); return
+            except Exception: pass
+            time.sleep(1.5)
+    except Exception: traceback.print_exc()
 
 def start_handoff():
     if has_data() or not HANDOFF_URL or len(SYNC_SECRET) < 32: return

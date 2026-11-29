@@ -251,15 +251,20 @@ function firstPayload(){
   if(P&&!botCur&&!Q&&!active())return Promise.resolve(P).then(function(j){return (j&&j.items)?j:api("limit="+lim()+"&"+qp())});
   return api((botCur?"before="+encodeURIComponent(botCur)+"&":"")+"limit="+lim()+"&"+qp());
 }
-/* COS-75 (Nov 28 2026): an empty or failed first page must never leave the boot panel as the page. Keep asking, following the scan cursor, with a growing pause. */
+/* COS-75 / Nov 29 2026: the Wire never shows a status panel and never sits empty. An empty or failed first page is retried with a growing pause,
+   and the last good first page this browser saw (localStorage) is painted meanwhile. */
+var LGK="bn_wire_lg1";
+function lgSave(j){try{if(j&&j.items&&j.items.length>=10)localStorage.setItem(LGK,JSON.stringify({at:Date.now(),j:{items:j.items.slice(0,100),next:j.next||null,end:!!j.end}}))}catch(e){}}
+function lgLoad(){try{var d=JSON.parse(localStorage.getItem(LGK)||"null");if(d&&d.j&&d.j.items&&d.j.items.length&&Date.now()-d.at<864e5)return d.j}catch(e){}return null}
+function lgPaint(){if(items.length)return;var j=lgLoad();if(!j)return;botCur=j.next;botEnd=!!j.end;if(j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}add(j.items,"bot");rebuild();layout();render()}
 var bootTry=0;function retryBoot(){if(items.length||bootTry>=30)return;bootTry++;setTimeout(function(){if(!items.length&&!loading.o){botEnd=false;loadOlder()}},Math.min(15000,1500*bootTry))}
 function loadOlder(){
-  if(loading.o||botEnd)return Promise.resolve();loading.o=1;var g=gen;footState();
+  if(loading.o||botEnd)return Promise.resolve();loading.o=1;var g=gen;var first0=!botCur&&!Q&&!active();footState();
   return firstPayload().then(function(j){if(g!==gen)return;
     botCur=j.next;botEnd=!!j.end;if(!items.length&&j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}
     add(j.items,"bot");rebuild();layout();render();if(!loadSeen()||!loadSeen().top)saveSeen();
-    if(j.scan)paintBootScan(j.scan);if(items.length){paintBootRows(items.length);dropBoot()}else retryBoot()
-  }).catch(function(){var n=$("tb_note"),b=$("tb_retry");if(n){n.hidden=false;n.textContent="The first page did not load."}if(b)b.hidden=false;retryBoot()}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
+    if(items.length){if(first0)lgSave(j);dropBoot()}else{lgPaint();retryBoot()}
+  }).catch(function(){lgPaint();retryBoot()}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
 }
 /* Nov 28 2026 (Matt 12:24 AM ET: "greeted with live data, no more loading time"): the server already painted the newest rows into #tl_ssr
    and embedded the same rows as BN_TL_BOOT. They become this list's first page with no request; the flow markup is swapped for the
@@ -270,7 +275,7 @@ function adoptBoot(B){
   var j=B&&B.page;if(!j||!j.items||!j.items.length)return false;
   loading.o=1;botCur=j.next;botEnd=!!j.end;topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true;
   if(!botEnd)FLOOR=botCur;
-  add(j.items,"bot");rebuild();layout();render();
+  add(j.items,"bot");rebuild();layout();render();lgSave(j);
   var s=$("tl_ssr");if(s)s.remove();dropBoot();
   if(!loadSeen()||!loadSeen().top)saveSeen();
   loading.o=0;footState();status();stampAt=Date.now()-Math.max(0,B.age||0);paintUpd();check();
@@ -278,27 +283,8 @@ function adoptBoot(B){
   return true;
 }
 function dropSsr(){var s=$("tl_ssr");if(s)s.remove()}
-function dropBoot(){var el=$("tl_boot");if(el)el.remove();W.BN_TL_FIRST=null}
+function dropBoot(){W.BN_TL_FIRST=null}
 function fmtN(n){return Number(n).toLocaleString("en-US")}
-function paintBootScan(s){
-  if(!s||!$("tl_boot"))return;
-  if(s.last_scan){try{$("tb_scan").textContent=fT.format(dt(s.last_scan))+" ET"}catch(e){}}
-  if(s.sources){var t=fmtN(s.ok_sources||0)+" of "+fmtN(s.sources);if(s.failed_sources)t+="  ·  "+fmtN(s.failed_sources)+" failed";$("tb_src").textContent=t}
-  if(s.fetched!=null)$("tb_fetch").textContent=fmtN(s.fetched);
-  if(s.in_review!=null)$("tb_rev").textContent=fmtN(s.in_review);
-}
-function paintBootRows(n){var el=$("tb_rows");if(el&&n!=null)el.textContent=fmtN(n)}
-/* Nov 28 2026 (Matt 1:06 AM ET): typographic status on black when the cached first page is missing. Real scan/feed figures and the arriving row count only; no fake progress, no globe. Never called on the SSR path. */
-function startBootStatus(){
-  if(!$("tl_boot"))return;
-  fetch("/api/wire_tl/scan?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(paintBootScan).catch(function(){});
-  fetch("/api/signal/feed-health",{cache:"no-store"}).then(function(r){return r.json()}).then(function(H){
-    if(!H||!$("tl_boot"))return;
-    if(H.last_scan_et){var el=$("tb_scan");if(el)el.textContent=H.last_scan_et+(/ET$/.test(H.last_scan_et)?"":" ET")}
-    if(H.stale&&H.notice){var n=$("tb_note");if(n){n.hidden=false;n.textContent=H.notice}}
-  }).catch(function(){});
-  var b=$("tb_retry");if(b&&!b._on){b._on=1;b.addEventListener("click",function(){b.hidden=true;var n=$("tb_note");if(n)n.hidden=true;loadOlder()})}
-}
 function loadNewer(){
   if(loading.n||topEnd||!topCur)return Promise.resolve();loading.n=1;var g=gen;
   return api("after="+encodeURIComponent(topCur)+"&limit=100&"+qp()).then(function(j){if(g!==gen)return;
@@ -759,7 +745,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   fetch("/api/wire_tl/meta?_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){return r.json()}).then(function(m){meta=m;total=m.total||0;buildJump();status()}).catch(function(){buildJump()});
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
-  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();startBootStatus();loadOlder()}
+  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
   startPipe();
   startPoll();
   frame();
