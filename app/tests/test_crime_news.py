@@ -88,6 +88,76 @@ class T(unittest.TestCase):
         finally:
             CN._rss = orig
 
+
+    def test_event_cluster(self):
+        """The Nov 21 Seminole missing-teen coverage is one incident across three outlets."""
+        d0 = "2026-11-21T23:19:00-05:00"
+        d1 = "2026-11-21T21:12:00-05:00"
+        d2 = "2026-11-21T19:56:00-05:00"
+        items = [
+            {"title": "Florida Missing Child Alert issued for 15-year-old last seen in Lake Mary", "url": "https://www.clickorlando.com/a", "date": d0, "place": "Lake Mary", "source": "WKMG", "domain": "clickorlando.com", "official": False, "earlier": False},
+            {"title": "15-year-old boy found after being reported missing out of Seminole County, sheriff's office says", "url": "https://www.wesh.com/article/seminole-county-missing-15-year-old-boy/74498921", "date": d1, "place": "Seminole County", "source": "WESH", "domain": "wesh.com", "official": False, "earlier": False},
+            {"title": "Lake Mary missing teenager near Thompson Road, found safe according to deputies", "url": "https://www.wftv.com/b", "date": d2, "place": "Lake Mary", "source": "WFTV", "domain": "wftv.com", "official": False, "earlier": False},
+            {"title": "Sanford man arrested on 20 counts of possession of CSAM", "url": "https://www.wftv.com/c", "date": "2026-11-10T03:00:00-05:00", "place": "Sanford", "source": "WFTV", "domain": "wftv.com", "official": False, "earlier": True},
+            {"title": "Geneva man formally charged in house fire that killed 15 dogs", "url": "https://www.wesh.com/d", "date": "2026-11-10T03:00:00-05:00", "place": "Geneva", "source": "WESH", "domain": "wesh.com", "official": False, "earlier": True},
+        ]
+        places = ["Sanford", "Lake Mary", "Geneva", "Seminole County"]
+        out = CN._cluster(items, places)
+        titles = [x["title"] for x in out]
+        self.assertEqual(sum("missing" in t.lower() or "found" in t.lower() or "Child Alert" in t for t in titles), 1, titles)
+        kept = [x for x in out if "missing" in x["title"].lower() or "found" in x["title"].lower() or "Child Alert" in x["title"]][0]
+        # prefer the found/outcome story over the earlier alert
+        self.assertIn("found", kept["title"].lower())
+        self.assertTrue(any("CSAM" in t for t in titles))
+        self.assertTrue(any("house fire" in t for t in titles))
+        self.assertEqual(len(out), 3, titles)
+
+    def test_gnews_timeout_retry(self):
+        calls = {"n": 0}
+        good = rss([("Sanford man arrested after shooting on 13th Street - WESH", "https://news.google.com/a1", NOW - timedelta(days=1), "https://www.wesh.com", "WESH")])
+        def flaky(u, timeout=6, tries=1):
+            if "news.google.com" in u:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise TimeoutError("timed out")
+                return good
+            if "seminolesheriff" in u: return SCSO
+            return "<rss></rss>"
+        # Drive the real _get retry path via a wrapped urlopen? We test _gnews/_get by replacing urlopen.
+        # Simpler: call reports with a _get that is the production _get... instead test CN._get retry by patching urlopen.
+        orig_get = CN._get
+        def wrapped(u, timeout=6, tries=1):
+            # Use the production retry logic against flaky only for google
+            return flaky(u, timeout=timeout, tries=tries)
+        # Directly exercise production _get's retry by patching urlopen
+        import urllib.request
+        real_open = urllib.request.urlopen
+        state = {"n": 0}
+        class Fake:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n=-1): return good.encode()
+            def __getattr__(self, k): return lambda *a, **k2: None
+        def fake_open(req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else req
+            if "news.google.com" in str(url):
+                state["n"] += 1
+                if state["n"] == 1:
+                    raise TimeoutError("timed out")
+                return Fake()
+            raise OSError("no")
+        # Test _get alone
+        CN._get = self._g  # restore original first
+        urllib.request.urlopen = fake_open
+        try:
+            body = CN._get("https://news.google.com/rss/search?q=x")
+            self.assertIn("13th Street", body)
+            self.assertGreaterEqual(state["n"], 2)
+        finally:
+            urllib.request.urlopen = real_open
+            CN._get = flaky  # keep setUp's style for later tests? tearDown restores self._g
+
+
 class TextPart(unittest.TestCase):
     def test_global_and_empty_in_text(self):
         import newsletter_v2 as V2
