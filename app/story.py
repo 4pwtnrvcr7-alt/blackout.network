@@ -131,6 +131,27 @@ def _display_title(t, location="", sources=None):
     except Exception:
         return t
 
+def _is_truncated_headline(t):
+    """True when a stored headline was cut and ends in an ellipsis."""
+    t = (t or "").strip()
+    return t.endswith("\u2026") or t.endswith("...")
+
+def _h1_source(title, dek_note="", location=""):
+    """Prefer a complete editorial dek_note; never use a truncated one over the cluster title."""
+    t = (title or "").strip()
+    dn = S.clean_title(dek_note or "").rstrip(". ").strip()
+    if not dn or _is_truncated_headline(dn):
+        return t or dn
+    try:
+        import headline_clean as HC
+        dn_c = HC.display_headline(dn, location=location)
+        t_c = HC.display_headline(t, location=location) if t else ""
+    except Exception:
+        dn_c, t_c = dn, t
+    if t_c and (t_c.startswith(dn_c.rstrip(".")) or dn_c.startswith(t_c.rstrip("."))):
+        return t if len(t_c) >= len(dn_c) else dn
+    return dn
+
 def _h1(full, what="", location="", sources=None):
     """Complete page H1 for a Wire story. The dek is hidden when it restates the title."""
     srcs = [s for s in list(sources or []) + [what, full] if s]
@@ -277,7 +298,10 @@ def render(cid, since=""):
             f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>'
             f'<div><span class="pill{" pill-hi" if rank >= 7 else ""}">RANK {rank}/10 · {tname.upper()}</span>'
             f'<span class="pill">{S.E((r.get("category") or "").upper())}</span>' + ('<span class="pill">WATCHLIST</span>' if watch == 1 else "") + '</div>'
-            + _h1(S.clean_title(dek_note).rstrip(". ") if dek_note else title, what if not dek_note else "", r.get("location") or "", sources=src_titles + ([dek_note] if dek_note else []))
+            + _h1(_h1_source(title, dek_note, r.get("location") or ""),
+                  what if not (dek_note and not _is_truncated_headline(S.clean_title(dek_note).rstrip(". "))) else "",
+                  r.get("location") or "",
+                  sources=src_titles + ([dek_note] if dek_note else []))
             + f'<p class="meta">{S.E(conf)} · First seen {S.E(et(r.get("first_seen") or ""))} · Updated {S.E(et(r.get("updated") or ""))}'
             + (f' · {S.E(loc)}' if loc else "") + '</p>'
             + g_ppl + g_share + upd + report + breakdown + (g_short if report else (g_short or g_loc))
