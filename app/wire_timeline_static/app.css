@@ -3,7 +3,7 @@
 html[data-bn-tl]{scroll-behavior:auto;overflow-anchor:none}
 body.tl{background:#000}
 .tl .w2-bar.up{transform:none}
-/* the Wire opens on a plain black timeline: no globe, no hero, no motion. The first rows are painted by the server (see .tl-ssr). A typographic status readout (.tl-boot) is used only when that cache is missing. */
+/* the Wire opens on a plain black timeline: no globe, no hero, no motion. The first rows are painted by the server (see .tl-ssr). */
 #tl_main,.tl .w2-foot{position:relative;z-index:1}
 @media (max-width:760px){:root{--tl-bar:calc(57px + env(safe-area-inset-top,0px))}}  /* the site bar's real height (56 + 1 border), so the server-painted rows do not move when app.js measures it */
 #tl_main{padding:var(--tl-bar) 0 0!important;margin:0!important;max-width:none!important;min-height:100svh}
@@ -15,17 +15,6 @@ body.tl{background:#000}
 .tl-stale[hidden]{display:none}
 
 /* cold-boot status (only in the HTML when the cached first page is missing). Real figures, no animation, no fake progress. */
-.tl-boot{position:fixed;left:0;right:0;top:var(--tl-bar);bottom:0;z-index:30;background:#000;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 var(--w2-gut) 10vh;box-sizing:border-box}
-.tb-k{margin:0 0 36px;font:600 11px/1 Inter,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:#C3C8D0}
-.tb-dl{width:min(420px,100%);margin:0}
-.tb-dl div{display:flex;justify-content:space-between;align-items:baseline;gap:24px;padding:12px 0;border-top:1px solid var(--tl-line)}
-.tb-dl div:last-child{border-bottom:1px solid var(--tl-line)}
-.tb-dl dt{font:500 11px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-mu)}
-.tb-dl dd{margin:0;font:600 15px/1 Inter,sans-serif;letter-spacing:-.01em;color:#fff;font-variant-numeric:tabular-nums;text-align:right}
-.tb-note{margin:28px 0 0;max-width:420px;font:500 13px/1.45 Inter,sans-serif;color:#A8ADB4;text-align:center}
-.tb-retry{margin-top:28px;height:40px;padding:0 22px;border:1px solid rgba(255,255,255,.55);border-radius:999px;background:transparent;color:#fff;font:600 11px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
-.tb-retry:hover,.tb-retry:focus-visible{background:#fff;color:#000}
-.tb-retry[hidden],.tb-note[hidden]{display:none!important}
 /* server-rendered first page: same row markup as the windowed list, in normal flow, replaced by the live list once app.js is ready */
 .tl-ssr .tl-it,.tl-ssr .tl-day{position:relative;left:auto;right:auto}
 .tl-ssr .tl-it{animation:none}
