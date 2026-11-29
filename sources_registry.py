@@ -7,9 +7,16 @@ per host at a time, ETag/Last-Modified), parsed into scanner items, and handed t
 never waits on them. Public RSS/Atom/JSON/HTML previews only: no keys, no logins, no scraping behind bot checks, no X.
 
 Feed types: rss (RSS/Atom/RDF, YouTube/Mastodon tag RSS), bsky, mastodon, telegram, statuspage, kev, gdelt2, ll2, jetstream.
-v5.2: v5.1, plus the feed cycle waits for SCAN_LOCK (1s poll, 180s timeout) instead of skip-and-sleep-15s, which
+v5.3 (Nov 29 2026): fair drain. Evidence: every full scan ingested exactly DRAIN_MAX (250) new registry items, and agency, police
+and obituary feeds (event times hours old) never reached `alerts`: f_registry handed over the 250 NEWEST items by event_time, the
+Jetstream firehose (up to 40 posts/min) and Google News/Mastodon/Telegram items always out-ranked them, and the 2,000-item queue cap
+then evicted the oldest-queued items (the RSS items) first. Now: Jetstream gets its own small lane (BN_REG_JS_DRAIN, 60 per scan,
+newest first); everything else is drained round-robin across feeds (the feed whose items have waited longest goes first, newest item
+of each feed first), so every feed gets turns; queue eviction drops Jetstream items before RSS items; DRAIN_MAX default 400; the scan
+wait before a feed cycle is 60 s (BN_REG_SCAN_WAIT_S). One `registry: drain ...` line per scan shows what was handed over.
+v5.2: v5.1, plus the feed cycle waits for SCAN_LOCK (1s poll, timeout) instead of skip-and-sleep-15s, which
 starved every cycle when scans ran back-to-back and left only a short gap. After the timeout the cycle still runs (it
-only fills the in-memory pending queue; the scan drains it). First-scan wait is also bounded to 180s.
+only fills the in-memory pending queue; the scan drains it). First-scan wait is also bounded.
 Modes: all (forced category; obituaries, patents), threat (news: threat keywords + classifier), classify (official), crime.
 Kill switches: env BN_SOURCES_REGISTRY=0, file `sources_registry_off`, `off: true` on a feed, or ids in sources_registry_disabled.json.
 Does not touch scoring, ingest_items, push.py, jets.py or config.json. GNews items use news_item-like base 15; other news stays 6 unless BOOST_RX.
@@ -31,7 +38,10 @@ UA = "Mozilla/5.0 (compatible; BlackoutNetworkBot/1.0; +https://blackout.network
 WORKERS = int(os.environ.get("BN_REG_WORKERS", "12") or 12)
 TIMEOUT = float(os.environ.get("BN_REG_TIMEOUT", "8") or 8)
 REFRESH_REMOTE_S = 600
-DRAIN_MAX = int(os.environ.get("BN_REG_DRAIN_MAX", "250") or 250)
+DRAIN_MAX = int(os.environ.get("BN_REG_DRAIN_MAX", "400") or 400)
+JS_DRAIN = int(os.environ.get("BN_REG_JS_DRAIN", "60") or 60)
+JS_SOURCE = "Bluesky firehose"
+JS_KEEP = int(os.environ.get("BN_REG_JS_KEEP", "300") or 300)
 PENDING_MAX_AGE_H = 24
 PENDING_MAX = int(os.environ.get("BN_REG_PENDING_MAX", "2000") or 2000)
 MAX_BYTES = 3_000_000
@@ -169,16 +179,22 @@ def _domain(u):
 
 
 def _enqueue(items):
-    """Newest items into the pending drain queue; cap so a firehose cannot grow memory without bound."""
+    """Newest items into the pending drain queue; cap so a firehose cannot grow memory without bound.
+    Over the cap, Jetstream posts beyond a reserve of JS_KEEP are evicted first (oldest first), then the oldest queued items."""
     if not items: return
     now = time.time()
     with _lock:
         for it in items:
             _state["pending"][it["id"]] = (now, it)
-        if len(_state["pending"]) > PENDING_MAX:
-            extra = sorted(_state["pending"].items(), key=lambda kv: kv[1][0])
-            for k,_ in extra[:len(_state["pending"]) - PENDING_MAX]:
-                _state["pending"].pop(k, None)
+        over = len(_state["pending"]) - PENDING_MAX
+        if over > 0:
+            pend = _state["pending"]
+            js = sorted([kv for kv in pend.items() if kv[1][1].get("source") == JS_SOURCE], key=lambda kv: kv[1][0])
+            drop = [k for k, _ in js[:min(over, max(0, len(js) - JS_KEEP))]]
+            for k in drop: pend.pop(k, None)
+            over -= len(drop)
+            if over > 0:
+                for k, _ in sorted(pend.items(), key=lambda kv: kv[1][0])[:over]: pend.pop(k, None)
 
 # ---------------------------------------------------------------- adapters
 
@@ -216,7 +232,7 @@ def _scan_busy():
         return False
     return True
 
-SCAN_WAIT_S = float(os.environ.get("BN_REG_SCAN_WAIT_S", "180") or 180)
+SCAN_WAIT_S = float(os.environ.get("BN_REG_SCAN_WAIT_S", "60") or 60)
 
 def _wait_scan(timeout=None, *, waiting="", still="", done="", timedout="", idle=""):
     """Block until SCAN_LOCK is free, or timeout. Returns True if the lock is free."""
@@ -710,7 +726,7 @@ def _cycle():
             waiting="registry cycle: scan in progress; waiting for it to finish",
             still="registry cycle: still waiting for the scan",
             done="registry cycle: scan finished; starting",
-            timedout="registry cycle: scan still running after 180s; starting anyway (pending queue only, no DB writes)",
+            timedout="registry cycle: scan still running after %ds; starting anyway (pending queue only, no DB writes)" % SCAN_WAIT_S,
         )
         if free:
             time.sleep(0.5)
@@ -764,7 +780,7 @@ def _loop():
                 waiting="registry: waiting for the current scan to finish before the first cycle",
                 still="registry: still waiting for the scan to finish",
                 done="registry: scan finished; starting feed cycles",
-                timedout="registry: first scan still running after 180s; starting feed cycles anyway",
+                timedout="registry: first scan still running after %ds; starting feed cycles anyway" % SCAN_WAIT_S,
             )
             break
         time.sleep(0.5)
@@ -792,9 +808,29 @@ def f_registry():
     with _lock:
         pend = _state["pending"]
         for k in [k for k, (t, _) in pend.items() if now - t > PENDING_MAX_AGE_H * 3600]: pend.pop(k, None)
-        rows = sorted(pend.items(), key=lambda kv: kv[1][1].get("event_time") or "", reverse=True)[:DRAIN_MAX]
-        out = [v[1] for _, v in rows]
-        for k, _ in rows: pend.pop(k, None)
+        js = sorted([(k, v) for k, v in pend.items() if v[1].get("source") == JS_SOURCE], key=lambda kv: kv[1][1].get("event_time") or "", reverse=True)
+        js_pick = js[:max(0, min(JS_DRAIN, DRAIN_MAX))]
+        room = DRAIN_MAX - len(js_pick)
+        buckets = {}
+        for k, (t, it) in pend.items():
+            if it.get("source") != JS_SOURCE: buckets.setdefault(it.get("source") or "?", []).append((k, t, it))
+        for b in buckets.values(): b.sort(key=lambda x: x[2].get("event_time") or "", reverse=True)
+        order = sorted(buckets, key=lambda sname: min(x[1] for x in buckets[sname]))     # feed that has waited longest goes first
+        rss_pick, idx = [], {sname: 0 for sname in order}
+        while len(rss_pick) < room:
+            moved = False
+            for sname in order:
+                b = buckets[sname]
+                if idx[sname] < len(b):
+                    rss_pick.append(b[idx[sname]]); idx[sname] += 1; moved = True
+                    if len(rss_pick) >= room: break
+            if not moved: break
+        extra_js = js[len(js_pick):len(js_pick) + max(0, room - len(rss_pick))]           # leftover room goes to more Jetstream posts
+        keys = [k for k, _ in js_pick] + [x[0] for x in rss_pick] + [k for k, _ in extra_js]
+        out = [pend[k][1] for k in keys]
+        for k in keys: pend.pop(k, None)
+        if out:
+            print(f"registry: drain {len(out)} (feeds {len(rss_pick)} from {len({x[2].get('source') for x in rss_pick})} feeds, bsky {len(js_pick) + len(extra_js)}); pending left {len(pend)}", flush=True)
     return out
 
 # ---------------------------------------------------------------- overrides for known-bad sources (Nov 27 Mac scan output)
