@@ -122,25 +122,26 @@ def _cut(t, n=80):
     c = t[:n].rsplit(" ", 1)[0].rstrip(",;:-—– ")
     return c + "…"
 
-def _display_title(t, location=""):
-    """Page H1 / share headline: drop source junk, keep only places the source gave."""
+def _display_title(t, location="", sources=None):
+    """Page H1 / share / og headline: complete wording, known acronyms preserved."""
     t = S.clean_title(t or "")
     try:
         import headline_clean as HC
-        return HC.display_headline(t, location=location)
+        return HC.display_headline(t, location=location, sources=sources)
     except Exception:
         return t
 
-def _h1(full, what="", location=""):
+def _h1(full, what="", location="", sources=None):
     """Complete page H1 for a Wire story. The dek is hidden when it restates the title."""
+    srcs = [s for s in list(sources or []) + [what, full] if s]
     try:
         import headline_clean as HC
-        cleaned = HC.display_headline(full, location=location)
+        cleaned = HC.display_headline(full, location=location, sources=srcs)
     except Exception:
         cleaned = full
     try:
         import theme
-        title = theme._headline(cleaned, location=location, limit=0)
+        title = theme._headline(cleaned, location=location, limit=0, sources=srcs)
     except Exception:
         title = cleaned
     dek = (what or "").strip()
@@ -192,7 +193,9 @@ def render(cid, since=""):
     # Known item: generate a template now (cheap, DB-only) and serve the full page. Never 404 a held-but-known story.
     _ensure_writeup(cid, r, al)
     rank = int(r.get("rank") or 0); k, tname = tier(rank); col = COLORS[band(rank)]
-    title = _display_title(r.get("title"), r.get("location") or ""); what = _what(r.get("brief"), r.get("title"))
+    what = _what(r.get("brief"), r.get("title"))
+    src_titles = [a.get("title") or "" for a in (al or [])] + [what, r.get("title") or ""]
+    title = _display_title(r.get("title"), r.get("location") or "", sources=src_titles)
     fams = [f for f in (r.get("families") or "").split(",") if f]
     eff = int(r.get("eff_families") or len(fams) or 0)
     watch = int(r.get("watchlist") or 0)
@@ -274,7 +277,7 @@ def render(cid, since=""):
             f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>'
             f'<div><span class="pill{" pill-hi" if rank >= 7 else ""}">RANK {rank}/10 · {tname.upper()}</span>'
             f'<span class="pill">{S.E((r.get("category") or "").upper())}</span>' + ('<span class="pill">WATCHLIST</span>' if watch == 1 else "") + '</div>'
-            + _h1(S.clean_title(dek_note).rstrip(". ") if dek_note else title, what if not dek_note else "", r.get("location") or "")
+            + _h1(S.clean_title(dek_note).rstrip(". ") if dek_note else title, what if not dek_note else "", r.get("location") or "", sources=src_titles + ([dek_note] if dek_note else []))
             + f'<p class="meta">{S.E(conf)} · First seen {S.E(et(r.get("first_seen") or ""))} · Updated {S.E(et(r.get("updated") or ""))}'
             + (f' · {S.E(loc)}' if loc else "") + '</p>'
             + g_ppl + g_share + upd + report + breakdown + (g_short if report else (g_short or g_loc))
@@ -297,9 +300,9 @@ def render(cid, since=""):
     if loc: ld["contentLocation"] = {"@type": "Place", "name": loc, **({"geo": {"@type": "GeoCoordinates", "latitude": r["lat"], "longitude": r["lon"]}} if r.get("lat") is not None and r.get("lon") is not None else {})}
     ld = {"@context": "https://schema.org", "@graph": [{k: v for k, v in ld.items() if k != "@context"},
           {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "The Wire", "item": f"{S.SITE}/wire"},
-                                                          {"@type": "ListItem", "position": 2, "name": title[:110], "item": f"{S.SITE}/wire/{cid}"}]}]}
+                                                          {"@type": "ListItem", "position": 2, "name": title, "item": f"{S.SITE}/wire/{cid}"}]}]}
     noindex = (watch != 0 or rank < 3) and not desk_story   # t1330u: desk stories are written up in full, so they stay indexable
-    return 200, S.page(_short(title), desc, body, f"/wire/{cid}", "threat", noindex=noindex, jsonld=ld, image=g_img, script=bool(g_short), rank=rank)
+    return 200, S.page(title, desc, body, f"/wire/{cid}", "threat", noindex=noindex, jsonld=ld, image=g_img, script=bool(g_short), rank=rank)
 
 
 def _story_intent(cid, title, loc, category, brief, rank, watch, hidden, alerts, extra):
@@ -331,8 +334,9 @@ def brief_page(cid):
                 '<p class="dek">Stories are merged or retired as reports change. The live, ranked feed is on <a href="/wire">The Wire</a>.</p>')
         return 404, S.page("Story not found", "This BLACKOUT.NETWORK story is no longer on the board.", body, f"/wire/{cid}", "threat", noindex=True)
     _ensure_writeup(cid, r, al)
-    title = _display_title(r.get("title") or "Story", r.get("location") or "")
     what = _what(r.get("brief"), r.get("title"))
+    src_titles = [a.get("title") or "" for a in (al or [])] + [what, r.get("title") or ""]
+    title = _display_title(r.get("title") or "Story", r.get("location") or "", sources=src_titles)
     rank = int(r.get("rank") or 0)
     loc = r.get("location") or ""
     share = ""
@@ -359,12 +363,12 @@ def brief_page(cid):
         lab = a.get("source") or "Source"
         if str(url).startswith("http"):
             src += f'<li><a href="{S.E(url)}" rel="noopener nofollow" target="_blank">{S.E(lab)}</a></li>'
-    body = (f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>{_h1(title, what, loc)}'
+    body = (f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>{_h1(title, what, loc, sources=src_titles)}'
             + (f'<p class="dek">{S.E(what)}</p>' if what and what != title else "")
             + (f'<p class="meta">{S.E(loc)} · Rank {rank} of 10</p>' if True else "")
             + (f'<section class="card"><h2>Sources</h2><ul>{src}</ul></section>' if src else "")
             + (f'<p class="share">{share}</p>' if share else ""))
-    return 200, S.page(_short(title), what or title, body, f"/wire/{cid}", "threat", rank=rank)
+    return 200, S.page(title, what or title, body, f"/wire/{cid}", "threat", rank=rank)
 
 
 def handle_get(path, qs, headers=None):

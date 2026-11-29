@@ -101,16 +101,16 @@ def _clean(t):
     except Exception:
         t = str(t or "")
     return re.sub(r"\s{2,}", " ", _EMO.sub("", t)).strip()
-def _headline(t, location=None, limit=120):
+def _headline(t, location=None, limit=0, sources=None):
     """Clean display headline (display only; scanner data/scoring untouched).
 
-    limit=120 keeps the previous short form for home and summaries. The Wire
-    and story H1 pass limit=0 so the complete headline is kept, wrapping on
-    screen instead of ending with an ellipsis.
+    limit=0 (the default) keeps the complete headline, wrapping on screen
+    instead of ending with an ellipsis. Callers that still want a short
+    label can pass a positive limit.
     """
     try:
         import headline_clean as HC
-        t = HC.display_headline(t, location=location)
+        t = HC.display_headline(t, location=location, sources=sources)
     except Exception:
         t = _clean(t)
     t = re.sub(r"\s{2,}", " ", _EMO.sub("", t or "")).strip()

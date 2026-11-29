@@ -186,7 +186,7 @@ def _place_phrase(rest, location, sea):
 
 
 # Acronyms that sentence-case or str.capitalize() mangle (Us, Nato, Fda, …).
-_ACRONYMS = ("US", "UK", "EU", "UN", "NATO", "FDA", "EPA", "CDC", "WHO", "FBI")
+_ACRONYMS = ("US", "UK", "EU", "UN", "NATO", "FDA", "EPA", "CDC", "WHO", "FBI", "CIA", "NSA", "DHS", "FEMA", "NOAA", "NWS", "USGS", "NASA", "FAA", "DOD", "DOJ", "ICE", "ATF", "SEC", "IMF", "IAEA", "CISA", "OPEC", "UAE", "TSA", "DOE", "HHS", "NIH")
 _ACRO_MAP = {a.lower(): a for a in _ACRONYMS}
 _ACRO_AMBIG = {"us", "who"}  # lowercase pronouns; leave mid-sentence forms alone
 _ACRO_RX = re.compile(
@@ -227,12 +227,91 @@ def dek_duplicates_title(title, dek):
     return bool(tw) and len(tw & dw) / len(tw) >= 0.8
 
 
-def display_headline(title, location=None):
-    """Clean a story headline for the page H1 and the Share to X text.
+_ELLIPSIS_TAIL = re.compile(r"(?:\u2026|\.\.\.)\s*$")
+
+
+def _tokens(s):
+    return re.findall(r"[a-z0-9]+", (s or "").lower())
+
+
+def _titleish(s):
+    """A source string that can stand in as a headline, not a paragraph."""
+    s = tidy_text(s or "")
+    if not s or "\n" in s:
+        return ""
+    s = re.sub(r"^(?:WHAT|WHERE|WHEN|CONFIDENCE|VERIFY):\s*", "", s, flags=re.I).strip()
+    if _ELLIPSIS_TAIL.search(s):
+        return ""
+    if len(s) < 12 or len(s) > 220:
+        return ""
+    if s.count(".") > 2:
+        return ""
+    return s
+
+
+def complete_title(title, sources=None):
+    """If a stored title was cut or is a shortened form of a source title, prefer the fuller source.
+
+    Never invents words. Sources may be a dek, brief lead, or original item title.
+    """
+    raw = tidy_text(title or "")
+    if not raw:
+        return raw
+    cands = []
+    seen = set()
+    for src in sources or []:
+        s = _titleish(src)
+        if not s or s.lower() in seen:
+            continue
+        seen.add(s.lower())
+        cands.append(s)
+
+    def _best_for(core, allow_prefix):
+        core = _ELLIPSIS_TAIL.sub("", core).rstrip(" ,;:-–—")
+        core_toks = _tokens(core)
+        best, best_score = core, -1
+        cl = core.lower()
+        for s in cands:
+            sl = s.lower()
+            if sl == cl:
+                if s != core and keep_acronyms(s) == s and keep_acronyms(core) != core:
+                    if 0 > best_score:
+                        best, best_score = s, 0
+                continue
+            if allow_prefix and sl.startswith(cl) and len(s) > len(core):
+                score = 1000 + len(s)
+                if score > best_score:
+                    best, best_score = s, score
+                continue
+            stoks = _tokens(s)
+            if not core_toks or len(stoks) > max(len(core_toks) + 8, int(len(core_toks) * 1.6) + 3):
+                continue
+            i = 0
+            for tok in stoks:
+                if i < len(core_toks) and tok == core_toks[i]:
+                    i += 1
+            if i == len(core_toks) and len(s) >= len(core):
+                score = 500 + len(s) - (len(stoks) - len(core_toks))
+                if score > best_score:
+                    best, best_score = s, score
+        return best, best_score
+
+    mid, score = _best_for(raw, allow_prefix=True)
+    if score < 0:
+        mid = raw
+    upgraded, score2 = _best_for(mid, allow_prefix=False)
+    if score2 >= 0:
+        mid = upgraded
+    return mid
+
+
+def display_headline(title, location=None, sources=None):
+    """Clean a story headline for the page H1, the Wire, and Share to X text.
 
     Idempotent. Does not invent geography: [Sea] is the only cue for
     'off the coast of', and a country is appended only when `location`
-    already names it.
+    already names it. Does not truncate. Completes a cut stored title
+    from fuller source text when one is given. Restores known acronyms.
     """
     raw = str(title or "")
     sea = bool(_SEA_MARK.search(raw))
@@ -252,4 +331,16 @@ def display_headline(title, location=None):
             kind = "quake"
         phrase = _place_phrase(q.group("rest") or "", location, sea)
         t = f"M{mag} {kind}{phrase}".strip()
-    return keep_acronyms(t or tidy_text(raw))
+    t = t or tidy_text(raw)
+    if sources:
+        cleaned_sources = []
+        for s in sources:
+            if not s:
+                continue
+            s = tidy_text(s)
+            s = _REGION_CODE.sub("", s)
+            s = _TRAIL_REGION.sub("", s)
+            s = _AGENCY_PREFIX.sub("", s)
+            cleaned_sources.append(s)
+        t = complete_title(t, cleaned_sources)
+    return keep_acronyms(t)
