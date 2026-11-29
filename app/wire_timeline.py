@@ -1518,7 +1518,7 @@ def _ago_label(age_s):
 
 def _writer_pipeline():
     """Aggregate writer-queue counts only. Never returns titles, spend, keys or job rows."""
-    out = {"writing": 0}
+    out = {"writing": 0, "cids": set()}
     try:
         path = os.path.join(BASE, "story_writer.db")
         try:
@@ -1530,19 +1530,48 @@ def _writer_pipeline():
             return out
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
-            out["writing"] = int(c.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')"
-            ).fetchone()[0] or 0)
+            rows = list(c.execute("SELECT cid FROM jobs WHERE status IN ('queued','running')"))
+            out["cids"] = {r[0] for r in rows if r[0]}
+            out["writing"] = len(rows)
         finally:
             c.close()
     except Exception:
         pass
     return out
 
-def _published_hour():
-    """Public Wire items first seen in the last hour, and a few of those headlines."""
+def _pipe_ready(r):
+    """Persistently ready for the Wire, without in-memory validator state.
+
+    Used only by the pipeline strip so Passed/Posted/Review survive a restart and
+    never inflate when the validator re-checks already-public rows. Junk filters,
+    the write-up gate, and file-backed QA holds are all durable. The in-memory
+    _VR verdict is intentionally ignored here.
+    """
+    if _social_junk(r) or _page_junk(r):
+        return False
+    try:
+        import story_display as _SD
+        if _SD.is_roundup(r["title"] if "title" in r.keys() else ""):
+            return False
+    except Exception:
+        pass
+    cid = r["id"] if "id" in r.keys() else r["cluster_id"]
+    if _QAH and cid in _QAH:
+        return False
+    try:
+        return bool(_gate_ok(cid))
+    except Exception:
+        return False
+
+def _pipeline_hour(writing_cids=None):
+    """Last-hour crop from blackout.db. passed == posted: first_seen of persistently ready rows.
+
+    Review is the same crop that is not yet ready, minus any cid currently in the writer queue.
+    Headlines are complete (never cut with an ellipsis).
+    """
+    writing_cids = set(writing_cids or ())
     cutoff = datetime.fromtimestamp(time.time() - 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    headlines, n = [], 0
+    posted, review, headlines = 0, 0, []
     try:
         c = _ro(DB)
         try:
@@ -1554,20 +1583,30 @@ def _published_hour():
         finally:
             c.close()
         for r in rows:
-            if not _public_row(r, False):
+            if _social_junk(r) or _page_junk(r):
                 continue
-            n += 1
-            if len(headlines) >= 6:
-                continue
-            h = _clean(r["title"] if "title" in r.keys() else "")
-            h = " ".join(h.split())
-            if len(h) > 88:
-                h = h[:87].rstrip() + "…"
-            if h:
-                headlines.append({"id": r["id"], "t": r["fs"] or r["t"], "h": h})
+            cid = r["id"] if "id" in r.keys() else r["cluster_id"]
+            if _pipe_ready(r):
+                posted += 1
+                if len(headlines) < 6:
+                    raw = r["title"] if "title" in r.keys() else ""
+                    try:
+                        h = headline(raw)
+                    except Exception:
+                        h = _clean(raw)
+                    h = " ".join((h or "").split())
+                    if h:
+                        headlines.append({"id": cid, "t": r["fs"] or r["t"], "h": h})
+            elif cid not in writing_cids:
+                review += 1
     except Exception:
         pass
-    return n, headlines
+    return {"published": posted, "passed": posted, "in_review": review, "headlines": headlines}
+
+def _published_hour():
+    """Backward-compatible helper for tests: (posted_count, headlines)."""
+    d = _pipeline_hour()
+    return d["published"], d["headlines"]
 
 _PIPE = {"t": 0.0, "extra": None}
 _PIPE_LK = threading.Lock()
@@ -1583,17 +1622,14 @@ def _pipeline_extra(force=False):
     with _PIPE_LK:
         if not force and _PIPE["extra"] is not None and now - _PIPE["t"] < _PIPE_TTL:
             return _PIPE["extra"]
-    writing = _writer_pipeline().get("writing") or 0
-    published, headlines = _published_hour()
-    try:
-        passed = len([t for t in _V_REL["times"] if time.time() - t < 3600])
-    except Exception:
-        passed = 0
+    wr = _writer_pipeline()
+    hour = _pipeline_hour(wr.get("cids"))
     extra = {
-        "writing": int(writing),
-        "passed": int(passed),
-        "published": int(published),
-        "headlines": headlines,
+        "writing": int(wr.get("writing") or 0),
+        "passed": int(hour.get("passed") or 0),
+        "published": int(hour.get("published") or 0),
+        "in_review": int(hour.get("in_review") or 0),
+        "headlines": hour.get("headlines") or [],
     }
     with _PIPE_LK:
         _PIPE["t"] = time.time()
@@ -1620,11 +1656,11 @@ def pipeline_html():
     fetched = int(s.get("fetched") or 0)
     new_items = int(s.get("new_items") or 0)
     stages = [
-        ("scanned", "Scanned", fetched,
-         f"{_fmt_n(fetched)} items read in the last scan" + (f" · {_fmt_n(new_items)} new" if new_items else "")),
-        ("review", "Review", int(s.get("in_review") or 0), "Currently in the review queue"),
+        ("scanned", "Scanned", new_items,
+         f"{_fmt_n(new_items)} new items in the last scan" + (f" · {_fmt_n(fetched)} read" if fetched else "")),
+        ("review", "Review", int(s.get("in_review") or 0), "New items from the last hour not yet on the Wire"),
         ("writing", "Writing", int(s.get("writing") or 0), "Currently being written up"),
-        ("passed", "Passed", int(s.get("passed") or 0), "Cleared QA in the last hour"),
+        ("passed", "Passed", int(s.get("passed") or 0), "New stories that cleared QA in the last hour"),
         ("posted", "Posted", int(s.get("published") or 0), "Published on the Wire in the last hour"),
     ]
     cells = []
@@ -1640,7 +1676,7 @@ def pipeline_html():
     heads = s.get("headlines") or []
     first = E(heads[0]["h"]) if heads else ""
     ago = _ago_label(s.get("last_scan_age_s"))
-    summary = (f"Last scan {ago}. {_fmt_n(fetched)} scanned, "
+    summary = (f"Last scan {ago}. {_fmt_n(new_items)} scanned, "
                f"{_fmt_n(stages[1][2])} in review, {_fmt_n(stages[2][2])} writing, "
                f"{_fmt_n(stages[3][2])} passed, {_fmt_n(stages[4][2])} posted in the last hour.")
     return (
