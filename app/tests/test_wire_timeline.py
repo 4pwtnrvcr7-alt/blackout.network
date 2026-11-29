@@ -606,8 +606,11 @@ class PipelineStrip(unittest.TestCase):
         self._pub = W._published_hour
         self._ready = W._pipe_ready
         self._rel = list(W._V_REL.get("times") or [])
+        self._onw = W._on_wire_hour
+        W._on_wire_hour = lambda: None          # no served page in these tests: On Wire falls back to the cleared count
 
     def tearDown(self):
+        W._on_wire_hour = self._onw
         W._writer_pipeline = self._writer
         W._pipeline_hour = self._hour
         W._published_hour = self._pub
@@ -667,10 +670,13 @@ class PipelineStrip(unittest.TestCase):
         self.assertIn('data-k="scanned"', h)
         self.assertIn('data-k="review"', h)
         self.assertIn('data-k="writing"', h)
-        self.assertIn('data-k="passed"', h)
-        self.assertIn('data-k="posted"', h)
+        self.assertIn('data-k="cleared"', h)
+        self.assertIn('data-k="wire"', h)
         self.assertIn(">Writing<", h)
-        self.assertIn(">Passed<", h)
+        self.assertIn(">Cleared<", h)
+        self.assertIn(">On Wire<", h)
+        self.assertNotIn(">Passed<", h)
+        self.assertNotIn(">Posted<", h)
         self.assertNotIn("verified", h.lower())
         self.assertNotIn("peer-to-peer", h.lower())
         self.assertNotIn('class="tl-boot"', h.split('id="tl_pipe"')[1] if 'id="tl_pipe"' in h else h)
@@ -692,7 +698,7 @@ class PipelineStrip(unittest.TestCase):
         with open(os.path.join(base, "app.css"), encoding="utf-8") as f: css = f.read()
         self.assertIn("function startPipe", js)
         self.assertIn('fetch("/api/wire_tl/scan', js)
-        self.assertIn("setInterval(pollPipe,12000)", js)
+        self.assertIn("pipeLoop.fast?3000:12000", js)
         self.assertIn("SCANMSG=(!pipeOn()", js)
         self.assertIn("startPipe()", js)
         self.assertIn(".tl-pipe{", css)
@@ -703,7 +709,10 @@ class PipelineStrip(unittest.TestCase):
         # 40px pills are the site-wide control size; this strip has no button
         self.assertNotIn(".tl-pipe button", css)
         self.assertNotIn("#FFC21A", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
-        self.assertNotIn("#FFE566", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
+        # Nov 29 2026: the fills reuse the shared Refresh gradient, exactly (and nothing else yellow)
+        ref = open(os.path.join(os.path.dirname(W.__file__), "static", "bn-refresh.css"), encoding="utf-8").read()
+        self.assertIn("linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)", ref)
+        self.assertIn("linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
         tick = css[css.find(".tl-pipe-tick{"):css.find(".tl-pipe-tick span{")]
         self.assertIn("white-space:normal", tick)
         self.assertNotIn("nowrap", tick)
