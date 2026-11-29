@@ -605,7 +605,14 @@ def render(cid, r, rows, rank, tname, title, what, loc, officials, eff, fams, lo
     if rows and not desk:
         see.append(f"Of {_plural(len(rows), 'report')}, {srcmix['official']} came from official sources and {srcmix['social']} from social media.")
     if see: b2.append("<ul class=\"sr-ul\">" + "".join(f"<li>{E(s)}</li>" for s in see) + "</ul>")
-    if rel: b2.append('<p class="sr-rel">Related: ' + " · ".join(f'<a href="/wire/{E(c)}">{E(_cut(t))}</a>' for c, t, _ in rel) + "</p>")
+    if rel:
+        def _rel_h(tt):
+            try:
+                import headline_clean as HC
+                return HC.display_headline(tt)
+            except Exception:
+                return tt or ""
+        b2.append('<p class="sr-rel">Related: ' + " · ".join(f'<a href="/wire/{E(c)}">{E(_rel_h(tt))}</a>' for c, tt, _ in rel) + "</p>")
     sec(2, "why", "analysis", "Why it matters" if desk else "What we see", "".join(b2))
     # ---- 3 Why we ranked it this way
     b3 = [f'<li><b>{rank}/10, {E(rname)}.</b> That is our level for stories whose reach is {E(radius or "limited")}.</li>',

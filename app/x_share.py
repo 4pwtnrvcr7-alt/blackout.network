@@ -2251,7 +2251,9 @@ def _headline(item, headline=None):
     loc = item.get("location") or item.get("loc") or ""
     try:
         import headline_clean as HC
-        h = HC.display_headline(h, location=loc)
+        srcs = [item.get("title"), item.get("headline"), item.get("h"),
+                item.get("d"), item.get("dek"), item.get("brief"), item.get("what")]
+        h = HC.display_headline(h, location=loc, sources=srcs)
     except Exception:
         h = _norm(h)
     h = _norm(h or "")
