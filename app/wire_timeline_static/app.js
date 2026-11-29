@@ -338,7 +338,7 @@ var pipeS=null,pipePoll=0,pipeTick=0,pipeHi=0,pipeHs=[];
 function pipeAgo(s){if(s==null||s<0)return "\u2014";if(s<45)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.floor(m/60);return h+"h "+(m%60)+"m ago"}
 function pipeAge(s){if(!s||!s.last_scan)return s&&s.last_scan_age_s!=null?s.last_scan_age_s:null;try{return Math.max(0,Math.round((Date.now()-dt(s.last_scan).getTime())/1000))}catch(e){return s.last_scan_age_s}}
 function paintPipeAgo(){if(!pipeOn()||!pipeS)return;var a=$("tl_pipe_ago");if(a)a.textContent=pipeAgo(pipeAge(pipeS))}
-function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.fetched||0)+" scanned, "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.passed||0)+" passed, "+fmtN(s.published||0)+" posted in the last hour."}
+function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.new_items!=null?s.new_items:s.fetched||0)+" scanned, "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.passed||0)+" passed, "+fmtN(s.published||0)+" posted in the last hour."}
 function paintPipeTick(hs){
   var t=$("tl_pipe_tick");if(!t)return;
   pipeHs=hs||[];
@@ -360,7 +360,7 @@ function paintPipe(s,fromPoll){
   var el=$("tl_pipe");if(!el||!s)return;
   pipeS=s;
   var age=pipeAge(s),agoEl=$("tl_pipe_ago");if(agoEl)agoEl.textContent=pipeAgo(age);
-  var map={scanned:s.fetched,review:s.in_review,writing:s.writing,passed:s.passed,posted:s.published};
+  var map={scanned:(s.new_items!=null?s.new_items:s.fetched),review:s.in_review,writing:s.writing,passed:s.passed,posted:s.published};
   el.querySelectorAll(".tl-pipe-st").forEach(function(st){
     var k=st.getAttribute("data-k"),n=map[k];if(n==null)return;
     var b=st.querySelector(".tl-pipe-n"),prev=b&&b.getAttribute("data-n");
@@ -375,7 +375,7 @@ function paintPipe(s,fromPoll){
     }
   });
   var sc=el.querySelector('.tl-pipe-st[data-k="scanned"]');
-  if(sc&&s.fetched!=null)sc.title=fmtN(s.fetched)+" items read in the last scan"+(s.new_items!=null?" \u00b7 "+fmtN(s.new_items)+" new":"");
+  if(sc)sc.title=fmtN(s.new_items!=null?s.new_items:0)+" new items in the last scan"+(s.fetched!=null?" \u00b7 "+fmtN(s.fetched)+" read":"")
   paintPipeTick(s.headlines||[]);
   var sr=$("tl_pipe_sr");if(sr)sr.textContent=pipeSummary(s,age);
   el.setAttribute("data-scan",s.last_scan||"");

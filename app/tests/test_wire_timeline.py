@@ -602,12 +602,16 @@ class PipelineStrip(unittest.TestCase):
         os.environ.pop("BN_WIRE_PIPELINE", None)
         W.bust_pipe()
         self._writer = W._writer_pipeline
+        self._hour = W._pipeline_hour
         self._pub = W._published_hour
+        self._ready = W._pipe_ready
         self._rel = list(W._V_REL.get("times") or [])
 
     def tearDown(self):
         W._writer_pipeline = self._writer
+        W._pipeline_hour = self._hour
         W._published_hour = self._pub
+        W._pipe_ready = self._ready
         W._V_REL["times"] = self._rel
         W.bust_pipe()
         if self._prev_env is None:
@@ -616,22 +620,33 @@ class PipelineStrip(unittest.TestCase):
             os.environ["BN_WIRE_PIPELINE"] = self._prev_env
 
     def test_pipeline_stats_adds_real_counts_to_scan_stats(self):
-        W._writer_pipeline = lambda: {"writing": 3}
-        W._published_hour = lambda: (11, [{"id": "a", "t": "2026-11-29T18:00:00Z", "h": "A test headline"}])
-        W._V_REL["times"] = [time.time() - 10, time.time() - 4000]
+        W._writer_pipeline = lambda: {"writing": 3, "cids": {"x"}}
+        W._pipeline_hour = lambda cids=None: {"published": 11, "passed": 11, "in_review": 2,
+            "headlines": [{"id": "a", "t": "2026-11-29T18:00:00Z", "h": "A test headline"}]}
+        W._V_REL["times"] = [time.time() - 10] * 380   # in-memory validator log must not inflate Passed
         st = W.pipeline_stats(force=True)
         self.assertIn("fetched", st)
-        self.assertIn("in_review", st)
         self.assertEqual(st["writing"], 3)
-        self.assertEqual(st["passed"], 1)          # only the release inside the last hour
+        self.assertEqual(st["passed"], 11)
         self.assertEqual(st["published"], 11)
+        self.assertEqual(st["in_review"], 2)
         self.assertEqual(st["headlines"][0]["h"], "A test headline")
         self.assertIn("last_scan_age_s", st)
 
+    def test_passed_ignores_validator_memory_and_matches_posted(self):
+        W._V_REL["times"] = [time.time()] * 200
+        W._writer_pipeline = lambda: {"writing": 0, "cids": set()}
+        W._pipeline_hour = lambda cids=None: {"published": 4, "passed": 4, "in_review": 1,
+            "headlines": [{"id": "x", "t": "2026-11-29T18:00:00Z", "h": "A complete headline without a cut"}]}
+        st = W.pipeline_stats(force=True)
+        self.assertEqual(st["passed"], st["published"])
+        self.assertEqual(st["passed"], 4)
+        self.assertNotEqual(st["passed"], 200)
+        self.assertNotIn("…", st["headlines"][0]["h"])
+
     def test_scan_endpoint_includes_pipeline_keys(self):
-        W._writer_pipeline = lambda: {"writing": 0}
-        W._published_hour = lambda: (0, [])
-        W._V_REL["times"] = []
+        W._writer_pipeline = lambda: {"writing": 0, "cids": set()}
+        W._pipeline_hour = lambda cids=None: {"published": 0, "passed": 0, "in_review": 0, "headlines": []}
         code, body, *rest = W.handle_get("/api/wire_tl/scan", {})
         self.assertEqual(code, 200)
         for k in ("last_scan", "fetched", "new_items", "in_review", "writing", "passed", "published", "headlines", "last_scan_age_s"):
@@ -642,9 +657,9 @@ class PipelineStrip(unittest.TestCase):
         self.assertIsInstance(body["headlines"], list)
 
     def test_page_html_includes_the_strip_and_not_the_boot_panel_wording(self):
-        W._writer_pipeline = lambda: {"writing": 2}
-        W._published_hour = lambda: (4, [{"id": "x", "t": "2026-11-29T18:00:00Z", "h": "Posted story on the Wire"}])
-        W._V_REL["times"] = [time.time()]
+        W._writer_pipeline = lambda: {"writing": 2, "cids": {"x"}}
+        W._pipeline_hour = lambda cids=None: {"published": 4, "passed": 4, "in_review": 1,
+            "headlines": [{"id": "x", "t": "2026-11-29T18:00:00Z", "h": "Posted story on the Wire"}]}
         h = W.page_html()
         self.assertIn('id="tl_pipe"', h)
         self.assertIn("window.BN_TL_PIPE=", h)
@@ -689,13 +704,20 @@ class PipelineStrip(unittest.TestCase):
         self.assertNotIn(".tl-pipe button", css)
         self.assertNotIn("#FFC21A", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
         self.assertNotIn("#FFE566", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
+        tick = css[css.find(".tl-pipe-tick{"):css.find(".tl-pipe-tick span{")]
+        self.assertIn("white-space:normal", tick)
+        self.assertNotIn("nowrap", tick)
+        self.assertNotIn("ellipsis", tick)
+        self.assertNotIn("mask-image", tick)
+        self.assertIn("s.new_items", js)
 
     def test_writer_counts_queued_and_running_only(self):
         d = tempfile.mkdtemp()
         dbp = os.path.join(d, "story_writer.db")
         c = sqlite3.connect(dbp)
-        c.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, status TEXT)")
-        c.executemany("INSERT INTO jobs(status) VALUES (?)", [("queued",), ("running",), ("done",), ("deferred",)])
+        c.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, status TEXT, cid TEXT)")
+        c.executemany("INSERT INTO jobs(status, cid) VALUES (?,?)",
+                      [("queued", "a"), ("running", "b"), ("done", "c"), ("deferred", "d")])
         c.commit(); c.close()
         real_cfg = None
         try:
@@ -703,7 +725,9 @@ class PipelineStrip(unittest.TestCase):
             real_cfg = SW.cfg
             SW.cfg = lambda: {"db": dbp}
             W.bust_pipe()
-            self.assertEqual(W._writer_pipeline()["writing"], 2)
+            wp = W._writer_pipeline()
+            self.assertEqual(wp["writing"], 2)
+            self.assertEqual(wp["cids"], {"a", "b"})
         finally:
             if real_cfg is not None:
                 import story_writer as SW
@@ -718,25 +742,36 @@ class PipelineStrip(unittest.TestCase):
                      updated TEXT, score INT, confidence TEXT, n_items INT, n_families INT, families TEXT, links TEXT, watchlist INT, brief TEXT, rank INT)""")
         now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         old = "2026-11-01T00:00:00Z"
+        long = ("New public story in Ohio confirms the county alert and the governor's briefing "
+                "on the water treatment plant after the overnight main break")
         rows = [
-            ("pub000000000001", "New public story in Ohio", "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
+            ("pub000000000001", long, "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
             ("old000000000001", "Old public story in Ohio", "political", "Ohio", None, None, None, old, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
+            ("wait00000000001", "Held story still in review in Ohio", "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
             ("bg0000000000001", "Background only item", "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 2, "WHAT: A fact.", 5),
         ]
         c.executemany("INSERT INTO clusters VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
         c.commit(); c.close()
         prev = W.DB
-        real_pub = W._public_row
         try:
             W.DB = db
-            W._public_row = lambda r, archive, strict=True: (r["id"] if "id" in r.keys() else r["cluster_id"]) != "skip"
+            W._pipe_ready = lambda r: (r["id"] if "id" in r.keys() else r["cluster_id"]) == "pub000000000001"
+            W._writer_pipeline = lambda: {"writing": 0, "cids": set()}
+            W._V_REL["times"] = [time.time()] * 50
             W.bust_pipe()
-            n, heads = W._published_hour()
-            self.assertEqual(n, 1)
-            self.assertEqual(heads[0]["h"], "New public story in Ohio")
+            hour = W._pipeline_hour()
+            self.assertEqual(hour["published"], 1)
+            self.assertEqual(hour["passed"], 1)
+            self.assertEqual(hour["in_review"], 1)
+            self.assertEqual(hour["headlines"][0]["h"], long)
+            self.assertNotIn("…", hour["headlines"][0]["h"])
+            st = W.pipeline_stats(force=True)
+            self.assertEqual(st["passed"], 1)
+            self.assertEqual(st["published"], 1)
+            self.assertEqual(st["in_review"], 1)
+            self.assertNotEqual(st["passed"], 50)
         finally:
             W.DB = prev
-            W._public_row = real_pub
 
     def test_ago_label(self):
         self.assertEqual(W._ago_label(None), "—")
