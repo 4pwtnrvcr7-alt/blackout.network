@@ -69,6 +69,37 @@ class Display(unittest.TestCase):
         self.assertEqual(W.region_key(None, "Floods hit Sudan"), "af")
         self.assertEqual(W.region_key("southern Mid-Atlantic Ridge", ""), "sea")
 
+    def test_wire_headline_is_complete_and_keeps_acronyms(self):
+        full = ("Us army courts data center developers keep military bases "
+                "powered potential grid outages")
+        h = W.headline(full)
+        self.assertEqual(h, "US army courts data center developers keep military bases powered potential grid outages")
+        self.assertNotIn("…", h)
+        self.assertFalse(h.endswith("..."))
+        # a title longer than the old 110-character cut stays whole
+        long = "US Army courts data center developers to keep military bases powered in potential grid outages after a coastal storm"
+        self.assertGreater(len(long), 110)
+        h2 = W.headline(long)
+        self.assertEqual(h2, long)
+        self.assertIn("after a coastal storm", h2)
+
+    def test_wire_title_css_wraps_instead_of_clamping(self):
+        css_path = os.path.join(W.STATIC, "app.css")
+        with open(css_path, encoding="utf-8") as f:
+            css = f.read()
+        rule = None
+        for raw in css.split("}"):
+            bit = raw.strip()
+            head, _, body = bit.partition("{")
+            if head.strip() == ".tl-h":
+                rule = body
+                break
+        self.assertIsNotNone(rule, "missing standalone .tl-h rule")
+        self.assertNotIn("-webkit-line-clamp", rule)
+        self.assertIn("overflow:visible", rule)
+        self.assertIn("overflow-wrap:anywhere", rule)
+        self.assertNotIn(".tl-h{-webkit-line-clamp", css)
+
 class Paging(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
