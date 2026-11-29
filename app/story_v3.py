@@ -139,6 +139,15 @@ def assemble(note, it, W):
     title = it.get("title") or ""
     h = (story.get("headline") or (note or {}).get("headline") or W.headline(title) or title).strip()
     dek = (story.get("dek") or (note or {}).get("why_it_matters") or "").strip()
+    try:
+        import headline_clean as HC
+        srcs = [title, story.get("headline"), (note or {}).get("headline"), dek,
+                it.get("brief"), it.get("d")]
+        h = HC.display_headline(h, location=it.get("location") or "", sources=srcs)
+        if dek and HC.dek_duplicates_title(h, dek):
+            dek = ""
+    except Exception:
+        pass
     happened = (secs.get("happened") or (note or {}).get("what_happened") or "").strip()
     background = (secs.get("background") or "").strip()
     analysis = (secs.get("analysis") or "").strip()
