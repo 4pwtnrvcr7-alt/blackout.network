@@ -22,6 +22,26 @@ class StoryH1(unittest.TestCase):
         self.assertIn(extra, html)
         self.assertIn(">US army courts", html)
 
+    def test_h1_source_ignores_truncated_dek_note(self):
+        title = (
+            "New missile wreckage found in Yemen provides further evidence that Saudi Arabia "
+            "is using Chinese DF-15A ballistic missiles. Saudi Arabia has not officially "
+            "confirmed their acquisition or use in combat. militarnyi.com/en/news/new…"
+        )
+        cut = "New missile wreckage found in Yemen provides further evidence that Saudi Arabia is using Chinese DF-15A…"
+        src = story._h1_source(title, cut)
+        self.assertIn("ballistic missiles", src)
+        self.assertTrue(len(src) > len(cut))
+        html = story._h1(src)
+        self.assertIn("ballistic missiles", html)
+        # The stored cluster title may itself end in a source-URL ellipsis; the mid-headline cut must not be used.
+        self.assertNotIn("DF-15A…", html)
+
+    def test_h1_source_keeps_a_complete_dek_note(self):
+        title = "US Army courts data center developers"
+        note = "US Army courts data center developers to keep military bases powered in potential grid outages"
+        self.assertEqual(story._h1_source(title, note), note)
+
 
 if __name__ == "__main__":
     unittest.main()
