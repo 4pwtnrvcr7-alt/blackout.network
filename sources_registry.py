@@ -7,6 +7,7 @@ per host at a time, ETag/Last-Modified), parsed into scanner items, and handed t
 never waits on them. Public RSS/Atom/JSON/HTML previews only: no keys, no logins, no scraping behind bot checks, no X.
 
 Feed types: rss (RSS/Atom/RDF, YouTube/Mastodon tag RSS), bsky, mastodon, telegram, statuspage, kev, gdelt2, ll2, jetstream.
+v5.4 (Nov 29 2026): v5.3 plus a hook that loads the optional scan_speed.py (exact same clustering results, ~3-4x less CPU, ingest timing and hot-line log lines).
 v5.3 (Nov 29 2026): fair drain. Evidence: every full scan ingested exactly DRAIN_MAX (250) new registry items, and agency, police
 and obituary feeds (event times hours old) never reached `alerts`: f_registry handed over the 250 NEWEST items by event_time, the
 Jetstream firehose (up to 40 posts/min) and Google News/Mastodon/Telegram items always out-ranked them, and the 2,000-item queue cap
@@ -863,5 +864,10 @@ def apply(ext_sources, ext_failed):
         ext_failed.append(("Reddit public RSS (multireddit, 404 from long URL)", "https://www.reddit.com/r/worldnews+news/new/.rss", "replaced by per-sub registry feeds"))
         ext_failed.append(("Bluesky public search API (old adapter, NoneType crash)", "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts", "replaced by registry bsky adapter"))
         start()                              # fetch thread runs independently of the scan, so the first slow scan cannot delay it
+        try:                                 # v5.4: same-result faster clustering + ingest timing lines (scan_speed.py, optional file; fail-safe)
+            import scanner as _S, scan_speed as _SS
+            _SS.install(_S)
+        except Exception as ex:
+            print(f"scan_speed: not installed ({type(ex).__name__}: {str(ex)[:120]})", flush=True)
     except Exception as ex:
         ext_failed.append(("[registry] sources_registry module", "sources_registry.py", f"apply failed: {type(ex).__name__}: {ex}"[:300]))
