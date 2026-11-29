@@ -1164,7 +1164,13 @@ def _global_crime(issue):
         seen, its = set(), []
         for sec in ("main", "notable", "updates", "politics", "developing", "follow"):
             for it in issue.get(sec) or []:
-                if (it.get("category") or "") != "crime" or it.get("cluster_id") in seen or not it.get("title"): continue
+                # Use the Wire's Crime category (cat_key), not the stored family, so a shooting stored as "other" still qualifies.
+                try:
+                    from wire_timeline import cat_key as _ck
+                    is_crime = _ck(it.get("category") or "", it.get("title") or "", False) == "crime"
+                except Exception:
+                    is_crime = (it.get("category") or "").lower() in ("crime", "Crime")
+                if not is_crime or it.get("cluster_id") in seen or not it.get("title"): continue
                 seen.add(it["cluster_id"])
                 its.append({"title": it["title"], "cluster_id": it["cluster_id"], "date": str(it.get("when") or it.get("first_seen") or ""),
                             "place": it.get("where") or "", "source": "BLACKOUT.NETWORK wire", "rank": it.get("rank") or 0})
@@ -2230,7 +2236,18 @@ def render(issue, links, c=None):
             T.append("")
     if issue.get("near"): tsec(f"Near you — {issue.get('loc_label') or 'your area'}", issue["near"])
     if issue.get("crime"):
-        cr = issue["crime"]; T += [f"CRIME NEAR YOU — {cr['label'].upper()}"] + cr["lines"] + [f"Map and full numbers: {cr['url']}", ""]
+        cr = issue["crime"]; T += [f"CRIME WORLDWIDE — {cr['label'].upper()}" if cr.get("global") else f"CRIME NEAR YOU — {cr['label'].upper()}"]
+        its = []
+        for x in (cr.get("items") or []):
+            if not x.get("title"): continue
+            url = x.get("url") or (wire_url(x["cluster_id"], c=c) if x.get("cluster_id") else "")
+            if url: its.append((x, url))
+        if its:
+            for x, url in its[:5]:
+                T += [f"- {x['title']} ({str(x.get('date') or '')[:10]}, {x.get('source') or ''})", f"  {url}"]
+        else:
+            T += [cr.get("empty_line") or "No reported incidents in the last 48 hours from local police and news sources."]
+        T += cr["lines"][:3] + [f"{'Crime map' if cr.get('global') else 'Map and full numbers'}: {cr['url']}", ""]
     if issue.get("follow"): tsec("Stories you follow", issue["follow"])
     if issue["main"]: tsec("Top threats", issue["main"])
     if issue.get("politics"): tsec("Politics & Government", issue["politics"])

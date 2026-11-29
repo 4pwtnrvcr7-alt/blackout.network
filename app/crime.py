@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import sitenav
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB = os.path.join(BASE, "crime.db")
+DB = os.environ.get("BN_CRIME_DB") or os.path.join(BASE, "crime.db")
 STATIC = os.path.join(BASE, "crime_static")
 SITE = "https://blackout.network"; BRAND = "BLACKOUT.NETWORK"
 ET = ZoneInfo("America/New_York")
@@ -398,6 +398,16 @@ def news_area(p):
     try:
         import crime_news as CN
         if not p or p.get("kind") not in ("zip", "city", "county") or p.get("cc") != "US": return None
+        # Recover FIPS/state when a short ZIP geocode left them blank (missing crosswalk row, or a label that already contains a 5-digit ZIP).
+        if not p.get("fips"):
+            z = p.get("zip") or ((re.search(r"\b(\d{5})\b", p.get("label") or "") or [None, None])[1])
+            fp = zip_county(z) if z else None
+            if not fp and p.get("lat") is not None: fp = nearest_county(p["lat"], p["lon"])
+            if fp:
+                p = dict(p, fips=fp, st=p.get("st") or (county(fp) or {}).get("st"))
+        if not p.get("st") and p.get("label"):
+            m = re.search(r",\s*([A-Z]{2})(?:\s+\d{5})?$", p["label"])
+            if m: p = dict(p, st=m.group(1))
         cn = county(p["fips"]) if p.get("fips") else None; cities = []
         if p.get("fips"):
             for r in qa("SELECT name FROM agencies WHERE fips=? AND type='City' ORDER BY pop DESC LIMIT 12", (p["fips"],)):
@@ -478,7 +488,9 @@ def brief_for(sub):
             a = news_area(d["place"])
             if a:
                 al = CN.reports(a).get("items") or []
-                items = ([x for x in al if not x.get("earlier")] or al)[:5]   # real headlines + links only; [] on any failure (stats only)
+                rec = [x for x in al if not x.get("earlier")]
+                old = [x for x in al if x.get("earlier")]
+                items = (rec + old)[:5]   # last 7 days first, then earlier (up to 30 days) so a quiet week still has facts
         except Exception:
             items = []
         if not lines and not items: return None

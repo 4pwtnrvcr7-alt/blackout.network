@@ -435,11 +435,11 @@ def _crime_items(cr, c, N):
         if not url: continue
         try: age = (now - datetime.fromisoformat(str(x.get("date"))).astimezone(timezone.utc)).total_seconds() / 3600
         except Exception: age = 999
-        if age > 24 * 7 or x.get("earlier"): continue
+        if age > 24 * 30: continue
         meta = f'{E(_d(x.get("date")))} &middot; {E(x.get("place") or "")} &middot; {E(x.get("source") or "")}'.replace(" &middot;  &middot;", " &middot;")
-        rows.append((age > 48, age, dict(x, url=url, meta=meta)))
-    rows.sort(key=lambda r: (r[0], r[1]))
-    return [r[2] for r in rows][:5]
+        rows.append((age > 48, age > 24 * 7, age, dict(x, url=url, meta=meta)))
+    rows.sort(key=lambda r: (r[0], r[1], r[2]))
+    return [r[3] for r in rows][:5]
 
 def _crime(issue, c, N):
     cr = issue["crime"]

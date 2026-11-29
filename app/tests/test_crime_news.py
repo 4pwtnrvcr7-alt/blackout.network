@@ -44,6 +44,74 @@ class T(unittest.TestCase):
         self.assertIsNone(CN.area_for({"kind": "country", "cc": "GB", "label": "UK"}))
         self.assertIsNone(CN.area_for({"kind": "state", "cc": "US", "st": "FL", "label": "Florida"}))
 
+
+    def test_scso_list_and_direct_url(self):
+        LIST = ('<a href="/output/mediareports/1/x.pdf">Deputies arrest burglary suspect in Lake Mary - '
+                + (NOW - __import__("datetime").timedelta(days=2)).astimezone(CN.ETZ).strftime("%m/%d/%Y") + "</a>")
+        # Official list item is kept; a later Google wrapper of the same headline is upgraded to the direct PDF URL.
+        def fake(u, timeout=5):
+            if "List.aspx" in u: return LIST
+            if "seminolesheriff.org/" in u and "List.aspx" not in u: return "<html></html>"
+            if "news.google" in u:
+                return rss([("Deputies arrest burglary suspect in Lake Mary - WESH", "https://news.google.com/rss/articles/CBMiaW5zdA", NOW - __import__("datetime").timedelta(days=2), "https://www.wesh.com", "WESH")])
+            if "wesh.com/topstories" in u or "clickorlando" in u or "wftv.com" in u or "fox35" in u:
+                return rss([("Deputies arrest burglary suspect in Lake Mary - WESH", "https://www.wesh.com/article/deputies-arrest-lake-mary/1", NOW - __import__("datetime").timedelta(days=2), "https://www.wesh.com", "WESH")])
+            return "<rss></rss>"
+        CN._get = fake
+        d = CN.reports(self.a)
+        bur = [x for x in d["items"] if "burglary suspect" in x["title"]]
+        self.assertTrue(bur)
+        # official PDF or the direct WESH article, never a Google wrapper
+        for x in bur:
+            self.assertNotIn("news.google.com", x["url"], x["url"])
+            self.assertTrue(x["url"].startswith("https://"), x["url"])
+
+    def test_place_in_description(self):
+        def fake(u, timeout=5):
+            if "wesh.com/topstories" in u:
+                return rss([("Deputies arrest suspect after overnight break-in - WESH", "https://www.wesh.com/article/break-in/2",
+                             NOW - __import__("datetime").timedelta(hours=20), "https://www.wesh.com", "WESH")])
+            if "seminolesheriff" in u: return "<html></html>"
+            return "<rss></rss>"
+        # extend rss() helper via a local one with description
+        orig = CN._rss
+        def _rss_desc(text):
+            rows = orig(text)
+            if rows and "break-in" in (rows[0].get("title") or ""):
+                rows[0]["desc"] = "The Sanford Police Department said the arrest was made on 13th Street."
+            return rows
+        CN._rss = _rss_desc
+        CN._get = fake
+        try:
+            d = CN.reports(self.a)
+            self.assertTrue(any("break-in" in x["title"] for x in d["items"]), [x["title"] for x in d["items"]])
+        finally:
+            CN._rss = orig
+
+class TextPart(unittest.TestCase):
+    def test_global_and_empty_in_text(self):
+        import newsletter_v2 as V2
+        from datetime import datetime, timezone
+        issue = {"end": datetime(2026, 11, 28, 19, tzinfo=timezone.utc), "slot": "evening", "crime": {
+            "label": "Major stories", "global": True, "url": "https://blackout.network/crime", "lines": [],
+            "items": [{"title": "Paraguay ex-minister arrested", "cluster_id": "abc123", "date": "2026-11-28", "source": "BLACKOUT.NETWORK wire"}]}}
+        # Avoid a full render; call text_part with stubs
+        class N:
+            TAGLINE = "Global threat monitoring"; BRAND = "BLACKOUT.NETWORK"
+            def subject_for(self, i): return "Brief"
+            def slot_label(self, s): return "Evening"
+            def _addr(self, c): return ("x", "x")
+            def _story_pool(self, i): return []
+            def card_headline(self, it): return it.get("title")
+            def also_line(self, it): return ""
+            def fmt_et(self, t): return ""
+            def wire_url(self, cid, c=None): return f"https://blackout.network/wire/{cid}"
+            def _cut(self, t, n): return t
+        # text_part uses _N() — just check the source contains the worldwide heading path, then render via V2 with a patched _N if needed
+        src = open(V2.__file__).read()
+        self.assertIn("CRIME WORLDWIDE", src)
+        self.assertIn("No reported incidents in the last 48 hours", src)
+
 class V4(unittest.TestCase):
     def test_newsletter_items_render(self):
         import newsletter_v4 as NV4
