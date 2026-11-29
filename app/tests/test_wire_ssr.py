@@ -104,6 +104,30 @@ class Ssr(unittest.TestCase):
         # the slim strip sits in the chrome, above the story list
         self.assertLess(h.index('id="tl_pipe"'), h.index('id="tl_ssr"'))
 
+    def test_deals_and_promos_are_junk_but_real_economic_news_is_not(self):
+        j = lambda t, links=None, r=3, n=1: W._page_junk({"title": t, "rank": r, "n_items": n, "links": links})
+        cnet = '[{"url": "https://www.cnet.com/tech/mobile/anker-pocket-sized-power-bank-cyber-monday-deal/", "source": "CNET"}]'
+        for t, lk in (("This Pocket Battery Recharges Your Phone 4 Times, and it\u2019s Only $38 for Cyber Monday", cnet),
+                      ("Drunk Elephant\u2019s bestselling bronzing drops are on an unbelievable Cyber Monday price", '[{"url": "https://nypost.com/2026/11/29/shopping/x/"}]'),
+                      ("Dell\u2019s premium XPS 13 just crashed to $499, and I can\u2019t believe it\u2019s this cheap - Windows Central", None),
+                      ("Best Buy deals: 55-inch TV for $249", None), ("Save $20 on AirPods with this coupon", None), ("Where to buy the PS5 this weekend", None),
+                      ("The best gift guide for dads", None), ("Prime Day 2026: 40% off Kindle", None)):
+            self.assertTrue(j(t, lk), t)
+        for t, lk in (("Retail sales fall 0.3% in October as shoppers pull back", None), ("Oil prices drop $5 a barrel on demand fears", None),
+                      ("Oil falls to $58, cheapest since 2021", None), ("Company agrees to $2 billion sale of unit", None),
+                      ("Cyber Monday spending hits record $13.3 billion, Adobe says", None), ("Black Friday crowd crush injures 3 at Walmart", None),
+                      ("Hackers hit retailers ahead of Cyber Monday, FBI warns", None), ("Gas prices fall to $3.05 a gallon, lowest since 2021", None),
+                      ("Man charged after $38 theft at store", None), ("Senate votes on $50 bill for rural hospitals", None),
+                      ("Merger deals hit $120 billion", '[{"url": "https://www.reuters.com/markets/deals/x/"}]')):
+            self.assertFalse(j(t, lk), t)
+        self.assertFalse(j("Only $38 for Cyber Monday", r=6))               # rank 5+ is never hidden
+        self.assertFalse(j("Only $38 for Cyber Monday", n=3))               # 3+ sources are never hidden
+
+    def test_cyber_monday_is_not_the_cyber_category(self):
+        self.assertNotEqual(W.cat_key("cyber", "Only $38 for Cyber Monday", False), "cyber")
+        self.assertEqual(W.cat_key("cyber", "Hackers hit retailers ahead of Cyber Monday", False), "cyber")
+        self.assertEqual(W.cat_key("cyber", "Ransomware claim: acme lists Foxxcon", False), "cyber")
+
     def test_scan_endpoint_is_the_real_scan_stats(self):
         real = W.scan_stats
         W.scan_stats = lambda: {"last_scan": "2026-11-28T05:04:00Z", "sources": 2, "ok_sources": 2,

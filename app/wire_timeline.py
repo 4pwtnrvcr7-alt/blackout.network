@@ -105,6 +105,8 @@ _STORED = {"war/conflict": "conflict", "disease": "disease", "space weather": "s
 def cat_key(category, title, archive):
     """Display category. Title rules run first so a stored war/conflict tag on a quake (or similar mislabel) is corrected."""
     c = (category or "").lower(); t = title or ""
+    if c == "cyber" and re.search(r"\bcyber\s?(?:monday|week)\b", t, re.I) and not re.search(r"\b(?:breach\w*|hack\w*|ransom\w*|malware|attack\w*|phishing|vulnerab\w*|scam\w*|fraud\w*|exploit\w*|leak\w*)\b", t, re.I):
+        c = "other"       # Nov 29 2026: "Cyber Monday" is a shopping day, not the Cyber category
     tw = t
     if not archive:
         try:   # Nov 25 2026 9:27 PM: "forces storm a building" is a raid, not weather
@@ -413,6 +415,34 @@ _PJ_GALLERY = re.compile(r"\b(?:photo|picture|image|video)s?\s+(?:gallery|galler
                          r"\bdeaths?\s+(?:photo\s+)?gallery\b|\b20\d\d\s+(?:deaths|obituaries)\b.{0,40}\b(?:gallery|photos?|list|so far|remembered)\b|"
                          r"\bwho\s+(?:we|the world)\s+lost\s+in\s+20\d\d\b", re.I)
 
+# Nov 29 2026 3:40 PM ET (Matt): "This Pocket Battery Recharges Your Phone 4 Times, and it's Only $38 for Cyber Monday" (CNET) sat on the Wire as CYBER.
+# Shopping deals and product promos are not news. Signals: a consumer-sized price next to deal words, a sale event (Cyber Monday, Black Friday,
+# Prime Day, gift guide, best buys, where to buy), or a deals/shopping path in the link. Markets and money-news words and news-about-the-sale words
+# (record spending, Adobe, a scam warning) are never deals. Same rule for Wire rows and the ticker (both call _page_junk).
+_DEAL_EVENT = re.compile(r"\b(?:cyber\s?monday|black\s?friday|prime\s?day|cyber\s?week|holiday deals?|gift guides?|best buys?|where to buy|early access sale)\b", re.I)
+_DEAL_PRICE = re.compile(r"\$\s?\d{1,3}(?:,\d{3})?(?:\.\d{2})?(?![\d,]*\d)(?!\s*(?:million|billion|trillion|mn|bn|[mbk]\b))", re.I)
+_DEAL_WORD = re.compile(r"\b(?:deals?|discount\w*|coupons?|promo(?:tion)? codes?|on sale|for sale|sale price|price cuts?|price drops?|slashed|lowest price|all-time low|bargains?|steals?|markdowns?|"
+                        r"only \$|save \$?\d|saves? (?:up to )?\$?\d|\d+% off|\$\s?\d[\d,.]* off|(?:so|this|that|too) cheap|ends? (?:today|tonight|soon))", re.I)
+_DEAL_NEWS = re.compile(r"\b(?:record|spend(?:ing)?|spent|billions?|millions?|adobe|nrf|forecast\w*|survey|analysts?|retail sales|online sales|scam\w*|fraud\w*|phishing|warn\w*|breach\w*|hack\w*|ransomware|"
+                        r"injur\w*|killed|kills?|shot|shooting|stamped\w*|crush\w*|arrest\w*|stabb\w*|dead\b|police|strikes?|striking|walkouts?|oil|crude|brent|wti|gold|silver|bitcoin|crypto|stocks?|shares|barrels?|futures|treasur\w*|yields?|gas prices?|gasoline|mortgage|inflation|tariffs?|fed\b|rates?)\b", re.I)
+_DEAL_URL = re.compile(r"/(?:deals?|shopping|coupons?|gift-guides?|buying-guides?|product-reviews?)/|[-/](?:cyber-monday|black-friday|prime-day)[-/]|/best-[\w-]*(?:deals?|buys)[-/]?", re.I)
+_DEAL_URL_NEWS = re.compile(r"reuters\.com|ft\.com|bloomberg\.com|wsj\.com|cnbc\.com|marketwatch\.com|apnews\.com|/markets?/|/business/deals", re.I)
+
+def _deal_junk(title, links):
+    """True for a shopping deal or product promo (see above). links is the raw links JSON text (may be empty)."""
+    t = title or ""
+    if _DEAL_NEWS.search(t) and not _DEAL_EVENT.search(t) and not _DEAL_PRICE.search(t):
+        return False
+    if _DEAL_EVENT.search(t):
+        return not _DEAL_NEWS.search(t)
+    if _DEAL_PRICE.search(t) and _DEAL_WORD.search(t):
+        return not _DEAL_NEWS.search(t)
+    if links:
+        ls = str(links)
+        if _DEAL_URL.search(ls) and not _DEAL_URL_NEWS.search(ls) and (_DEAL_PRICE.search(t) or _DEAL_WORD.search(t) or _DEAL_EVENT.search(t) or "/shopping/" in ls):
+            return not _DEAL_NEWS.search(t)
+    return False
+
 def _page_junk(r):
     try:
         title = (r["title"] or "").strip()
@@ -426,6 +456,11 @@ def _page_junk(r):
         return True
     if _PJ_GALLERY.search(title):
         return True
+    try:
+        if _deal_junk(title, r["links"] if "links" in r.keys() else None):
+            return True
+    except Exception:
+        pass
     if rank <= 2 and _PJ_POLICY.search(title) and len(title) <= 90:
         return True
     if rank <= 2 and _PJ_HOTSPOT.search(title):
