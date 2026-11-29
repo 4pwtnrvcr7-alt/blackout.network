@@ -65,8 +65,15 @@ body.tl{background:#000}
 .tl-pipe-l{letter-spacing:.12em;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:center}
 .tl-pipe-ago{font:500 11px/1 Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#C3C8D0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tl-pipe-row{position:relative;z-index:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0}
-.tl-pipe-st{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0 2px}
-.tl-pipe-st:not(:last-child)::after{content:"";position:absolute;left:calc(50% + 6px);width:calc(100% - 12px);height:1px;background:rgba(255,255,255,.14);top:22px;pointer-events:none}
+.tl-pipe-st{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:7px 2px 6px;margin:0 1px}
+/* Nov 29 2026: progress fill behind each counter. Same gradient as the shared Refresh button (bn-refresh.css), kept subtle on the dark theme.
+   --p is set from real server state only; no --p means no signal (nothing drawn). Scanned only pulses while a scan is likely running. */
+.tl-pipe-st::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.5;
+  background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);clip-path:inset(0 calc(100% - var(--p,0%)) 0 0);transition:clip-path .7s ease}
+.tl-pipe-st.pulse::before{clip-path:none;opacity:.4;background-size:45% 100%;background-repeat:no-repeat;animation:tlpipepulse 1.8s linear infinite}
+@keyframes tlpipepulse{0%{background-position:-70% 0}100%{background-position:170% 0}}
+@media (prefers-reduced-motion:reduce){.tl-pipe-st::before{transition:none}.tl-pipe-st.pulse::before{animation:none;background-size:100% 100%;opacity:.14}}
+.tl-pipe-st:not(:last-child)::after{content:"";position:absolute;left:calc(50% + 6px);width:calc(100% - 12px);height:1px;background:rgba(255,255,255,.14);top:29px;pointer-events:none}
 .tl-pipe-n{font:600 14px/1 Inter,sans-serif;letter-spacing:-.02em;color:#F2F3F5;font-variant-numeric:tabular-nums;transition:color .4s ease}
 .tl-pipe-dot{width:5px;height:5px;margin:0;background:rgba(255,255,255,.32);display:block;flex:none}
 .tl-pipe-st.on .tl-pipe-dot{background:#F0F0FA}
@@ -83,7 +90,7 @@ body.tl{background:#000}
   .tl-pipe-k,.tl-pipe-l{font-size:8px;letter-spacing:.1em}
   .tl-pipe-ago{font-size:10.5px}
   .tl-pipe-tick{font-size:11px;line-height:1.35;min-height:30px}
-  .tl-pipe-st:not(:last-child)::after{top:21px}
+  .tl-pipe-st:not(:last-child)::after{top:28px}
 }
 .tl-scanline{position:absolute;left:0;right:0;display:flex;align-items:center;min-height:44px;padding:8px 2px;border-bottom:1px solid var(--tl-line);
   font:500 12px/1.35 Inter,sans-serif;letter-spacing:.04em;color:#E8EAED}

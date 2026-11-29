@@ -320,11 +320,12 @@ function scanLine(s){
 }
 
 function pipeOn(){return !!$("tl_pipe")}
-var pipeS=null,pipePoll=0,pipeTick=0,pipeHi=0,pipeHs=[];
+var pipeS=null,pipePoll=0,pipeTick=0,pipeHi=0,pipeHs=[],pipeWd=null,pipeWr=0,burstT=0;
+function burstNewer(){clearTimeout(burstT);var n=0;(function go(){if(!d.hidden&&topEnd)pollNewer(false);if(++n<14)burstT=setTimeout(go,2500)})()}
 function pipeAgo(s){if(s==null||s<0)return "\u2014";if(s<45)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.floor(m/60);return h+"h "+(m%60)+"m ago"}
 function pipeAge(s){if(!s||!s.last_scan)return s&&s.last_scan_age_s!=null?s.last_scan_age_s:null;try{return Math.max(0,Math.round((Date.now()-dt(s.last_scan).getTime())/1000))}catch(e){return s.last_scan_age_s}}
 function paintPipeAgo(){if(!pipeOn()||!pipeS)return;var a=$("tl_pipe_ago");if(a)a.textContent=pipeAgo(pipeAge(pipeS))}
-function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.new_items!=null?s.new_items:s.fetched||0)+" scanned, "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.passed||0)+" passed, "+fmtN(s.published||0)+" posted in the last hour."}
+function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.new_items!=null?s.new_items:s.fetched||0)+" scanned, "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.cleared!=null?s.cleared:s.passed||0)+" cleared, "+fmtN(s.on_wire!=null?s.on_wire:s.published||0)+" on the Wire in the last hour."}
 function paintPipeTick(hs){
   var t=$("tl_pipe_tick");if(!t)return;
   pipeHs=hs||[];
@@ -346,11 +347,15 @@ function paintPipe(s,fromPoll){
   var el=$("tl_pipe");if(!el||!s)return;
   pipeS=s;
   var age=pipeAge(s),agoEl=$("tl_pipe_ago");if(agoEl)agoEl.textContent=pipeAgo(age);
-  var map={scanned:(s.new_items!=null?s.new_items:s.fetched),review:s.in_review,writing:s.writing,passed:s.passed,posted:s.published};
+  var map={scanned:(s.new_items!=null?s.new_items:s.fetched),review:s.in_review,writing:s.writing,cleared:(s.cleared!=null?s.cleared:s.passed),wire:(s.on_wire!=null?s.on_wire:s.published)};
   el.querySelectorAll(".tl-pipe-st").forEach(function(st){
     var k=st.getAttribute("data-k"),n=map[k];if(n==null)return;
     var b=st.querySelector(".tl-pipe-n"),prev=b&&b.getAttribute("data-n");
     st.classList.toggle("on",Number(n)>0);
+    /* Nov 29 2026: the fill is real server state only (validator verdicts, writer stage markers, cleared/served counts); Scanned has no signal, so it only pulses */
+    var f=s.fill?s.fill[k]:null;
+    if(f==null)st.style.removeProperty("--p");else st.style.setProperty("--p",Math.round(Math.max(0,Math.min(1,f))*100)+"%");
+    st.classList.toggle("pulse",k==="scanned"&&!!s.scan_active);
     if(b){
       b.setAttribute("data-n",String(n));
       b.textContent=fmtN(n);
@@ -363,18 +368,23 @@ function paintPipe(s,fromPoll){
   var sc=el.querySelector('.tl-pipe-st[data-k="scanned"]');
   if(sc)sc.title=fmtN(s.new_items!=null?s.new_items:0)+" new items in the last scan"+(s.fetched!=null?" \u00b7 "+fmtN(s.fetched)+" read":"")
   paintPipeTick(s.headlines||[]);
+  var wd=s.wdone!=null?Number(s.wdone):null;
+  if(fromPoll&&((pipeWd!=null&&wd!=null&&wd>pipeWd)||(pipeWr>0&&Number(s.writing||0)<pipeWr)))burstNewer();   /* a write finished: pull the list now so the released story animates in */
+  if(wd!=null)pipeWd=wd;pipeWr=Number(s.writing||0);
   var sr=$("tl_pipe_sr");if(sr)sr.textContent=pipeSummary(s,age);
   el.setAttribute("data-scan",s.last_scan||"");
 }
 function pollPipe(){
-  if(!pipeOn()||d.hidden)return;
-  fetch("/api/wire_tl/scan?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){if(s)paintPipe(s,true)}).catch(function(){});
+  if(!pipeOn()||d.hidden)return Promise.resolve(null);
+  return fetch("/api/wire_tl/scan?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){if(s)paintPipe(s,true);return s}).catch(function(){return null});
 }
+/* polled every 12 s, every 3 s while a stage is active (a scan likely running, a write in flight, a cleared story waiting for its release) */
+function pipeLoop(){clearTimeout(pipePoll);pipePoll=setTimeout(function(){pollPipe().then(function(s){pipeLoop.fast=!!(s&&s.active);pipeLoop()})},pipeLoop.fast?3000:12000)}
 function startPipe(){
   if(!pipeOn())return;
   if(W.BN_TL_PIPE){paintPipe(W.BN_TL_PIPE,false);W.BN_TL_PIPE=null}
   else pollPipe();
-  if(!pipePoll)pipePoll=setInterval(pollPipe,12000);
+  if(!pipePoll)pipeLoop();
   if(!pipeTick)pipeTick=setInterval(stepPipeTick,4800);
 }
 function scrollToKey(key){

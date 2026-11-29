@@ -443,6 +443,146 @@ def _deal_junk(title, links):
             return not _DEAL_NEWS.search(t)
     return False
 
+# ---- Nov 29 2026 3:45 PM ET rework (Matt: "rework the whole thing"): more non-news, routine alerts demoted, readable alert titles.
+# Display only (rank < 5 and fewer than 3 sources unless noted): sports metaphors ("coup", "sanctions"), how-tos, listicles, reviews, first-person
+# columns, software release notes, picture-of-the-day, place-only titles, live-stream clickbait, raw social artefacts, routine NEO passes,
+# science/health features filed under Other. Real incidents (killed, crash, arrested ...) are never matched by the sports rule.
+_PJ_LITERAL = re.compile(r"\b(killed|kills|dead|dies|died|death|deaths|injur\w*|shot|shooting|stabb\w*|arrest\w*|crash\w*|collapse[sd]?|stampede|hospitali[sz]ed)\b", re.I)
+_PJ_SPORT = re.compile(r"\b(NFL|NBA|MLB|NHL|MLS|Premier League|Champions League|La Liga|FIFA|UEFA|quarterback|touchdown|playoffs?|Steelers|Packers|Cowboys|Patriots|Lakers|Arsenal|Chelsea|Liverpool|"
+                       r"Man(?:chester)? (?:City|United|Utd)|Arteta|Guardiola|Klopp|Mourinho|Aaron Rodgers|Mike McCarthy|head coach|transfer window)\b")
+_PJ_NONNEWS = re.compile("|".join([
+    r"^\W*(?:how to|why you should|what to know|here'?s (?:why|how|what)|everything you need to know|opinion|editorial|explainer|explained)\b\s*[:\-\u2013\u2014,]?\s",
+    r"^\W*(?:the\s+)?\d{1,2}\s+(?:best|ways|things|tips|reasons|signs|mistakes|facts|must)\b",
+    r"^\W*review\s*[:\-\u2013\u2014]|[\-\u2013\u2014|]\s*(?:review|hands-on|unboxing)\s*$|\b(?:buying guide|hands-on review|unboxing)\b",
+    r"^\W*(?:my|why i|how i)\s",
+    r"^\W*(?:the\s+)?best\s+[\w &'-]{2,40}\s+(?:of|for|in|to buy)\s+(?:20\d\d|the year|now|\w+ 20\d\d)\b|,\s*reviewed\s*$|\btested and reviewed\b",
+    r"\b[A-Z][\w.-]+\s+v?\d+(?:\.\d+){1,3}\s+(?:&\s+[\w.-]+\s+v?\d+(?:\.\d+){1,3}\s+)?releas(?:e|ed)\b|\bHoliday Hack Challenge\b",
+    r"^\W*APOD\b",
+    r"^\d+\s+(?:miles|km)\s+[NSEW]{1,3}\s+of\s+[\w ,.'-]+$",
+    r"^\W*\[LIVE\]|\bBREAKING News LIVE\b",
+    r"^RE:\s+https?:|^\W*https?://",
+    r"\bninjasignal\b|#(?:videogames|gaming)\b",
+    r"^Asteroid\s+[\w ]+\s+passes within [\d.]+ lunar distances",
+    r"\bcyber(?:punk|board)\b",
+]), re.I)
+_PJ_FEATURE = re.compile(r"\b(scientists?|researchers?|new study|study (?:finds|shows|suggests)|may (?:not )?have|new research)\b", re.I)
+
+_MINOR_NWS = re.compile(r"^(?:Small Craft Advisory|Special Marine Warning|Marine Weather Statement|Wind Advisory|Lake Wind Advisory|Brisk Wind Advisory|Dense Fog Advisory|Fog Advisory|Freezing Fog Advisory|"
+                        r"Frost Advisory|Freeze Warning|Freeze Watch|Beach Hazards Statement|Rip Current Statement|High Surf Advisory|Coastal Flood Advisory|Flood Advisory|Winter Weather Advisory|"
+                        r"Heat Advisory|Hydrologic Outlook|Special Weather Statement|Air Quality Alert|Dust Advisory|Gale Warning|Lake Effect Snow Advisory|Wind Chill Advisory|Low Water Advisory|Ashfall Advisory)\b(?:.* issued\b| for )", re.I)
+_MINOR_FAA = re.compile(r"^FAA (?:Ground stop|Ground delay(?: program)?|Arrival delay|Departure delay|Delay)\b", re.I)
+_MINOR_YELLOW = re.compile(r"\byellow\b[\w ,-]{0,40}\b(?:warning|level)\b|,\s*yellow level\b|\bTropical Weather Outlook\b", re.I)
+
+def _alert_minor(title):
+    """Routine alerts that should not crowd the Wire: marine/small-craft/wind advisories, single-airport FAA volume stops, yellow-level warnings."""
+    t = title or ""
+    return bool(_MINOR_NWS.search(t) or _MINOR_FAA.search(t) or _MINOR_YELLOW.search(t))
+
+_MON = {"January": "Jan", "February": "Feb", "March": "Mar", "April": "Apr", "May": "May", "June": "Jun", "July": "Jul", "August": "Aug",
+        "September": "Sep", "October": "Oct", "November": "Nov", "December": "Dec"}
+_NWS_T = re.compile(r"^(?P<ev>[A-Z][A-Za-z' /&-]{3,60}?) issued (?P<d0>[A-Z][a-z]+ \d{1,2}) at (?P<t0>\d{1,2}:\d{2}\s?[AP]M) (?P<z0>[A-Z]{2,4})"
+                    r"(?: until (?P<d1>[A-Z][a-z]+ \d{1,2}) at (?P<t1>\d{1,2}:\d{2}\s?[AP]M) (?P<z1>[A-Z]{2,4}))? by NWS (?P<off>.+?)\s*$")
+_FAA_T = re.compile(r"^FAA (?P<kind>Ground stop|Ground delay program|Ground delay|Arrival delay|Departure delay|Delay|Closure|Airport closure)\s*:?\s*(?P<code>[A-Z0-9]{3,4})\s*(?:\((?P<why>[^)]*)\))?\s*$", re.I)
+_MA_T = re.compile(r"^(?P<cty>[^:]{2,40}): (?P<lvl>Yellow|Orange|Red) (?P<ev>[\w /-]+?) warning, (?P<n>\d+) areas? \((?P<areas>.+?)\)(?: - MeteoAlarm)?\s*$", re.I)
+_NAT_T = re.compile(r"^(?P<lvl>Yellow|Orange|Red) (?P<ev>[\w /-]+?) Warning issued for (?P<cty>[^-]+?) - (?P<a>.+)$", re.I)
+_NO_T = re.compile(r"^(?P<ev>[A-Za-z ]{3,30}), (?P<lvl>yellow|orange|red) level, (?P<a>.+?), (?P<t0>\d{4}-\d\d-\d\dT[\d:]+\+00:00), (?P<t1>\d{4}-\d\d-\d\dT[\d:]+\+00:00)$")
+_MS_T = re.compile(r"^(?P<ev>[A-Za-z ]{3,40}) Warning - (?P<lvl>Orange|Red)\s*$", re.I)
+_AIRPORTS = {"JFK": "New York JFK", "LGA": "New York LaGuardia", "EWR": "Newark", "BOS": "Boston Logan", "ORD": "Chicago O'Hare", "MDW": "Chicago Midway", "ATL": "Atlanta",
+             "DFW": "Dallas/Fort Worth", "DAL": "Dallas Love Field", "IAH": "Houston Bush", "HOU": "Houston Hobby", "AUS": "Austin", "DEN": "Denver", "LAX": "Los Angeles",
+             "SFO": "San Francisco", "SJC": "San Jose", "SEA": "Seattle-Tacoma", "PDX": "Portland", "PHX": "Phoenix", "LAS": "Las Vegas", "MIA": "Miami", "FLL": "Fort Lauderdale",
+             "MCO": "Orlando", "TPA": "Tampa", "PBI": "Palm Beach", "DJT": "Palm Beach (Trump International)", "CLT": "Charlotte", "DCA": "Washington Reagan", "IAD": "Washington Dulles",
+             "BWI": "Baltimore/Washington", "PHL": "Philadelphia", "DTW": "Detroit", "MSP": "Minneapolis-St. Paul", "SLC": "Salt Lake City", "SAN": "San Diego", "STL": "St. Louis",
+             "MSY": "New Orleans", "BNA": "Nashville", "RDU": "Raleigh-Durham", "HNL": "Honolulu", "ANC": "Anchorage", "SAT": "San Antonio", "PIT": "Pittsburgh", "CLE": "Cleveland",
+             "CVG": "Cincinnati", "MCI": "Kansas City", "IND": "Indianapolis", "CMH": "Columbus", "OAK": "Oakland", "SMF": "Sacramento", "SNA": "Orange County", "BUR": "Burbank"}
+_FAA_WHY = {"airport volume": "heavy traffic volume", "volume": "heavy traffic volume", "wind": "high winds", "weather": "weather", "thunderstorms": "thunderstorms", "low ceilings": "low cloud ceilings",
+            "equipment": "an equipment outage", "runway": "a runway issue", "staffing": "staffing", "fog": "fog", "snow": "snow", "ice": "ice"}
+
+def _mon_d(s):
+    m = re.match(r"([A-Z][a-z]+) (\d{1,2})$", s or "")
+    return f"{_MON.get(m.group(1), m.group(1)[:3])} {m.group(2)}" if m else (s or "")
+
+def _iso_mon_d(s):
+    try:
+        return datetime.fromisoformat(s).strftime("%b %-d")
+    except Exception:
+        return ""
+
+def _areas_phrase(location):
+    loc = (location or "").strip()
+    parts = [p.strip() for p in re.split(r";\s*", loc) if p.strip()]
+    truncated = len(loc) >= 198
+    if truncated and len(parts) > 1:
+        parts = parts[:-1]
+    if not parts:
+        return ""
+    shown = parts[:3]
+    more = len(parts) - len(shown)
+    if more > 0:
+        return ", ".join(shown) + f" and {more} more area" + ("s" if more != 1 else "")
+    txt = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+    if truncated:
+        txt += " and nearby areas"
+    return txt
+
+def _alert_rewrite(title, location=""):
+    """(headline, sub line, long text) for an NWS/FAA/MeteoAlarm-style alert title, else None. Complete sentences, no ellipsis, nothing invented."""
+    t = " ".join((title or "").split())
+    m = _NWS_T.match(t)
+    if m:
+        off = m.group("off"); st = off.split()[-1] if re.match(r".* [A-Z]{2}$", off) else ""
+        city = off[:-3].strip() if st else off
+        areas = _areas_phrase(location)
+        if areas and st and not re.search(r"\b[A-Z]{2}\b", areas):
+            areas += ", " + st
+        where = areas or (f"the {city}, {st} area" if st else f"the {city} area")
+        tail = ""
+        if m.group("d1"):
+            tail = (f" until {m.group('t1').replace(' ', '')} {m.group('z1')}" if m.group("d1") == m.group("d0") else f" through {_mon_d(m.group('d1'))}")
+        ev = m.group("ev")
+        head = f"{ev} for {where}{tail}"
+        sub = f"National Weather Service {city}" + (f", {st}" if st else "")
+        long = (f"Issued {_mon_d(m.group('d0'))} at {m.group('t0').replace(' ', '')} {m.group('z0')} by the National Weather Service in {city}" + (f", {st}" if st else "") + "."
+                + (f" In effect until {_mon_d(m.group('d1'))} at {m.group('t1').replace(' ', '')} {m.group('z1')}." if m.group("d1") else ""))
+        return head, sub, long
+    m = _FAA_T.match(t)
+    if m:
+        code = m.group("code").upper(); name = _AIRPORTS.get(code)
+        kind = m.group("kind").lower().replace("ground delay program", "ground delay program")
+        why = (m.group("why") or "").strip().lower(); why = _FAA_WHY.get(why, why)
+        place = f"{name} ({code})" if name and name != code else code
+        head = f"FAA {kind} at {place} airport" + (f" due to {why}" if why else "")
+        return head, "Federal Aviation Administration airport status", "Reported by the FAA national airspace system status feed."
+    m = _MA_T.match(t)
+    if m:
+        a = m.group("areas"); a = re.sub(r"\s*\+(\d+) more$", lambda x: f", and {x.group(1)} more areas", a)
+        parts = [p.strip() for p in a.split(", ") if p.strip()]
+        if len(parts) > 1 and not re.search(r"more area", parts[-1]):
+            a = ", ".join(parts[:-1]) + " and " + parts[-1]
+        elif len(parts) > 1:
+            a = ", ".join(parts[:-1]) + " " + parts[-1].replace("and ", "and ", 1) if parts[-1].startswith("and ") else a
+        a = re.sub(r",\s+and (\d+ more areas?)$", r" and \1", a)
+        cty = m.group("cty").strip()
+        where = cty if a.strip().lower() == cty.lower() else f"{a}, {cty}"
+        head = f"{m.group('lvl').capitalize()} {m.group('ev').lower()} warning for {where}"
+        return head, f"MeteoAlarm \u00b7 {cty}", f"{m.group('lvl').capitalize()}-level {m.group('ev').lower()} warning from MeteoAlarm for {m.group('n')} area" + ("s" if m.group("n") != "1" else "") + f" in {cty}."
+    m = _NAT_T.match(t)
+    if m:
+        a = m.group("a").strip(); cty = m.group("cty").strip()
+        where = a if cty.lower() in a.lower() else f"{a}, {cty}"
+        head = f"{m.group('lvl').capitalize()} {m.group('ev').lower()} warning for {where}"
+        return head, f"National weather service \u00b7 {cty}", head + "."
+    m = _NO_T.match(t)
+    if m:
+        end = _iso_mon_d(m.group("t1"))
+        head = f"{m.group('lvl').capitalize()} {m.group('ev').lower()} warning for {m.group('a').strip()}, Norway" + (f" through {end}" if end else "")
+        return head, "Norwegian Meteorological Institute", head + "."
+    m = _MS_T.match(t)
+    if m:
+        loc = (location or "").strip() or "New Zealand"
+        head = f"{m.group('lvl').capitalize()} {m.group('ev').lower()} warning for {loc}"
+        return head, "MetService New Zealand", head + "."
+    return None
+
 def _page_junk(r):
     try:
         title = (r["title"] or "").strip()
@@ -450,8 +590,22 @@ def _page_junk(r):
         n = int(r["n_items"] or 1) if "n_items" in r.keys() else 1
     except Exception:
         return False
+    if rank < 5 and title and _alert_minor(title):
+        return True                      # routine alerts are demoted off the Wire at any source count (still stored, still on their story page)
+    if rank < 5 and (title.startswith("RE: http") or re.match(r"^\s*#\w+\s+#\w+", title)):
+        return True                      # a mastodon reply stub / a bare hashtag run is not a headline, whatever the source count
     if rank >= 5 or n >= 3 or not title:
         return False
+    try:
+        if _PJ_NONNEWS.search(title):
+            return True
+        if _PJ_SPORT.search(title) and not _PJ_LITERAL.search(title):
+            return True
+        cat = (r["category"] if "category" in r.keys() else "") or ""
+        if rank <= 2 and cat.lower() in ("", "other") and _PJ_FEATURE.search(title) and not _PJ_LITERAL.search(title):
+            return True
+    except Exception:
+        pass
     if _PJ_ARTICLE.search(title):
         return True
     if _PJ_GALLERY.search(title):
@@ -648,8 +802,29 @@ def _display_headline(title, cid=None):
         pass
     return h
 
+_T_URL = re.compile(r"\b(?:https?://\s?|www\.)\S+|\b(?:youtu\.be|t\.co|bit\.ly|fascinating\.news)/\S*|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|news|co|uk|UK|io)/\S*", re.I)
+_T_TAIL = re.compile(r"(?:\s+[#@][\w-]+)+\s*$")
+_T_JUNK = re.compile(r"\s*(?:Source:\s*@\w+ on X\b.*|Original Post:.*|[\u2014-]\s*Grade any article at RUSH Newstream|IA: It'?s not clickbait(?: Users: It'?s not clickbait)?)\s*", re.I)
+
+def _tidy_title(t):
+    """Display-only clean-up of a social/aggregator headline: links, trailing #hashtags/@handles, 'Source: @x on X', a cut-off ellipsis. The stored title is untouched."""
+    if not t: return t
+    x = re.sub(r"^RE:\s+https?://\s?\S+\s+\d{10,}\s+", "", t)
+    x = _T_JUNK.sub(" ", x)
+    x = _T_URL.sub(" ", x)
+    x = re.sub(r"\s+", " ", x).strip()
+    x = _T_TAIL.sub("", x).strip(" -\u2013\u2014|:")
+    if re.search(r"(?:\u2026|\.\.\.)\s*$", x):      # a headline cut mid-word by its source: end it at the last full sentence, or just drop the marker
+        y = re.sub(r"(?:\u2026|\.\.\.)\s*$", "", x).rstrip()
+        k = max(y.rfind(". "), y.rfind("! "), y.rfind("? "))
+        x = (y[:k + 1] if k >= 40 else y).strip()
+    return x if len(x) >= 12 and not x.startswith("#") else t
+
 def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
-    title = _clean(r["title"]); h = _display_headline(title, r["id"] if "id" in r.keys() else None)
+    title = _tidy_title(_clean(r["title"])); h = _display_headline(title, r["id"] if "id" in r.keys() else None)
+    alert = _alert_rewrite(title, r["location"] if r["location"] else "")      # Nov 29 2026: NWS/FAA/MeteoAlarm titles become readable, complete headlines
+    if alert:
+        h = alert[0]
     loc = _clean(r["location"])[:90] if r["location"] else ""
     links = _links(r["links"])
     fams = _j(r["families"], [])[:6]
@@ -665,7 +840,10 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         if srcs: bits.append("via " + ", ".join(srcs[:2]) + (f" +{len(srcs) - 2}" if len(srcs) > 2 else ""))
         s = " · ".join(bits)
     dek = what if what and what != s else ""
-    if not dek and title != h: dek = _sent(title, 420)
+    if not dek and title != h and not alert: dek = _sent(title, 420)
+    if alert:
+        s = alert[1]
+        dek = alert[2]
     try:
         import headline_clean as HC
         if s and HC.dek_duplicates_title(h, s):
@@ -754,6 +932,20 @@ _TCOL = (f"(CASE WHEN {_E} GLOB '{_TS_FULL}' AND {_E} <= {_F} THEN "
          f"(CASE WHEN substr({_E},12)='00:00:00Z' THEN (CASE WHEN substr({_E},1,10)||'T05:00:00Z' <= {_F} THEN substr({_E},1,10)||'T05:00:00Z' ELSE {_F} END) ELSE {_E} END) "
          f"WHEN {_E} GLOB '{_TS_DAY}' AND substr({_E},1,10)||'T05:00:00Z' <= {_F} THEN substr({_E},1,10)||'T05:00:00Z' "
          f"ELSE {_F} END)")
+# Nov 29 2026 3:45 PM ET: the scanner stores low-rank non-official clusters as watchlist=2 (background). Police, agency and obituary notices live there:
+# live counts on Nov 29 were "dies at" 440 in 0-2 vs 21 in 0-1, "arrested" 184 vs 15, "police" 515 vs 54, "obituary" 11 vs 0. The Wire (display side only, scanner
+# scoring untouched) also lists watchlist=2 rows whose stored category is crime or obituary, first seen on or after BN_WIRE_AGENCY_SINCE, through the same
+# free template write-up, tags, card and validator gates as every other row. BN_WIRE_AGENCY=0 turns this off.
+_AGENCY_CATS = ("crime", "obituary", "obituaries", "death", "deaths")
+_AGENCY_SINCE = os.environ.get("BN_WIRE_AGENCY_SINCE", "2026-11-29T19:00:00Z")
+def _agency_on():
+    return os.environ.get("BN_WIRE_AGENCY", "1") != "0"
+def _wl_sql():
+    if not _agency_on():
+        return "watchlist IN (0,1)"
+    return ("(watchlist IN (0,1) OR (watchlist=2 AND LOWER(COALESCE(category,'')) IN (%s) AND first_seen >= '%s'))"
+            % (",".join("'%s'" % c for c in _AGENCY_CATS), _AGENCY_SINCE.replace("'", "")))
+
 _LIVE_COLS = (f"cluster_id id, {_TCOL} t, {_DOF_SQL} dof, first_seen fs, updated u, event_time, title, category, location, lat, lon, score, rank, confidence, watchlist, "
               "n_items, families, links, brief, NULL sources")
 # archive rows dated by day only (t at midnight UTC) are placed at 00:00 ET of that date, so they group under that date
@@ -870,10 +1062,12 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
     try:
         qw, qa = _qwhere(words, ("title", "location"))
         tw, ta = _time_clause(time_win, True)
+        std_wl = tuple(lists) == (0, 1)       # Nov 29 2026: the standard list also carries crime/obituary rows the scanner filed as background
+        wl_sql = _wl_sql() if std_wl else f"watchlist IN ({','.join('?' * len(lists))})"
         sql = (f"SELECT {_LIVE_COLS} FROM clusters WHERE ({_TCOL}{op}? OR ({_TCOL}=? AND cluster_id{op}?)) "
-               f"AND watchlist IN ({','.join('?' * len(lists))}){qw}{geo}{sv}{tw} "
+               f"AND {wl_sql}{qw}{geo}{sv}{tw} "
                f"ORDER BY {_TCOL} {order}, cluster_id {order} LIMIT ?")
-        rows += [(r, False) for r in c.execute(sql, [ct, ct, cid, *lists, *qa, *ga, *sa, *ta, live_n])]
+        rows += [(r, False) for r in c.execute(sql, [ct, ct, cid, *([] if std_wl else lists), *qa, *ga, *sa, *ta, live_n])]
     finally:
         c.close()
     n_live = len(rows); last_live = rows[-1][0] if rows else None
@@ -1072,6 +1266,14 @@ def _lg_save(out):
     _LG["saved"] = now
     _lg_write(now, out)
 
+def _item_junk(d):
+    """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
+    try:
+        links = json.dumps([{"url": (l or {}).get("u") or ""} for l in (d.get("l") or [])])
+        return bool(_page_junk({"title": d.get("h") or "", "rank": d.get("r"), "n_items": d.get("n") or 1, "links": links, "category": d.get("k") or ""}))
+    except Exception:
+        return False
+
 def _lg_page():
     """The last good main first page without rows QA has held since, or None."""
     if not _LG.get("out") and time.time() - _LG.get("tried", 0.0) > 2.0:
@@ -1079,7 +1281,7 @@ def _lg_page():
     out = _LG.get("out")
     if not out or time.time() - _LG["at"] > _LG_MAX_AGE:
         return None
-    items = [it for it in (out.get("items") or []) if it.get("id") not in _QAH]
+    items = [it for it in (out.get("items") or []) if it.get("id") not in _QAH and not _item_junk(it)]
     if not items:
         return None
     return dict(out, items=items, lastgood=True)
@@ -1225,8 +1427,8 @@ def _prime_cats():
 def _warm_rows(n):
     c = _ro(DB)
     try:
-        newest = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) ORDER BY {_TCOL} DESC, cluster_id DESC LIMIT 700"))
-        hi = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND rank>=7 ORDER BY {_TCOL} DESC LIMIT 400"))
+        newest = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} ORDER BY {_TCOL} DESC, cluster_id DESC LIMIT 700"))
+        hi = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND rank>=7 ORDER BY {_TCOL} DESC LIMIT 400"))
     finally:
         c.close()
     seen, rows = set(), []
@@ -1257,7 +1459,7 @@ def _warm_rows(n):
         try:
             c = _ro(DB)
             try:
-                win = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND first_seen >= ? "
+                win = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND first_seen >= ? "
                                      f"ORDER BY first_seen DESC LIMIT 3000", (_v_cutoff(),)))
             finally:
                 c.close()
@@ -1454,6 +1656,7 @@ def _warm_validate(rows):
         return
     now = time.time(); t0 = now
     _V_CYC["del"] = 0; _V_CYC["warm"] = 0
+    _V_STATS["window"] = len(rows)                 # Nov 29 2026: the Review box's real fill = rows with a verdict / rows in the window
     # Nov 25 10:40 PM: held rows re-checked every 15 s ate the whole budget, so most rows of the last 24 h were never
     # checked (and stayed hidden). Order: never-checked rows (newest first), then due re-checks. Only holds that can clear
     # by themselves (photo card building, pacing) re-check every 15 s; tag/category/headline holds re-check every 5 min.
@@ -1534,7 +1737,7 @@ def xu_for_id(cid):
         return ""
     c = _ro(DB)
     try:
-        rows = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND cluster_id=?", (cid,)))
+        rows = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND cluster_id=?", (cid,)))
     finally:
         c.close()
     if not rows or not _public_row(rows[0], False):
@@ -1546,7 +1749,7 @@ def items_for(ids):
     ids = [i for i in dict.fromkeys(ids or []) if i][:500]
     if not ids: return []
     c = _ro(DB)
-    try: rows = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND cluster_id IN ({','.join('?' * len(ids))})", ids))
+    try: rows = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND cluster_id IN ({','.join('?' * len(ids))})", ids))
     finally: c.close()
     rows.sort(key=lambda r: (r["t"] or "", r["id"]), reverse=True)
     rows = [r for r in rows if _public_row(r, False)]
@@ -1624,7 +1827,7 @@ def _ago_label(age_s):
 
 def _writer_pipeline():
     """Aggregate writer-queue counts only. Never returns titles, spend, keys or job rows."""
-    out = {"writing": 0, "cids": set()}
+    out = {"writing": 0, "cids": set(), "running": 0, "median_s": None}
     try:
         path = os.path.join(BASE, "story_writer.db")
         try:
@@ -1636,9 +1839,17 @@ def _writer_pipeline():
             return out
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
-            rows = list(c.execute("SELECT cid FROM jobs WHERE status IN ('queued','running')"))
+            rows = list(c.execute("SELECT cid, status FROM jobs WHERE status IN ('queued','running')"))
             out["cids"] = {r[0] for r in rows if r[0]}
             out["writing"] = len(rows)
+            out["running"] = sum(1 for r in rows if r[1] == "running")
+            try:   # typical write time from history: started -> finished of the last 30 done jobs
+                d = sorted(x[0] for x in c.execute(
+                    "SELECT (julianday(finished)-julianday(started))*86400.0 FROM jobs WHERE status='done' AND started IS NOT NULL AND finished IS NOT NULL ORDER BY id DESC LIMIT 30")
+                    if x[0] is not None and 1 <= x[0] <= 900)
+                out["median_s"] = d[len(d) // 2] if d else None
+            except Exception:
+                out["median_s"] = None
         finally:
             c.close()
     except Exception:
@@ -1682,7 +1893,7 @@ def _pipeline_hour(writing_cids=None):
         c = _ro(DB)
         try:
             rows = list(c.execute(
-                f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND first_seen > ? "
+                f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND first_seen > ? "
                 "ORDER BY first_seen DESC, cluster_id DESC LIMIT 400",
                 (cutoff,),
             ))
@@ -1697,7 +1908,8 @@ def _pipeline_hour(writing_cids=None):
                 if len(headlines) < 6:
                     raw = r["title"] if "title" in r.keys() else ""
                     try:
-                        h = headline(raw)
+                        al = _alert_rewrite(_clean(raw), r["location"] if "location" in r.keys() and r["location"] else "")
+                        h = al[0] if al else headline(_tidy_title(_clean(raw)))
                     except Exception:
                         h = _clean(raw)
                     h = " ".join((h or "").split())
@@ -1723,6 +1935,23 @@ def bust_pipe():
         _PIPE["t"] = 0.0
         _PIPE["extra"] = None
 
+def _scan_gap_s():
+    """Median seconds between the last scan commits (scans table). None when there is not enough history."""
+    try:
+        c = _ro(DB)
+        try:
+            ts = [r[0] for r in c.execute("SELECT finished FROM scans WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 9")]
+        finally:
+            c.close()
+        t = []
+        for x in ts:
+            try: t.append(datetime.fromisoformat(str(x).replace("Z", "+00:00")).timestamp())
+            except Exception: pass
+        gaps = sorted(a - b for a, b in zip(t, t[1:]) if a - b > 5)
+        return gaps[len(gaps) // 2] if len(gaps) >= 3 else None
+    except Exception:
+        return None
+
 def _pipeline_extra(force=False):
     now = time.time()
     with _PIPE_LK:
@@ -1731,6 +1960,9 @@ def _pipeline_extra(force=False):
     wr = _writer_pipeline()
     hour = _pipeline_hour(wr.get("cids"))
     extra = {
+        "writing_running": int(wr.get("running") or 0),
+        "write_median_s": wr.get("median_s"),
+        "scan_gap_s": _scan_gap_s(),
         "writing": int(wr.get("writing") or 0),
         "passed": int(hour.get("passed") or 0),
         "published": int(hour.get("published") or 0),
@@ -1742,12 +1974,81 @@ def _pipeline_extra(force=False):
         _PIPE["extra"] = extra
     return extra
 
+def _on_wire_hour():
+    """Rows the public Wire is serving right now that were first seen in the last hour (the standard first page, or the last-good page). None when unknown."""
+    try:
+        out = _PC["v"].get(_pkey(None, None, 100, "", False, None, None, None, None, None, None, None)) or _lg_page()
+        if not out:
+            return None
+        cut = datetime.fromtimestamp(time.time() - 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return sum(1 for it in (out.get("items") or []) if (it.get("fs") or it.get("t") or "") >= cut)
+    except Exception:
+        return None
+
+_WSTAGE_P = {"sources": 0.05, "validate": 0.85, "store": 0.92, "package": 0.97}
+
+def _writing_progress(extra):
+    """Real progress of the in-flight write-up from story_writer's stage markers: sources 5%, API call 10-78% (seconds in the call against the typical write time
+    from history, never past 78%), validate 85%, store 92%, package 97%. Queued but not started: 0. Nothing in flight: None."""
+    n = int(extra.get("writing") or 0)
+    if n <= 0:
+        return {"p": None, "stage": None, "running": 0}
+    SW = _sw()
+    wp = None
+    try:
+        wp = SW.write_progress() if SW else None
+    except Exception:
+        wp = None
+    cur = (wp or {}).get("cur")
+    if not cur:
+        return {"p": 0.0, "stage": "queued", "running": 0}
+    st = cur.get("stage"); now = time.time()
+    if st == "api":
+        med = extra.get("write_median_s") or 30.0
+        p = 0.10 + 0.68 * min(1.0, max(0.0, (now - cur.get("api_t", now)) / max(8.0, 0.75 * med)))
+    else:
+        p = _WSTAGE_P.get(st, 0.05)
+    return {"p": round(p, 3), "stage": st, "running": 1}
+
 def pipeline_stats(force=False):
-    """Public Wire pipeline snapshot. Scan counts are always live; the rest is cached ~8 s. Never invents numbers."""
+    """Public Wire pipeline snapshot. Scan counts are always live; the rest is cached ~8 s. Never invents numbers.
+    Fills (0..1 or None) come from real state only: Review = rows with a validator verdict / rows in the window; Writing = stage markers of the in-flight
+    write; Cleared = share of the last hour's intake that cleared; On Wire = rows actually served / rows cleared (waiting ones are held by the 15 s release pace).
+    Scanned has no intermediate signal, so it is a pulse (scan_active) and never a percentage."""
     s = scan_stats()
     out = dict(s)
-    out.update(_pipeline_extra(force=force))
+    ex = _pipeline_extra(force=force)
+    out.update(ex)
     out["last_scan_age_s"] = _scan_age_s(s.get("last_scan"))
+    cleared = int(out.get("passed") or 0)
+    out["cleared"] = cleared
+    ow = _on_wire_hour()
+    on_wire = cleared if ow is None else min(ow, cleared) if cleared else ow
+    out["on_wire"] = int(on_wire)
+    out["published"] = int(on_wire)               # backward-compatible name
+    out["waiting"] = max(0, cleared - int(on_wire))
+    win = int(_V_STATS.get("window") or 0)
+    rev_p = min(1.0, len(_VR) / win) if win else None
+    paced = int((_V_STATS.get("held") or {}).get("paced", 0)) if isinstance(_V_STATS.get("held"), dict) else 0
+    out["pace_left_s"] = round(max(0.0, _V_PACE_S - (time.time() - _V_REL["last"])), 1) if paced > 0 else 0
+    wr = _writing_progress(ex)
+    intake = cleared + int(out.get("in_review") or 0) + int(out.get("writing") or 0)
+    gap = ex.get("scan_gap_s"); age = out["last_scan_age_s"]
+    rt = sys.modules.get("realtime")
+    try:
+        mac = bool(rt and rt.ST.get("mac_seen") and time.time() - float(rt.ST["mac_seen"]) < 45)
+    except Exception:
+        mac = False
+    out["scan_active"] = bool(mac and gap and age is not None and age >= 0.9 * gap)
+    out["fill"] = {"scanned": None, "review": rev_p, "writing": wr["p"], "cleared": (round(cleared / intake, 3) if intake else None),
+                   "wire": (round(out["on_wire"] / cleared, 3) if cleared else None)}
+    out["write_stage"] = wr["stage"]
+    out["active"] = bool(out["scan_active"] or out["writing"] or out["waiting"])
+    try:
+        sw = _sw()
+        out["wdone"] = int(sw.write_progress().get("done_n", 0)) if sw else 0
+    except Exception:
+        out["wdone"] = 0
     return out
 
 def pipeline_html():
@@ -1761,30 +2062,34 @@ def pipeline_html():
              "writing": 0, "passed": 0, "published": 0, "headlines": [], "last_scan_age_s": None}
     fetched = int(s.get("fetched") or 0)
     new_items = int(s.get("new_items") or 0)
+    fills = s.get("fill") or {}
     stages = [
         ("scanned", "Scanned", new_items,
-         f"{_fmt_n(new_items)} new items in the last scan" + (f" · {_fmt_n(fetched)} read" if fetched else "")),
-        ("review", "Review", int(s.get("in_review") or 0), "New items from the last hour not yet on the Wire"),
-        ("writing", "Writing", int(s.get("writing") or 0), "Currently being written up"),
-        ("passed", "Passed", int(s.get("passed") or 0), "New stories that cleared QA in the last hour"),
-        ("posted", "Posted", int(s.get("published") or 0), "Published on the Wire in the last hour"),
+         f"{_fmt_n(new_items)} new items in the last scan" + (f" · {_fmt_n(fetched)} read" if fetched else "") + ". Pulses while a scan is likely running; there is no finer signal."),
+        ("review", "Review", int(s.get("in_review") or 0), "New items from the last hour not yet cleared. Fill: share of the validator window with a verdict."),
+        ("writing", "Writing", int(s.get("writing") or 0), "Write-ups in progress. Fill: the in-flight write's real stage."),
+        ("cleared", "Cleared", int(s.get("cleared", s.get("passed")) or 0), "Stories from the last hour that passed the publish gate. Fill: share of the last hour's intake."),
+        ("wire", "On Wire", int(s.get("on_wire", s.get("published")) or 0), "Cleared stories the Wire is serving now. Fill: share of cleared stories that are on the Wire."),
     ]
     cells = []
     for key, lab, n, title in stages:
         on = " on" if n else ""
+        p = fills.get(key)
+        pulse = " pulse" if (key == "scanned" and s.get("scan_active")) else ""
+        style = ' style="--p:%d%%"' % round(max(0.0, min(1.0, float(p))) * 100) if p is not None else ""
         cells.append(
-            '<div class="tl-pipe-st%s" data-k="%s" title="%s">'
+            '<div class="tl-pipe-st%s%s" data-k="%s" title="%s"%s>'
             '<b class="tl-pipe-n" data-n="%d">%s</b>'
             '<i class="tl-pipe-dot" aria-hidden="true"></i>'
             '<span class="tl-pipe-l">%s</span></div>'
-            % (on, key, E(title), n, E(_fmt_n(n)), lab)
+            % (on, pulse, key, E(title), style, n, E(_fmt_n(n)), lab)
         )
     heads = s.get("headlines") or []
     first = E(heads[0]["h"]) if heads else ""
     ago = _ago_label(s.get("last_scan_age_s"))
     summary = (f"Last scan {ago}. {_fmt_n(new_items)} scanned, "
                f"{_fmt_n(stages[1][2])} in review, {_fmt_n(stages[2][2])} writing, "
-               f"{_fmt_n(stages[3][2])} passed, {_fmt_n(stages[4][2])} posted in the last hour.")
+               f"{_fmt_n(stages[3][2])} cleared, {_fmt_n(stages[4][2])} on the Wire in the last hour.")
     return (
         '<div class="tl-pipe" id="tl_pipe" role="status" data-scan="%s">'
         '<p class="tl-pipe-sr" id="tl_pipe_sr">%s</p>'
@@ -1803,7 +2108,8 @@ def count(q="", bg=False):
     c = _ro(DB)
     try:
         qw, qa = _qwhere(words, ("title", "location"))
-        r = c.execute(f"SELECT COUNT(*), MIN(first_seen), MAX({_TCOL}) FROM clusters WHERE watchlist IN ({','.join('?' * len(lists))}){qw}", [*lists, *qa]).fetchone()
+        std_wl = tuple(lists) == (0, 1)
+        r = c.execute(f"SELECT COUNT(*), MIN(first_seen), MAX({_TCOL}) FROM clusters WHERE {_wl_sql() if std_wl else 'watchlist IN (' + ','.join('?' * len(lists)) + ')'}{qw}", [*([] if std_wl else lists), *qa]).fetchone()
         n += r[0] or 0; lo, hi = r[1], r[2]
     finally: c.close()
     h = _hdb()
@@ -1851,7 +2157,7 @@ def meta():
             regs[region_key(r["location"], r["title"], r["lat"], r["lon"])] += 1
     c = _ro(DB)
     try:
-        rows = c.execute("SELECT first_seen t, title, category, location, lat, lon FROM clusters WHERE watchlist IN (0,1)").fetchall()
+        rows = c.execute(f"SELECT first_seen t, title, category, location, lat, lon FROM clusters WHERE {_wl_sql()}").fetchall()
         live = len(rows); take(rows, False)
         bgn = c.execute("SELECT COUNT(*) FROM clusters WHERE watchlist=2").fetchone()[0]
     finally: c.close()

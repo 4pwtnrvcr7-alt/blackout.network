@@ -944,12 +944,35 @@ def next_job(k):
     r = k.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY CASE reason WHEN 'new' THEN 0 WHEN 'upgrade' THEN 1 WHEN 'refresh: new sources' THEN 3 ELSE 2 END, rank DESC, id LIMIT 1").fetchone()
     return dict(r) if r else None
 
+# Nov 29 2026: real progress markers for the Wire strip's Writing box. Read-only elsewhere; no effect on what is written, scoring, gates, cap or min rank.
+WSTAGE = {}                                  # job id -> {"cid", "stage", "n", "t0", "ts", "api_t"}
+_WSTAGES = ("sources", "api", "validate", "store", "package")
+def _stage(job, name):
+    try:
+        e = WSTAGE.get(job["id"])
+        if e is None:
+            e = WSTAGE[job["id"]] = {"cid": job.get("cid"), "t0": time.time()}
+        e["stage"] = name; e["n"] = _WSTAGES.index(name) + 1; e["ts"] = time.time()
+        if name == "api":
+            e["api_t"] = e["ts"]
+    except Exception:
+        pass
+
+def write_progress():
+    """Snapshot for the Wire strip: the in-flight write-up (stage, seconds in stage) and how many writes finished this process."""
+    try:
+        cur = max(WSTAGE.values(), key=lambda e: e.get("ts", 0)) if WSTAGE else None
+        return {"cur": dict(cur) if cur else None, "done_n": STATE.get("done_n", 0), "done_at": STATE.get("done_at"), "now": time.time()}
+    except Exception:
+        return {"cur": None, "done_n": 0, "done_at": None, "now": time.time()}
+
 def write_one(job, api=None):
     """Fetch, write, validate, store. Returns the final job status."""
     api = api or call_api
     cid = job["cid"]; t0 = time.time()
     with _LK:
         k = db(); k.execute("UPDATE jobs SET status='running', started=? WHERE id=?", (iso(), job["id"])); k.commit(); k.close()
+    _stage(job, "sources")
     status, err, tin_t, tout_t, usd_t, calls = "failed", "", 0, 0, 0.0, 0
     try:
         r, al = cluster(cid)
@@ -971,7 +994,9 @@ def write_one(job, api=None):
             with _LK:
                 k = db(); why = blocked_reason(k); k.close()
             if why: status = "deferred"; err = why; raise StopIteration
+            _stage(job, "api")
             content, usage = api(msgs)
+            _stage(job, "validate")
             calls += 1; tin, tout, usd = _cost(usage); tin_t += tin; tout_t += tout; usd_t += usd
             with _LK:
                 k = db(); _add_spend(k, tin, tout, usd); k.commit(); k.close()
@@ -982,6 +1007,7 @@ def write_one(job, api=None):
                            {"role": "user", "content": "Your JSON failed these checks; fix every one and return the full corrected JSON only:\n- " + "\n- ".join((probs or [])[:20])}]
         if not note or probs:
             err = "; ".join((probs or ["invalid"])[:6])[:400]; raise StopIteration
+        _stage(job, "store")
         w = iso()
         note.update({"written_at": w, "generated_at": w, "edition": "BLACKOUT.NETWORK desk brief", "desk": True, "file": "story_writer",
                      "writer": {"model": cfg()["model"], "sources_read": len(srcs)}})
@@ -996,6 +1022,7 @@ def write_one(job, api=None):
             k.commit(); k.close()
         _invalidate(cid)
         if status == "done":
+            _stage(job, "package")
             _clear_needs_paid(cid)
             try:
                 package_one(cid, row=r, al=al, build_card_now=False)
@@ -1012,6 +1039,9 @@ def write_one(job, api=None):
         k.execute("UPDATE jobs SET status=?, finished=?, err=?, tokens_in=?, tokens_out=?, usd=?, latency_s=?, calls=?, model=? WHERE id=?",
                   (status, fin, err, tin_t, tout_t, usd_t, lat, calls, cfg()["model"] if calls else None, job["id"]))
         k.commit(); k.close()
+    WSTAGE.pop(job["id"], None)
+    if status == "done":
+        STATE["done_n"] = STATE.get("done_n", 0) + 1; STATE["done_at"] = time.time()
     log(f"{cid} {job['reason']} -> {status} in {time.time() - t0:.1f}s tokens {tin_t}/{tout_t} ${usd_t:.4f}" + (f" ({err[:160]})" if err else ""))
     return status
 
@@ -1572,18 +1602,26 @@ def filter_rows(rows, key="cluster_id", archive_key=None):
             out.append(r)
     return out
 
-def live_clusters(hours=None, limit=4000):
+def _agency_wl():
+    """Nov 29 2026: same extra rows the Wire lists (wire_timeline._wl_sql): crime/obituary clusters the scanner filed as background (watchlist=2), first seen on or
+    after BN_WIRE_AGENCY_SINCE. They get the FREE template write-up only: rank <= 1 never reaches min_rank, so no paid job, $0. BN_WIRE_AGENCY=0 turns it off."""
+    if os.environ.get("BN_WIRE_AGENCY", "1") == "0": return "watchlist IN (0,1)"
+    since = os.environ.get("BN_WIRE_AGENCY_SINCE", "2026-11-29T19:00:00Z").replace("'", "")
+    return ("(watchlist IN (0,1) OR (watchlist=2 AND LOWER(COALESCE(category,'')) IN ('crime','obituary','obituaries','death','deaths') AND first_seen >= '%s'))" % since)
+
+def live_clusters(hours=None, limit=4000, extra=False):
     k = _src()
     if k is None: return []
+    wl = _agency_wl() if extra else "watchlist IN (0,1)"      # boot_gate (legacy snapshot) keeps the plain set
     try:
         if hours:
             cut = iso(now() - timedelta(hours=hours))
             rows = [dict(r) for r in k.execute(
-                "SELECT * FROM clusters WHERE watchlist IN (0,1) AND COALESCE(updated, first_seen)>=? ORDER BY COALESCE(updated, first_seen) DESC, cluster_id DESC LIMIT ?",
+                "SELECT * FROM clusters WHERE " + wl + " AND COALESCE(updated, first_seen)>=? ORDER BY COALESCE(updated, first_seen) DESC, cluster_id DESC LIMIT ?",
                 (cut, limit))]
         else:
             rows = [dict(r) for r in k.execute(
-                "SELECT * FROM clusters WHERE watchlist IN (0,1) ORDER BY COALESCE(updated, first_seen) DESC, cluster_id DESC LIMIT ?", (limit,))]
+                "SELECT * FROM clusters WHERE " + wl + " ORDER BY COALESCE(updated, first_seen) DESC, cluster_id DESC LIMIT ?", (limit,))]
     except Exception:
         rows = []
     finally:
@@ -1820,7 +1858,7 @@ def repair_packaged(max_n=40):
     if not templates_on():
         return 0
     n = 0
-    for r in live_clusters(hours=cfg()["template_backfill_h"], limit=800):
+    for r in live_clusters(hours=cfg()["template_backfill_h"], limit=800, extra=True):
         if n >= max_n:
             break
         cid = r.get("cluster_id")
@@ -1834,7 +1872,7 @@ def package_pending(max_new=80, max_backfill=200):
     """Package newly arrived items first, then the visible tip (last activity), templates only. Returns counts."""
     if not templates_on():
         return {"new": 0, "backfill": 0}
-    rows = live_clusters(hours=cfg()["template_backfill_h"], limit=4000)
+    rows = live_clusters(hours=cfg()["template_backfill_h"], limit=4000, extra=True)
     legacy = _legacy_set_cached()
     packaged = 0
     backfilled = 0
