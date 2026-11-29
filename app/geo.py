@@ -1809,3 +1809,11 @@ def _save(rows):
         g.executemany(f"INSERT INTO geo({','.join(COLS)}, attempts) VALUES({','.join('?' * len(COLS))}, 1) ON CONFLICT(id) DO UPDATE SET "
                       + ",".join(f"{k}=excluded.{k}" for k in COLS[1:]) + ", attempts=attempts+1", [tuple(r.get(k) for k in COLS) for r in rows])
         g.commit(); g.close()
+
+
+# Nov 29 2026: location guards found in the wire-engine preview spot-check (publisher suffix, SPC MD numbers, Aleutian centroids). See geo_guard.py.
+try:
+    import geo_guard as _gg
+    import sys as _sys; _gg.install(_sys.modules[__name__])
+except Exception as _ex:
+    print("geo: geo_guard not installed:", str(_ex)[:120], flush=True)
