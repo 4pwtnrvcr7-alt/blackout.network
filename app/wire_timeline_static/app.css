@@ -7,7 +7,7 @@ body.tl{background:#000}
 #tl_main,.tl .w2-foot{position:relative;z-index:1}
 @media (max-width:760px){:root{--tl-bar:calc(57px + env(safe-area-inset-top,0px))}}  /* the site bar's real height (56 + 1 border), so the server-painted rows do not move when app.js measures it */
 #tl_main{padding:var(--tl-bar) 0 0!important;margin:0!important;max-width:none!important;min-height:100svh}
-.tl-qx[hidden],.tl-clear[hidden],.tl-top[hidden],.tl-jump[hidden],.tl-sheet[hidden],.tl-upd[hidden],.tl-newp[hidden],.tl-fbadge[hidden],.tl-loclab[hidden]{display:none!important}
+.tl-qx[hidden],.tl-clear[hidden],.tl-top[hidden],.tl-jump[hidden],.tl-sheet[hidden],.tl-upd[hidden],.tl-newp[hidden],.tl-fbadge[hidden],.tl-loclab[hidden],.tl-pipe-tick[hidden]{display:none!important}
 .tl-search,.tl-loc input,.tl-hd,.tl-fbadge{border-radius:0!important}
 .tl .w2-foot{background:#000}
 .tl-stale{margin:0;padding:12px var(--w2-gut);font:500 13px/1.45 Inter,sans-serif;color:#A8ADB4;border-bottom:1px solid var(--tl-line);background:#000}
@@ -67,6 +67,36 @@ body.tl{background:#000}
 .tl-it.updated .tl-h::before{content:"Updated";display:inline-block;margin:0 8px 0 0;padding:1px 6px;border:1px solid rgba(255,255,255,.55);font:600 9px/1.2 Inter,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#fff;vertical-align:1px}
 .tl-it.glow{box-shadow:inset 0 0 0 1px rgba(255,255,255,.55),0 0 18px rgba(255,255,255,.22);animation:tlglow 2.4s ease-out both}
 @keyframes tlglow{0%{box-shadow:inset 0 0 0 1px rgba(255,255,255,.8),0 0 22px rgba(255,255,255,.35)}100%{box-shadow:inset 0 0 0 0 rgba(255,255,255,0),0 0 0 rgba(255,255,255,0)}}
+
+/* live scan-pipeline strip (Nov 29 2026): slim instrument under the status row. Never a full-page panel. */
+.tl-pipe{position:relative;max-width:980px;margin:0 auto;padding:8px 0 10px;border-top:1px solid var(--tl-line);box-sizing:border-box}
+.tl-pipe-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.tl-pipe-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 7px}
+.tl-pipe-k,.tl-pipe-l{font:600 9px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--tl-mu);white-space:nowrap}
+.tl-pipe-l{letter-spacing:.12em;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.tl-pipe-ago{font:500 11px/1 Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#C3C8D0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tl-pipe-row{position:relative;z-index:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;gap:0}
+.tl-pipe-st{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0 2px}
+.tl-pipe-st:not(:last-child)::after{content:"";position:absolute;left:calc(50% + 6px);width:calc(100% - 12px);height:1px;background:rgba(255,255,255,.14);top:22px;pointer-events:none}
+.tl-pipe-n{font:600 14px/1 Inter,sans-serif;letter-spacing:-.02em;color:#F2F3F5;font-variant-numeric:tabular-nums;transition:color .4s ease}
+.tl-pipe-dot{width:5px;height:5px;margin:0;background:rgba(255,255,255,.32);display:block;flex:none}
+.tl-pipe-st.on .tl-pipe-dot{background:#F0F0FA}
+.tl-pipe-st.flash .tl-pipe-n{color:#fff}
+.tl-pipe-st.flash .tl-pipe-dot{background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.16)}
+.tl-pipe-tick{margin:8px 0 0;height:16px;font:400 11.5px/16px Inter,sans-serif;color:#8F959D;letter-spacing:.01em;white-space:nowrap;overflow:hidden;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 18px),transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 18px),transparent)}
+.tl-pipe-tick span{display:block;transition:opacity .32s ease}
+.tl-pipe-tick.swap span{opacity:0}
+@media (prefers-reduced-motion:reduce){.tl-pipe-tick span,.tl-pipe-n,.tl-pipe-dot{transition:none}.tl-pipe-tick.swap span{opacity:1}.tl-pipe-st.flash .tl-pipe-dot{box-shadow:none}}
+@media (max-width:420px){
+  .tl-pipe{padding:6px 0 8px}
+  .tl-pipe-n{font-size:13px}
+  .tl-pipe-k,.tl-pipe-l{font-size:8px;letter-spacing:.1em}
+  .tl-pipe-ago{font-size:10.5px}
+  .tl-pipe-tick{font-size:11px;height:15px;line-height:15px}
+  .tl-pipe-st:not(:last-child)::after{top:21px}
+}
 .tl-scanline{position:absolute;left:0;right:0;display:flex;align-items:center;min-height:44px;padding:8px 2px;border-bottom:1px solid var(--tl-line);
   font:500 12px/1.35 Inter,sans-serif;letter-spacing:.04em;color:#E8EAED}
 .tl-scanline span{display:block}

@@ -14,7 +14,7 @@ GET /api/wire_tl/meta          totals, earliest/latest, per-category and per-reg
 GET /api/wire_tl/geo?q=        keyless ZIP/place geocode (US Census ZCTA table + offline gazetteer).
 GET /api/wire_tl/crime?q=      local crime headlines for a US place when BN_CRIME_NEWS is on (cached).
 GET /api/wire_tl/app.js|app.css
-GET /api/wire_tl/scan         last finished scan (sources checked, fetched, in review). Cheap; used by the cold-boot status only.
+GET /api/wire_tl/scan         last finished scan plus the live pipeline snapshot (in review, writing, passed, posted, headlines). Cheap and cached ~8 s. Also used by the cold-boot status.
 
 Data: blackout.db clusters (live scanner) + trends_history.db stories (archive backfill), both opened read-only
 (file:...?mode=ro), the same sources /api/wire_history merges. Display-only grouping (category colours, regions) is
@@ -1454,6 +1454,7 @@ def bust_pages():
     if s is not None:
         s["t"] = 0.0
     bust_meta()
+    bust_pipe()
 
 def scan_stats():
     """Real last-scan counts for the Refresh fallback line. Never invents rows or bypasses the publish gate."""
@@ -1485,6 +1486,168 @@ def scan_stats():
     held += len(_QAH)
     out["in_review"] = held
     return out
+
+def pipeline_on():
+    return os.environ.get("BN_WIRE_PIPELINE", "1") != "0"
+
+def _scan_age_s(last_scan):
+    if not last_scan:
+        return None
+    try:
+        t = datetime.fromisoformat(str(last_scan).replace("Z", "+00:00")).timestamp()
+        return max(0, int(time.time() - t))
+    except Exception:
+        return None
+
+def _ago_label(age_s):
+    if age_s is None:
+        return "—"
+    age_s = int(age_s)
+    if age_s < 45:
+        return "just now"
+    m = int(round(age_s / 60.0))
+    if m < 60:
+        return f"{m}m ago"
+    h, mm = divmod(m, 60)
+    return f"{h}h {mm}m ago"
+
+def _writer_pipeline():
+    """Aggregate writer-queue counts only. Never returns titles, spend, keys or job rows."""
+    out = {"writing": 0}
+    try:
+        path = os.path.join(BASE, "story_writer.db")
+        try:
+            import story_writer as SW
+            path = SW.cfg().get("db") or path
+        except Exception:
+            pass
+        if not path or not os.path.exists(path):
+            return out
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            out["writing"] = int(c.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')"
+            ).fetchone()[0] or 0)
+        finally:
+            c.close()
+    except Exception:
+        pass
+    return out
+
+def _published_hour():
+    """Public Wire items first seen in the last hour, and a few of those headlines."""
+    cutoff = datetime.fromtimestamp(time.time() - 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    headlines, n = [], 0
+    try:
+        c = _ro(DB)
+        try:
+            rows = list(c.execute(
+                f"SELECT {_LIVE_COLS} FROM clusters WHERE watchlist IN (0,1) AND first_seen > ? "
+                "ORDER BY first_seen DESC, cluster_id DESC LIMIT 400",
+                (cutoff,),
+            ))
+        finally:
+            c.close()
+        for r in rows:
+            if not _public_row(r, False):
+                continue
+            n += 1
+            if len(headlines) >= 6:
+                continue
+            h = _clean(r["title"] if "title" in r.keys() else "")
+            h = " ".join(h.split())
+            if len(h) > 88:
+                h = h[:87].rstrip() + "…"
+            if h:
+                headlines.append({"id": r["id"], "t": r["fs"] or r["t"], "h": h})
+    except Exception:
+        pass
+    return n, headlines
+
+_PIPE = {"t": 0.0, "extra": None}
+_PIPE_LK = threading.Lock()
+_PIPE_TTL = 8.0
+
+def bust_pipe():
+    with _PIPE_LK:
+        _PIPE["t"] = 0.0
+        _PIPE["extra"] = None
+
+def _pipeline_extra(force=False):
+    now = time.time()
+    with _PIPE_LK:
+        if not force and _PIPE["extra"] is not None and now - _PIPE["t"] < _PIPE_TTL:
+            return _PIPE["extra"]
+    writing = _writer_pipeline().get("writing") or 0
+    published, headlines = _published_hour()
+    try:
+        passed = len([t for t in _V_REL["times"] if time.time() - t < 3600])
+    except Exception:
+        passed = 0
+    extra = {
+        "writing": int(writing),
+        "passed": int(passed),
+        "published": int(published),
+        "headlines": headlines,
+    }
+    with _PIPE_LK:
+        _PIPE["t"] = time.time()
+        _PIPE["extra"] = extra
+    return extra
+
+def pipeline_stats(force=False):
+    """Public Wire pipeline snapshot. Scan counts are always live; the rest is cached ~8 s. Never invents numbers."""
+    s = scan_stats()
+    out = dict(s)
+    out.update(_pipeline_extra(force=force))
+    out["last_scan_age_s"] = _scan_age_s(s.get("last_scan"))
+    return out
+
+def pipeline_html():
+    """Slim live strip in the Wire chrome. Never replaces the story list. Hidden when BN_WIRE_PIPELINE=0."""
+    if not pipeline_on():
+        return ""
+    try:
+        s = pipeline_stats()
+    except Exception:
+        s = {"last_scan": None, "fetched": 0, "new_items": 0, "in_review": 0,
+             "writing": 0, "passed": 0, "published": 0, "headlines": [], "last_scan_age_s": None}
+    fetched = int(s.get("fetched") or 0)
+    new_items = int(s.get("new_items") or 0)
+    stages = [
+        ("scanned", "Scanned", fetched,
+         f"{_fmt_n(fetched)} items read in the last scan" + (f" · {_fmt_n(new_items)} new" if new_items else "")),
+        ("review", "Review", int(s.get("in_review") or 0), "Currently in the review queue"),
+        ("writing", "Writing", int(s.get("writing") or 0), "Currently being written up"),
+        ("passed", "Passed", int(s.get("passed") or 0), "Cleared QA in the last hour"),
+        ("posted", "Posted", int(s.get("published") or 0), "Published on the Wire in the last hour"),
+    ]
+    cells = []
+    for key, lab, n, title in stages:
+        on = " on" if n else ""
+        cells.append(
+            '<div class="tl-pipe-st%s" data-k="%s" title="%s">'
+            '<b class="tl-pipe-n" data-n="%d">%s</b>'
+            '<i class="tl-pipe-dot" aria-hidden="true"></i>'
+            '<span class="tl-pipe-l">%s</span></div>'
+            % (on, key, E(title), n, E(_fmt_n(n)), lab)
+        )
+    heads = s.get("headlines") or []
+    first = E(heads[0]["h"]) if heads else ""
+    ago = _ago_label(s.get("last_scan_age_s"))
+    summary = (f"Last scan {ago}. {_fmt_n(fetched)} scanned, "
+               f"{_fmt_n(stages[1][2])} in review, {_fmt_n(stages[2][2])} writing, "
+               f"{_fmt_n(stages[3][2])} passed, {_fmt_n(stages[4][2])} posted in the last hour.")
+    return (
+        '<div class="tl-pipe" id="tl_pipe" role="status" data-scan="%s">'
+        '<p class="tl-pipe-sr" id="tl_pipe_sr">%s</p>'
+        '<div class="tl-pipe-top"><span class="tl-pipe-k">Last scan</span>'
+        '<span class="tl-pipe-ago" id="tl_pipe_ago">%s</span></div>'
+        '<div class="tl-pipe-row" id="tl_pipe_row">%s</div>'
+        '<p class="tl-pipe-tick" id="tl_pipe_tick"%s><span>%s</span></p>'
+        '</div>'
+    ) % (E(s.get("last_scan") or ""), E(summary), E(ago), "".join(cells),
+         "" if first else " hidden", first)
 
 def count(q="", bg=False):
     words = [w for w in re.split(r"\s+", (q or "").strip()) if w][:6]
@@ -1749,6 +1912,14 @@ def page_html():
         boot_js = ('<script>window.BN_TL_FIRST=fetch("/api/wire_tl?limit=100&_="+Date.now(),'
                    '{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}})'
                    '.then(function(r){if(!r.ok)throw r.status;return r.json()});</script>')
+    pipe_html = pipeline_html()
+    pipe_js = ""
+    if pipe_html:
+        try:
+            raw = json.dumps(pipeline_stats(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            pipe_js = '<script>window.BN_TL_PIPE=%s;</script>' % raw
+        except Exception:
+            pipe_js = ""
     return f'''<!doctype html><html lang="en" data-bnt-home data-bn-w2 data-bn-tl><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{E(title)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="https://blackout.network/wire">
 {ogmeta}<meta name="theme-color" content="#000">
@@ -1785,13 +1956,14 @@ def page_html():
  </div>
  <div class="tl-jump" id="tl_jump" hidden><div class="tl-jq" id="tl_jq"></div><label class="tl-jd"><span>Go to date</span><input type="date" id="tl_date"></label></div>
  <div class="tl-stat"><button type="button" class="tl-now" id="tl_now" aria-label="Current date; tap to jump"></button><span id="tl_stat" aria-live="polite"></span><span id="tl_upd" class="tl-upd" hidden></span><button type="button" class="tl-clear" id="tl_clear" hidden>Clear</button></div>
+ {pipe_html}
 </div>
 <section class="tl-wrap" aria-label="Timeline"><div class="tl-list" id="tl_list" role="list">{ssr_html}</div><div class="tl-foot" id="tl_foot"></div></section>
 <button type="button" class="tl-newp" id="tl_new" hidden></button>
 <button type="button" class="tl-top" id="tl_top" hidden aria-label="Back to the latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Latest</span></button>
 </main>
 <footer class="w2-foot"><p class="w2-tag">Global threat monitoring</p><p class="w2-legal">Independent early-warning signals. Not an official alert service. <a href="/scoring">How we score</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a></p></footer>
-<script>window.BN_TL={json.dumps(cfg)};</script>{ssr_js}{boot_js}
+<script>window.BN_TL={json.dumps(cfg)};</script>{ssr_js}{boot_js}{pipe_js}
 <script src="{w2}/wire2.js?v=3" defer></script><script src="/bn-refresh.js" defer></script><script src="/api/rt/client.js?v={_rt_ver()}" defer></script><script src="/api/wire_tl/app.js?v={v_js}" defer></script></body></html>'''
 
 # ------------------------------------------------------------------ location (keyless) + local crime
@@ -1874,7 +2046,7 @@ def handle_get(path, qs):
             try: return 200, meta()
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "scan":
-            try: return 200, scan_stats()
+            try: return 200, pipeline_stats() if pipeline_on() else scan_stats()
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
@@ -1924,7 +2096,7 @@ def handle_get(path, qs):
             try:
                 args = (before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
                 out = _pstore(_pkey(*args), _page_build(*args)); _PA[_pkey(*args)] = (args, time.time())
-                try: out["scan"] = scan_stats()
+                try: out["scan"] = pipeline_stats(force=True) if pipeline_on() else scan_stats()
                 except Exception: pass
                 return 200, out
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
