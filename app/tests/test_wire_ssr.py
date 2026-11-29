@@ -86,20 +86,19 @@ class Ssr(unittest.TestCase):
         self.assertIsNot(W._SSR["src"], src); self.assertNotEqual(W._SSR["html"], a)
 
 
-    def test_ssr_path_omits_the_status_and_does_not_read_the_scan(self):
+    def test_ssr_path_omits_the_boot_panel_and_shows_the_pipeline_strip(self):
         put([row(1, "2026-11-28T05:10:00Z")])
-        calls = []
-        real = W.scan_stats
-        W.scan_stats = lambda: calls.append(1) or real()
-        try:
-            h = W.page_html()
-        finally:
-            W.scan_stats = real
+        h = W.page_html()
         self.assertIn("tl_ssr", h)
         self.assertNotIn('id="tl_boot"', h)
         self.assertNotIn("BN_TL_FIRST", h)
-        self.assertNotIn("/api/wire_tl/scan", h)
-        self.assertEqual(calls, [])
+        self.assertNotIn("/api/wire_tl/scan", h)   # the poll URL lives in app.js, not the page
+        self.assertIn('id="tl_pipe"', h)
+        self.assertIn("window.BN_TL_PIPE=", h)
+        self.assertNotIn("verified", h.lower())
+        self.assertNotIn("peer-to-peer", h.lower())
+        # the slim strip sits in the chrome, above the story list
+        self.assertLess(h.index('id="tl_pipe"'), h.index('id="tl_ssr"'))
 
     def test_cold_status_shows_real_scan_figures_or_dashes(self):
         real = W.scan_stats
