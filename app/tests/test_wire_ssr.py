@@ -4,7 +4,8 @@ import json, os, re, sys, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import tempfile
 import wire_timeline as W
-W._LG_FILE = os.path.join(tempfile.mkdtemp(), "wire_lastgood.json")   # tests never touch the real state dir
+_TMP = tempfile.mkdtemp()
+W._LG_FILE = os.path.join(_TMP, "wire_lastgood.json"); W._LG_DB = os.path.join(_TMP, "wire_lastgood.db")   # tests never touch the real state dir
 
 STATIC = os.path.join(os.path.dirname(W.__file__), "wire_timeline_static")
 STD = W._pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
@@ -24,9 +25,13 @@ class Ssr(unittest.TestCase):
     def setUp(self):
         W._reset_caches(); W._SSR.update(src=None, html="", boot="")
         self._sw = W.start_warm; W.start_warm = lambda: None
+        self._pb = W._page_build; W._page_build = lambda *a, **k: {"items": [], "next": None, "end": True, "dir": "older", "limit": 100}
+        self._tb = W._T_BOOT
+        for f in (W._LG_DB, W._LG_FILE):
+            if os.path.exists(f): os.remove(f)
 
     def tearDown(self):
-        W.start_warm = self._sw; W._reset_caches()
+        W.start_warm = self._sw; W._page_build = self._pb; W._T_BOOT = self._tb; W._reset_caches()
 
     def test_rows_are_in_the_html(self):
         put([row(1, "2026-11-28T05:10:00Z", r=8), row(2, "2026-11-28T04:00:00Z", **{"do": True}), row(3, "2026-11-20T04:00:00Z", a=True)])
@@ -61,22 +66,21 @@ class Ssr(unittest.TestCase):
         self.assertEqual(j["next"], last["t"] + "|" + last["id"]); self.assertFalse(j["end"])
         self.assertEqual(h.count('class="tl-it'), W._SSR_N)
 
-    def test_never_builds_or_waits_and_never_shows_a_stale_copy(self):
-        calls = []
-        real = W._page_build; W._page_build = lambda *a, **k: calls.append(a) or real(*a, **k)
-        try:
-            h = W.page_html()                                               # nothing in memory: status readout, client loads
-            self.assertNotIn("tl_ssr", h); self.assertNotIn("BN_TL_BOOT", h)
-            self.assertIn('id="tl_boot"', h); self.assertIn("BN_TL_FIRST", h)
-            put([row(1, "2026-11-28T05:10:00Z")], age=W._SSR_MAX_AGE + 5)   # too old for the live copy: the last good page is painted, never the status panel (COS-75)
-            h2 = W.page_html(); self.assertIn("tl_ssr", h2); self.assertNotIn('id="tl_boot"', h2)
-            W._LG["out"] = None                                              # with no last good page either, the status readout is the fallback
-            self.assertNotIn("tl_ssr", W.page_html())
-            put([row(1, "2026-11-28T05:10:00Z")], age=45)                   # background-refreshed copy: shown
-            self.assertIn("tl_ssr", W.page_html())
-        finally:
-            W._page_build = real
-        self.assertEqual(calls, [])
+    def test_never_a_status_panel_and_a_stale_copy_gives_way_to_the_last_good_page(self):
+        h = W.page_html()                                                   # nothing in memory, the build is empty: no panel, the client loads
+        for gone in ("tl_boot", "tl-boot", "Sources checked", "tb-dl"): self.assertNotIn(gone, h)
+        self.assertNotIn("tl_ssr", h); self.assertIn("BN_TL_FIRST", h)
+        put([row(1, "2026-11-28T05:10:00Z")], age=W._SSR_MAX_AGE + 5)       # too old for the live copy: the last good page is painted
+        h2 = W.page_html(); self.assertIn("tl_ssr", h2); self.assertNotIn("tl_boot", h2)
+        W._LG["out"] = None
+        self.assertNotIn("tl_boot", W.page_html())
+        put([row(1, "2026-11-28T05:10:00Z")], age=45)                       # background-refreshed copy: shown
+        self.assertIn("tl_ssr", W.page_html())
+
+    def test_cold_page_builds_the_first_page_once_instead_of_sending_an_empty_shell(self):
+        W._page_build = lambda *a, **k: {"items": [row(7, "2026-11-28T05:10:00Z")], "next": None, "end": True, "dir": "older", "limit": 100}
+        h = W.page_html()
+        self.assertIn("tl_ssr", h); self.assertIn("Headline 7", h); self.assertNotIn("tl_boot", h)
 
     def test_fragment_is_reused_until_the_page_changes(self):
         put([row(1, "2026-11-28T05:10:00Z")])
@@ -100,29 +104,6 @@ class Ssr(unittest.TestCase):
         # the slim strip sits in the chrome, above the story list
         self.assertLess(h.index('id="tl_pipe"'), h.index('id="tl_ssr"'))
 
-    def test_cold_status_shows_real_scan_figures_or_dashes(self):
-        real = W.scan_stats
-        W.scan_stats = lambda: {"last_scan": "2026-11-28T05:04:00Z", "sources": 1343, "ok_sources": 1287,
-                                "failed_sources": 56, "fetched": 4102, "new_items": 12, "in_review": 18}
-        try:
-            h = W.page_html()
-            self.assertIn('id="tl_boot"', h)
-            self.assertIn("The Wire", h)
-            self.assertIn("1,287 of 1,343", h)
-            self.assertIn("56 failed", h)
-            self.assertIn("4,102", h)
-            self.assertIn("12:04 AM ET", h)
-            self.assertIn("BN_TL_FIRST", h)
-            self.assertIn('class="tb-retry"', h)
-            self.assertNotIn("tl_ssr", h)
-            W.scan_stats = lambda: {"last_scan": None, "sources": 0, "ok_sources": 0, "failed_sources": 0,
-                                    "fetched": 0, "new_items": 0, "in_review": 0}
-            h = W.page_html()
-            self.assertIn("&mdash;", h)
-            self.assertNotIn("0 of 0", h)
-        finally:
-            W.scan_stats = real
-
     def test_scan_endpoint_is_the_real_scan_stats(self):
         real = W.scan_stats
         W.scan_stats = lambda: {"last_scan": "2026-11-28T05:04:00Z", "sources": 2, "ok_sources": 2,
@@ -137,7 +118,8 @@ class Ssr(unittest.TestCase):
 
     def test_empty_page_renders_no_block(self):
         put([])
-        self.assertNotIn("tl_ssr", W.page_html())
+        h = W.page_html()
+        self.assertNotIn("tl_ssr", h); self.assertNotIn("tl_boot", h)
 
     def test_empty_build_keeps_the_last_good_page_and_drops_qa_holds(self):
         put([row(1, "2026-11-28T05:10:00Z"), row(2, "2026-11-28T05:09:00Z")])
@@ -150,8 +132,44 @@ class Ssr(unittest.TestCase):
             self.assertEqual([i["id"] for i in W._PC["v"][STD]["items"]], ["id002"])
         finally:
             W._QAH.pop("id001", None)
-        put([row(3, "2026-11-28T05:11:00Z")])                              # a real build replaces it
+        W._T_BOOT = 0                                                      # warm-up is over: a small real page replaces it
+        put([row(3, "2026-11-28T05:11:00Z")])
         self.assertEqual([i["id"] for i in W._PC["v"][STD]["items"]], ["id003"])
+
+    def test_warm_up_tops_a_thin_page_up_with_the_last_good_rows(self):
+        full = [row(i, "2026-11-28T05:%02d:00Z" % (59 - i)) for i in range(1, 41)]
+        put(full)                                                          # a healthy page (40 rows) is the last good page
+        put([row(99, "2026-11-28T06:00:00Z")])                             # right after a restart only one row is public yet
+        ids = [i["id"] for i in W._PC["v"][STD]["items"]]
+        self.assertEqual(ids[0], "id099"); self.assertEqual(len(ids), 41); self.assertEqual(len(set(ids)), 41)
+        self.assertEqual(len(W._LG["out"]["items"]), 40)                   # the thin page did not replace the good one
+        W._T_BOOT = 0
+        put([row(98, "2026-11-28T06:01:00Z")])                             # long after boot a quiet page is left alone
+        self.assertEqual(len(W._PC["v"][STD]["items"]), 1)
+
+    def test_last_good_page_survives_a_restart_through_the_owned_db(self):
+        put([row(i, "2026-11-28T05:%02d:00Z" % (59 - i)) for i in range(1, 12)])
+        W._lg_write(time.time(), W._LG["out"])
+        self.assertTrue(os.path.exists(W._LG_DB))
+        W._LG["out"] = None; W._LG["at"] = 0.0; W._LG["tried"] = 0.0     # a new process: nothing in memory
+        lg = W._lg_page()
+        self.assertIsNotNone(lg); self.assertEqual(len(lg["items"]), 11)
+        self.assertIn("tl_ssr", W.page_html())
+        self.assertIn("wire_lastgood.db", __import__("render_rules").RENDER_OWNED)   # the deploy handoff carries it
+
+    def test_handoff_seed_adopts_the_old_instances_page(self):
+        self.assertFalse(W.seed_lastgood({"items": []}))
+        self.assertTrue(W.seed_lastgood({"items": [row(5, "2026-11-28T05:10:00Z")], "next": None, "end": True, "dir": "older", "limit": 100}))
+        self.assertIn("tl_ssr", W.page_html())
+
+    def test_gallery_and_list_pages_are_junk_for_rows_and_the_ticker(self):
+        j = lambda t, r=2, n=1: W._page_junk({"title": t, "rank": r, "n_items": n})
+        for t in ("2026 Deaths Photo Gallery: Hollywood & Media Obituaries", "Photo gallery: the week in pictures", "Slideshow: Celebrity deaths of 2026",
+                  "Hollywood obituaries in photos", "Who we lost in 2026"):
+            self.assertTrue(j(t), t)
+        for t in ("Actor Jane Doe dies at 81", "Senate passes bill after photo ID dispute", "Magnitude 6.1 earthquake strikes off Japan"):
+            self.assertFalse(j(t), t)
+        self.assertFalse(j("2026 Deaths Photo Gallery", r=6))             # rank 5+ is never hidden by these rules
 
 
 class Client(unittest.TestCase):
@@ -176,17 +194,14 @@ class Client(unittest.TestCase):
         self.assertRegex(self.css, r"\.tl-ssr \.tl-it,\.tl-ssr \.tl-day\{position:relative")
         self.assertNotRegex(self.css, r"animation:[^;}]*\bld")
 
-    def test_cold_status_is_only_started_when_ssr_is_missing(self):
-        self.assertIn("function startBootStatus", self.js)
-        self.assertIn("BN_TL_FIRST", self.js)
-        self.assertIn("startBootStatus();loadOlder()", self.js)
-        body = self.js[self.js.index("function adoptBoot"):self.js.index("function dropSsr")]
-        self.assertNotIn("startBootStatus", body)
-
-    def test_retry_is_a_pill_and_the_status_has_no_yellow(self):
-        self.assertRegex(self.css, r"\.tb-retry\{[^}]*border-radius:999px")
+    def test_no_boot_panel_anywhere_and_the_last_good_page_is_kept_in_the_browser(self):
+        for gone in ("startBootStatus", "paintBootScan", "paintBootRows", "tb_note", "tb_retry", "tl_boot\")"):
+            self.assertNotIn(gone, self.js)
+        self.assertNotIn(".tl-boot", self.css); self.assertNotIn(".tb-", self.css)
+        self.assertIn("function lgSave", self.js); self.assertIn("function lgPaint", self.js)
+        self.assertIn("lgPaint();retryBoot()", self.js)
         for blob in (self.css, self.js):
-            self.assertNotRegex(blob, r"yellow|#ff0\\b|#FF0|#fc0|#FC0|gold")
+            self.assertNotRegex(blob, r"yellow|#ff0\b|#FF0|#fc0|#FC0|gold")
 
 
 

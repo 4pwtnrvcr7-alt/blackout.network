@@ -406,6 +406,12 @@ def _social_junk(r):
 _PJ_ARTICLE = re.compile(r"^[A-Za-z0-9][\w .&'+-]{1,40}\s[-\u2013\u2014|]\s(?:Article|Page|Home|Homepage|News|Press Release|Untitled)\b", re.I)
 _PJ_POLICY = re.compile(r"(?:^|\b)(?:[\w'&-]+\s+){0,5}(?:policy|policies|terms (?:of use|and conditions|of service)|privacy (?:notice|statement)|cookie (?:notice|policy)|code of conduct|disclaimer|accessibility statement|about us|contact us|site map|careers?|vacanc(?:y|ies)|tenders?|call for (?:proposals|applications|expressions of interest))\.?\s*$", re.I)
 _PJ_HOTSPOT = re.compile(r"^Satellite fire hotspots:\s*\d+\s+detections", re.I)
+# Nov 29 2026 2:32 PM ET (Matt): the ticker led with "2026 Deaths Photo Gallery: Hollywood & Media Obituaries". Photo galleries, slideshows and
+# year-in-review lists are not stories or death notices. Same rule for Wire rows and the pipeline ticker (both call _page_junk).
+_PJ_GALLERY = re.compile(r"\b(?:photo|picture|image|video)s?\s+(?:gallery|galleries|slideshow|essay|roundup)\b|\bslide\s?shows?\b|"
+                         r"^\W*(?:photos?|pictures?|gallery|slideshow)\s*[:|\-\u2013\u2014]|\bin\s+(?:pictures|photos)\b|"
+                         r"\bdeaths?\s+(?:photo\s+)?gallery\b|\b20\d\d\s+(?:deaths|obituaries)\b.{0,40}\b(?:gallery|photos?|list|so far|remembered)\b|"
+                         r"\bwho\s+(?:we|the world)\s+lost\s+in\s+20\d\d\b", re.I)
 
 def _page_junk(r):
     try:
@@ -417,6 +423,8 @@ def _page_junk(r):
     if rank >= 5 or n >= 3 or not title:
         return False
     if _PJ_ARTICLE.search(title):
+        return True
+    if _PJ_GALLERY.search(title):
         return True
     if rank <= 2 and _PJ_POLICY.search(title) and len(title) <= 90:
         return True
@@ -946,7 +954,7 @@ def _reset_caches():
     with _PC_LK:
         _PC["v"].clear(); _PC["t"].clear()
     _PA.clear(); _XC.clear(); _SNAP.clear()
-    _LG["out"] = None; _LG["at"] = 0.0; _LG["saved"] = 0.0
+    _LG["out"] = None; _LG["at"] = 0.0; _LG["saved"] = 0.0; _LG["tried"] = 0.0
 
 def _warming():
     return bool(getattr(_TL, "warm", False))
@@ -961,9 +969,13 @@ def _pkey(before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win
 # was cached like any other, the server painted nothing, and /wire fell back to the boot panel. An empty build of the main first page now
 # never replaces a page that had stories: the last good rows are kept (minus any held by post-publish QA) for up to _LG_MAX_AGE, and a
 # copy is written to the state dir so a restart does not start from nothing. Real rows replace it on the next successful build.
-_LG_MAX_AGE = 6 * 3600.0
-_LG = {"out": None, "at": 0.0, "saved": 0.0}
-_LG_FILE = os.path.join(os.environ.get("BN_STATE_DIR", "/tmp/bn_state"), "wire_lastgood.json")
+_LG_MAX_AGE = 24 * 3600.0
+_LG_FILL = 30           # a main first page with fewer public rows than this is topped up from the last good page during warm-up
+_LG_WARM_S = 300.0      # ... for this long after the process starts (the validator re-checks every row after a restart)
+_T_BOOT = time.time()
+_LG = {"out": None, "at": 0.0, "saved": 0.0, "tried": 0.0}
+_LG_DB = os.path.join(BASE, "wire_lastgood.db")      # Render-owned (render_rules.RENDER_OWNED): the deploy handoff copies it to the new instance
+_LG_FILE = os.path.join(os.environ.get("BN_STATE_DIR", "/tmp/bn_state"), "wire_lastgood.json")   # older copy; read once if the DB has nothing
 _MAIN_KEY = None
 
 def _main_key():
@@ -972,34 +984,63 @@ def _main_key():
         _MAIN_KEY = _pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
     return _MAIN_KEY
 
+def _lg_accept(out, at):
+    if isinstance(out, dict) and out.get("items") and time.time() - at < _LG_MAX_AGE and at >= _LG["at"]:
+        _LG["out"], _LG["at"], _LG["saved"] = out, at, time.time()
+        return True
+    return False
+
 def _lg_load():
+    """Load the last good first page from the owned DB (or the older JSON file). Cheap; called again lazily while memory is empty,
+    because the handoff can deliver the DB after this module was imported."""
+    _LG["tried"] = time.time()
+    try:
+        if os.path.exists(_LG_DB):
+            c = sqlite3.connect(f"file:{_LG_DB}?mode=ro", uri=True, timeout=3)
+            try:
+                row = c.execute("SELECT at, js FROM lg WHERE k='main'").fetchone()
+            finally:
+                c.close()
+            if row and _lg_accept(json.loads(row[1]), float(row[0])):
+                return
+    except Exception:
+        pass
     try:
         with open(_LG_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
-        out, at = d.get("out"), float(d.get("at") or 0)
-        if isinstance(out, dict) and out.get("items") and time.time() - at < _LG_MAX_AGE:
-            _LG["out"], _LG["at"], _LG["saved"] = out, at, time.time()
+        _lg_accept(d.get("out"), float(d.get("at") or 0))
+    except Exception:
+        pass
+
+def _lg_write(now, out):
+    try:
+        c = sqlite3.connect(_LG_DB, timeout=3)
+        try:
+            c.execute("CREATE TABLE IF NOT EXISTS lg(k TEXT PRIMARY KEY, at REAL, js TEXT)")
+            c.execute("INSERT OR REPLACE INTO lg VALUES('main', ?, ?)", (now, json.dumps(out, separators=(",", ":"))))
+            c.commit()
+        finally:
+            c.close()
     except Exception:
         pass
 
 def _lg_save(out):
-    """Remember a good main first page; at most one disk write a minute."""
+    """Remember a good main first page; at most one disk write a minute. A thin page (a restart's first few rows) never replaces a full one."""
     now = time.time()
+    n_new = len(out.get("items") or [])
+    old = _LG.get("out")
+    if old and n_new < min(_LG_FILL, len(old.get("items") or [])) and now - _LG["at"] < _LG_MAX_AGE:
+        return
     _LG["out"], _LG["at"] = out, now
     if now - _LG["saved"] < 60:
         return
     _LG["saved"] = now
-    try:
-        os.makedirs(os.path.dirname(_LG_FILE), exist_ok=True)
-        tmp = _LG_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"at": now, "out": out}, fh)
-        os.replace(tmp, _LG_FILE)
-    except Exception:
-        pass
+    _lg_write(now, out)
 
 def _lg_page():
     """The last good main first page without rows QA has held since, or None."""
+    if not _LG.get("out") and time.time() - _LG.get("tried", 0.0) > 2.0:
+        _lg_load()
     out = _LG.get("out")
     if not out or time.time() - _LG["at"] > _LG_MAX_AGE:
         return None
@@ -1008,6 +1049,37 @@ def _lg_page():
         return None
     return dict(out, items=items, lastgood=True)
 
+def seed_lastgood(out, persist=True):
+    """Adopt a first page fetched from the instance being replaced (render_app's deploy handoff). Returns True when adopted."""
+    if not isinstance(out, dict) or not out.get("items"):
+        return False
+    now = time.time()
+    _LG["out"], _LG["at"] = {k: out.get(k) for k in ("items", "next", "end", "dir", "limit")}, now
+    if persist:
+        _LG["saved"] = now; _lg_write(now, _LG["out"])
+    return True
+
+def _lg_fill(out):
+    """During warm-up a main first page with only a few rows is topped up with the last good rows (newest first, no duplicates)."""
+    lg = _lg_page()
+    if lg is None:
+        return out
+    live = out.get("items") or []
+    if len(live) >= _LG_FILL and live:
+        return out
+    if live and time.time() - _T_BOOT > _LG_WARM_S:
+        return out
+    have = {it["id"] for it in live}
+    lim = int(out.get("limit") or 100)
+    merged = live + [it for it in lg["items"] if it["id"] not in have]
+    merged.sort(key=lambda it: (it.get("t") or "", it["id"]), reverse=True)
+    merged = merged[:lim]
+    if not live:
+        return lg
+    last = merged[-1]
+    more = len(merged) >= lim or not lg.get("end")
+    return dict(out, items=merged, next=(lg.get("next") if merged[-1]["id"] == lg["items"][-1]["id"] else f"{last['t']}|{last['id']}") if more else None, end=not more, lastgood=True)
+
 _lg_load()
 
 def _pstore(key, out):
@@ -1015,11 +1087,10 @@ def _pstore(key, out):
     if key == _main_key():
         if out.get("items"):
             _lg_save(out)
-        else:
-            lg = _lg_page()
-            if lg is not None:
-                _WARM["lg_kept"] = _WARM.get("lg_kept", 0) + 1
-                out = lg
+        lg_out = _lg_fill(out)
+        if lg_out is not out:
+            _WARM["lg_kept"] = _WARM.get("lg_kept", 0) + 1
+            out = lg_out
     with _PC_LK:
         _PC["v"][key] = out
         _PC["t"][key] = time.time()
@@ -1864,50 +1935,6 @@ def ssr_first_page():
 def _fmt_n(n):
     return f"{int(n):,}"
 
-def _boot_cells(s):
-    """Display strings for the cold-boot readout. Dashes until a real last_scan exists; never invents counts."""
-    dash = "&mdash;"
-    out = {"scan": dash, "src": dash, "fetch": dash, "rev": dash, "rows": dash}
-    if not s or not s.get("last_scan"):
-        return out
-    try:
-        out["scan"] = E(_ssr_dt(s["last_scan"]).strftime("%-I:%M %p") + " ET")
-    except Exception:
-        pass
-    tot = s.get("sources") or 0
-    if tot:
-        t = "%s of %s" % (_fmt_n(s.get("ok_sources") or 0), _fmt_n(tot))
-        if s.get("failed_sources"):
-            t += "  ·  %s failed" % _fmt_n(s["failed_sources"])
-        out["src"] = E(t)
-    if s.get("fetched") is not None:
-        out["fetch"] = E(_fmt_n(s["fetched"]))
-    if s.get("in_review") is not None:
-        out["rev"] = E(_fmt_n(s["in_review"]))
-    return out
-
-def boot_status_html():
-    """Status markup for a cold /wire (no cached first page). One cheap scan_stats() read; never builds a page."""
-    try:
-        s = scan_stats()
-    except Exception:
-        s = {}
-    c = _boot_cells(s)
-    return (
-        '<div class="tl-boot" id="tl_boot" role="status" aria-live="polite">'
-        '<p class="tb-k">The Wire</p>'
-        '<dl class="tb-dl">'
-        '<div><dt>Last scan</dt><dd id="tb_scan">%s</dd></div>'
-        '<div><dt>Sources checked</dt><dd id="tb_src">%s</dd></div>'
-        '<div><dt>Items fetched</dt><dd id="tb_fetch">%s</dd></div>'
-        '<div><dt>In review</dt><dd id="tb_rev">%s</dd></div>'
-        '<div><dt>Live rows</dt><dd id="tb_rows">%s</dd></div>'
-        '</dl>'
-        '<p class="tb-note" id="tb_note" hidden></p>'
-        '<button type="button" class="tb-retry" id="tb_retry" hidden>Try again</button>'
-        '</div>'
-    ) % (c["scan"], c["src"], c["fetch"], c["rev"], c["rows"])
-
 # ------------------------------------------------------------------ page
 _FILE = {}
 def _file(name):
@@ -1943,13 +1970,20 @@ def page_html():
     except Exception:
         ogmeta = ""
     ssr = ssr_first_page()
+    if not ssr:
+        # Nov 29 2026 (Matt 2:32 PM ET: the Wire must never show a status panel): no cached page and no last good page. Build the first page
+        # right now (2 s scan budget, same public gate) rather than send an empty shell; the client fetch below still follows.
+        try:
+            page(limit=100)
+            ssr = ssr_first_page()
+        except Exception:
+            ssr = None
     if ssr:
         ssr_html = '<div class="tl-ssr" id="tl_ssr">' + ssr[0] + '</div>'
         ssr_js = '<script>window.BN_TL_BOOT={"age":%d,"page":%s};</script>' % (ssr[2], ssr[1])
-        boot_html = boot_js = ""
+        boot_js = ""
     else:
         ssr_html = ssr_js = ""
-        boot_html = boot_status_html()
         boot_js = ('<script>window.BN_TL_FIRST=fetch("/api/wire_tl?limit=100&_="+Date.now(),'
                    '{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}})'
                    '.then(function(r){if(!r.ok)throw r.status;return r.json()});</script>')
@@ -1972,7 +2006,6 @@ def page_html():
 {menu}
 <main id="tl_main">
 <p class="tl-stale" id="tl_stale" hidden aria-live="polite"></p>
-{boot_html}
 <div id="tl_start"></div>
 <div class="tl-ctl" id="tl_ctl">
  <div class="tl-row1">
