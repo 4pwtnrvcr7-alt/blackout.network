@@ -840,6 +840,8 @@ class RH(server.H):
             sitenav_ui.set_page_path(path)
         except Exception:
             pass
+        if path == "/test" or path.startswith("/test/"):   # Wire 2.0 test page (Matt 5:02 PM ET Nov 29): unlinked, noindex, data pushed by the engine
+            import wire2_test; return wire2_test.handle_get(self, path)
         if path == "/healthz":
             r = public_ready()
             ps = {}
@@ -925,6 +927,8 @@ class RH(server.H):
         return super().do_GET()
     def do_POST(self):
         path = self.path.split("?", 1)[0]
+        if path == "/test/ingest" or path == "/test/ingest/":
+            import wire2_test; return wire2_test.handle_post(self, path)
         if path == "/internal/sync/push": return self.send(*handle_push(self))
         if path in ("/internal/rt/push", "/internal/rt/poll"): return self.send(*handle_rt(self, path))
         if path == "/api/rt/refresh":       # public Refresh button (rate-limited per IP inside realtime.refresh)
