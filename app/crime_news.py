@@ -23,7 +23,7 @@ ETZ = ZoneInfo("America/New_York")
 UA = "Mozilla/5.0 (compatible; BLACKOUT.NETWORK crime reports; +https://blackout.network/crime)"
 DAYS_NEWS, DAYS_OFFICIAL, DAYS_BACKFILL, MIN_RECENT = 7, 30, 30, 4   # older items (marked "earlier") only fill a thin week
 FRESH_S, STALE_S = 1800, 86400
-TIMEOUT_S, DEADLINE_S = 6, 14
+TIMEOUT_S, DEADLINE_S = 6, 20
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "bn_crime_news")
 
 STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware",
@@ -70,10 +70,25 @@ SKIP_RX = re.compile(r"\bmug ?shots?\b|\bbooking photos?\b|\bjail log\b", re.I)
 
 _mem = {}; _lock = threading.Lock()
 
-def _get(url, timeout=TIMEOUT_S):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml, text/html;q=0.9, */*;q=0.5"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read(2_500_000).decode("utf-8", "replace")
+def _get(url, timeout=TIMEOUT_S, tries=1):
+    """Fetch URL. Google News searches retry once on a timeout (Nov 26 WESH follow-up was dropped by a single timeout)."""
+    if "news.google.com" in (url or "") and tries < 2:
+        tries = 2
+    last = None
+    for i in range(max(1, tries)):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, application/xml, text/html;q=0.9, */*;q=0.5"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read(2_500_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError:
+            raise
+        except (TimeoutError, urllib.error.URLError, OSError) as e:
+            last = e
+            transient = isinstance(e, TimeoutError) or "timed out" in str(e).lower() or "timeout" in type(e).__name__.lower()
+            if not transient or i + 1 >= max(1, tries):
+                raise
+            time.sleep(0.5 * (i + 1))
+    raise last
 
 def _dom(u):
     try: return urllib.parse.urlsplit(u).netloc.lower().removeprefix("www.")
@@ -204,6 +219,100 @@ def _other_state(title, st):
 
 def _norm(t): return set(w for w in re.findall(r"[a-z0-9]+", t.lower()) if len(w) > 2)
 
+_STOP = {"the","and","for","with","from","that","this","after","being","according","says","said","office","officers","police","deputies","deputy","sheriff","department","florida","county","near","last","seen","issued","over","into","onto","during","under","about","into","out","was","were","has","have","been","into","man","men","woman","women","boy","girl","teen","teens","teenager","people","person","one","two","three"}
+_TYPE_RX = (
+    ("missing", re.compile(r"\b(missing|found safe|child alert|amber alert|missing child)\b", re.I)),
+    ("kidnap", re.compile(r"\b(kidnapp(?:ing|ed)|abduct(?:ed|ion))\b", re.I)),
+    ("shoot", re.compile(r"\b(shooting|shot|gunfire|gunman)\b", re.I)),
+    ("fire", re.compile(r"\b(house fire|arson|fire that killed)\b", re.I)),
+    ("csam", re.compile(r"\b(csam|child porn)\b", re.I)),
+    ("burglary", re.compile(r"\bburglar", re.I)),
+    ("robbery", re.compile(r"\brobber", re.I)),
+    ("homicide", re.compile(r"\b(homicide|murder|manslaughter)\b", re.I)),
+    ("assault", re.compile(r"\b(assault|battery|stabbing|stabb(?:ed|ing))\b", re.I)),
+    ("dui", re.compile(r"\b(dui|dwi)\b", re.I)),
+    ("arrest", re.compile(r"\b(arrest(?:ed|s)?|charged|charges)\b", re.I)),
+)
+_DISTINCTIVE = {"missing", "kidnap", "shoot", "fire", "csam", "burglary", "robbery", "homicide", "assault", "dui"}
+
+def _ents(title):
+    t = title or ""
+    ages = set(re.findall(r"\b(\d{1,2})\s*-?\s*year-?olds?\b", t, re.I))
+    if re.search(r"\b(teen(?:ager)?s?|juvenile|child)\b", t, re.I):
+        ages.add("youth")
+    if ages & set("0123456789") or any(a.isdigit() and 10 <= int(a) <= 17 for a in ages if a.isdigit()):
+        ages.add("youth")
+    streets = set(re.findall(r"\b([a-z]+(?:\s+[a-z]+){0,2}\s+(?:road|rd|street|st|avenue|ave|blvd|drive|dr|court|ct|lane|ln|way|parkway|pkwy|circle|cir))\b", t.lower()))
+    types = set(name for name, rx in _TYPE_RX if rx.search(t))
+    return {"ages": ages, "streets": streets, "types": types}
+
+def _place_compat(pa, pb, places):
+    a, b = (pa or "").strip().lower(), (pb or "").strip().lower()
+    if not a or not b or a == b: return True
+    if a in b or b in a: return True
+    names = {p.lower() for p in (places or []) if p}
+    return a in names and b in names
+
+def _same_event(a, b, places=()):
+    """True when two local headlines are the same incident (shared entities, nearby place, date within 3 days)."""
+    try:
+        da = datetime.fromisoformat(str(a.get("date") or ""))
+        db = datetime.fromisoformat(str(b.get("date") or ""))
+        if da.tzinfo is None: da = da.replace(tzinfo=ETZ)
+        if db.tzinfo is None: db = db.replace(tzinfo=ETZ)
+    except Exception:
+        return False
+    if abs((da - db).total_seconds()) > 3 * 86400:
+        return False
+    if not _place_compat(a.get("place"), b.get("place"), places):
+        return False
+    ta, tb = _norm(a.get("title") or "") - _STOP, _norm(b.get("title") or "") - _STOP
+    jac = len(ta & tb) / max(1, len(ta | tb))
+    if jac >= 0.40:
+        return True
+    ea, eb = _ents(a.get("title") or ""), _ents(b.get("title") or "")
+    if ea["streets"] & eb["streets"]:
+        return True
+    if (ea["ages"] & eb["ages"]) and (ea["types"] & eb["types"]):
+        return True
+    shared_t = ea["types"] & eb["types"] & _DISTINCTIVE
+    if shared_t and (a.get("place") or "").lower() == (b.get("place") or "").lower() and abs((da - db).total_seconds()) <= 2 * 86400 and len(ta & tb) >= 2:
+        return True
+    return False
+
+def _better_item(a, b):
+    """Prefer official, then an outcome (found/arrested/charged) over an alert, then newer, then a direct URL."""
+    if a.get("official") and not b.get("official"): return True
+    if b.get("official") and not a.get("official"): return False
+    def outcome(x):
+        return 1 if re.search(r"\b(found|arrested|charged|convicted|sentenced|guilty)\b", x.get("title") or "", re.I) else 0
+    if outcome(a) != outcome(b): return outcome(a) > outcome(b)
+    if (a.get("date") or "") != (b.get("date") or ""): return (a.get("date") or "") > (b.get("date") or "")
+    if _is_gnews(b.get("url") or "") and not _is_gnews(a.get("url") or ""): return True
+    return False
+
+def _cluster(items, places=()):
+    """One row per incident. Later or more official source wins; a direct URL can replace a Google wrapper on the kept row."""
+    groups = []
+    for it in items:
+        for g in groups:
+            if any(_same_event(it, x, places) for x in g):
+                g.append(it); break
+        else:
+            groups.append([it])
+    out = []
+    for g in groups:
+        best = g[0]
+        for x in g[1:]:
+            if _better_item(x, best): best = x
+        if _is_gnews(best.get("url") or ""):
+            for x in g:
+                if x.get("url") and not _is_gnews(x["url"]):
+                    best = dict(best, url=x["url"], domain=x.get("domain") or best.get("domain"))
+                    break
+        out.append(best)
+    return out
+
 def _collect(a):
     jobs = []; reg = a["reg"]; stn = STATES.get(a["st"], a["st"])
     for ag in reg.get("agencies") or []:
@@ -264,6 +373,7 @@ def _collect(a):
         seen_u.add(u); seen_t.append(nt)
         out.append({"title": t[:200], "url": u, "date": w.astimezone(ETZ).isoformat(timespec="minutes"), "place": hit,
                     "source": r.get("src_name") or dom, "domain": dom, "official": bool(r.get("official")), "earlier": age > DAYS_NEWS})
+    out = _cluster(out, a.get("places") or [])
     out.sort(key=lambda x: x["date"], reverse=True)
     recent = [x for x in out if not x["earlier"]][:12]
     older = [x for x in out if x["earlier"]][:max(0, MIN_RECENT - len(recent)) + 2] if len(recent) < MIN_RECENT else []
