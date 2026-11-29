@@ -217,14 +217,11 @@ _EMO = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]
 def _clean(s): return re.sub(r"\s{2,}", " ", _EMO.sub("", str(s or ""))).strip()
 
 def headline(t):
+    """Complete display headline for a Wire row. Does not cut with an ellipsis."""
     try:
-        import theme; h = theme._headline(t or "")
+        import theme; h = theme._headline(t or "", limit=0)
     except Exception: h = _clean(t)
-    h = (h or _clean(t)).strip()
-    if len(h) > 110:
-        m = re.match(r"^(.{30,110}?[.!?])\s", h)
-        h = m.group(1).rstrip(".") if m else h[:110].rsplit(" ", 1)[0].rstrip(",;:-— ") + "…"
-    return h
+    return (h or _clean(t)).strip()
 
 def _brief(b):
     b = b or ""; out = {}
@@ -626,6 +623,14 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         s = " · ".join(bits)
     dek = what if what and what != s else ""
     if not dek and title != h: dek = _sent(title, 420)
+    try:
+        import headline_clean as HC
+        if s and HC.dek_duplicates_title(h, s):
+            s = ""
+        if dek and HC.dek_duplicates_title(h, dek):
+            dek = ""
+    except Exception:
+        pass
     rk = r["rank"]
     try: rk = int(rk) if rk is not None else None
     except (TypeError, ValueError): rk = None

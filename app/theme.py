@@ -101,8 +101,13 @@ def _clean(t):
     except Exception:
         t = str(t or "")
     return re.sub(r"\s{2,}", " ", _EMO.sub("", t)).strip()
-def _headline(t, location=None):
-    """Nov 17 3 AM: clean short display headline (display only; scanner data/scoring untouched). Mirrors wire_page_static/app.js cleanTitle."""
+def _headline(t, location=None, limit=120):
+    """Clean display headline (display only; scanner data/scoring untouched).
+
+    limit=120 keeps the previous short form for home and summaries. The Wire
+    and story H1 pass limit=0 so the complete headline is kept, wrapping on
+    screen instead of ending with an ellipsis.
+    """
     try:
         import headline_clean as HC
         t = HC.display_headline(t, location=location)
@@ -111,15 +116,28 @@ def _headline(t, location=None):
     t = re.sub(r"\s{2,}", " ", _EMO.sub("", t or "")).strip()
     g = re.match(r"^(Green|Orange|Red) (?:notification|alert) for (.+?)(?:\.\s|\.$|$)", t, re.I)
     if g:
-        ev = re.sub(r"^(an?|the) ", "", g.group(2), flags=re.I); return ev[:1].upper() + ev[1:] + " (" + g.group(1).lower() + " alert)"
-    g = re.match(r"^(Green|Orange|Red) (earthquake|flood|drought|tropical cyclone|volcano|wildfire|forest fire)\b.{0,80}?\bin ([A-Z][A-Za-z .-]{1,40}?)(?= \d| \(|,|\.|$)", t)
-    if g: return g.group(2)[:1].upper() + g.group(2)[1:] + " in " + g.group(3).strip() + " (" + g.group(1).lower() + " alert)"
-    b = re.match(r"^[A-Za-z /&-]{3,40} \| (.{12,})$", t)
-    if b: t = b.group(1)
-    t = re.sub(r"^\d{1,2}/10\s+", "", t)
-    r = re.match(r"^(.{30,160}?[a-z0-9)]) (?:At least|According to|Officials|Authorities|It is|This is)\b", t)
-    if r: t = r.group(1)
-    return _short(t, 120)
+        ev = re.sub(r"^(an?|the) ", "", g.group(2), flags=re.I)
+        t = ev[:1].upper() + ev[1:] + " (" + g.group(1).lower() + " alert)"
+    else:
+        g = re.match(r"^(Green|Orange|Red) (earthquake|flood|drought|tropical cyclone|volcano|wildfire|forest fire)\b.{0,80}?\bin ([A-Z][A-Za-z .-]{1,40}?)(?= \d| \(|,|\.|$)", t)
+        if g:
+            t = g.group(2)[:1].upper() + g.group(2)[1:] + " in " + g.group(3).strip() + " (" + g.group(1).lower() + " alert)"
+        else:
+            b = re.match(r"^[A-Za-z /&-]{3,40} \| (.{12,})$", t)
+            if b:
+                t = b.group(1)
+            t = re.sub(r"^\d{1,2}/10\s+", "", t)
+            r = re.match(r"^(.{30,160}?[a-z0-9)]) (?:At least|According to|Officials|Authorities|It is|This is)\b", t)
+            if r:
+                t = r.group(1)
+    try:
+        import headline_clean as HC
+        t = HC.keep_acronyms(t)
+    except Exception:
+        pass
+    if not limit:
+        return t
+    return _short(t, limit)
 def _short(t, n):
     if len(t) <= n: return t
     return t[:n].rsplit(" ", 1)[0].rstrip(" ,;:|-") + "\u2026"
