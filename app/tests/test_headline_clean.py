@@ -177,11 +177,19 @@ class CompleteTitles(unittest.TestCase):
         complete = theme._headline(self.FULL, limit=0)
         self.assertEqual(complete, shown)
         self.assertTrue(complete.startswith("US "))
-        # default limit still shortens long home-summary titles
+        # default is the complete headline; a positive limit still shortens if a caller asks
         long = "A " + ("very long word " * 20) + "end"
-        short = theme._headline(long)
+        self.assertEqual(theme._headline(long), long)
+        short = theme._headline(long, limit=120)
         self.assertTrue(len(short) <= 121)
         self.assertTrue(short.endswith("\u2026") or short.endswith("…"))
+
+
+    def test_complete_from_original_item_title(self):
+        stored = "Us army courts data center developers keep military bases powered potential\u2026"
+        source = "US Army courts data center developers to keep military bases powered during potential grid outages"
+        self.assertEqual(HC.display_headline(stored, sources=[source]), source)
+        self.assertNotIn("\u2026", HC.display_headline(stored, sources=[source]))
 
 
 

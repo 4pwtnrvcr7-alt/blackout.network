@@ -10,7 +10,8 @@ DEK = "US Army courts data center developers to keep military bases powered in p
 class StoryH1(unittest.TestCase):
     def test_h1_is_complete_and_hides_duplicate_dek(self):
         html = story._h1(FULL, what=DEK)
-        self.assertIn("US army courts data center developers keep military bases powered potential grid outages", html)
+        # Rebuild from the fuller source wording when it is given as the dek.
+        self.assertIn(DEK, html)
         self.assertNotIn("…", html)
         self.assertNotIn("<p class=\"dek\">", html)
 
