@@ -410,31 +410,53 @@ def _crime_rates(rt):
         cells = ""
         for i, (nm, val) in enumerate(rows):
             wpx = max(3, int(round(100 * val / mx)))
-            col = TX if i == 0 else ("#8E8E93" if i == 1 else "#5B5E64")
+            # Apple Mail dark mode re-maps near-white bgcolor cells to near-black (the white county bar vanished on black, Nov 28 brief).
+            # Every bar is a mid-tone, so no remap flips it: county = brand blue, state = light grey-blue, US = mid grey.
+            col = "#4C9BFF" if i == 0 else ("#8E8E93" if i == 1 else "#5B5E64")
             cells += (f'<tr><td width="34%" style="padding:5px 10px 5px 0;font:500 13px/18px {FACE};color:{BODY};text-align:left" class="bnx">{E(nm)}</td>'
                       f'<td style="padding:5px 0;text-align:left"><table role="presentation" width="{wpx}%" cellpadding="0" cellspacing="0" border="0"><tr>'
-                      f'<td height="10" bgcolor="{col}" style="height:10px;background:{col};font-size:0;line-height:0;border-radius:5px">&nbsp;</td></tr></table></td>'
+                      f'<td height="10" bgcolor="{col}" style="height:10px;background-color:{col};font-size:0;line-height:0;border-radius:5px;mso-line-height-rule:exactly">&nbsp;</td></tr></table></td>'
                       f'<td width="58" style="padding:5px 0 5px 8px;font:600 13px/18px {FACE};color:{TX};text-align:right" class="bnt">{val:,.0f}</td></tr>')
         out += (f'<div class="bnm" style="font:600 11px/16px {FACE};letter-spacing:1.8px;color:{MU};margin:20px 0 6px 0">{lab} &middot; PER 100,000 PEOPLE</div>'
                 f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed">{cells}</table>')
     return out
 
+def _crime_items(cr, c, N):
+    """3-5 real incident rows: newest first, last 48 h first, then up to 7 days (date shown) so a quiet area still gets facts, never filler."""
+    from datetime import datetime, timezone
+    try:
+        import crime_news as _CN; _d = _CN.fmt_date
+    except Exception:
+        _d = lambda x: str(x)[:10]
+    now = datetime.now(timezone.utc); rows = []
+    for x in (cr.get("items") or []):
+        if not x.get("title"): continue
+        url = x.get("url") or (N.wire_url(x["cluster_id"], c=c) if x.get("cluster_id") else None)
+        if not url: continue
+        try: age = (now - datetime.fromisoformat(str(x.get("date"))).astimezone(timezone.utc)).total_seconds() / 3600
+        except Exception: age = 999
+        if age > 24 * 7 or x.get("earlier"): continue
+        meta = f'{E(_d(x.get("date")))} &middot; {E(x.get("place") or "")} &middot; {E(x.get("source") or "")}'.replace(" &middot;  &middot;", " &middot;")
+        rows.append((age > 48, age, dict(x, url=url, meta=meta)))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return [r[2] for r in rows][:5]
+
 def _crime(issue, c, N):
     cr = issue["crime"]
     yr = ((cr.get("rates") or [{}])[0].get("year"))
-    R = [_photo_header("crime", "Crime near you", cr["label"], "Local police and news reports" + (f", plus FBI figures for {yr}" if yr else ""), issue, c)]
-    its = [x for x in (cr.get("items") or []) if x.get("title") and x.get("url")][:5]   # real local police / news headlines (crime_news), links to the source
+    R = [_photo_header("crime", "Crime near you" if not cr.get("global") else "Crime worldwide", cr["label"],
+                       ("Major crime stories from the wire" if cr.get("global") else "Local police and news reports" + (f", plus FBI figures for {yr}" if yr else "")), issue, c)]
+    its = _crime_items(cr, c, N)
+    R.append(_gap(12))
     if its:
-        R.append(_gap(12))
-        try:
-            import crime_news as _CN; _d = _CN.fmt_date
-        except Exception:
-            _d = lambda x: str(x)[:10]
         for x in its:
-            R.append(_line(N._cut(x["title"], 140), x["url"], f'{E(_d(x.get("date")))} &middot; {E(x.get("place") or "")} &middot; {E(x.get("source") or "")}'))
+            R.append(_line(N._cut(x["title"], 140), x["url"], x["meta"]))
+    else:
+        R.append(_row(f'<p class="bnx" style="margin:0;padding:14px 0;border-top:1px solid {LINE};font:400 16px/25px {FACE};color:{BODY};text-align:left">'
+                      + E(cr.get("empty_line") or "No reported incidents in the last 48 hours from local police and news sources.") + '</p>', "0 24px"))
     rates = _crime_rates(cr.get("rates"))
     lines = "".join(_summary(x) for x in cr["lines"][:(0 if rates else 2 if its else 3)])
-    R.append(_row(rates + lines + button("See the numbers", cr["url"]), "14px 24px 0 24px"))
+    R.append(_row(rates + lines + button("See the numbers" if not cr.get("global") else "Crime map", cr["url"]), "14px 24px 0 24px"))
     return R
 
 def render(issue, links, c):

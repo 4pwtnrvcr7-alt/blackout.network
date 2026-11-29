@@ -1158,6 +1158,22 @@ def _subscriber_crime(sub):
         log(f"crime section failed: {type(ex).__name__}: {ex}"[:300], "qa")
         return None
 
+def _global_crime(issue):
+    """Short global crime block for readers without a saved area: this issue's own Crime-category stories (real wire clusters), or None."""
+    try:
+        seen, its = set(), []
+        for sec in ("main", "notable", "updates", "politics", "developing", "follow"):
+            for it in issue.get(sec) or []:
+                if (it.get("category") or "") != "crime" or it.get("cluster_id") in seen or not it.get("title"): continue
+                seen.add(it["cluster_id"])
+                its.append({"title": it["title"], "cluster_id": it["cluster_id"], "date": str(it.get("when") or it.get("first_seen") or ""),
+                            "place": it.get("where") or "", "source": "BLACKOUT.NETWORK wire", "rank": it.get("rank") or 0})
+        its.sort(key=lambda x: -int(x["rank"] or 0))
+        if len(its) < 1: return None
+        return {"label": "Major stories", "global": True, "url": "https://blackout.network/crime", "lines": [], "items": its[:5], "rates": [], "source": "BLACKOUT.NETWORK wire"}
+    except Exception:
+        return None
+
 def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     """Select content for one subscriber. sub: dict with id (None for previews), frequency, interests, last_sent_at, follows (cluster ids).
     Window: since the subscriber's last send, capped at max_window_hours (24 h).
@@ -1291,6 +1307,8 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     issue["videos"] = videos_for(issue, c)
     issue["empty"] = issue["empty"] and not issue["videos"]
     issue["crime"] = _subscriber_crime(sub)   # only when they opted in AND saved an area; never invents a default place
+    if not issue["crime"] and sub and _row_get(sub, "crime_brief", 0) and not str(sub.get("loc_label") or "").strip():
+        issue["crime"] = _global_crime(issue)   # Nov 28 (Matt): opted in but no ZIP -> 3-5 major crime stories from the wire, never a made-up place
     try:   # pt1754u: weather forecast + major weather alerts (local with a saved area, else US overview); None on any failure
         import newsletter_wx as _WX; issue["weather"] = _WX.for_sub(sub, c)
     except Exception as ex:
