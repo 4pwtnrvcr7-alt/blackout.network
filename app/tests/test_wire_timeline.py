@@ -1,5 +1,5 @@
 """Wire timeline (/wire; /wire-next 301s here). Run: cd app && python3 -m unittest tests.test_wire_timeline -v"""
-import os, sqlite3, sys, tempfile, unittest
+import os, sqlite3, sys, tempfile, time, unittest
 os.environ["BN_WIRE_VALIDATE"] = "0"   # these cover paging/speed/gate; the pre-publish validator has tests/test_wire_check.py
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import addons, wire_timeline as W
@@ -561,3 +561,154 @@ class MajorAlertGlow(unittest.TestCase):
         self.assertNotIn("yellow", major_block.lower())
         self.assertNotIn("#ffc", major_block.lower())
         self.assertNotIn("#ffe", major_block.lower())
+
+
+class PipelineStrip(unittest.TestCase):
+    """Live scan-pipeline strip on /wire. Uses the Paging fixture DB when available, else a temp DB."""
+
+    def setUp(self):
+        self._prev_env = os.environ.get("BN_WIRE_PIPELINE")
+        os.environ.pop("BN_WIRE_PIPELINE", None)
+        W.bust_pipe()
+        self._writer = W._writer_pipeline
+        self._pub = W._published_hour
+        self._rel = list(W._V_REL.get("times") or [])
+
+    def tearDown(self):
+        W._writer_pipeline = self._writer
+        W._published_hour = self._pub
+        W._V_REL["times"] = self._rel
+        W.bust_pipe()
+        if self._prev_env is None:
+            os.environ.pop("BN_WIRE_PIPELINE", None)
+        else:
+            os.environ["BN_WIRE_PIPELINE"] = self._prev_env
+
+    def test_pipeline_stats_adds_real_counts_to_scan_stats(self):
+        W._writer_pipeline = lambda: {"writing": 3}
+        W._published_hour = lambda: (11, [{"id": "a", "t": "2026-11-29T18:00:00Z", "h": "A test headline"}])
+        W._V_REL["times"] = [time.time() - 10, time.time() - 4000]
+        st = W.pipeline_stats(force=True)
+        self.assertIn("fetched", st)
+        self.assertIn("in_review", st)
+        self.assertEqual(st["writing"], 3)
+        self.assertEqual(st["passed"], 1)          # only the release inside the last hour
+        self.assertEqual(st["published"], 11)
+        self.assertEqual(st["headlines"][0]["h"], "A test headline")
+        self.assertIn("last_scan_age_s", st)
+
+    def test_scan_endpoint_includes_pipeline_keys(self):
+        W._writer_pipeline = lambda: {"writing": 0}
+        W._published_hour = lambda: (0, [])
+        W._V_REL["times"] = []
+        code, body, *rest = W.handle_get("/api/wire_tl/scan", {})
+        self.assertEqual(code, 200)
+        for k in ("last_scan", "fetched", "new_items", "in_review", "writing", "passed", "published", "headlines", "last_scan_age_s"):
+            self.assertIn(k, body)
+        self.assertIsInstance(body["writing"], int)
+        self.assertIsInstance(body["passed"], int)
+        self.assertIsInstance(body["published"], int)
+        self.assertIsInstance(body["headlines"], list)
+
+    def test_page_html_includes_the_strip_and_not_the_boot_panel_wording(self):
+        W._writer_pipeline = lambda: {"writing": 2}
+        W._published_hour = lambda: (4, [{"id": "x", "t": "2026-11-29T18:00:00Z", "h": "Posted story on the Wire"}])
+        W._V_REL["times"] = [time.time()]
+        h = W.page_html()
+        self.assertIn('id="tl_pipe"', h)
+        self.assertIn("window.BN_TL_PIPE=", h)
+        self.assertIn("Posted story on the Wire", h)
+        self.assertIn('data-k="scanned"', h)
+        self.assertIn('data-k="review"', h)
+        self.assertIn('data-k="writing"', h)
+        self.assertIn('data-k="passed"', h)
+        self.assertIn('data-k="posted"', h)
+        self.assertIn(">Writing<", h)
+        self.assertIn(">Passed<", h)
+        self.assertNotIn("verified", h.lower())
+        self.assertNotIn("peer-to-peer", h.lower())
+        self.assertNotIn('class="tl-boot"', h.split('id="tl_pipe"')[1] if 'id="tl_pipe"' in h else h)
+        # boot panel markup is only the cold-path #tl_boot, never the strip
+        self.assertNotIn('class="tb-dl"', h[h.find('id="tl_pipe"'):h.find('id="tl_pipe"')+800] if 'id="tl_pipe"' in h else "missing")
+
+    def test_kill_switch_hides_the_strip(self):
+        os.environ["BN_WIRE_PIPELINE"] = "0"
+        W.bust_pipe()
+        self.assertFalse(W.pipeline_on())
+        self.assertEqual(W.pipeline_html(), "")
+        h = W.page_html()
+        self.assertNotIn('id="tl_pipe"', h)
+        self.assertNotIn("BN_TL_PIPE", h)
+
+    def test_js_polls_the_light_endpoint_and_does_not_insert_scanline_when_strip_is_on(self):
+        base = os.path.join(os.path.dirname(W.__file__), "wire_timeline_static")
+        with open(os.path.join(base, "app.js"), encoding="utf-8") as f: js = f.read()
+        with open(os.path.join(base, "app.css"), encoding="utf-8") as f: css = f.read()
+        self.assertIn("function startPipe", js)
+        self.assertIn('fetch("/api/wire_tl/scan', js)
+        self.assertIn("setInterval(pollPipe,12000)", js)
+        self.assertIn("SCANMSG=(!pipeOn()", js)
+        self.assertIn("startPipe()", js)
+        self.assertIn(".tl-pipe{", css)
+        self.assertIn("grid-template-columns:repeat(5,minmax(0,1fr))", css)
+        self.assertIn("prefers-reduced-motion:reduce", css)
+        self.assertNotIn("peer-to-peer", js)
+        self.assertNotIn("verified", js.lower())
+        # 40px pills are the site-wide control size; this strip has no button
+        self.assertNotIn(".tl-pipe button", css)
+        self.assertNotIn("#FFC21A", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
+        self.assertNotIn("#FFE566", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
+
+    def test_writer_counts_queued_and_running_only(self):
+        d = tempfile.mkdtemp()
+        dbp = os.path.join(d, "story_writer.db")
+        c = sqlite3.connect(dbp)
+        c.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, status TEXT)")
+        c.executemany("INSERT INTO jobs(status) VALUES (?)", [("queued",), ("running",), ("done",), ("deferred",)])
+        c.commit(); c.close()
+        real_cfg = None
+        try:
+            import story_writer as SW
+            real_cfg = SW.cfg
+            SW.cfg = lambda: {"db": dbp}
+            W.bust_pipe()
+            self.assertEqual(W._writer_pipeline()["writing"], 2)
+        finally:
+            if real_cfg is not None:
+                import story_writer as SW
+                SW.cfg = real_cfg
+
+    def test_published_counts_public_first_seen_in_the_last_hour(self):
+        # Use a throwaway DB so we do not depend on the Paging fixture's timestamps.
+        d = tempfile.mkdtemp()
+        db = os.path.join(d, "blackout.db")
+        c = sqlite3.connect(db)
+        c.execute("""CREATE TABLE clusters (cluster_id TEXT, title TEXT, category TEXT, location TEXT, lat REAL, lon REAL, event_time TEXT, first_seen TEXT,
+                     updated TEXT, score INT, confidence TEXT, n_items INT, n_families INT, families TEXT, links TEXT, watchlist INT, brief TEXT, rank INT)""")
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = "2026-11-01T00:00:00Z"
+        rows = [
+            ("pub000000000001", "New public story in Ohio", "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
+            ("old000000000001", "Old public story in Ohio", "political", "Ohio", None, None, None, old, None, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: A fact.", 5),
+            ("bg0000000000001", "Background only item", "political", "Ohio", None, None, None, now, None, 10, "High", 1, 1, "[]", "[]", 2, "WHAT: A fact.", 5),
+        ]
+        c.executemany("INSERT INTO clusters VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+        c.commit(); c.close()
+        prev = W.DB
+        real_pub = W._public_row
+        try:
+            W.DB = db
+            W._public_row = lambda r, archive, strict=True: (r["id"] if "id" in r.keys() else r["cluster_id"]) != "skip"
+            W.bust_pipe()
+            n, heads = W._published_hour()
+            self.assertEqual(n, 1)
+            self.assertEqual(heads[0]["h"], "New public story in Ohio")
+        finally:
+            W.DB = prev
+            W._public_row = real_pub
+
+    def test_ago_label(self):
+        self.assertEqual(W._ago_label(None), "—")
+        self.assertEqual(W._ago_label(10), "just now")
+        self.assertEqual(W._ago_label(120), "2m ago")
+        self.assertEqual(W._ago_label(3660), "1h 1m ago")
