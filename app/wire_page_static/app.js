@@ -53,7 +53,6 @@
     t = t.replace(/^\d{1,2}\/10\s+/, "");
     var ro = t.match(/^(.{30,160}?[a-z0-9)]) (?:At least|According to|Officials|Authorities|It is|This is)\b/);
     if (ro) t = ro[1];
-    if (t.length > 120) t = t.slice(0, 117).replace(/\s+\S*$/, "") + "\u2026";
     var m = t.match(/^(.+? (?:Warning|Watch|Advisory)) issued (.+?) until (.+?) by NWS (.+)$/);
     if (m) {
       var office = m[4].replace(/\s+[A-Z]{2}$/, "").trim();

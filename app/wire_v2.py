@@ -47,15 +47,18 @@ class Used:
         return None
 
 # ---------------------------------------------------------------- text helpers
-def headline(t):
+def headline(t, sources=None, location=None):
     try:
-        import theme; h = theme._headline(t or "")
-    except Exception: h = t or ""
-    h = (h or t or "").strip()
-    if len(h) > 84:
-        m = re.match(r"^(.{20,84}?[.!?])\s", h)
-        h = m.group(1).rstrip(".") if m else h[:84].rsplit(" ", 1)[0].rstrip(",;:-— ") + "…"
-    return h
+        import theme
+        h = theme._headline(t or "", location=location, limit=0, sources=sources)
+    except Exception:
+        h = t or ""
+        try:
+            import headline_clean as HC
+            h = HC.display_headline(h, location=location, sources=sources)
+        except Exception:
+            pass
+    return (h or t or "").strip()
 
 def brief_parts(b):
     b = b or ""; out = {}
