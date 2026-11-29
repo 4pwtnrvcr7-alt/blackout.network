@@ -12,9 +12,25 @@ def _raw(h, code, body, ctype):
     h.send_header("Content-Length", str(len(body))); h.end_headers()
     if h.command != "HEAD": h.wfile.write(body)
     return True
+def _ssr(n=50):   # first 50 rows server-rendered so the list shows before (or without) JS
+    import html as H
+    try: d = json.load(open(SNAP))
+    except Exception: return '<div class="it">Waiting for the engine&hellip;</div>'
+    t = lambda x: time.strftime("%I:%M:%S %p", time.localtime(x)) if x else "?"
+    def lag(i):
+        if not i.get("pub"): return "?"
+        s = i["wire"] - i["pub"]; return f"{round(s)}s" if s < 90 else f"{s/60:.1f}m"
+    out, top = [], 0
+    for i in (d.get("items") or [])[:n]:
+        u = i.get("url") or ""; u = H.escape(u) if u.startswith(("http://", "https://")) else "#"
+        top = max(top, i.get("wire") or 0)
+        out.append(f'<div class="it {H.escape(i.get("cat") or "")}"><span class="tag">{H.escape(i.get("cat") or "")}</span><a href="{u}" target="_blank" rel="noreferrer">{H.escape(i.get("title") or "")}</a>'
+                   f'<div class="m">{H.escape(i.get("src") or "")} · published {t(i.get("pub"))} → seen {t(i.get("seen"))} → wire {t(i.get("wire"))} · lag {lag(i)}</div></div>')
+    return "".join(out) + f"<script>window.__TOP=0</script>"
 def handle_get(h, path):
     if path in ("/test", "/test/", "/test/index.html"):
-        return _raw(h, 200, open(os.path.join(HERE, "wire2_test.html"), "rb").read(), "text/html; charset=utf-8")
+        page = open(os.path.join(HERE, "wire2_test.html"), encoding="utf-8").read()
+        return _raw(h, 200, page.replace("<!--SSR-->", _ssr()).encode("utf-8"), "text/html; charset=utf-8")
     if path in ("/test/api", "/test/api/"):
         try: b = open(SNAP, "rb").read()
         except FileNotFoundError: b = json.dumps({"items": [], "stats": None, "pushed": None}).encode()
