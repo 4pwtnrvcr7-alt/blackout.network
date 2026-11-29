@@ -23,7 +23,7 @@ ETZ = ZoneInfo("America/New_York")
 UA = "Mozilla/5.0 (compatible; BLACKOUT.NETWORK crime reports; +https://blackout.network/crime)"
 DAYS_NEWS, DAYS_OFFICIAL, DAYS_BACKFILL, MIN_RECENT = 7, 30, 30, 4   # older items (marked "earlier") only fill a thin week
 FRESH_S, STALE_S = 1800, 86400
-TIMEOUT_S, DEADLINE_S = 5, 7
+TIMEOUT_S, DEADLINE_S = 6, 14
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "bn_crime_news")
 
 STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware",
@@ -36,17 +36,20 @@ STATES = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "C
 
 # Per-county registry (FIPS). agencies: official release pages; feeds: outlet RSS; outlets: domains trusted as local for the area.
 _ORL_OUTLETS = ["orlandosentinel.com", "wftv.com", "wesh.com", "clickorlando.com", "fox35orlando.com", "mynews13.com", "wmfe.org",
-                "seminolesheriff.org", "sanfordfl.gov", "ocso.com", "orlando.gov", "flhsmv.gov", "fdle.state.fl.us"]
+                "seminolesheriff.org", "sanfordfl.gov", "ocso.com", "orlando.gov", "flhsmv.gov", "fdle.state.fl.us", "mysanfordherald.com"]
 _ORL_FEEDS = [("WKMG News 6 ClickOrlando", "https://www.clickorlando.com/arc/outboundfeeds/rss/category/news/local/?outputType=xml"),
               ("WFTV Channel 9", "https://www.wftv.com/arc/outboundfeeds/rss/category/news/local/?outputType=xml"),
-              ("FOX 35 Orlando", "https://www.fox35orlando.com/rss.xml")]
-_ORL_SITES = ["wesh.com", "orlandosentinel.com", "clickorlando.com", "wftv.com", "fox35orlando.com", "mynews13.com"]   # outlets without an open RSS feed are read via Google News site: search
+              ("FOX 35 Orlando", "https://www.fox35orlando.com/rss.xml"),
+              ("WESH Channel 2", "https://www.wesh.com/topstories-rss")]   # Orlando Sentinel has no open RSS (403); it is read via Google News site: search
+_ORL_SITES = ["wesh.com", "orlandosentinel.com", "clickorlando.com", "wftv.com", "fox35orlando.com", "mynews13.com", "mysanfordherald.com"]
 REGISTRY = {
     "12117": {"county": "Seminole County", "st": "FL",   # Sanford, Lake Mary, Longwood, Oviedo, Winter Springs, Altamonte Springs, Casselberry
-              "places": ["Sanford", "Lake Mary", "Longwood", "Oviedo", "Winter Springs", "Altamonte Springs", "Casselberry", "Geneva", "Chuluota",
-                         "Seminole County", "Seminole deputies", "Seminole sheriff"],
-              "agencies": [{"name": "Seminole County Sheriff's Office", "url": "https://www.seminolesheriff.org/", "parser": "scso"},
-                           {"name": "Sanford Police Department", "gnews": "\"Sanford police\" Florida"}],
+              "places": ["Sanford", "Lake Mary", "Longwood", "Oviedo", "Winter Springs", "Altamonte Springs", "Casselberry", "Geneva", "Chuluota", "Heathrow",
+                         "Seminole County", "Seminole deputies", "Seminole sheriff", "Sanford police", "Sanford officers", "Oviedo police"],
+              "agencies": [{"name": "Seminole County Sheriff's Office", "url": "https://www.seminolesheriff.org/reports/List.aspx?mediareporttypeid=3", "parser": "scso_list"},
+                           {"name": "Seminole County Sheriff's Office", "url": "https://www.seminolesheriff.org/", "parser": "scso"},
+                           {"name": "Sanford Police Department", "gnews": "(\"Sanford police\" OR \"Sanford officers\") Florida"},
+                           {"name": "Sanford Police Department", "gnews": "site:sanfordfl.gov (arrest OR arrested OR charged OR shooting OR robbery OR homicide)"}],
               "feeds": _ORL_FEEDS, "outlets": _ORL_OUTLETS, "sites": _ORL_SITES},
     "12095": {"county": "Orange County", "st": "FL", "places": ["Orlando", "Orange County", "Apopka", "Winter Park", "Ocoee", "Winter Garden", "Maitland", "Pine Hills", "Parramore"],
               "agencies": [], "feeds": _ORL_FEEDS, "outlets": _ORL_OUTLETS, "sites": _ORL_SITES},
@@ -114,7 +117,64 @@ def _scso(url):
         out.append({"title": _clean(m.group(1)), "url": urllib.parse.urljoin(url, html.unescape(m.group(3))), "when": d, "desc": "",
                     "src_name": "Seminole County Sheriff's Office", "src_url": url, "official": True})
     return out
-PARSERS = {"scso": _scso}
+
+def _scso_list(url):
+    """SCSO annual press-release list: <a href=".../mediareports/...">Title - MM/DD/YYYY</a>."""
+    out, years = [], [datetime.now(ETZ).year]
+    if datetime.now(ETZ).month == 1: years.append(years[0] - 1)
+    base = "https://www.seminolesheriff.org/reports/List.aspx?mediareporttypeid=3&year="
+    for y in years:
+        s = _get(base + str(y))
+        for m in re.finditer(r'<a href="([^"]*mediareports/[^"]+)"[^>]*>(.*?)</a>', s, re.S | re.I):
+            title = _clean(m.group(2))
+            dm = re.search(r"^(.*?)\s*[-–—]\s*(\d{1,2})/(\d{1,2})/(\d{4})$", title)
+            if not dm: continue
+            title, mo, d, yr = dm.group(1).strip(), int(dm.group(2)), int(dm.group(3)), int(dm.group(4))
+            try: when = datetime(yr, mo, d, 12, tzinfo=ETZ)
+            except ValueError: continue
+            href = urllib.parse.urljoin(base, html.unescape(m.group(1).replace(" ", "%20")))
+            out.append({"title": title[:200], "url": href, "when": when, "desc": "",
+                        "src_name": "Seminole County Sheriff's Office", "src_url": base + str(y), "official": True})
+    return out
+PARSERS = {"scso": _scso, "scso_list": _scso_list}
+
+def _is_gnews(u):
+    host = (urllib.parse.urlsplit(u or "").hostname or "").lower()
+    return "news.google.com" in host
+
+def _direct_url(u):
+    """Best-effort publisher URL for a Google News wrapper. Never raises; returns the original URL if unwrap fails.
+    Fast base64 payload first, then the Google News splash + batchexecute resolver (same path as story_writer)."""
+    if not u or not _is_gnews(u): return u
+    try:
+        import story_writer as _SW
+        pub = _SW._gnews_embedded_url(u)
+        if pub and not _is_gnews(pub): return pub
+        gid = _SW._gnews_id(u)
+        if not gid: return u
+        html_body = _get(f"https://news.google.com/rss/articles/{gid}?hl=en-US&gl=US&ceid=US:en", timeout=8)
+        sg = re.search(r'data-n-a-sg="([^"]+)"', html_body or "")
+        ts = re.search(r'data-n-a-ts="([^"]+)"', html_body or "")
+        aid = re.search(r'data-n-a-id="([^"]+)"', html_body or "")
+        if not sg or not ts: return u
+        use_id = (aid.group(1) if aid else gid)
+        inner = (
+            '["garturlreq",[["X","X",["X","X"],null,null,1,1,"US:en",null,1,'
+            'null,null,null,null,null,0,1],"X","X",1,[1,1,1],1,1,null,0,0,null,0],'
+            f'"{use_id}",{ts.group(1)},"{sg.group(1)}"]'
+        )
+        body = urllib.parse.urlencode({"f.req": __import__("json").dumps([[["Fbv4je", inner, None, "generic"]]])}).encode()
+        req = urllib.request.Request(
+            "https://news.google.com/_/DotsSplashUi/data/batchexecute?rpcids=Fbv4je",
+            data=body,
+            headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+        )
+        raw = urllib.request.urlopen(req, timeout=8).read(200_000).decode("utf-8", "replace")
+        pub, _amp, _err = _SW._parse_garturlres(raw)
+        if pub and not _is_gnews(pub): return pub
+    except Exception:
+        pass
+    return u
 
 def area_for(place, county_name=None, agency_cities=()):
     """place: crime.resolve() dict. -> {key, label, city, county, st, places[], registry} or None (US local places only)."""
@@ -125,7 +185,7 @@ def area_for(place, county_name=None, agency_cities=()):
     if not city and place.get("kind") == "zip":
         lab = place.get("label") or ""; city = lab.split(",")[0].strip() if "," in lab and not lab.upper().startswith("ZIP") else ""
     county = reg.get("county") or county_name or ""
-    places = list(dict.fromkeys([x for x in ([city] + list(reg.get("places") or []) + [county] + list(agency_cities)) if x and len(x) >= 4]))[:16]
+    places = list(dict.fromkeys([x for x in ([city] + list(reg.get("places") or []) + [county] + list(agency_cities)) if x and len(x) >= 4]))[:24]
     if not places: return None
     key = re.sub(r"[^a-z0-9]+", "-", f"{fips or 'x'}-{city or county}-{st}".lower()).strip("-")
     return {"key": key, "label": place.get("label") or city or county, "city": city, "county": county, "st": st, "fips": fips,
@@ -173,26 +233,57 @@ def _collect(a):
             errs.append("deadline")
     now = datetime.now(timezone.utc); out, seen_u, seen_t = [], set(), []
     allow = set(reg.get("outlets") or [])
-    for r in sorted(rows, key=lambda r: (not r.get("official"), -(r["when"].timestamp() if r.get("when") else 0))):
-        t = r.get("title") or ""; w = r.get("when")
+    # Prefer official, then a publisher URL (not a Google News wrapper), then newest.
+    def _rank(r):
+        return (not r.get("official"), _is_gnews(r.get("url") or ""), -(r["when"].timestamp() if r.get("when") else 0))
+    for r in sorted(rows, key=_rank):
+        t = r.get("title") or ""; w = r.get("when"); blob = t + " " + (r.get("desc") or "")
         if not t or not w or not r.get("url"): continue
         age = (now - w).total_seconds() / 86400
         if age < -0.5 or age > (DAYS_OFFICIAL if r.get("official") else DAYS_BACKFILL): continue
-        if SKIP_RX.search(t) or not CRIME_RX.search(t) or (not r.get("official") and not INCIDENT_RX.search(t)) or (NOT_CRIME_RX.search(t) and not re.search(r"\b(arrest|charged|shooting|shot|killed|deputies|police)\b", t, re.I)): continue
-        dom = _dom(r.get("src_url") or r["url"])
+        if SKIP_RX.search(t) or not CRIME_RX.search(blob) or (not r.get("official") and not INCIDENT_RX.search(blob)) or (NOT_CRIME_RX.search(t) and not re.search(r"\b(arrest|charged|shooting|shot|killed|deputies|police)\b", blob, re.I)): continue
+        dom = _dom(r.get("src_url") or "") or _dom(r.get("url") or "")
+        if _is_gnews(r.get("url") or "") and not _dom(r.get("src_url") or ""):
+            # Google News items: trust the <source url> host, not news.google.com
+            dom = _dom(r.get("src_url") or "")
         if a["registry"] and not r.get("official") and dom not in allow: continue   # registry areas: known local outlets only
-        hit = _place_hit(t, a["places"]) or (r.get("_kind") == "feed" and _place_hit(r.get("desc") or "", a["places"]))
+        hit = _place_hit(blob, a["places"])
         if r.get("official"): hit = hit or (a["county"] or a["city"])
         if not hit or _other_state(t, a["st"]): continue
         u = r["url"]; nt = _norm(t)
-        if u in seen_u or any(len(nt & s) / max(1, len(nt | s)) > 0.55 for s in seen_t): continue
+        if u in seen_u: continue
+        # Title-dupe: keep the first (which, given sort order, is official or a direct publisher URL).
+        if any(len(nt & s) / max(1, len(nt | s)) > 0.55 for s in seen_t):
+            # Upgrade a previously kept Google wrapper to this direct URL.
+            for i, prev in enumerate(out):
+                if len(nt & _norm(prev["title"])) / max(1, len(nt | _norm(prev["title"]))) > 0.55:
+                    if _is_gnews(prev["url"]) and not _is_gnews(u):
+                        out[i]["url"] = u; out[i]["domain"] = dom or prev["domain"]; seen_u.add(u)
+                    break
+            continue
         seen_u.add(u); seen_t.append(nt)
         out.append({"title": t[:200], "url": u, "date": w.astimezone(ETZ).isoformat(timespec="minutes"), "place": hit,
                     "source": r.get("src_name") or dom, "domain": dom, "official": bool(r.get("official")), "earlier": age > DAYS_NEWS})
     out.sort(key=lambda x: x["date"], reverse=True)
     recent = [x for x in out if not x["earlier"]][:12]
     older = [x for x in out if x["earlier"]][:max(0, MIN_RECENT - len(recent)) + 2] if len(recent) < MIN_RECENT else []
-    return recent + older, errs, round(time.time() - t0, 2)
+    final = recent + older
+    leftover = [x for x in final if _is_gnews(x.get("url"))][:6]
+    if leftover:
+        with CF.ThreadPoolExecutor(max_workers=4) as ex:
+            fmap = {ex.submit(_direct_url, x["url"]): x for x in leftover}
+            try:
+                for f in CF.as_completed(fmap, timeout=8):
+                    x = fmap[f]
+                    try:
+                        u = f.result()
+                        if u and not _is_gnews(u):
+                            x["url"] = u; x["domain"] = _dom(u) or x.get("domain")
+                    except Exception:
+                        pass
+            except CF.TimeoutError:
+                errs.append("unwrap deadline")
+    return final, errs, round(time.time() - t0, 2)
 
 def _cache_path(key): return os.path.join(CACHE_DIR, key[:80] + ".json")
 

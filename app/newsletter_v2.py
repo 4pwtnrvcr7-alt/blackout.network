@@ -752,10 +752,19 @@ def text_part(issue, links, c, subj, why, groups=None, sx=None, refs=None):
         for i, it in enumerate(items, 1): one(it, i)
     if issue.get("near"): tsec(f"Near you · {issue.get('loc_label') or 'your area'}", issue["near"])
     if issue.get("crime"):
-        cr = issue["crime"]; T += [f"CRIME NEAR YOU · {cr['label'].upper()}"]
-        for x in [x for x in (cr.get("items") or []) if x.get("title") and x.get("url")][:5]:   # real local reports: headline, date, source, link
-            T += [f"- {x['title']} ({str(x.get('date') or '')[:10]}, {x.get('source') or ''})", f"  {x['url']}"]
-        T += cr["lines"][:3] + [f"Map and full numbers: {cr['url']}", ""]
+        cr = issue["crime"]
+        T += [f"CRIME WORLDWIDE · {cr['label'].upper()}" if cr.get("global") else f"CRIME NEAR YOU · {cr['label'].upper()}"]
+        its = []
+        for x in (cr.get("items") or []):
+            if not x.get("title"): continue
+            url = x.get("url") or (N.wire_url(x["cluster_id"], c=c) if x.get("cluster_id") else "")
+            if url: its.append((x, url))
+        if its:
+            for x, url in its[:5]:
+                T += [f"- {x['title']} ({str(x.get('date') or '')[:10]}, {x.get('source') or ''})", f"  {url}"]
+        else:
+            T += [cr.get("empty_line") or "No reported incidents in the last 48 hours from local police and news sources."]
+        T += cr["lines"][:3] + [f"{'Crime map' if cr.get('global') else 'Map and full numbers'}: {cr['url']}", ""]
     tsec("Stories you follow", issue.get("follow"))
     for g, items in groups: tsec(GROUPS[g][0], items)
     try:
