@@ -21,6 +21,24 @@ class StoryH1(unittest.TestCase):
         self.assertIn(extra, html)
         self.assertIn(">US army courts", html)
 
+    def test_h1_source_ignores_truncated_dek_note(self):
+        title = (
+            "— Objective footage showing Russian Aerospace Forces (VKS) strikes "
+            "against a concentration of Ukrainian personnel in Dnipropetrovsk Oblast. @IntelSlava"
+        )
+        cut = "Objective footage showing Russian Aerospace Forces (VKS) strikes against a concentration…"
+        src = story._h1_source(title, cut)
+        self.assertFalse(src.endswith("…") or src.endswith("..."))
+        self.assertIn("Dnipropetrovsk Oblast", src)
+        html = story._h1(src)
+        self.assertIn("Dnipropetrovsk Oblast", html)
+        self.assertNotIn("…", html)
+
+    def test_h1_source_keeps_a_complete_dek_note(self):
+        title = "US Army courts data center developers"
+        note = "US Army courts data center developers to keep military bases powered in potential grid outages"
+        self.assertEqual(story._h1_source(title, note), note)
+
 
 if __name__ == "__main__":
     unittest.main()
