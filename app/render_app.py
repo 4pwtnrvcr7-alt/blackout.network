@@ -821,6 +821,10 @@ PV_TOKEN = os.environ.get("BN_PREVIEW_TOKEN", "")
 def _pv_gate(h, path):
     """Returns True when the request was answered here (blocked / redirected / robots). Signed /internal/* stays open (HMAC)."""
     if len(PV_TOKEN) < 24 or path.startswith("/internal/"): return False
+    # Nov 30 2026: /healthz stays open (no page content; the same JSON production serves). The deploy handoff asks the old
+    # instance's /healthz for its boot_id first; a 404 here made every preview deploy give up ("no live peer with data (HTTP 404)"),
+    # so story_writer.db and the Wire's last good page were lost and the Wire emptied until every write-up was rebuilt.
+    if path == "/healthz": return False
     if path == "/robots.txt":
         b = b"User-agent: *\nDisallow: /\n"; h.send_response(200); h.send_header("Content-Type", "text/plain"); h.send_header("Content-Length", str(len(b))); h.end_headers(); h.wfile.write(b); return True
     pre = "/pv/" + PV_TOKEN
