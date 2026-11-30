@@ -43,6 +43,19 @@ class Relevance(unittest.TestCase):
         self.assertIsNone(R.offtopic("SPC MD 2475", "weather", 1, ["api.weather.gov"]))
         self.assertIsNone(R.offtopic("Some unusual headline", "other", 7, ["example.com"]))
 
+    def test_features_roundups_labour_off(self):
+        for t, k, h in [("Wikipedia current events for October 28, 2024", "other", ["en.wikipedia.org"]),
+                        ("Hannah Fry reveals she\u2019s prepping for a cyberattack: \u2018It\u2019s not inconceivable\u2019", "cyber", ["www.the-independent.com"]),
+                        ("Underbelly of Kazakhstan\u2019s drive for a digital economy could be a paradise for cyber criminals", "cyber", ["www.intellinews.com"]),
+                        ("Medical, Dental association threatens nationwide strike over unimplemented govt agreements", "other", ["x.ng"]),
+                        ("Pakistan's troop deployment to Saudi Arabia signals deterrence: Analysis", "conflict", ["www.ft.com"])]:
+            self.assertTrue(R.offtopic(t, k, 2, h), t)
+        self.assertTrue(R.archive_off("Wikipedia current events for October 24, 2024"))
+        self.assertFalse(R.archive_off("M5.0 earthquake in the Kermadec Islands region"))
+        for t in ("Union calls general strike as protests turn deadly", "Israel launches strikes on Gaza",
+                  "Hospital workers strike over unpaid wages after hospital fire"):
+            self.assertIsNone(R.offtopic(t, "unrest", 3, ["x.com"]), t)
+
     def test_kill_switch(self):
         os.environ["BN_WIRE_RELEVANCE"] = "0"
         self.assertIsNone(R.offtopic("Why Productivity Hacks Fail", "cyber", 3, []))

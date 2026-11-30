@@ -662,6 +662,9 @@ def _public_row(r, archive, strict=True):
     if strict and _v_on() and not _V_STATS.get("degraded"):
         cid = r["id"] if "id" in r.keys() else r["cluster_id"]
         e = _VR.get(cid)
+        if e is None and not _VRP["loaded"]:
+            _vr_restore()                       # first requests after a restart: use the handed-off verdicts
+            e = _VR.get(cid)
         if e is None:
             # rows first seen before the validator window keep the previous gate (with the stateless category fix), so
             # category history still pages back; every newer row must have a passing verdict
@@ -1676,9 +1679,98 @@ def _warm_old_photos(rows):
 
 _V_QUICK = {"no-photo-card", "paced", "photo-check-error", "validator-error", "photo-bad"}
 
+# Nov 30 2026 (preview, Matt): passing validator verdicts survive a restart. They are saved in wire_lastgood.db (Render-owned,
+# copied to the new instance by the deploy handoff) and restored before the first check, so stories already on the Wire stay
+# there while the new instance re-checks them; a restored pass is never announced again. BN_WIRE_VR_PERSIST=0 turns it off.
+_VRP = {"loaded": False, "tried": 0.0, "saved": 0.0, "n": 0, "t0": time.time()}
+def _vr_on():
+    return os.environ.get("BN_WIRE_VR_PERSIST", "1") != "0"
+
+def _vr_restore():
+    if _VRP["loaded"] or time.time() - _VRP["tried"] < 5:
+        return
+    _VRP["tried"] = time.time()
+    if not _vr_on():
+        _VRP["loaded"] = True
+        return
+    if not os.path.exists(_LG_DB):
+        if time.time() - _VRP["t0"] > 300:       # no handed-off DB (cold start): start a fresh store
+            _VRP["loaded"] = True
+        return
+    try:
+        c = sqlite3.connect(f"file:{_LG_DB}?mode=ro", uri=True, timeout=3)
+        try:
+            rows = c.execute("SELECT cid, js FROM vr").fetchall()
+        except sqlite3.OperationalError:
+            rows = []
+        finally:
+            c.close()
+    except Exception:
+        return
+    n = 0
+    cut = time.time() - 48 * 3600
+    if not rows:
+        # older instance without the vr table: its last good first page lists exactly what was public, so keep those
+        try:
+            c = sqlite3.connect(f"file:{_LG_DB}?mode=ro", uri=True, timeout=3)
+            try:
+                row = c.execute("SELECT at, js FROM lg WHERE k='main'").fetchone()
+            finally:
+                c.close()
+            if row and time.time() - float(row[0]) < 6 * 3600:
+                at = time.time() - 240             # re-checked within about a minute by the normal 5-minute rule
+                for it in (json.loads(row[1]).get("items") or []):
+                    if it.get("a") or not it.get("id"):
+                        continue
+                    rows.append((it["id"], json.dumps({"ok": True, "k": it.get("k") or "other", "h": it.get("h") or "", "loc": it.get("loc") or "",
+                                                       "lat": it.get("lat"), "lon": it.get("lon"), "why": [], "at": at, "photo": "ok"})))
+        except Exception:
+            pass
+    for cid, js in rows:
+        if cid in _VR:
+            continue
+        try:
+            e = json.loads(js)
+        except Exception:
+            continue
+        if not e.get("ok") or float(e.get("at") or 0) < cut:
+            continue
+        e["why"] = list(e.get("why") or [])
+        e["restored"] = True
+        _VR[cid] = e
+        n += 1
+    _VRP["loaded"] = True; _VRP["n"] = n
+    print(f"wire: restored {n} passing validator verdicts from wire_lastgood.db", flush=True)
+
+def _vr_persist(now):
+    if not _vr_on() or not _VRP["loaded"] or now - _VRP["saved"] < 60:
+        return
+    _VRP["saved"] = now
+    keep = []
+    for cid, e in list(_VR.items()):
+        if not e.get("ok"):
+            continue
+        d = {k: e.get(k) for k in ("ok", "k", "h", "loc", "lat", "lon", "why", "at", "photo")}
+        try:
+            keep.append((cid, json.dumps(d, separators=(",", ":"), default=str)))
+        except Exception:
+            pass
+    try:
+        c = sqlite3.connect(_LG_DB, timeout=3)
+        try:
+            c.execute("CREATE TABLE IF NOT EXISTS vr(cid TEXT PRIMARY KEY, js TEXT)")
+            c.execute("DELETE FROM vr")
+            c.executemany("INSERT OR REPLACE INTO vr VALUES(?, ?)", keep)
+            c.commit()
+        finally:
+            c.close()
+    except Exception:
+        pass
+
 def _warm_validate(rows):
     if not _v_on():
         return
+    _vr_restore()
     now = time.time(); t0 = now
     _V_CYC["del"] = 0; _V_CYC["warm"] = 0
     _V_STATS["window"] = len(rows)                 # Nov 29 2026: the Review box's real fill = rows with a verdict / rows in the window
@@ -1731,6 +1823,7 @@ def _warm_validate(rows):
     if len(_VR) > 6000:
         for k in sorted(_VR, key=lambda k: _VR[k]["at"])[:2000]:
             _VR.pop(k, None); _VT.pop(k, None)
+    _vr_persist(now)
 
 def _release(ids):
     """Event-driven publish: a row that just passed is pushed to open pages now (realtime stream), not on the next poll."""
