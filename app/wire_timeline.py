@@ -2572,6 +2572,11 @@ def page_html():
         ogmeta = og.tags(title=title, desc=desc, url="https://blackout.network/wire", key="wire", og_type="website")
     except Exception:
         ogmeta = ""
+    try:   # Nov 30 2026 (preview, Matt): live status line (wire_pulse.py; BN_WIRE_PULSE=0 hides it)
+        import wire_pulse as _WP
+        pulse_html = _WP.html()
+    except Exception:
+        pulse_html = ""
     ssr = ssr_first_page()
     if not ssr:
         # Nov 29 2026 (Matt 2:32 PM ET: the Wire must never show a status panel): no cached page and no last good page. Build the first page
@@ -2608,6 +2613,7 @@ def page_html():
 <button type="button" class="w2-mbtn" id="w2_open" aria-label="Open menu" aria-controls="w2_menu" aria-expanded="false"><span class="bn-hx" aria-hidden="true"><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span></span></button></header>
 {menu}
 <main id="tl_main">
+{pulse_html}
 <p class="tl-stale" id="tl_stale" hidden aria-live="polite"></p>
 <div id="tl_start"></div>
 <div class="tl-ctl" id="tl_ctl">
@@ -2727,6 +2733,13 @@ def handle_get(path, qs):
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
+        if n == "pulse":
+            try:
+                import wire_pulse as _WP
+                if not _WP.on(): return 404, {"error": "not found"}
+                return 200, _WP.api(g("h") == "1")
+            except Exception as ex:
+                return 503, {"error": "pulse: " + str(ex)[:160]}
         if n == "count":
             q = (g("q", "") or "")[:80]
             try: return 200, count(q, g("bg") == "1")

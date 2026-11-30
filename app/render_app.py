@@ -1118,6 +1118,11 @@ if __name__ == "__main__":
         wire_timeline.start_warm()
     except Exception:
         traceback.print_exc()
+    try:   # Nov 30 2026 (preview): Wire status line sampler (wire_pulse.py, thread bn-wire-pulse)
+        import wire_pulse
+        wire_pulse.start()
+    except Exception:
+        traceback.print_exc()
     try:   # Nov 25 2026: /tmp hit Render's 2 GB eviction limit 4x; one thread trims stale archives and rebuildable caches
         import tmp_janitor
         tmp_janitor.start()
