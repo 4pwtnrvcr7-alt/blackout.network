@@ -18,7 +18,10 @@ class Relevance(unittest.TestCase):
                      ("Cyber Monday shopping? Some things you should not buy online", "cyber"),
                      ("Klaus Flugge obituary in United Kingdom", "deaths"),
                      ("Guidance: Chickerell firing times", "other"),
-                     ("No injuries after vehicle breaches roadblock protecting B.C. town tree lighting", "cyber")]:
+                     ("No injuries after vehicle breaches roadblock protecting B.C. town tree lighting", "cyber"),
+                     ("RocketPlay Casino: Quick Sessions, Fast Choices for Impatient Players", "other"),
+                     ("Cyber Crime Shocking Truth: AI fraud and phone hacking", "cyber"),
+                     ("Drones et lutte anti-drone : structurer une filière d'avenir", "conflict")]:
             self.assertTrue(R.offtopic(t, k, 3, ["example.com"]), t)
 
     def test_real_threat_news_stays(self):

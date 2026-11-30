@@ -33,7 +33,8 @@ HARD = re.compile(
     r"trees for troops|holiday cheer|sanctions? (phase|expansion|project)|lng (terminal|train)|train \d+|mt/y|final investment decision|validation event|training packages?|"
     r"documentary|box office|celebrity|red carpet|fashion|wedding|"
     r"how we protected|unlocking space for investment|cyber resilience|best practices|lessons learned|in the era of|"
-    r"sponsored|press kit|market report|market size|cagr)(?!\w)", re.I)
+    r"sponsored|press kit|market report|market size|cagr|"
+    r"casinos?|online slots|slot games?|sportsbook|betting tips|bonus codes?|free spins|shocking truth|fili[eè]re d'avenir)(?!\w)", re.I)
 
 CYBER = re.compile(
     r"(cyber|\bhack(ed|ers?|ing|eo|ea|eando|eado|eri|erii)?\b|ransomware|malware|phishing|vulnerab|cve-|exploit|zero-day|0-day|ddos|"
