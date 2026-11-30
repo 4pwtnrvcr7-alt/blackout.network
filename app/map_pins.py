@@ -17,6 +17,46 @@ Does not geocode, write a database, or touch scanner scoring.
 import re, unicodedata
 from difflib import SequenceMatcher
 
+
+# Nov 30 2026 (wire-engine geo audit): headline forms the engine's guarded geocoder resolves but the name tests below cannot see.
+# Rewritten to the place's own name before any check, so a correct pin is drawn ("LA County" is Los Angeles County, not Louisiana).
+_PL_LOC = {"katowicach": "Katowice", "warszawie": "Warsaw", "krakowie": "Krakow", "wroclawiu": "Wroclaw", "poznaniu": "Poznan",
+           "gdansku": "Gdansk", "lodzi": "Lodz", "lublinie": "Lublin", "szczecinie": "Szczecin", "bydgoszczy": "Bydgoszcz",
+           "bialymstoku": "Bialystok", "rzeszowie": "Rzeszow", "gdyni": "Gdynia", "gliwicach": "Gliwice", "kielcach": "Kielce",
+           "olsztynie": "Olsztyn", "toruniu": "Torun", "opolu": "Opole"}
+_GR_REG = {"ανατολικης μακεδονιας και θρακης": "East Macedonia and Thrace", "κεντρικης μακεδονιας": "Central Macedonia",
+           "δυτικης μακεδονιας": "Western Macedonia", "στερεας ελλαδας": "Central Greece", "δυτικης ελλαδας": "Western Greece",
+           "αττικης": "Attica", "θεσσαλιας": "Thessaly", "ηπειρου": "Epirus", "πελοποννησου": "Peloponnese", "κρητης": "Crete",
+           "ιονιων νησων": "Ionian Islands", "βορειου αιγαιου": "North Aegean", "νοτιου αιγαιου": "South Aegean"}
+_ALIAS_RX = [(re.compile(r"\bLA\s+County\b"), "Los Angeles County"),
+             (re.compile(r"\b(?:JBPHH|Joint\s+Base\s+Pearl\s+Harbor[- ]Hickam)\b", re.I), "Joint Base Pearl Harbor-Hickam")]
+def _fold_accents(t):
+    return "".join(c for c in unicodedata.normalize("NFD", t or "") if unicodedata.category(c) != "Mn")
+def _alias_title(title):
+    t = title or ""
+    for rx, rep_ in _ALIAS_RX:
+        t = rx.sub(rep_, t)
+    f = _fold_accents(t)
+    if f != t and len(f) == len(t):
+        low = f.lower()
+        for g, name in _GR_REG.items():
+            i = low.find("περιφερει")
+            j = low.find(g, i if i >= 0 else 0)
+            if i >= 0 and j > i:
+                t = t[:j] + name + t[j + len(g):]; f = _fold_accents(t); low = f.lower()
+    def _pl(m):
+        return m.group(1) + " " + _PL_LOC[_fold_accents(m.group(2)).lower()]
+    t = re.sub(r"\b(we?)\s+(" + "|".join(_PL_LOC) + r"|Katowicach|Warszawie|Krakowie|Wrocławiu|Poznaniu|Gdańsku|Łodzi|Lublinie|Szczecinie|"
+               r"Bydgoszczy|Białymstoku|Rzeszowie|Gdyni|Gliwicach|Kielcach|Olsztynie|Toruniu|Opolu)\b", _pl, t)
+    return t
+
+def _without_place_head(title, place):
+    """The headline minus the pin's own place name, so "Puerto Morelos" does not count as naming the state Morelos."""
+    head = (place or "").split(",")[0].strip()
+    if not head or not title or len(head.split()) < 2:
+        return title
+    return re.sub(re.escape(head), " ", title, flags=re.I)
+
 def _title_without_nws_office(title):
     try:
         import geo
@@ -483,7 +523,13 @@ def _prefix_country(text):
 
 def _admin_conflict(title, place, cc=""):
     """True when the pin's state/province is not the one the headline names."""
-    title = _title_without_nws_office(title)
+    t0 = _title_without_nws_office(_alias_title(title))
+    t1 = _without_place_head(t0, place)
+    # a conflict must hold with and without the pin's own place name ("Puerto Morelos" is not the state Morelos; "Tel Aviv" still counts)
+    return _admin_conflict_t(t0, place, cc) and (t1 == t0 or _admin_conflict_t(t1, place, cc))
+
+
+def _admin_conflict_t(title, place, cc=""):
     place_codes = set()
     cc = (cc or "").upper()
     for group in _groups(place):
@@ -691,6 +737,7 @@ def _coord(lat, lon):
 
 def resolve_pin(*, title="", place="", precision="", tier="", lat=None, lon=None, cc="", how="", confidence=""):
     """Pin fields if this story should be drawn, else None. May demote city pins to county/state."""
+    title = _alias_title(title)
     coord = _coord(lat, lon)
     prec0 = (precision or "").lower().strip()
     if not coord and (prec0 in ("state", "county", "country") or (place or "").strip()):
