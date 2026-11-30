@@ -355,7 +355,7 @@ function pipeTrackLi(t,hot){
   var c=d.createElement("span");c.className="tl-pipe-chip";c.textContent=PIPE_STAGE[t.stage]||t.stage;li.appendChild(c);
   var u=pipeLink(t),h=d.createElement(u?"a":"span");h.className="tl-pipe-th";h.textContent=t.h;if(u)h.href=u;li.appendChild(h);
   var m=d.createElement("span");m.className="tl-pipe-tm";
-  var p=["Seen "+pipeEt(t.seen)+" ET"];
+  var p=["Seen "+pipeEt(t.seen)];
   if(t.written)p.push((t.kind==="full"?"Written ":"Brief written ")+pipeEt(t.written));
   if(t.wire_at)p.push("On Wire "+pipeEt(t.wire_at));
   else if(t.stage==="wire")p.push("On the Wire");

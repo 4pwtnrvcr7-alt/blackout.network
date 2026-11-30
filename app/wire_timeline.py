@@ -1913,6 +1913,10 @@ def _pipe_ready(r):
 _WHY_LABEL = (("no-photo-card", "building its photo card"), ("photo-check-error", "photo check retrying"), ("photo-", "checking its photo"),
               ("tags", "adding tags"), ("thin-headline", "headline too thin"), ("validator-error", "check retrying"))
 
+_WHY_SHORT = {"waiting for checks": "queued", "building its photo card": "photo card", "photo check retrying": "photo check",
+              "checking its photo": "photo check", "adding tags": "tags", "headline too thin": "headline", "check retrying": "retrying",
+              "held by QA": "QA hold", "in checks": "in checks"}
+
 def _why_label(why):
     for w in why or []:
         for k, lab in _WHY_LABEL:
@@ -1996,6 +2000,7 @@ def _pipeline_hour(writing_cids=None):
                 else:
                     st = "review"
                     lab = "waiting for checks" if e is None else ("held by QA" if cid in _QAH else _why_label(e.get("why")))
+                    lab = _WHY_SHORT.get(lab, lab)
                     why_n[lab] = why_n.get(lab, 0) + 1
             n[st] += 1
             recs.append((r, st))
@@ -2017,6 +2022,8 @@ def _pipeline_hour(writing_cids=None):
         item = {"id": cid, "h": _bar_headline(r), "stage": st, "seen": fs,
                 "written": (w[0] if w else None), "kind": (None if not w else ("brief" if (w[1] or "") == "template" else "full")),
                 "wire_at": _iso(land), "r": int(r["rank"] or 0) if "rank" in r.keys() else 0}
+        if st == "writing" and item["written"]:
+            st = item["stage"] = "review"            # the write-up is stored; the gate snapshot (a few seconds old) has not caught up yet
         if st == "review":
             item["why"] = "waiting for checks" if e is None else ("held by QA" if cid in _QAH else _why_label(e.get("why")))
         elif st == "writing":
