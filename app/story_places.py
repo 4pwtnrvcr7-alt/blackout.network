@@ -205,7 +205,7 @@ def _pending(since, limit=200):
     if not os.path.exists(p): return []
     c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=15); c.row_factory = sqlite3.Row
     try:
-        rows = [dict(r) for r in c.execute("SELECT cluster_id id, title, location loc, brief FROM clusters WHERE watchlist IN (0,1) AND first_seen >= ? "
+        rows = [dict(r) for r in c.execute("SELECT cluster_id id, title, location loc, brief FROM clusters WHERE watchlist IN (0,1) AND cluster_id NOT LIKE 'h-%' AND first_seen >= ? "
                                             "ORDER BY first_seen DESC LIMIT 2000", (since,))]
     finally: c.close()
     have = set(r[0] for r in _db().execute("SELECT id FROM llm"))
