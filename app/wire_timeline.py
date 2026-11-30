@@ -1852,7 +1852,10 @@ def _release(ids):
 def validator_status():
     return {"on": _v_on(), "degraded": bool(_V_STATS.get("degraded")), "checked": len(_VR), "public": _V_STATS["ok"], "held_by_reason": _V_STATS["held"],
             "fixed": _V_STATS["fixed"], "evals": _V_STATS["evals"], "released_total": _V_REL["n"],
-            "released_last_hour": len([t for t in _V_REL["times"] if time.time() - t < 3600]), "pace_s": _V_PACE_S, "last": _V_STATS["last"], "err": _V_STATS["err"]}
+            "released_last_hour": len([t for t in _V_REL["times"] if time.time() - t < 3600]), "pace_s": _V_PACE_S, "last": _V_STATS["last"], "err": _V_STATS["err"],
+            "restored_at_boot": _VRP.get("n", 0), "restore_loaded": bool(_VRP.get("loaded")),
+            "restored_still_public": sum(1 for e in list(_VR.values()) if e.get("restored") and e.get("ok")),
+            "persisted_at": _VRP.get("saved") or None}
 
 def xu_for_id(cid):
     """Post-on-X URL for one live row (the timeline asks when a row was not pre-warmed). Computed once, then cached."""
