@@ -69,6 +69,15 @@ def sig_of(item, g):
             extra = f"iata:{getattr(geo, 'VERSION', 0)}"
     except Exception:
         extra = None
+    # Nov 30 2026: rows from the guarded wire engine (geo.db version >= 1303) also key the memo on that version plus a placement-code
+    # revision, so a memo computed by older server code is not served forever (it hid correct pins on the preview). Production rows
+    # (version 13) keep their old signature.
+    try:
+        gv = int(g.get("version") or 0)
+    except (TypeError, ValueError):
+        gv = 0
+    if gv >= 1303:
+        extra = f"{extra or ''}|eng:{gv}|place-rev:2"
     return hashlib.sha1(json.dumps([item.get("title"), item.get("loc"), item.get("lat"), item.get("lon"), bool(item.get("brief")),
                                     g.get("located"), g.get("lat"), g.get("lon"), g.get("precision"), g.get("place"), g.get("reason_code"), extra],
                                    default=str).encode()).hexdigest()[:16]
