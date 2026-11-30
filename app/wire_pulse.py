@@ -237,7 +237,10 @@ def _inner(d):
              f'<span{ib}>Intake <b data-p="ing">{E(_ago(d["ingest_age_s"]))}</b></span>']
     last = ""
     if d.get("last_id"):
-        last = f'<a class="p-last" href="/wire/{E(d["last_id"])}">Latest: {E(d.get("last_h") or "")}</a>'
+        if str(d["last_id"]).startswith("h-"):     # cloud-hub rows have no story page yet: plain text, no dead link
+            last = f'<span class="p-last">Latest: {E(d.get("last_h") or "")}</span>'
+        else:
+            last = f'<a class="p-last" href="/wire/{E(d["last_id"])}">Latest: {E(d.get("last_h") or "")}</a>'
     return ('<div class="p-row">' + "".join(rows) + '</div><div class="p-row">' + "".join(rows2) + '</div>' + last)
 
 def html():
