@@ -641,6 +641,16 @@ def _page_junk(r):
         return True
     return False
 
+def _hub_row(r):
+    try:
+        cid = r["id"] if "id" in r.keys() else r["cluster_id"]
+        if not str(cid).startswith("h-"):
+            return False
+        import wire_hub as _WH
+        return _WH.on()
+    except Exception:
+        return False
+
 def _public_row(r, archive, strict=True):
     """Live clusters are held until story_writer has a write-up, tags and card. Archive items stay visible.
     strict (every public path): the item must also have passed the pre-publish validator (wire_check) with its photo card built.
@@ -659,7 +669,7 @@ def _public_row(r, archive, strict=True):
         cid0 = r["id"] if "id" in r.keys() else r["cluster_id"]
         if cid0 in _QAH:          # held by the box's post-publish QA sweep (wire_qa.py)
             return False
-    if strict and _v_on() and not _V_STATS.get("degraded"):
+    if strict and _v_on() and not _V_STATS.get("degraded") and not _hub_row(r):
         cid = r["id"] if "id" in r.keys() else r["cluster_id"]
         e = _VR.get(cid)
         if e is None and not _VRP["loaded"]:
@@ -679,6 +689,8 @@ def _public_row(r, archive, strict=True):
             return False
     except Exception:
         pass
+    if _hub_row(r):
+        return True       # Nov 30 2026 (preview): cloud hub stories carry their own source summary and link; no paid write-up/photo gate
     try:
         return _gate_ok(r["id"] if "id" in r.keys() else r["cluster_id"])
     except Exception:
@@ -939,6 +951,8 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             except Exception:
                 pass
         go = _warming() if compute is None else compute
+        if str(r["id"] if "id" in r.keys() else "").startswith("h-"):
+            go = False
         d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
     except Exception:
         d["xu"] = ""
@@ -1460,7 +1474,7 @@ def _warm_rows(n):
         c.close()
     seen, rows = set(), []
     for r in newest + hi:
-        if r["id"] not in seen:
+        if r["id"] not in seen and not str(r["id"]).startswith("h-"):   # hub rows: no tag/card/verdict work (no paid calls)
             seen.add(r["id"]); rows.append(r)
     done = 0
     now = time.time()
@@ -1492,6 +1506,7 @@ def _warm_rows(n):
                 c.close()
         except sqlite3.Error:
             win = []
+        win = [r for r in win if not str(r["id"]).startswith("h-")]
         _warm_validate(win or rows[:700])
 
 def _warm_bake(rows):
@@ -2733,6 +2748,12 @@ def handle_get(path, qs):
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
+        if n == "hub":
+            try:
+                import wire_hub as _WH
+                return 200, _WH.status()
+            except Exception as ex:
+                return 503, {"error": "hub: " + str(ex)[:160]}
         if n == "pulse":
             try:
                 import wire_pulse as _WP

@@ -196,6 +196,8 @@ def _apply_tar(tmp, source="push"):
                 refused.append(m.name); continue
             if source == "handoff" and m.name in PUSHED_SINCE_BOOT:
                 refused.append(m.name); continue
+            if source == "push" and m.name == "blackout.db" and _hub_on():   # Nov 30 2026 (preview): the cloud hub owns blackout.db; Mac/box copies are ignored
+                refused.append(m.name); continue
             src = tf.extractfile(m)
             dfd, dtmp = tempfile.mkstemp(dir=os.path.dirname(os.path.join(BASE, m.name)) if os.path.isdir(os.path.dirname(os.path.join(BASE, m.name))) else BASE, prefix=".bnsync_")
             with os.fdopen(dfd, "wb") as out: shutil.copyfileobj(src, out)
@@ -249,6 +251,12 @@ def handle_push(h):
 RT_MAX = int(os.environ.get("BN_RT_MAX_MB", "16")) * 1024 * 1024
 def _rt():
     return server._addon_mod("realtime")
+def _hub_on():
+    try:
+        import wire_hub
+        return wire_hub.on()
+    except Exception:
+        return False
 def handle_rt(h, path):
     n = int(h.headers.get("Content-Length") or 0)
     if n < 0 or n > RT_MAX: return 413, {"error": f"delta must be 0..{RT_MAX} bytes"}
@@ -257,6 +265,7 @@ def handle_rt(h, path):
     ok, why = verify(h, "POST", path, hashlib.sha256(raw).hexdigest())
     if not ok: return 403, {"error": why}
     if not has_data(): return 409, {"error": "no data yet; the full sync fills this node first"}
+    if _hub_on(): return 200, {"status": "ignored", "why": "cloud wire hub owns blackout.db on this service"}
     try:
         rt = _rt()
         if path == "/internal/rt/poll": return rt.poll(raw)
@@ -1116,6 +1125,17 @@ if __name__ == "__main__":
     try:   # Nov 25 2026: start the one Wire warm thread (bn-wire-warm) at boot so the first /api/wire_tl is a cache hit
         import wire_timeline
         wire_timeline.start_warm()
+    except Exception:
+        traceback.print_exc()
+    try:   # Nov 30 2026 (preview): cloud wire hub (wire_hub.py) starts once the deploy handoff has settled (it may replace blackout.db)
+        def _hub_wait():
+            t0 = time.time()
+            while HANDOFF.get("state") == "pending" and time.time() - t0 < 600:
+                time.sleep(3)
+            import wire_hub
+            wire_hub.start()
+            print(f"wire hub: on={wire_hub.on()} handoff={HANDOFF.get('state')}", flush=True)
+        threading.Thread(target=_hub_wait, name="bn-wire-hub-wait", daemon=True).start()
     except Exception:
         traceback.print_exc()
     try:   # Nov 30 2026 (preview): Wire status line sampler (wire_pulse.py, thread bn-wire-pulse)
