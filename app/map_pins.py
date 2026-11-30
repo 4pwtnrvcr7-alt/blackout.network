@@ -735,9 +735,21 @@ def _coord(lat, lon):
     return la, lo
 
 
+# Nov 30 2026: "Palmer posted an update: ..." pinned Palmer, MA. A one-word place that is the headline's first word, followed by a
+# speech/posting verb, is a person or brand speaking, not a location. Only that exact shape is dropped.
+_SUBJ_VERB = re.compile(r"^\s*([A-Z][a-z]+)\s+(posted|posts|said|says|tweeted|tweets|wrote|writes|shared|shares|announced|announces|told|tells|added|adds)\b")
+def _person_subject(title, place):
+    m = _SUBJ_VERB.match(title or "")
+    if not m:
+        return False
+    head = (place or "").split(",")[0].strip()
+    return bool(head) and " " not in head and head.lower() == m.group(1).lower() and "," not in (place or "")
+
 def resolve_pin(*, title="", place="", precision="", tier="", lat=None, lon=None, cc="", how="", confidence=""):
     """Pin fields if this story should be drawn, else None. May demote city pins to county/state."""
     title = _alias_title(title)
+    if _person_subject(title, place):
+        return None
     coord = _coord(lat, lon)
     prec0 = (precision or "").lower().strip()
     if not coord and (prec0 in ("state", "county", "country") or (place or "").strip()):
