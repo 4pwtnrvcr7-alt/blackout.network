@@ -322,6 +322,14 @@ def place(item, g):
     iata_pin = _iata_airport_pin(item)
     if iata_pin:
         return iata_pin
+    # DRAFT (not deployed): rows geocoded by the guarded engine (geo_guard v3 => version >= 1303) are final.
+    # The server's unguarded re-read re-introduces the errors the guard removes ("IA" -> Iowa, "LA County" -> Louisiana,
+    # "DC" comics -> Washington, "Africa" -> Mahdia, "Marvel" -> Marvel CO, "Puerto Morelos" -> Morelos state).
+    try:
+        if g and int(g.get("version") or 0) >= 1303:
+            return base
+    except Exception:
+        pass
     g, base = _drop_bad_stored(item, g, base)
     pin = _headline_pin(item)
     if pin:
