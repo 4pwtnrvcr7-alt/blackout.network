@@ -1,6 +1,7 @@
 """Wire timeline (/wire; /wire-next 301s here). Run: cd app && python3 -m unittest tests.test_wire_timeline -v"""
 import os, sqlite3, sys, tempfile, time, unittest
 os.environ["BN_WIRE_VALIDATE"] = "0"   # these cover paging/speed/gate; the pre-publish validator has tests/test_wire_check.py
+os.environ["BN_WIRE_RELEVANCE"] = "0"   # fixture titles are not news; the relevance gate has tests/test_wire_relevance.py
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import addons, wire_timeline as W
 W.ADB_PATH = "/nonexistent/archive_off.db"   # the 2000-2024 archive has its own tests (ArchiveWire); the paging tests use tiny fixtures
@@ -698,7 +699,7 @@ class PipelineStrip(unittest.TestCase):
         with open(os.path.join(base, "app.css"), encoding="utf-8") as f: css = f.read()
         self.assertIn("function startPipe", js)
         self.assertIn('fetch("/api/wire_tl/scan', js)
-        self.assertIn("pipeLoop.fast?3000:12000", js)
+        self.assertIn("pipeLoop.fast?3000:10000", js)
         self.assertIn("SCANMSG=(!pipeOn()", js)
         self.assertIn("startPipe()", js)
         self.assertIn(".tl-pipe{", css)
@@ -706,18 +707,17 @@ class PipelineStrip(unittest.TestCase):
         self.assertIn("prefers-reduced-motion:reduce", css)
         self.assertNotIn("peer-to-peer", js)
         self.assertNotIn("verified", js.lower())
-        # 40px pills are the site-wide control size; this strip has no button
-        self.assertNotIn(".tl-pipe button", css)
+        self.assertIn("function paintNow", js)
+        self.assertIn("burstNewer()", js)
         self.assertNotIn("#FFC21A", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
         # Nov 29 2026: the fills reuse the shared Refresh gradient, exactly (and nothing else yellow)
         ref = open(os.path.join(os.path.dirname(W.__file__), "static", "bn-refresh.css"), encoding="utf-8").read()
         self.assertIn("linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)", ref)
-        self.assertIn("linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])
-        tick = css[css.find(".tl-pipe-tick{"):css.find(".tl-pipe-tick span{")]
-        self.assertIn("white-space:normal", tick)
-        self.assertNotIn("nowrap", tick)
-        self.assertNotIn("ellipsis", tick)
-        self.assertNotIn("mask-image", tick)
+        self.assertNotIn("#FFE566", css[css.find(".tl-pipe{"):css.find(".tl-scanline{")])   # Nov 30 2026: the bar is monochrome, no decorative fills
+        th = css[css.find(".tl-pipe-th{"):css.find("a.tl-pipe-th{")]     # full headlines in the Latest stories drawer are never cut
+        self.assertIn("overflow-wrap:anywhere", th)
+        self.assertNotIn("nowrap", th)
+        self.assertNotIn("ellipsis", th)
         self.assertIn("s.new_items", js)
 
     def test_writer_counts_queued_and_running_only(self):
@@ -765,6 +765,9 @@ class PipelineStrip(unittest.TestCase):
         try:
             W.DB = db
             W._pipe_ready = lambda r: (r["id"] if "id" in r.keys() else r["cluster_id"]) == "pub000000000001"
+            _pr, _wn = W._public_row, W._writeup_need
+            W._public_row = lambda r, archive, strict=True: (r["id"] if "id" in r.keys() else r["cluster_id"]) == "pub000000000001"
+            W._writeup_need = lambda cid: None      # the held row has its write-up; it waits in review
             W._writer_pipeline = lambda: {"writing": 0, "cids": set()}
             W._V_REL["times"] = [time.time()] * 50
             W.bust_pipe()
@@ -779,8 +782,11 @@ class PipelineStrip(unittest.TestCase):
             self.assertEqual(st["published"], 1)
             self.assertEqual(st["in_review"], 1)
             self.assertNotEqual(st["passed"], 50)
+            self.assertEqual([t["stage"] for t in st["tracks"]].count("wire"), 1)
+            self.assertEqual({t["id"] for t in st["tracks"]}, {"pub000000000001", "wait00000000001"})
         finally:
             W.DB = prev
+            W._public_row, W._writeup_need = _pr, _wn
 
     def test_ago_label(self):
         self.assertEqual(W._ago_label(None), "—")
