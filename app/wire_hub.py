@@ -23,6 +23,7 @@ UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"
 MAX_AGE_S = 3 * 3600          # older items are marked seen, never published
 FIRST_AGE_S = 3600            # first run on an empty hub: only the last hour
 MAX_HOLD_S = 20 * 60
+DROP_HOLD_S = 90 * 60
 CYCLE_S = 15
 ST = {"thread": None, "started": None, "last_ingest": None, "cycles": 0, "src": {}, "accepted": 0, "merged": 0,
       "released": 0, "rejected": {}, "err": None, "rel_times": [], "last_release": 0.0, "hold_s": []}
@@ -55,7 +56,9 @@ _SCHEMA = [
 ]
 
 def _db():
-    c = sqlite3.connect(DB, timeout=15)
+    c = sqlite3.connect(DB, timeout=30)
+    try: c.execute("PRAGMA synchronous=NORMAL")       # WAL + NORMAL: a commit is cheap (one commit per source below)
+    except sqlite3.Error: pass
     return c
 
 def ensure_db():
@@ -519,20 +522,18 @@ def ingest_cycle(now=None, sources=None):
         for cid, at, toks, hosts, grp in c.execute("SELECT cid, at, toks, hosts, grp FROM hub_recent WHERE at > ?", (now - 12 * 3600,)):
             recent.append({"cid": cid, "at": at, "toks": json.loads(toks or "[]"), "hosts": json.loads(hosts or "[]"), "grp": grp})
         t_parse = time.time()
-        with c:
-            for sid, (s, res, err) in fetched.items():
-                st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
-                if err is not None:
-                    bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
-                try:
-                    c.execute("SAVEPOINT src")
+        for sid, (s, res, err) in fetched.items():
+            st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
+            if err is not None:
+                bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
+            try:
+                with c:                                 # one short write transaction per source: the release thread never waits long
                     n, a, m = _ingest_source(s, c, now, recent, res)
-                    c.execute("RELEASE src")
-                    ok += 1; st["ok"] += 1; st["acc"] += a; st["last_ok"] = now; st["last_err"] = None; parsed += n; accepted += a
-                except Exception as ex2:
-                    c.execute("ROLLBACK TO src"); c.execute("RELEASE src")
-                    _SEEN["set"] = None                 # keys added in memory by the rolled-back source are re-read next time
-                    bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
+                ok += 1; st["ok"] += 1; st["acc"] += a; st["last_ok"] = now; st["last_err"] = None; parsed += n; accepted += a
+            except Exception as ex2:
+                _SEEN["set"] = None                     # keys added in memory by the rolled-back source are re-read next time
+                bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
+            time.sleep(0.01)                            # let the web threads breathe on the 0.15-CPU instance
         ST["parse_s"] = round(time.time() - t_parse, 1)
         with c:
             c.execute("INSERT INTO scans(started, finished, trigger, fetched, new_items, ok_sources, failed_sources, error) VALUES (?,?,?,?,?,?,?,?)",
@@ -559,9 +560,15 @@ def release_due(now=None):
         q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
         if not q:
             return []
-        stale = [r[0] for r in c.execute("SELECT cid FROM hub_queue WHERE at < ? ORDER BY at LIMIT 20", (now - MAX_HOLD_S,))]
-        pick = stale
-        if not pick and now - ST["last_release"] >= _interval(q):
+        with c:                                         # held far too long: drop rather than flood the Wire with stale items
+            nd = c.execute("DELETE FROM hub_queue WHERE at < ?", (now - DROP_HOLD_S,)).rowcount
+        if nd:
+            ST["dropped_held"] = ST.get("dropped_held", 0) + nd
+            q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
+            if not q: return []
+        stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
+        pick = []
+        if now - ST["last_release"] >= (min(_interval(q), 8) if stale else _interval(q)):   # one at a time, never a burst
             r = c.execute("SELECT cid FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
             pick = [r[0]] if r else []
         for cid in pick:
@@ -604,22 +611,36 @@ def _hub_run():
                     nxt = now + CYCLE_S
                     ingest_cycle(now)
                     ST["cycles"] += 1
-                release_due()
         except Exception as ex:
             ST["err"] = ("%s: %s" % (type(ex).__name__, ex))[:200]
         time.sleep(2)
 
+def _rel_run():
+    """Separate publisher thread: a slow ingest pass (0.15 CPU) never holds back the steady release."""
+    while True:
+        try:
+            if on():
+                release_due()
+        except Exception as ex:
+            ST["err"] = ("release %s: %s" % (type(ex).__name__, ex))[:200]
+        time.sleep(2)
+
 def start():
+    """Start (or restart, if one died) the ingest and publisher threads. Safe to call repeatedly."""
     if not on():
         return
     with _LK:
-        t = ST["thread"]
-        if t and t.is_alive():
-            return
         ensure_db()
-        t = threading.Thread(target=_hub_run, name="bn-wire-hub", daemon=True)
-        ST["thread"] = t
-        t.start()
+        t = ST["thread"]
+        if not (t and t.is_alive()):
+            t = threading.Thread(target=_hub_run, name="bn-wire-hub", daemon=True)
+            ST["thread"] = t
+            t.start()
+        r = ST.get("rel_thread")
+        if not (r and r.is_alive()):
+            r = threading.Thread(target=_rel_run, name="bn-wire-hub-pub", daemon=True)
+            ST["rel_thread"] = r
+            r.start()
 
 def status():
     q = None
@@ -634,6 +655,7 @@ def status():
     srcs = {k: {"name": v["name"], "ok": v["ok"], "err": v["err"], "accepted": v["acc"], "last_err": v["last_err"],
                 "last_ok_age_s": int(now - v["last_ok"]) if v["last_ok"] else None} for k, v in ST["src"].items()}
     return {"on": on(), "alive": bool(ST["thread"] and ST["thread"].is_alive()), "started": ST["started"], "cycles": ST["cycles"],
+            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0),
             "last_ingest_age_s": int(now - ST["last_ingest"]) if ST["last_ingest"] else None, "queue": q,
             "accepted": ST["accepted"], "merged": ST["merged"], "released": ST["released"],
             "released_last_hour": len([t for t in ST["rel_times"] if now - t < 3600]),

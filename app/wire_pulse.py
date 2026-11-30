@@ -100,6 +100,12 @@ def _pulse_run():
                 tick()
         except Exception as ex:
             _ST["err"] = "tick: " + str(ex)[:120]
+        try:                                            # watchdog: restart a dead hub thread (only once render_app has started the hub)
+            import wire_hub as H
+            if H.ST.get("started"):
+                H.start()
+        except Exception:
+            pass
         time.sleep(TICK_S)
 
 def start():
@@ -180,7 +186,8 @@ def status():
 
 # ------------------------------------------------------------------ the status line (server-rendered, then live every 10 s)
 _CSS = """<style>
-.tl-pulse{margin:0 0 10px;padding:9px 12px;border:1px solid rgba(255,255,255,.14);font:500 12px/1.45 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color:#8F959D;letter-spacing:.01em}
+.tl-pulse-w{padding:12px var(--w2-gut,16px) 12px;background:#000}
+.tl-pulse{max-width:980px;margin:0 auto;box-sizing:border-box;padding:9px 12px;border:1px solid rgba(255,255,255,.14);font:500 12px/1.45 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;color:#8F959D;letter-spacing:.01em}
 .tl-pulse b{font-weight:600;color:#fff}
 .tl-pulse .p-row{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
 .tl-pulse .p-st{display:inline-flex;align-items:center;gap:7px;font:700 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#fff}
@@ -248,7 +255,7 @@ function ago(s){if(s==null)return"none yet";s=Math.max(0,Math.floor(s));if(s<60)
 function tickAges(){if(!d0)return;var el2=el.querySelector('[data-p="last"]'),dt=(Date.now()-base)/1000;if(el2&&d0.last_age_s!=null)el2.textContent=ago(d0.last_age_s+dt);var e3=el.querySelector('[data-p="ing"]');if(e3&&d0.ingest_age_s!=null)e3.textContent=ago(d0.ingest_age_s+dt)}
 function pull(){fetch("/api/wire_tl/pulse?h=1&_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){if(!j||!j.html)return;el.className=j.d.red&&j.d.red.length?"tl-pulse red":"tl-pulse";el.innerHTML=j.html;d0=j.d;base=Date.now()}).catch(function(){})}
 setInterval(tickAges,1000);setInterval(pull,10000);pull()})();</script>"""
-    return _CSS + f'<div class="{cls}" id="tl_pulse" role="status" aria-live="off">{inner}</div>' + js
+    return _CSS + f'<div class="tl-pulse-w"><div class="{cls}" id="tl_pulse" role="status" aria-live="off">{inner}</div></div>' + js
 
 def api(want_html=False):
     d = status()
