@@ -61,6 +61,10 @@ def _db():
 def ensure_db():
     c = _db()
     try:
+        try:
+            c.execute("PRAGMA journal_mode=WAL")        # readers (the Wire) never block the hub's writes, and vice versa
+        except sqlite3.Error:
+            pass
         with c:
             for s in _SCHEMA:
                 c.execute(s)
@@ -383,6 +387,13 @@ def _similar(a, b):
     return s >= 3 and s >= 0.6 * min(len(a), len(b))
 
 # ------------------------------------------------------------------ ingest one source
+_BODY = {}
+_SEEN = {"set": None}
+def _seen_set(c):
+    if _SEEN["set"] is None:
+        _SEEN["set"] = {r[0] for r in c.execute("SELECT k FROM hub_seen")}
+    return _SEEN["set"]
+
 def _ingest_source(src, c, now, recent, res):
     """Parse + filter one fetched source. Returns (n_parsed, n_accepted, n_merged). Writes hub_seen/hub_queue/hub_src rows on c."""
     row = c.execute("SELECT first_done FROM hub_src WHERE id=?", (src["id"],)).fetchone()
@@ -391,13 +402,20 @@ def _ingest_source(src, c, now, recent, res):
     if code == 304:
         c.execute("UPDATE hub_src SET ok_at=? WHERE id=?", (now, src["id"]))
         return 0, 0, 0
+    hsh = hashlib.sha1(b).hexdigest()
+    if _BODY.get(src["id"]) == hsh:                    # unchanged body (feeds without ETag): nothing new, skip the parse
+        c.execute("UPDATE hub_src SET ok_at=? WHERE id=?", (now, src["id"]))
+        return 0, 0, 0
+    _BODY[src["id"]] = hsh
     cands = _KIND[src["kind"]](src, b)
     acc = mer = 0
     empty_hub = ST.get("empty_hub")
+    seen = _seen_set(c)
     for it in cands:
         k = it["key"][:400]
-        if c.execute("SELECT 1 FROM hub_seen WHERE k=?", (k,)).fetchone():
+        if k in seen:
             continue
+        seen.add(k)
         c.execute("INSERT OR IGNORE INTO hub_seen(k, at) VALUES (?,?)", (k, now))
         pub = it.get("pub")
         if not first_done and pub is None:
@@ -467,6 +485,10 @@ _NEXT = {}
 def ingest_cycle(now=None, sources=None):
     import wire_hub_sources as WS
     now = now or time.time()
+    if not _NEXT:                                      # first cycle after a boot: spread the sources over 2 minutes (0.1-CPU instance)
+        import random
+        for s in (sources or WS.S):
+            _NEXT[s["id"]] = now if s["official"] else now + random.uniform(0, min(120, s["every"]))
     srcs = [s for s in (sources or WS.S) if _NEXT.get(s["id"], 0) <= now]
     if not srcs:
         return None
@@ -484,26 +506,34 @@ def ingest_cycle(now=None, sources=None):
             return s, _fetch(s, *(row or (None, None))), None
         except Exception as ex:
             return s, None, ex
+    t_f = time.time()
     with ThreadPoolExecutor(8) as ex:
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
+    ST["fetch_s"] = round(time.time() - t_f, 1)
     c = _db()
     ok = bad = parsed = accepted = 0
     try:
-        ST["empty_hub"] = c.execute("SELECT COUNT(*) FROM hub_seen").fetchone()[0] == 0
+        ST["empty_hub"] = (len(_SEEN["set"]) if _SEEN["set"] is not None else c.execute("SELECT COUNT(*) FROM hub_seen").fetchone()[0]) == 0
         recent = []
         for cid, at, toks, hosts, grp in c.execute("SELECT cid, at, toks, hosts, grp FROM hub_recent WHERE at > ?", (now - 12 * 3600,)):
             recent.append({"cid": cid, "at": at, "toks": json.loads(toks or "[]"), "hosts": json.loads(hosts or "[]"), "grp": grp})
-        for sid, (s, res, err) in fetched.items():
-            st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
-            if err is not None:
-                bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
-            try:
-                with c:
+        t_parse = time.time()
+        with c:
+            for sid, (s, res, err) in fetched.items():
+                st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
+                if err is not None:
+                    bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
+                try:
+                    c.execute("SAVEPOINT src")
                     n, a, m = _ingest_source(s, c, now, recent, res)
-                ok += 1; st["ok"] += 1; st["acc"] += a; st["last_ok"] = now; parsed += n; accepted += a
-            except Exception as ex2:
-                bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
+                    c.execute("RELEASE src")
+                    ok += 1; st["ok"] += 1; st["acc"] += a; st["last_ok"] = now; st["last_err"] = None; parsed += n; accepted += a
+                except Exception as ex2:
+                    c.execute("ROLLBACK TO src"); c.execute("RELEASE src")
+                    _SEEN["set"] = None                 # keys added in memory by the rolled-back source are re-read next time
+                    bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
+        ST["parse_s"] = round(time.time() - t_parse, 1)
         with c:
             c.execute("INSERT INTO scans(started, finished, trigger, fetched, new_items, ok_sources, failed_sources, error) VALUES (?,?,?,?,?,?,?,?)",
                       (_iso(now), _iso(time.time()), "hub", parsed, accepted, ok, bad, None))
@@ -608,5 +638,5 @@ def status():
             "accepted": ST["accepted"], "merged": ST["merged"], "released": ST["released"],
             "released_last_hour": len([t for t in ST["rel_times"] if now - t < 3600]),
             "hold_median_s": int(hs[len(hs) // 2]) if hs else None, "hold_max_s": int(hs[-1]) if hs else None,
-            "rejected": ST["rejected"], "err": ST["err"], "sources_ok": sum(1 for v in srcs.values() if v["last_ok_age_s"] is not None and v["last_ok_age_s"] < 1800),
+            "rejected": ST["rejected"], "err": ST["err"], "parse_s": ST.get("parse_s"), "fetch_s": ST.get("fetch_s"), "sources_ok": sum(1 for v in srcs.values() if v["last_ok_age_s"] is not None and v["last_ok_age_s"] < 1800),
             "sources_total": len(srcs), "sources": srcs}
