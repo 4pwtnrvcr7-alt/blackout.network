@@ -646,7 +646,11 @@ def _public_row(r, archive, strict=True):
     strict (every public path): the item must also have passed the pre-publish validator (wire_check) with its photo card built.
     strict=False is only for the warm thread, which prepares held rows (tags, card, verdict)."""
     if archive:
-        return True
+        try:   # Nov 30 2026 (preview, Matt): Wikipedia daily roundups and features are not threat news, archive or not
+            import wire_relevance as _WR
+            return not _WR.archive_off(r["title"] if "title" in r.keys() else "")
+        except Exception:
+            return True
     if _social_junk(r):       # Nov 27 2026 (Matt): Bluesky-only rows reach the Wire only when they clearly report a concrete event
         return False
     if _page_junk(r):         # Nov 28 2026 (COS-75): generic page titles, policy pages, rank-1 hotspot counts

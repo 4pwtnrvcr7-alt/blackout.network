@@ -42,6 +42,15 @@ CYBER = re.compile(
     r"\bbreached\b|hit by (a |cyber )?breach|breach\W*$|dark web|outage|botnet|spyware|trojan|backdoor|encryption|password|credential|security (flaw|update|advisory|patch|incident|bug)|"
     r"advisory|sicherheitslücke|stolen data|data theft|leaked data|infostealer|wiper|apt\d+|threat actor|scam|fraud)", re.I)
 
+# Nov 30 2026 (Matt): features, personal-angle pieces, daily roundups and labour disputes are not threat news.
+FEATURE = re.compile(
+    r"(^\s*(?:underbelly of|inside the|the rise of|the future of|the hidden|a look at|explainer:|analysis:|opinion:|comment:|column:|editorial:|podcast:|watch:|listen:)|"
+    r"\bcould be a (?:paradise|haven|goldmine)\b|\breveals? (?:she|he|they)(?:'|\u2019)?(?:s| is| are| was)\b|\b(?:she|he)(?:'|\u2019)s prepping\b|\bprepping for\b|"
+    r"[:\-\u2013\u2014]\s*analysis\s*$|\bwikipedia current events\b|\bcurrent events for (?:january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I)
+LABOUR = re.compile(
+    r"(\b(?:threatens?|threaten|plans?|calls?|announces?|begins?|starts?|go(?:es)? on|vote for|votes? to|declares?) (?:a |an |indefinite |nationwide |national |general |\d+-day )*(?:strike|walkout|industrial action)\b|"
+    r"\bstrike over (?:pay|wages?|salar\w+|allowances?|unpaid|unimplemented|agreements?|conditions)\b)", re.I)
+
 EXPLAINER = re.compile(r"^\s*(why|how|is your|are you|should you|can you|what you need)\b", re.I)
 
 THREAT = re.compile(
@@ -88,6 +97,11 @@ def offtopic(title, category="", rank=0, hosts=()):
         return "not threat news"
     if EXPLAINER.search(t) and not official:
         return "explainer"
+    if FEATURE.search(t):
+        return "feature or roundup"
+    m = LABOUR.search(t)
+    if m and not THREAT.search(t[:m.start()] + " " + t[m.end():]):
+        return "labour dispute"
     if str(category or "").lower().startswith("cyber") and not CYBER.search(t):
         return "not cyber news"
     if official:
@@ -95,6 +109,12 @@ def offtopic(title, category="", rank=0, hosts=()):
     if not THREAT.search(t):
         return "no threat in headline"
     return None
+
+def archive_off(title):
+    """Archive rows skip the threat-term rule (old agency items), but daily roundups and features still stay off the Wire."""
+    if not on():
+        return False
+    return bool(FEATURE.search(" ".join(str(title or "").split())))
 
 def hosts_of(links):
     """Source hosts from a row's links column (JSON list of {"url"} / {"u"} dicts or plain strings)."""

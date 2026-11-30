@@ -16,6 +16,21 @@ class Category(unittest.TestCase):
         self.assertEqual(WC.category("weather", "Winter Storm Warning issued November 25 at 10:21AM MST"), "weather")
         self.assertEqual(WC.category("cyber", "Ransomware claim: the gentlemen lists Leffman Law Firm"), "cyber")
 
+class Recategorize(unittest.TestCase):   # Nov 30 2026 (preview): cyber attacks -> Cyber, street shootings -> Crime
+    def test_cyber_and_crime(self):
+        self.assertEqual(WC.category("conflict", "UPDATE: Highland Council monitoring ongoing investigation into DWP cyber attack"), "cyber")
+        self.assertEqual(WC.category("conflict", "Andy Burnham shares bombshell update about DWP cyber attack as major warning issued"), "cyber")
+        self.assertEqual(WC.category("politics", "Hackers used AI to breach U.K. pension agency, prime minister says"), "cyber")
+        self.assertEqual(WC.category("conflict", "18-year-old killed, second man injured in targeted shooting Sunday night in Rosedale, police say"), "crime")
+    def test_markets(self):
+        self.assertEqual(WC.category("conflict", "Global Natural Gas Prices Rebound Amid Colder Forecasts, Iran War Uncertainty"), "markets")
+        self.assertEqual(WC.category("other", "Iraq Threatens to Quit OPEC After Fresh Dispute Over Oil Production Quotas"), "markets")
+        self.assertEqual(WC.category("conflict", "Drone strike hits oil depot as oil prices surge"), "conflict")
+    def test_war_stays_conflict(self):
+        self.assertEqual(WC.category("conflict", "Israeli troops shooting kills 3 in West Bank"), "conflict")
+        self.assertEqual(WC.category("conflict", "Russia launches missiles and cyberattacks on Ukraine grid"), "conflict")
+        self.assertEqual(WC.category("conflict", "Houthis say they targeted Saudi gas facilities and port of Jeddah"), "conflict")
+
 class Tags(unittest.TestCase):
     def test_rules(self):
         self.assertFalse(WC.tag_ok("#Maybe", "Maybe. He's a fascist and could stage a coup"))

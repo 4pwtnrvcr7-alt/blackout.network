@@ -84,10 +84,29 @@ def _has(k, text):
     rx = EV.get(k)
     return bool(rx and rx.search(text))
 
+# Nov 30 2026 (preview): a cyber attack tagged War & conflict / Political / Other is Cyber, and a street shooting or
+# stabbing tagged War & conflict is Crime. Never when the headline itself is about missiles, troops, militants and the like.
+_CYBER_EVT = _W(r"(\bcyber[\s-]?attack\w*|cyberattaque\w*|ciberataque\w*|cyberangreb\w*|\bcyber[\s-]?(?:incident|breach|crime|criminals?|espionage)\b|ransomware|malware|spyware|"
+                r"\bhack(?:ed|ers?|ing)\b|data breach|data leak|\bbreach(?:ed)?\b\W+(?:\w+\W+){0,3}(?:accounts?|systems?|networks?|servers?|data|database|records)|ddos|phishing|zero-day|\bcve-\d)")
+_CRIME_EVT = _W(r"\b(shooting|shot dead|gunned down|gunman|gunfire|stabb(?:ed|ing)|murder\w*|homicide|manslaughter|carjack\w*|robbery|kidnapp\w*|abduct\w*)\b")
+_WARZONE = _W(r"\b(gaza|west bank|ukrain\w*|kyiv|russia\w*|israel\w*|lebanon|syria\w*|sudan\w*|yemen\w*|iran\w*|sahel|rebels?|insurgents?|jihadis\w*|terror\w*|ceasefire|frontline|front line|war)\b")
+_MARKET_EVT = _W(r"\b(opec\+?|(?:oil|gas|natural gas|crude|brent|lng|gold|wheat|grain|fuel|petrol|diesel|stock|share|bond) prices?\b(?:\W+\w+){0,2}\W+(?:rebound\w*|surg\w+|soar\w*|jump\w*|climb\w*|ris(?:e|es|ing)|fall\w*|drop\w*|slump\w*|plung\w+|tumbl\w+|spik\w+)|stocks? (?:fall|drop|slump|plunge|tumble|surge|rally)\w*|bond yields?|sell-?off|market crash)")
+def _recat(k, t, full):
+    if k in ("conflict", "other", "politics") and _MARKET_EVT.search(t) and not _HARD_MIL.search(t):
+        return "markets"
+    if k in ("conflict", "politics", "other", "unrest", "crime") and _CYBER_EVT.search(t) and not _HARD_MIL.search(t):
+        return "cyber"
+    if k == "conflict" and _CRIME_EVT.search(t) and not _HARD_MIL.search(full) and not _WARZONE.search(t):
+        return "crime"
+    return None
+
 def category(k, title, text=""):
     """Corrected display key. Only changes a key whose own evidence is missing from the headline (and lead text)."""
     t = _defig(title or ""); full = _defig(((title or "") + " " + (text or ""))[:1500])
     k = k or "other"
+    rc = _recat(k, t, full)
+    if rc:
+        return rc
     if _SPORT.search(t) and not _HARD_MIL.search(t) and k not in ("crime", "wreck", "deaths"):
         return "other"
     if k == "conflict" and _ACCIDENT.search(t) and not _HARD_MIL.search(full):
