@@ -320,57 +320,101 @@ function scanLine(s){
 }
 
 function pipeOn(){return !!$("tl_pipe")}
-var pipeS=null,pipePoll=0,pipeTick=0,pipeHi=0,pipeHs=[],pipeWd=null,pipeWr=0,burstT=0;
+/* Nov 30 2026 (Matt): the LAST SCAN bar shows the real pipeline. Counts = where each story first seen in the last hour is
+   right now; "Now" = the write-up in flight, or the newest story moving through, with real ET times; a story that lands on the
+   Wire shows with a link and the list pulls it in. No decorative fills. */
+var pipeS=null,pipePoll=0,pipeSec=0,pipeWj=null,pipeStages={},pipeSeen=0,burstT=0,pipeLand=null,pipeOpen=false;
+var fTs=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",hour:"numeric",minute:"2-digit",second:"2-digit"});
 function burstNewer(){clearTimeout(burstT);var n=0;(function go(){if(!d.hidden&&topEnd)pollNewer(false);if(++n<14)burstT=setTimeout(go,2500)})()}
-function pipeAgo(s){if(s==null||s<0)return "\u2014";if(s<45)return "just now";var m=Math.round(s/60);if(m<60)return m+"m ago";var h=Math.floor(m/60);return h+"h "+(m%60)+"m ago"}
-function pipeAge(s){if(!s||!s.last_scan)return s&&s.last_scan_age_s!=null?s.last_scan_age_s:null;try{return Math.max(0,Math.round((Date.now()-dt(s.last_scan).getTime())/1000))}catch(e){return s.last_scan_age_s}}
-function paintPipeAgo(){if(!pipeOn()||!pipeS)return;var a=$("tl_pipe_ago");if(a)a.textContent=pipeAgo(pipeAge(pipeS))}
-function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.new_items!=null?s.new_items:s.fetched||0)+" scanned, "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.cleared!=null?s.cleared:s.passed||0)+" cleared, "+fmtN(s.on_wire!=null?s.on_wire:s.published||0)+" on the Wire in the last hour."}
-function paintPipeTick(hs){
-  var t=$("tl_pipe_tick");if(!t)return;
-  pipeHs=hs||[];
-  if(!pipeHs.length){t.hidden=true;var z=t.querySelector("span");if(z)z.textContent="";return}
-  t.hidden=false;
-  if(pipeHi>=pipeHs.length)pipeHi=0;
-  var sp=t.querySelector("span");if(sp)sp.textContent=pipeHs[pipeHi].h||"";
+function pipeAgo(s){if(s==null||s<0)return "\u2014";if(s<60)return s+"s ago";var m=Math.floor(s/60);if(m<60)return m+"m ago";var h=Math.floor(m/60);return h+"h "+(m%60)+"m ago"}
+function pipeSecs(iso){if(!iso)return null;try{return Math.max(0,Math.round((Date.now()-dt(iso).getTime())/1000))}catch(e){return null}}
+function pipeAge(s){if(!s)return null;var a=pipeSecs(s.last_scan);return a!=null?a:(s.last_scan_age_s!=null?s.last_scan_age_s:null)}
+function pipeEt(iso){try{return fTs.format(dt(iso))}catch(e){return ""}}
+function pipeDur(sec){if(sec==null)return "";if(sec<60)return sec+"s";var m=Math.floor(sec/60);return m+"m "+(sec%60)+"s"}
+function pipeTxt(id,t){var e=$(id);if(e&&e.textContent!==t)e.textContent=t;return e}
+function paintPipeAgo(){
+  if(!pipeOn()||!pipeS)return;
+  pipeTxt("tl_pipe_ago",pipeAgo(pipeAge(pipeS)));
+  if(pipeWj)pipeTxt("tl_pipe_nm",(pipeWj.label||"Writing")+" \u00b7 "+pipeDur(pipeSecs(pipeWj.started)));
+  else if(pipeLand)pipeTxt("tl_pipe_nm","Landed "+pipeAgo(pipeSecs(pipeLand.at)));
 }
-function stepPipeTick(){
-  if(!pipeOn()||d.hidden||pipeHs.length<2)return;
-  if(W.matchMedia&&W.matchMedia("(prefers-reduced-motion:reduce)").matches)return;
-  pipeHi=(pipeHi+1)%pipeHs.length;
-  var t=$("tl_pipe_tick");if(!t)return;
-  var sp=t.querySelector("span");
-  t.classList.add("swap");
-  setTimeout(function(){if(sp)sp.textContent=(pipeHs[pipeHi]&&pipeHs[pipeHi].h)||"";t.classList.remove("swap")},320);
+function pipeSummary(s,age){return "Last scan "+pipeAgo(age)+". "+fmtN(s.new_items||0)+" new items scanned. Last hour: "+fmtN(s.in_review||0)+" in review, "+fmtN(s.writing||0)+" writing, "+fmtN(s.cleared||0)+" cleared, "+fmtN(s.on_wire||0)+" on the Wire."}
+var PIPE_STAGE={wire:"On Wire",cleared:"Cleared",review:"Review",writing:"Writing"};
+function pipeTop(o){var b=null,n=0;for(var k in o)if(o[k]>n){n=o[k];b=k}return b}
+function pipeSub(k,s){
+  if(k==="scanned")return s.fetched?"of "+fmtN(s.fetched)+" read":"";
+  if(k==="review")return Number(s.in_review||0)?(pipeTop(s.review_why||{})||"in checks"):"clear";
+  if(k==="writing")return s.writing_job?(s.writing_job.label||"writing"):(Number(s.writing||0)?"waiting":"idle");
+  if(k==="cleared")return Number(s.cleared||0)?(s.pace_left_s>0?"next in "+Math.ceil(s.pace_left_s)+"s":"releasing"):"\u2014";
+  if(k==="wire")return "last hour";
+  return "";
+}
+function pipeLink(t){return t.stage==="wire"?"/wire/"+encodeURIComponent(t.id):""}
+function pipeTrackLi(t,hot){
+  var li=d.createElement("li");li.className="tl-pipe-tr s-"+t.stage+(hot?" hot":"");li.setAttribute("data-id",t.id);
+  var c=d.createElement("span");c.className="tl-pipe-chip";c.textContent=PIPE_STAGE[t.stage]||t.stage;li.appendChild(c);
+  var u=pipeLink(t),h=d.createElement(u?"a":"span");h.className="tl-pipe-th";h.textContent=t.h;if(u)h.href=u;li.appendChild(h);
+  var m=d.createElement("span");m.className="tl-pipe-tm";
+  var p=["Seen "+pipeEt(t.seen)+" ET"];
+  if(t.written)p.push((t.kind==="full"?"Written ":"Brief written ")+pipeEt(t.written));
+  if(t.wire_at)p.push("On Wire "+pipeEt(t.wire_at));
+  else if(t.stage==="wire")p.push("On the Wire");
+  else if(t.why)p.push(t.why);
+  m.textContent=p.join(" \u00b7 ");li.appendChild(m);
+  return li;
+}
+function paintNow(s,landedNew){
+  var k=$("tl_pipe_nk"),t=$("tl_pipe_nt"),m=$("tl_pipe_nm"),box=$("tl_pipe_now");if(!k||!t||!m||!box)return;
+  var tr=s.tracks||[],state="idle",title="",href="",meta="";
+  pipeWj=s.writing_job||null;pipeLand=null;
+  var la=s.landed?pipeSecs(s.landed.at):null;
+  if(pipeWj&&pipeWj.h){state="writing";title=pipeWj.h;meta=(pipeWj.label||"Writing")+" \u00b7 "+pipeDur(pipeSecs(pipeWj.started))}
+  else if(la!=null&&la<180){state="wire";pipeLand=s.landed;title=s.landed.h;href="/wire/"+encodeURIComponent(s.landed.id);meta="Landed "+pipeAgo(la)}
+  else if(tr.length){var x=tr[0];state=x.stage;title=x.h;href=pipeLink(x);
+    meta=x.stage==="wire"?(x.wire_at?"On Wire "+pipeEt(x.wire_at)+" ET":"On the Wire"):x.stage==="cleared"?"Cleared, next release slot":(x.why||"")}
+  else{title="Waiting for new stories"}
+  k.textContent=state==="idle"?"Now":(PIPE_STAGE[state]||"Now");
+  box.setAttribute("data-state",state);
+  var cur=t.firstChild,want=href?"A":"SPAN";
+  if(!cur||cur.nodeName!==want||cur.textContent!==title||(href&&cur.getAttribute("href")!==href)){
+    t.textContent="";var e=d.createElement(href?"a":"span");e.textContent=title;if(href)e.href=href;t.appendChild(e);
+    if(!RM){t.classList.remove("in");void t.offsetWidth;t.classList.add("in")}
+  }
+  m.textContent=meta;
+  if(landedNew){box.classList.add("land");setTimeout(function(){box.classList.remove("land")},2400)}
+}
+function paintTracks(s,hotIds){
+  var ol=$("tl_pipe_trl");if(!ol)return;
+  ol.textContent="";
+  (s.tracks||[]).forEach(function(t){ol.appendChild(pipeTrackLi(t,hotIds&&hotIds[t.id]))});
+  if(!(s.tracks||[]).length){var li=d.createElement("li");li.className="tl-pipe-tr empty";li.textContent="No stories in the last hour yet.";ol.appendChild(li)}
+  if(pipeOpen){measureTop();render()}
 }
 function paintPipe(s,fromPoll){
   var el=$("tl_pipe");if(!el||!s)return;
+  var prevWj=pipeWj;
   pipeS=s;
-  var age=pipeAge(s),agoEl=$("tl_pipe_ago");if(agoEl)agoEl.textContent=pipeAgo(age);
-  var map={scanned:(s.new_items!=null?s.new_items:s.fetched),review:s.in_review,writing:s.writing,cleared:(s.cleared!=null?s.cleared:s.passed),wire:(s.on_wire!=null?s.on_wire:s.published)};
+  var age=pipeAge(s);
+  pipeTxt("tl_pipe_ago",pipeAgo(age));
+  pipeTxt("tl_pipe_at",s.last_scan?pipeEt(s.last_scan)+" ET":"");
+  var map={scanned:s.new_items,review:s.in_review,writing:s.writing,cleared:s.cleared,wire:s.on_wire};
   el.querySelectorAll(".tl-pipe-st").forEach(function(st){
-    var k=st.getAttribute("data-k"),n=map[k];if(n==null)return;
+    var k=st.getAttribute("data-k"),n=map[k];if(n==null)n=0;
     var b=st.querySelector(".tl-pipe-n"),prev=b&&b.getAttribute("data-n");
     st.classList.toggle("on",Number(n)>0);
-    /* Nov 29 2026: the fill is real server state only (validator verdicts, writer stage markers, cleared/served counts); Scanned has no signal, so it only pulses */
-    var f=s.fill?s.fill[k]:null;
-    if(f==null)st.style.removeProperty("--p");else st.style.setProperty("--p",Math.round(Math.max(0,Math.min(1,f))*100)+"%");
-    st.classList.toggle("pulse",k==="scanned"&&!!s.scan_active);
-    if(b){
-      b.setAttribute("data-n",String(n));
-      b.textContent=fmtN(n);
-      if(fromPoll&&prev!=null&&prev!==String(n)&&!(W.matchMedia&&W.matchMedia("(prefers-reduced-motion:reduce)").matches)){
-        st.classList.remove("flash");void st.offsetWidth;st.classList.add("flash");
-        setTimeout(function(){st.classList.remove("flash")},900);
-      }
-    }
+    st.classList.toggle("live",k==="writing"&&!!s.writing_job);
+    if(b){b.setAttribute("data-n",String(n));b.textContent=fmtN(n);
+      if(fromPoll&&prev!=null&&prev!==String(n)&&!RM){st.classList.remove("flash");void st.offsetWidth;st.classList.add("flash");setTimeout(function(){st.classList.remove("flash")},900)}}
+    var sub=st.querySelector(".tl-pipe-s");if(sub)sub.textContent=pipeSub(k,s);
   });
-  var sc=el.querySelector('.tl-pipe-st[data-k="scanned"]');
-  if(sc)sc.title=fmtN(s.new_items!=null?s.new_items:0)+" new items in the last scan"+(s.fetched!=null?" \u00b7 "+fmtN(s.fetched)+" read":"")
-  paintPipeTick(s.headlines||[]);
-  var wd=s.wdone!=null?Number(s.wdone):null;
-  if(fromPoll&&((pipeWd!=null&&wd!=null&&wd>pipeWd)||(pipeWr>0&&Number(s.writing||0)<pipeWr)))burstNewer();   /* a write finished: pull the list now so the released story animates in */
-  if(wd!=null)pipeWd=wd;pipeWr=Number(s.writing||0);
+  var hot={},landed=false,first=!pipeSeen;
+  (s.tracks||[]).forEach(function(t){var p=pipeStages[t.id];if(!first&&t.stage==="wire"&&p&&p!=="wire"){hot[t.id]=1;landed=true}pipeStages[t.id]=t.stage});
+  if(!first&&s.landed&&pipeStages._l!==s.landed.id&&pipeSecs(s.landed.at)<60)landed=true;
+  if(s.landed)pipeStages._l=s.landed.id;
+  pipeSeen=1;
+  paintNow(s,fromPoll&&landed);
+  paintTracks(s,hot);
+  if(fromPoll&&(landed||(prevWj&&!s.writing_job)))burstNewer();   /* a write finished or a story was released: pull the list now */
   var sr=$("tl_pipe_sr");if(sr)sr.textContent=pipeSummary(s,age);
   el.setAttribute("data-scan",s.last_scan||"");
 }
@@ -378,14 +422,22 @@ function pollPipe(){
   if(!pipeOn()||d.hidden)return Promise.resolve(null);
   return fetch("/api/wire_tl/scan?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){if(s)paintPipe(s,true);return s}).catch(function(){return null});
 }
-/* polled every 12 s, every 3 s while a stage is active (a scan likely running, a write in flight, a cleared story waiting for its release) */
-function pipeLoop(){clearTimeout(pipePoll);pipePoll=setTimeout(function(){pollPipe().then(function(s){pipeLoop.fast=!!(s&&s.active);pipeLoop()})},pipeLoop.fast?3000:12000)}
+/* every 10 s, every 3 s while something is moving (a write in flight, a cleared story waiting for its release slot) */
+function pipeLoop(){clearTimeout(pipePoll);pipePoll=setTimeout(function(){pollPipe().then(function(s){pipeLoop.fast=!!(s&&s.active);pipeLoop()})},pipeLoop.fast?3000:10000)}
+function pipeToggle(){
+  var tk=$("tl_pipe_trk"),b=$("tl_pipe_more");if(!tk||!b)return;
+  pipeOpen=!pipeOpen;b.setAttribute("aria-expanded",pipeOpen?"true":"false");
+  tk.hidden=!pipeOpen;
+  measureTop();render();
+}
 function startPipe(){
   if(!pipeOn())return;
+  var b=$("tl_pipe_more");if(b&&!b._w){b._w=1;b.addEventListener("click",pipeToggle)}
   if(W.BN_TL_PIPE){paintPipe(W.BN_TL_PIPE,false);W.BN_TL_PIPE=null}
   else pollPipe();
   if(!pipePoll)pipeLoop();
-  if(!pipeTick)pipeTick=setInterval(stepPipeTick,4800);
+  if(!pipeSec)pipeSec=setInterval(function(){if(!d.hidden)paintPipeAgo()},1000);
+  d.addEventListener("visibilitychange",function(){if(!d.hidden&&pipeOn())pollPipe()});
 }
 function scrollToKey(key){
   var r=null;for(var i=0;i<rows.length;i++)if(rows[i].key===key){r=rows[i];break}

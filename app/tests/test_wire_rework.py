@@ -21,7 +21,13 @@ class Junk(unittest.TestCase):
                   "Retail sales fall 2% as oil prices drop $5", "Police: man shot dead outside Atlanta mall",
                   "Obituary: Jane Doe, longtime teacher, dies at 84", "Stampede at stadium kills 12",
                   "Ebola outbreak confirmed in Uganda, researchers say", "Cyber attack takes down airline booking systems"]:
-            self.assertFalse(J(t, r=3), t)
+            prev = os.environ.get("BN_WIRE_RELEVANCE")
+            os.environ["BN_WIRE_RELEVANCE"] = "0"     # the page-junk regexes alone (the relevance gate has its own tests)
+            try:
+                self.assertFalse(J(t, r=3), t)
+            finally:
+                if prev is None: os.environ.pop("BN_WIRE_RELEVANCE", None)
+                else: os.environ["BN_WIRE_RELEVANCE"] = prev
 
     def test_item_junk_applies_to_last_good_items(self):
         it = {"h": "Only $38 for Cyber Monday: this pocket battery", "r": 2, "n": 1, "l": [{"s": "CNET", "u": "https://cnet.com/deals/x"}], "k": "cyber"}
@@ -152,44 +158,49 @@ class Strip(unittest.TestCase):
         W._on_wire_hour = lambda: onw
         return W.pipeline_stats(force=True)
 
-    def test_on_wire_counts_served_rows_and_cleared_counts_the_gate(self):
-        st = self._stats(onw=6)
-        self.assertEqual(st["cleared"], 10); self.assertEqual(st["on_wire"], 6); self.assertEqual(st["waiting"], 4)
-        self.assertAlmostEqual(st["fill"]["wire"], 0.6)
-        self.assertLessEqual(st["on_wire"], st["cleared"])
+    def test_counts_are_the_current_stage_of_last_hour_stories(self):
+        st = self._stats(hour={"on_wire_now": 6, "cleared_now": 4, "writing_now": 2, "in_review": 5})
+        self.assertEqual(st["on_wire"], 6); self.assertEqual(st["cleared"], 4); self.assertEqual(st["waiting"], 4)
+        self.assertEqual(st["writing"], 2); self.assertEqual(st["in_review"], 5); self.assertEqual(st["passed"], 10)
 
-    def test_scanned_has_no_percentage(self):
-        self.assertIsNone(self._stats()["fill"]["scanned"])
+    def test_no_decorative_fills(self):
+        st = self._stats()
+        self.assertTrue(all(v is None for v in st["fill"].values()))
+        self.assertFalse(st["scan_active"])
 
-    def test_review_fill_is_verdict_coverage(self):
-        W._V_STATS["window"] = 40
-        vr = dict(W._VR); W._VR.clear()
-        try:
-            for i in range(10): W._VR["k%d" % i] = (True, "")
-            self.assertAlmostEqual(self._stats()["fill"]["review"], 0.25)
-        finally:
-            W._VR.clear(); W._VR.update(vr)
-
-    def test_writing_fill_follows_the_real_stage(self):
+    def test_writing_job_reports_the_real_in_flight_write(self):
         now = time.time()
-        for stage, lo, hi in (("sources", .04, .06), ("validate", .84, .86), ("store", .91, .93), ("package", .96, .98)):
-            SW.WSTAGE.clear(); SW.WSTAGE[1] = {"cid": "c", "stage": stage, "n": 1, "t0": now, "ts": now}
-            p = self._stats(wr={"writing": 1, "running": 1})["fill"]["writing"]
-            self.assertTrue(lo <= p <= hi, (stage, p))
-        SW.WSTAGE.clear(); SW.WSTAGE[1] = {"cid": "c", "stage": "api", "ts": now, "api_t": now - 1000}
-        self.assertLessEqual(self._stats(wr={"writing": 1, "running": 1})["fill"]["writing"], .78)
-        SW.WSTAGE.clear()
-        st = self._stats(wr={"writing": 2, "running": 0})
-        self.assertEqual(st["fill"]["writing"], 0.0); self.assertEqual(st["write_stage"], "queued")
-        self.assertIsNone(self._stats()["fill"]["writing"])
+        SW.WSTAGE.clear(); SW.WSTAGE[1] = {"cid": "c1", "stage": "api", "n": 2, "t0": now, "ts": now, "api_t": now}
+        try:
+            st = self._stats(wr={"writing": 1, "running": 1, "jobs": [{"cid": "c1", "status": "running", "started": "2026-11-30T17:00:00Z", "title": "Dam breach floods valley"}]})
+            self.assertEqual(st["writing_job"]["id"], "c1"); self.assertEqual(st["writing_job"]["stage"], "api")
+            self.assertEqual(st["writing_job"]["label"], "Writing"); self.assertEqual(st["writing_job"]["started"], "2026-11-30T17:00:00Z")
+            self.assertTrue(st["active"])
+        finally:
+            SW.WSTAGE.clear()
+        self.assertIsNone(self._stats()["writing_job"])
 
-    def test_html_uses_the_new_labels_and_fill_vars(self):
-        st = self._stats(onw=5)
-        h = W.pipeline_html(st) if W.pipeline_html.__code__.co_argcount else W.pipeline_html()
+    def test_landed_is_the_newest_released_track(self):
+        tr = [{"id": "a", "h": "A", "stage": "wire", "wire_at": "2026-11-30T17:00:05Z"}, {"id": "b", "h": "B", "stage": "wire", "wire_at": "2026-11-30T17:00:20Z"},
+              {"id": "c", "h": "C", "stage": "review", "wire_at": None}]
+        st = self._stats(hour={"tracks": tr})
+        self.assertEqual(st["landed"], {"id": "b", "h": "B", "at": "2026-11-30T17:00:20Z"})
+
+    def test_release_records_landing_time(self):
+        W._LANDED.pop("zz1", None)
+        W._release(["zz1"])
+        self.assertIn("zz1", W._LANDED)
+        W._LANDED.pop("zz1", None)
+
+    def test_html_is_monochrome_and_labelled(self):
+        st = self._stats()
+        h = W.pipeline_html()
         for lab in ("Scanned", "Review", "Writing", "Cleared", "On Wire"): self.assertIn(">%s<" % lab, h)
-        self.assertNotIn("Passed", h); self.assertNotIn("Posted", h)
-        self.assertIn("--p:50%", h)
-        self.assertNotIn("<button", h); self.assertNotIn("<a ", h)
+        self.assertNotIn("Passed", h); self.assertNotIn("Posted", h); self.assertNotIn("--p:", h)
+        self.assertIn('id="tl_pipe_now"', h); self.assertIn('id="tl_pipe_more"', h); self.assertIn('id="tl_pipe_trk"', h)
+        css = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.css"), encoding="utf-8").read()
+        blk = css[css.index("/* LAST SCAN bar"):css.index(".tl-scanline{")]
+        for c in ("#FFE566", "#FF9A1A", "#FF5A3C", "#FFC21A"): self.assertNotIn(c, blk)
 
 class StageMarkers(unittest.TestCase):
     def test_write_one_marks_every_stage_in_order(self):

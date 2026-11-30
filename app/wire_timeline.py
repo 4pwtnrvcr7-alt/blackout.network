@@ -369,6 +369,19 @@ def _gate_ok(cid):
         return False
     return bool(desk or note is not None)
 
+def _writeup_need(cid):
+    """What the publish gate still needs for this row (pipeline bar only): None (gate passes or is off), "full" (a rank 5+
+    story waiting for its full write-up) or "writeup" (no usable write-up yet). Same snapshot and rules as _gate_ok."""
+    s = _snap()
+    if s is None or not s["gate_on"]:
+        return None
+    try:
+        if _gate_ok(cid):
+            return None
+    except Exception:
+        return None
+    return "full" if cid in s["np"] else "writeup"
+
 _SOCJ = {}      # cid -> (signature, junk?) so the regex gate runs once per row version
 
 def _social_junk(r):
@@ -1505,6 +1518,7 @@ _VWARM = {}     # cid -> last photo-card request (once every 3 min)
 _V_STATS = {"evals": 0, "ok": 0, "held": {}, "fixed": {}, "last": 0.0, "err": ""}
 _V_CYC = {"del": 0, "warm": 0}
 _V_REL = {"last": 0.0, "ids": [], "n": 0, "times": []}
+_LANDED = {}    # cid -> epoch when the validator released it to the public Wire (in memory; resets on deploy)
 _V_PACE_S = float(os.environ.get("BN_WIRE_PACE_S", "15") or 15)
 _V_RECHECK_S = 15.0       # a held row is re-checked this often; a passing row every 5 minutes
 _V_TAG_RECHECK_S = 45.0   # tag holds are a free recompute; 5 min was too slow for a ~1 min public target
@@ -1717,6 +1731,11 @@ def _release(ids):
     if s is not None:
         s["t"] = 0.0
     now = time.time()
+    for i in ids:
+        _LANDED.setdefault(i, now)             # first time this row went public on this instance (pipeline bar "On Wire" time)
+    if len(_LANDED) > 4000:
+        for k in sorted(_LANDED, key=_LANDED.get)[:1000]:
+            _LANDED.pop(k, None)
     _V_REL["n"] += len(ids); _V_REL["times"] = [t for t in _V_REL["times"] if now - t < 3600] + [now] * len(ids)
     rt = sys.modules.get("realtime")
     if rt is not None and _V_STATS.get("warmed"):
@@ -1827,7 +1846,7 @@ def _ago_label(age_s):
 
 def _writer_pipeline():
     """Aggregate writer-queue counts only. Never returns titles, spend, keys or job rows."""
-    out = {"writing": 0, "cids": set(), "running": 0, "median_s": None}
+    out = {"writing": 0, "cids": set(), "running": 0, "median_s": None, "jobs": []}
     try:
         path = os.path.join(BASE, "story_writer.db")
         try:
@@ -1839,10 +1858,14 @@ def _writer_pipeline():
             return out
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
-            rows = list(c.execute("SELECT cid, status FROM jobs WHERE status IN ('queued','running')"))
+            try:
+                rows = list(c.execute("SELECT cid, status, started, title FROM jobs WHERE status IN ('queued','running') ORDER BY id"))
+            except sqlite3.OperationalError:   # an older jobs table without started/title
+                rows = [(r[0], r[1], None, None) for r in c.execute("SELECT cid, status FROM jobs WHERE status IN ('queued','running') ORDER BY id")]
             out["cids"] = {r[0] for r in rows if r[0]}
             out["writing"] = len(rows)
             out["running"] = sum(1 for r in rows if r[1] == "running")
+            out["jobs"] = [{"cid": r[0], "status": r[1], "started": r[2], "title": r[3]} for r in rows if r[1] == "running"][:3]
             try:   # typical write time from history: started -> finished of the last 30 done jobs
                 d = sorted(x[0] for x in c.execute(
                     "SELECT (julianday(finished)-julianday(started))*86400.0 FROM jobs WHERE status='done' AND started IS NOT NULL AND finished IS NOT NULL ORDER BY id DESC LIMIT 30")
@@ -1880,15 +1903,61 @@ def _pipe_ready(r):
     except Exception:
         return False
 
-def _pipeline_hour(writing_cids=None):
-    """Last-hour crop from blackout.db. passed == posted: first_seen of persistently ready rows.
+_WHY_LABEL = (("no-photo-card", "building its photo card"), ("photo-check-error", "photo check retrying"), ("photo-", "checking its photo"),
+              ("tags", "adding tags"), ("thin-headline", "headline too thin"), ("validator-error", "check retrying"))
 
-    Review is the same crop that is not yet ready, minus any cid currently in the writer queue.
-    Headlines are complete (never cut with an ellipsis).
-    """
+def _why_label(why):
+    for w in why or []:
+        for k, lab in _WHY_LABEL:
+            if w.startswith(k):
+                return lab
+    return "in checks"
+
+def _bar_headline(r):
+    raw = r["title"] if "title" in r.keys() else ""
+    try:
+        al = _alert_rewrite(_clean(raw), r["location"] if "location" in r.keys() and r["location"] else "")
+        h = al[0] if al else headline(_tidy_title(_clean(raw)))
+    except Exception:
+        h = _clean(raw)
+    return " ".join((h or "").split())
+
+def _written_at(cids):
+    """briefs.written_at and model for these cids from story_writer.db (read-only). {} when unavailable."""
+    out = {}
+    cids = [c for c in cids if c][:40]
+    SW = _sw()
+    if not cids or SW is None:
+        return out
+    try:
+        p = SW.cfg()["db"]
+        if not os.path.exists(p):
+            return out
+        k = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=3)
+        try:
+            for cid, w, m in k.execute(f"SELECT cid, written_at, model FROM briefs WHERE cid IN ({','.join('?' * len(cids))})", cids):
+                out[cid] = (w, m)
+        finally:
+            k.close()
+    except Exception:
+        pass
+    return out
+
+def _iso(ts):
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if ts else None
+
+def _pipeline_hour(writing_cids=None):
+    """Where every story first seen in the last hour is right now (junk rows are not counted). Each row is in exactly one stage:
+    on_wire  = public on the Wire now (same check as the list: gate, validator verdict, QA holds);
+    writing  = the publish gate is still waiting for its write-up (or it is in the writer queue);
+    cleared  = passed every check and waits only for the 15 s release pace;
+    review   = has its write-up but the pre-publish validator has not passed it yet (no verdict yet, or a hold reason).
+    tracks   = the newest activity (seen, written, released) for up to 6 of those stories, with real timestamps."""
     writing_cids = set(writing_cids or ())
     cutoff = datetime.fromtimestamp(time.time() - 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    posted, review, headlines = 0, 0, []
+    n = {"wire": 0, "writing": 0, "cleared": 0, "review": 0}
+    why_n = {}
+    headlines, recs = [], []
     try:
         c = _ro(DB)
         try:
@@ -1902,24 +1971,59 @@ def _pipeline_hour(writing_cids=None):
         for r in rows:
             if _social_junk(r) or _page_junk(r):
                 continue
-            cid = r["id"] if "id" in r.keys() else r["cluster_id"]
-            if _pipe_ready(r):
-                posted += 1
-                if len(headlines) < 6:
-                    raw = r["title"] if "title" in r.keys() else ""
-                    try:
-                        al = _alert_rewrite(_clean(raw), r["location"] if "location" in r.keys() and r["location"] else "")
-                        h = al[0] if al else headline(_tidy_title(_clean(raw)))
-                    except Exception:
-                        h = _clean(raw)
-                    h = " ".join((h or "").split())
-                    if h:
-                        headlines.append({"id": cid, "t": r["fs"] or r["t"], "h": h})
-            elif cid not in writing_cids:
-                review += 1
+            try:
+                import story_display as _SD
+                if _SD.is_roundup(r["title"] or ""):
+                    continue
+            except Exception:
+                pass
+            cid = r["id"]
+            if _public_row(r, False):
+                st = "wire"
+            elif cid in writing_cids or _writeup_need(cid):
+                st = "writing"
+            else:
+                e = _VR.get(cid)
+                if e is not None and list(e.get("why") or []) == ["paced"]:
+                    st = "cleared"
+                else:
+                    st = "review"
+                    lab = "waiting for checks" if e is None else ("held by QA" if cid in _QAH else _why_label(e.get("why")))
+                    why_n[lab] = why_n.get(lab, 0) + 1
+            n[st] += 1
+            recs.append((r, st))
+            if st == "wire" and len(headlines) < 6:
+                h = _bar_headline(r)
+                if h:
+                    headlines.append({"id": cid, "t": r["fs"] or r["t"], "h": h})
     except Exception:
         pass
-    return {"published": posted, "passed": posted, "in_review": review, "headlines": headlines}
+    # tracks: newest activity first (released > written > first seen), up to 6
+    wa = _written_at([r["id"] for r, _ in recs[:120]])
+    tr = []
+    for r, st in recs[:120]:
+        cid = r["id"]
+        w = wa.get(cid)
+        land = _LANDED.get(cid) if st == "wire" else None
+        fs = r["fs"] or r["t"]
+        e = _VR.get(cid)
+        item = {"id": cid, "h": _bar_headline(r), "stage": st, "seen": fs,
+                "written": (w[0] if w else None), "kind": (None if not w else ("brief" if (w[1] or "") == "template" else "full")),
+                "wire_at": _iso(land), "r": int(r["rank"] or 0) if "rank" in r.keys() else 0}
+        if st == "review":
+            item["why"] = "waiting for checks" if e is None else ("held by QA" if cid in _QAH else _why_label(e.get("why")))
+        elif st == "writing":
+            item["why"] = "waiting for its full write-up" if _writeup_need(cid) == "full" else "being written"
+        if not item["h"]:
+            continue
+        item["_k"] = max(x for x in (fs or "", item["written"] or "", item["wire_at"] or ""))
+        tr.append(item)
+    tr.sort(key=lambda x: (x["_k"], x["id"]), reverse=True)
+    tracks = []
+    for x in tr[:6]:
+        x.pop("_k", None); tracks.append(x)
+    return {"published": n["wire"], "passed": n["wire"] + n["cleared"], "in_review": n["review"], "headlines": headlines,
+            "on_wire_now": n["wire"], "cleared_now": n["cleared"], "writing_now": n["writing"], "review_why": why_n, "tracks": tracks}
 
 def _published_hour():
     """Backward-compatible helper for tests: (posted_count, headlines)."""
@@ -1928,7 +2032,7 @@ def _published_hour():
 
 _PIPE = {"t": 0.0, "extra": None}
 _PIPE_LK = threading.Lock()
-_PIPE_TTL = 8.0
+_PIPE_TTL = 4.0
 
 def bust_pipe():
     with _PIPE_LK:
@@ -1968,6 +2072,8 @@ def _pipeline_extra(force=False):
         "published": int(hour.get("published") or 0),
         "in_review": int(hour.get("in_review") or 0),
         "headlines": hour.get("headlines") or [],
+        "hour": hour,
+        "jobs": wr.get("jobs") or [],
     }
     with _PIPE_LK:
         _PIPE["t"] = time.time()
@@ -2010,40 +2116,78 @@ def _writing_progress(extra):
         p = _WSTAGE_P.get(st, 0.05)
     return {"p": round(p, 3), "stage": st, "running": 1}
 
+def _writing_now(ex):
+    """The write-up in flight right now, from story_writer's job row and stage markers. None when nothing is being written.
+    Free brief write-ups are stored in well under a second inside the worker loop, so they never show here; they show as
+    'written' times on the tracked stories instead."""
+    jobs = ex.get("jobs") or []
+    if not jobs:
+        return None
+    j = jobs[0]
+    SW = _sw()
+    stage = None
+    try:
+        cur = (SW.write_progress() or {}).get("cur") if SW else None
+        if cur and cur.get("cid") == j.get("cid"):
+            stage = cur.get("stage")
+    except Exception:
+        stage = None
+    h = ""
+    try:
+        c = _ro(DB)
+        try:
+            r = c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE cluster_id=?", (j.get("cid"),)).fetchone()
+        finally:
+            c.close()
+        h = _bar_headline(r) if r else ""
+    except Exception:
+        h = ""
+    h = h or " ".join(str(j.get("title") or "").split())
+    return {"id": j.get("cid"), "h": h, "stage": stage or "starting", "started": j.get("started")}
+
+_WSTAGE_LABEL = {"starting": "Starting", "sources": "Reading sources", "api": "Writing", "validate": "Checking facts and links",
+                 "store": "Saving", "package": "Packaging for the Wire"}
+
 def pipeline_stats(force=False):
-    """Public Wire pipeline snapshot. Scan counts are always live; the rest is cached ~8 s. Never invents numbers.
-    Fills (0..1 or None) come from real state only: Review = rows with a validator verdict / rows in the window; Writing = stage markers of the in-flight
-    write; Cleared = share of the last hour's intake that cleared; On Wire = rows actually served / rows cleared (waiting ones are held by the 15 s release pace).
-    Scanned has no intermediate signal, so it is a pulse (scan_active) and never a percentage."""
+    """Public Wire pipeline snapshot (the LAST SCAN bar). Scan counts are live; the rest is cached ~4 s. Never invents numbers.
+    Stage counts are where each story first seen in the last hour is right now (see _pipeline_hour); writing_job is the
+    write-up in flight; tracks follow the newest stories from first seen to written to on the Wire, with real times.
+    Backward-compatible keys (passed, published, cleared, on_wire, headlines, fill, wdone) are kept for older clients."""
     s = scan_stats()
     out = dict(s)
     ex = _pipeline_extra(force=force)
-    out.update(ex)
+    hour = ex.get("hour") or {}
+    out.update({k: v for k, v in ex.items() if k not in ("hour", "jobs")})
     out["last_scan_age_s"] = _scan_age_s(s.get("last_scan"))
-    cleared = int(out.get("passed") or 0)
-    out["cleared"] = cleared
-    ow = _on_wire_hour()
-    on_wire = cleared if ow is None else min(ow, cleared) if cleared else ow
-    out["on_wire"] = int(on_wire)
-    out["published"] = int(on_wire)               # backward-compatible name
-    out["waiting"] = max(0, cleared - int(on_wire))
-    win = int(_V_STATS.get("window") or 0)
-    rev_p = min(1.0, len(_VR) / win) if win else None
+    on_wire = int(hour.get("on_wire_now", ex.get("published") or 0))
+    cleared_now = int(hour.get("cleared_now") or 0)
+    out["cleared"] = cleared_now
+    out["on_wire"] = on_wire
+    out["published"] = on_wire
+    out["passed"] = on_wire + cleared_now
+    out["waiting"] = cleared_now
+    wq = int(ex.get("writing") or 0)
+    out["writer_queue"] = wq
+    out["writing"] = int(hour.get("writing_now", wq) or 0)
+    out["review_why"] = hour.get("review_why") or {}
+    out["tracks"] = hour.get("tracks") or []
     paced = int((_V_STATS.get("held") or {}).get("paced", 0)) if isinstance(_V_STATS.get("held"), dict) else 0
-    out["pace_left_s"] = round(max(0.0, _V_PACE_S - (time.time() - _V_REL["last"])), 1) if paced > 0 else 0
-    wr = _writing_progress(ex)
-    intake = cleared + int(out.get("in_review") or 0) + int(out.get("writing") or 0)
-    gap = ex.get("scan_gap_s"); age = out["last_scan_age_s"]
-    rt = sys.modules.get("realtime")
-    try:
-        mac = bool(rt and rt.ST.get("mac_seen") and time.time() - float(rt.ST["mac_seen"]) < 45)
-    except Exception:
-        mac = False
-    out["scan_active"] = bool(mac and gap and age is not None and age >= 0.9 * gap)
-    out["fill"] = {"scanned": None, "review": rev_p, "writing": wr["p"], "cleared": (round(cleared / intake, 3) if intake else None),
-                   "wire": (round(out["on_wire"] / cleared, 3) if cleared else None)}
-    out["write_stage"] = wr["stage"]
-    out["active"] = bool(out["scan_active"] or out["writing"] or out["waiting"])
+    out["pace_s"] = _V_PACE_S
+    out["pace_left_s"] = round(max(0.0, _V_PACE_S - (time.time() - _V_REL["last"])), 1) if (paced > 0 or cleared_now) else 0
+    wj = _writing_now(ex)
+    if wj:
+        wj["label"] = _WSTAGE_LABEL.get(wj["stage"], "Writing")
+    out["writing_job"] = wj
+    out["write_stage"] = wj["stage"] if wj else None
+    out["scan_active"] = False                     # no real in-scan signal from the engine; the bar shows the scan cadence instead
+    out["fill"] = {"scanned": None, "review": None, "writing": None, "cleared": None, "wire": None}   # retired: no decorative fills
+    lt = None
+    for t in out["tracks"]:
+        if t.get("wire_at") and (lt is None or t["wire_at"] > lt["wire_at"]):
+            lt = t
+    out["landed"] = {"id": lt["id"], "h": lt["h"], "at": lt["wire_at"]} if lt else None
+    out["now"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out["active"] = bool(wj or cleared_now or out["writing"])
     try:
         sw = _sw()
         out["wdone"] = int(sw.write_progress().get("done_n", 0)) if sw else 0
@@ -2051,55 +2195,59 @@ def pipeline_stats(force=False):
         out["wdone"] = 0
     return out
 
+_STAGE_DEF = (
+    ("scanned", "Scanned", "New items the scanner found in its latest pass."),
+    ("review", "Review", "Stories from the last hour in the pre-publish checks right now (headline, tags, photo card)."),
+    ("writing", "Writing", "Stories from the last hour waiting for, or getting, their write-up right now."),
+    ("cleared", "Cleared", "Through every check; released to the Wire one at a time, about every 15 seconds."),
+    ("wire", "On Wire", "Stories first seen in the last hour that are on the Wire now."),
+)
+
+def _fmt_et(iso_s):
+    try:
+        from zoneinfo import ZoneInfo
+        d = datetime.fromisoformat(str(iso_s).replace("Z", "+00:00")).astimezone(ZoneInfo("America/New_York"))
+        return d.strftime("%-I:%M:%S %p")
+    except Exception:
+        return ""
+
 def pipeline_html():
-    """Slim live strip in the Wire chrome. Never replaces the story list. Hidden when BN_WIRE_PIPELINE=0."""
+    """The LAST SCAN bar in the Wire chrome: real stage counts, the write-up in flight, and the newest stories moving to the Wire.
+    Server-painted with the same markup app.js updates, so nothing shifts on first paint. Hidden when BN_WIRE_PIPELINE=0."""
     if not pipeline_on():
         return ""
     try:
         s = pipeline_stats()
     except Exception:
-        s = {"last_scan": None, "fetched": 0, "new_items": 0, "in_review": 0,
-             "writing": 0, "passed": 0, "published": 0, "headlines": [], "last_scan_age_s": None}
-    fetched = int(s.get("fetched") or 0)
-    new_items = int(s.get("new_items") or 0)
-    fills = s.get("fill") or {}
-    stages = [
-        ("scanned", "Scanned", new_items,
-         f"{_fmt_n(new_items)} new items in the last scan" + (f" · {_fmt_n(fetched)} read" if fetched else "") + ". Pulses while a scan is likely running; there is no finer signal."),
-        ("review", "Review", int(s.get("in_review") or 0), "New items from the last hour not yet cleared. Fill: share of the validator window with a verdict."),
-        ("writing", "Writing", int(s.get("writing") or 0), "Write-ups in progress. Fill: the in-flight write's real stage."),
-        ("cleared", "Cleared", int(s.get("cleared", s.get("passed")) or 0), "Stories from the last hour that passed the publish gate. Fill: share of the last hour's intake."),
-        ("wire", "On Wire", int(s.get("on_wire", s.get("published")) or 0), "Cleared stories the Wire is serving now. Fill: share of cleared stories that are on the Wire."),
-    ]
+        s = {"last_scan": None, "fetched": 0, "new_items": 0, "in_review": 0, "writing": 0, "cleared": 0, "on_wire": 0,
+             "tracks": [], "last_scan_age_s": None}
+    vals = {"scanned": int(s.get("new_items") or 0), "review": int(s.get("in_review") or 0), "writing": int(s.get("writing") or 0),
+            "cleared": int(s.get("cleared") or 0), "wire": int(s.get("on_wire") or 0)}
     cells = []
-    for key, lab, n, title in stages:
-        on = " on" if n else ""
-        p = fills.get(key)
-        pulse = " pulse" if (key == "scanned" and s.get("scan_active")) else ""
-        style = ' style="--p:%d%%"' % round(max(0.0, min(1.0, float(p))) * 100) if p is not None else ""
-        cells.append(
-            '<div class="tl-pipe-st%s%s" data-k="%s" title="%s"%s>'
-            '<b class="tl-pipe-n" data-n="%d">%s</b>'
-            '<i class="tl-pipe-dot" aria-hidden="true"></i>'
-            '<span class="tl-pipe-l">%s</span></div>'
-            % (on, pulse, key, E(title), style, n, E(_fmt_n(n)), lab)
-        )
-    heads = s.get("headlines") or []
-    first = E(heads[0]["h"]) if heads else ""
+    for key, lab, title in _STAGE_DEF:
+        n = vals[key]
+        cells.append('<li class="tl-pipe-st%s" data-k="%s" title="%s"><span class="tl-pipe-l">%s</span>'
+                     '<b class="tl-pipe-n" data-n="%d">%s</b><span class="tl-pipe-s"></span></li>'
+                     % (" on" if n else "", key, E(title), lab, n, E(_fmt_n(n))))
     ago = _ago_label(s.get("last_scan_age_s"))
-    summary = (f"Last scan {ago}. {_fmt_n(new_items)} scanned, "
-               f"{_fmt_n(stages[1][2])} in review, {_fmt_n(stages[2][2])} writing, "
-               f"{_fmt_n(stages[3][2])} cleared, {_fmt_n(stages[4][2])} on the Wire in the last hour.")
+    when = _fmt_et(s.get("last_scan")) if s.get("last_scan") else ""
+    summary = (f"Last scan {ago}. {_fmt_n(vals['scanned'])} new items scanned. Last hour: {_fmt_n(vals['review'])} in review, "
+               f"{_fmt_n(vals['writing'])} writing, {_fmt_n(vals['cleared'])} cleared, {_fmt_n(vals['wire'])} on the Wire.")
     return (
-        '<div class="tl-pipe" id="tl_pipe" role="status" data-scan="%s">'
-        '<p class="tl-pipe-sr" id="tl_pipe_sr">%s</p>'
+        '<section class="tl-pipe" id="tl_pipe" aria-label="Scanner pipeline" data-scan="%s">'
+        '<p class="tl-pipe-sr" id="tl_pipe_sr" aria-live="polite">%s</p>'
         '<div class="tl-pipe-top"><span class="tl-pipe-k">Last scan</span>'
-        '<span class="tl-pipe-ago" id="tl_pipe_ago">%s</span></div>'
-        '<div class="tl-pipe-row" id="tl_pipe_row">%s</div>'
-        '<p class="tl-pipe-tick" id="tl_pipe_tick"%s><span>%s</span></p>'
-        '</div>'
-    ) % (E(s.get("last_scan") or ""), E(summary), E(ago), "".join(cells),
-         "" if first else " hidden", first)
+        '<span class="tl-pipe-ago"><span id="tl_pipe_at">%s</span><span id="tl_pipe_ago">%s</span></span></div>'
+        '<ol class="tl-pipe-row" id="tl_pipe_row">%s</ol>'
+        '<div class="tl-pipe-now" id="tl_pipe_now" data-state="idle">'
+        '<span class="tl-pipe-nk" id="tl_pipe_nk">Now</span><span class="tl-pipe-nt" id="tl_pipe_nt"></span>'
+        '<span class="tl-pipe-nm" id="tl_pipe_nm"></span>'
+        '<button type="button" class="tl-pipe-more" id="tl_pipe_more" aria-expanded="false" aria-controls="tl_pipe_trk">'
+        '<span>Latest stories</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button></div>'
+        '<div class="tl-pipe-trk" id="tl_pipe_trk" hidden><ol id="tl_pipe_trl"></ol>'
+        '<p class="tl-pipe-foot">Times ET. Counts are stories first seen in the last hour, by where each one is now.</p></div>'
+        '</section>'
+    ) % (E(s.get("last_scan") or ""), E(summary), E((when + " ET") if when else ""), E(ago), "".join(cells))
 
 def count(q="", bg=False):
     words = [w for w in re.split(r"\s+", (q or "").strip()) if w][:6]
