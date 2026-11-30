@@ -603,6 +603,13 @@ def _page_junk(r):
         n = int(r["n_items"] or 1) if "n_items" in r.keys() else 1
     except Exception:
         return False
+    try:   # Nov 30 2026 (preview, Matt): only threat/emergency news reaches the Wire (wire_relevance.py; BN_WIRE_RELEVANCE=0 turns it off)
+        import wire_relevance as _WR
+        if _WR.offtopic(title, (r["category"] if "category" in r.keys() else "") or "", rank,
+                        _WR.hosts_of(r["links"] if "links" in r.keys() else None)):
+            return True
+    except Exception:
+        pass
     if rank < 5 and title and _alert_minor(title):
         return True                      # routine alerts are demoted off the Wire at any source count (still stored, still on their story page)
     if rank < 5 and (title.startswith("RE: http") or re.match(r"^\s*#\w+\s+#\w+", title)):

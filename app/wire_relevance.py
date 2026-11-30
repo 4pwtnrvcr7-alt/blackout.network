@@ -1,0 +1,118 @@
+"""Wire relevance gate (preview, Nov 30 2026, Matt: "only genuine threat and emergency news on the Wire").
+
+The wire engine polls ~35,000 feeds, many of them general blogs, so the scanner's keyword scoring lets through items such as
+"Why Productivity Hacks Fail ..." (scored cyber on the word "hacks"), game reviews and trailers. This gate decides, from the
+headline, the category and the source hosts only, whether a stored row is threat/emergency news. It never deletes or rescores
+anything: a row it rejects stays in the database and on its own story page; it is just not shown on the Wire.
+
+offtopic(title, category, rank, hosts) -> reason string, or None when the row may be shown.
+  1. Rank 7+ is never touched.
+  2. Hard non-news shapes (reviews, trailers, obituaries, shopping guides, life/productivity hacks, courses, guidance pages,
+     travel advice, partnership/product announcements without a threat word) are off-topic.
+  3. Explainer headlines (start with Why / How) are off-topic unless an official agency feed reports them.
+  4. Rows reported only by non-agency sources need a concrete threat or emergency word in the headline (English plus common
+     Spanish, French, German, Portuguese, Italian and Danish terms). Agency feeds (NWS, USGS, FEMA, NHC, WHO, CISA/NVD, ...) pass.
+Kill switch: BN_WIRE_RELEVANCE=0.
+"""
+import os, re
+
+def on():
+    return os.environ.get("BN_WIRE_RELEVANCE", "1") != "0"
+
+OFFICIAL = re.compile(r"(^|\.)(weather\.gov|usgs\.gov|fema\.gov|noaa\.gov|who\.int|nist\.gov|cisa\.gov|gdacs\.org|cyber\.gc\.ca|geonet\.org\.nz|"
+                      r"seismicportal\.eu|gfz\.de|gfz-potsdam\.de|sismologia\.cl|check-for-flooding\.service\.gov\.uk|meteo\.dz|ecdc\.europa\.eu|"
+                      r"emsc-csem\.org|jma\.go\.jp|ncsc\.gov\.uk|cert\.europa\.eu|ready\.gov|nhc\.noaa\.gov|tsunami\.gov|volcano\.si\.edu|"
+                      r"metoffice\.gov\.uk|bom\.gov\.au|dwd\.de|meteoalarm\.org|reliefweb\.int|wikipedia\.org|gunviolencearchive\.org|"
+                      r"msrc\.microsoft\.com)$", re.I)
+
+HARD = re.compile(
+    r"\b(review|recensione|reseña|critique|trailer|teaser|gameplay|obituary|obituaries|podcast|episode|webinar|course|curriculum|"
+    r"productivity|life ?hacks?|money ?hacks?|growth ?hacks?|cooking|recipe|horoscope|"
+    r"cyber monday|cyber week|black friday|singles day|hackathon|deals?|shopping|gift guide|things you should(n'?t| not)? buy|"
+    r"guidance:|transparency data|travel advice|marketing authori[sz]ations?|territory identifiers|"
+    r"trees for troops|holiday cheer|sanctions? (phase|expansion|project)|lng (terminal|train)|train \d+|mt/y|final investment decision|validation event|training packages?|"
+    r"documentary|box office|celebrity|red carpet|fashion|wedding|"
+    r"how we protected|unlocking space for investment|cyber resilience|best practices|lessons learned|in the era of|"
+    r"sponsored|press kit|market report|market size|cagr)(?!\w)", re.I)
+
+CYBER = re.compile(
+    r"(cyber|\bhack(ed|ers?|ing|eo|ea|eando|eado|eri|erii)?\b|ransomware|malware|phishing|vulnerab|cve-|exploit|zero-day|0-day|ddos|"
+    r"data breach|data leak|breach(ed|es)?\b(\W+\w+){0,4}\W+(account|data|system|network|server|record|database|platform|customer|user|site|email)|"
+    r"\bbreached\b|hit by (a |cyber )?breach|breach\W*$|dark web|outage|botnet|spyware|trojan|backdoor|encryption|password|credential|security (flaw|update|advisory|patch|incident|bug)|"
+    r"advisory|sicherheitslücke|stolen data|data theft|leaked data|infostealer|wiper|apt\d+|threat actor|scam|fraud)", re.I)
+
+EXPLAINER = re.compile(r"^\s*(why|how|is your|are you|should you|can you|what you need)\b", re.I)
+
+THREAT = re.compile(
+    r"(attack|airstrike|air strike|strikes?\b|missile|rocket|drone|bomb|explosi|blast|shoot|shot\b|gunman|gunmen|gunfire|killed|kills?\b|"
+    r"dead\b|deaths?\b|death toll|died|\bdies\b|injur|wounded|hostage|kidnap|abduct|\bwar\b|invasion|invade|\btroop|\btarget(ed|ing|s)?\b|houthi|hezbollah|hamas|military|ceasefire|"
+    r"clash|riot|protest|unrest|martial law|coup|terror|insurgen|militant|arrest|charged|sentenc|convicted|murder|stabb|assault|"
+    r"fire\b|fires\b|wildfire|blaze|flood|storm|hurricane|typhoon|cyclone|tornado|earthquake|quake|tsunami|erupt|volcan|landslide|"
+    r"avalanche|drought|heat ?wave|cold snap|blizzard|freez|evacuat|emergency|warning|watch\b|advisory|alert|outbreak|virus|disease|"
+    r"infect|epidemic|pandemic|ebola|marburg|cholera|measles|mpox|flu\b|h5n1|recall|contaminat|poison|toxic|leak|spill|crash|collision|"
+    r"derail|capsiz|sank|\bsink|accident|collapse|outage|blackout|power cut|cyber|\bhack(ed|ers?|ing|eo|ea|eando|eado|eri|erii)?\b|breach|convict|ransomware|malware|phishing|"
+    r"vulnerab|cve-|exploit|zero-day|ddos|data theft|stolen data|sanction|nuclear|radiation|radioactive|chemical|biolog|threat|danger|"
+    r"crisis|shortage|famine|bank failure|bank run|default|bankrupt|missing|rescue|solar flare|geomagnetic|\bcme\b|asteroid|\bufo|\buap|"
+    r"security|safety|genocide|refugee|displaced|siege|shelling|artillery|massacre|execution|\bspy|espionage|smuggl|trafficking|cartel|"
+    r"fraud|scam|extort|lockdown|curfew|disaster|catastroph|fatal|casualt|victim|"
+    r"\b(falls?|fell|drops?|dropped|plunges?|slumps?|surges?|soars?|tumbles?|jumps?)\b.*\b(prices?|sales|stocks?|shares|markets?|oil|gold|bitcoin|crypto|rates?|inflation|gdp|jobs|unemployment)\b|"
+    r"\b(prices?|sales|stocks?|shares|markets?|oil|gold|bitcoin|crypto|rates?|inflation|gdp|unemployment)\b.*\b(falls?|fell|drops?|plunges?|slumps?|surges?|soars?|tumbles?|jumps?)\b|"
+    r"recession|inflation|rate hike|rate cut|"
+    r"\b(iran|israel|gaza|west bank|ukraine|russia|kremlin|north korea|pyongyang|taiwan|syria|yemen|sudan|lebanon|hezbollah|houthis?|"
+    r"nato|pentagon|beijing|south china sea|kashmir|sahel)\b|"
+    # es / pt / it
+    r"ataque|atentado|terremoto|sismo|tsunami|muert|morto|mort[io]\b|herid|ferit|explos|incendi|inundac|inonda|huracán|furacão|tormenta|tempesta|"
+    r"alerta|allerta|guerra|prisi[oó]n|pris[aã]o|detenid|arrestat|secuestr|tiroteo|desastre|"
+    # fr
+    r"attaque|séisme|seisme|tué|blessé|incendie|inondation|tempête|guerre|prison|condamn|otage|"
+    # de / da
+    r"angriff|erdbeben|tote|verletzt|überschwemm|hochwasser|sturm|warnung|sicherheitslücke|krieg|festgenommen|"
+    r"angreb|cyberangreb|dræbt|oversvømmelse)", re.I)
+
+def offtopic(title, category="", rank=0, hosts=()):
+    if not on():
+        return None
+    t = " ".join(str(title or "").split())
+    if not t:
+        return None
+    try:
+        rank = int(rank or 0)
+    except Exception:
+        rank = 0
+    if rank >= 7:
+        return None
+    hosts = [h.lower() for h in (hosts or ()) if h]
+    official = any(OFFICIAL.search(h) for h in hosts)
+    if HARD.search(t) and not (official and THREAT.search(t)):
+        return "not threat news"
+    if EXPLAINER.search(t) and not official:
+        return "explainer"
+    if str(category or "").lower().startswith("cyber") and not CYBER.search(t):
+        return "not cyber news"
+    if official:
+        return None
+    if not THREAT.search(t):
+        return "no threat in headline"
+    return None
+
+def hosts_of(links):
+    """Source hosts from a row's links column (JSON list of {"url"} / {"u"} dicts or plain strings)."""
+    import json
+    from urllib.parse import urlparse
+    try:
+        L = json.loads(links) if isinstance(links, str) else (links or [])
+    except Exception:
+        return []
+    out = []
+    for l in L if isinstance(L, list) else []:
+        if isinstance(l, dict):
+            u = l.get("url") or l.get("u") or ""
+        else:
+            u = str(l or "")
+        try:
+            h = urlparse(u).netloc.lower()
+        except Exception:
+            h = ""
+        if h:
+            out.append(h)
+    return out

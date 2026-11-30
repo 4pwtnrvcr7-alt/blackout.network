@@ -1,5 +1,6 @@
 """/wire greets a visitor with live rows in its HTML (no loader, no hero, no animation). Run: cd app && python3 -m unittest tests.test_wire_ssr -v"""
 import json, os, re, sys, time, unittest
+os.environ.setdefault("BN_WIRE_RELEVANCE", "0")   # fixture titles are not news; the relevance gate has tests/test_wire_relevance.py
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import tempfile
