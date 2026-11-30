@@ -22,8 +22,8 @@ DB = os.path.join(BASE, "blackout.db")
 UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"
 MAX_AGE_S = 3 * 3600          # older items are marked seen, never published
 FIRST_AGE_S = 3600            # first run on an empty hub: only the last hour
-MAX_HOLD_S = 20 * 60
-DROP_HOLD_S = 90 * 60
+MAX_HOLD_S = 45 * 60
+DROP_HOLD_S = 120 * 60
 CYCLE_S = 15
 ST = {"thread": None, "started": None, "last_ingest": None, "cycles": 0, "src": {}, "accepted": 0, "merged": 0,
       "released": 0, "rejected": {}, "err": None, "rel_times": [], "last_release": 0.0, "hold_s": []}
@@ -176,7 +176,7 @@ HUBJUNK = re.compile(
     r"movie|film|box office|album|singer|rapper|actor|actress|celebrity|hollywood|netflix|disney|oscars?|grammys?|emmys?|red carpet|"
     r"royal family|prince harry|meghan|kardashian|taylor swift|tv show|reality show|series finale|"
     r"recipe|diet|weight loss|dating|horoscope|travel tips|holiday shopping|gift guide|black friday|cyber monday|giving tuesday|deals?|sale|"
-    r"quiz|crossword|wordle|puzzle|lottery|powerball|mega millions|jackpot|"
+    r"quiz|crossword|wordle|puzzle|lottery|powerball|mega millions|jackpot|softball|baseball|basketball|hockey|ponzi|land battle|custody battle|legal battle|"
     r"opinion|analysis|explainer|podcast|newsletter|photos of the|in pictures|live blog|what we know|"
     r"poll shows|approval rating|campaign trail|primary race|fundraising)\b)", re.I)
 HARD_EV = re.compile(
@@ -193,8 +193,10 @@ WEAK_EV = re.compile(
 OBIT = re.compile(r"\b(cause of death|dies from|died from|died of|incalculable loss|legend|dies aged|dies at \d+|died aged|has died|passes away|passed away|obituary|remembered|tributes? (paid|pour)|funeral)\b", re.I)
 VIOLENT = re.compile(r"\b(killed|shot|stabbed|murder\w*|attack\w*|explosion|crash\w*|fire|flood\w*|storm|quake|evacuat\w*|arrest\w*|bomb\w*|missile|strike)\b", re.I)
 FORECAST = re.compile(r"\b(forecast|chance of|are possible|is possible|quiet weather|drying out|what to expect|first alert|weather (update|outlook|tonight|today)|"
-                      r"anniversary|reflects?|one-on-one|interview|exclusive:|podcast|watch live|livestream|photos:|video:)\b|^(I|I'm|I've|My|We)\b", re.I)
-POLICY = re.compile(r"\b(insurance|policy|policies|proposal|unveils? (a |bold )?plan|plans? to overhaul|bill\b|legislation|lawmakers|budget|funding|grants?|tax|regulation|ruling|appeal|lawsuit|sues|hearing|council|committee|deportations?)\b", re.I)
+                      r"anniversary|reflects?|one-on-one|interview|exclusive:|podcast|watch live|livestream|photos:|video:|timeline:|years? (ago|later|on|into)|shock twist|"
+                      r"best kind of|rare look|scientists|study (finds|shows|says)|researchers|impact alert|possible (today|tonight|this|on|in)|"
+                      r"\w+day and \w+day night|looks to relocate|did you (see|hear|notice))\b|^(why|how|what|who|where|when|should|could|can|is|are|do|does)\b.*\?\s*$|^(I|I'm|I've|My|We)\b|^[A-Z][\w ]{2,30} (18|19)\d\d:|\b(18|19)\d\d:", re.I)
+POLICY = re.compile(r"\b(insurance|policy|policies|proposal|unveils? (a |bold )?plan|plans? to overhaul|bill\b|legislation|lawmakers|budget|funding|grants?|tax|regulation|ruling|new (law|rules?)|age verification|appeal|lawsuit|sues|hearing|council|committee|deportations?)\b", re.I)
 SPORTJ = re.compile(r"\b\d+-\d+ (win|victory|defeat|loss|draw|lead)\b|\bvictory over\b|\b(wickets?|batting|batsman|bowlers?|t20|odi|test match|innings|runs? chase|fixture|kick-?off|half-?time|goalkeeper|line-?up|hat-?trick|semi-?final|quarter-?final|title race|race weekend|week \d+|injury update|offseason|draft pick|roster)\b", re.I)
 
 def _strong(t):
@@ -208,10 +210,13 @@ def _cat_for(title, base):
     if re.search(r"outbreak|epidemic|pandemic|virus|disease|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|infection|\bcases\b", t, re.I): return "disease"
     if re.search(r"earthquake|quake|tsunami|eruption|volcan|wildfire|bushfire|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|heatwave|drought", t, re.I):
         return "natural disaster"
-    if re.search(r"missile|airstrike|air strike|drone strike|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|idf|ukrain|russia", t, re.I):
+    if re.search(r"missile|airstrike|air strike|drone strike|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b", t, re.I):
         return "war/conflict"
-    if re.search(r"shooting|shot|gunman|murder|homicide|stabb|robber|carjack|arrest|charged|indicted|sentenced|convicted|police|assault|kidnap|rape|manhunt|fugitive|arson", t, re.I):
+    if re.search(r"\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|plane|helicopter|pile-?up|wreck|\bbus\b.*\b(killed|dead|injur)", t, re.I) and not re.search(r"shooting|gunman|murder|stabb", t, re.I):
+        return "wreck"
+    if re.search(r"shooting|shot|gunman|murder|homicide|stabb|robber|carjack|arrest|charged|indicted|sentenced|convicted|police|cops|assault|kidnap|rape|manhunt|fugitive|arson|execution|jail|prison|court|killing|\bkill", t, re.I):
         return "crime"
+    if re.search(r"\bfires?\b|blaze|explosi|gas leak|chemical|spill|collapse", t, re.I): return "wreck" if re.search(r"explosi|collapse|spill|gas leak", t, re.I) else "natural disaster"
     return ""
 
 def _news_rank(t):
@@ -549,7 +554,7 @@ def ingest_cycle(now=None, sources=None):
     return {"sources": len(srcs), "ok": ok, "bad": bad, "parsed": parsed, "accepted": accepted}
 
 def _interval(q):
-    return 55 if q <= 3 else 40 if q <= 10 else 25 if q <= 30 else 12 if q <= 80 else 5
+    return 58 if q <= 2 else 45 if q <= 8 else 35 if q <= 25 else 20 if q <= 60 else 10
 
 def release_due(now=None):
     """Publish the next queued story when its turn has come. Returns the released cluster ids."""
@@ -568,7 +573,7 @@ def release_due(now=None):
             if not q: return []
         stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
         pick = []
-        if now - ST["last_release"] >= (min(_interval(q), 8) if stale else _interval(q)):   # one at a time, never a burst
+        if now - ST["last_release"] >= (min(_interval(q), 10) if stale else _interval(q)):   # one at a time, never a burst
             r = c.execute("SELECT cid FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
             pick = [r[0]] if r else []
         for cid in pick:
@@ -615,8 +620,47 @@ def _hub_run():
             ST["err"] = ("%s: %s" % (type(ex).__name__, ex))[:200]
         time.sleep(2)
 
+def sweep(now=None):
+    """After a deploy that tightens the filters: take down already-published hub stories (last 24 h) the current filters reject.
+    Official-agency rows are left alone. Returns the removed cluster ids."""
+    import wire_hub_sources as WS
+    now = now or time.time()
+    off = {x["name"] for x in WS.S if x["official"]}
+    gone = []
+    c = _db()
+    try:
+        rows = c.execute("SELECT cluster_id, title, category, rank, links FROM clusters WHERE cluster_id LIKE 'h-%' AND first_seen >= ?",
+                         (_iso(now - 24 * 3600),)).fetchall()
+        for cid, title, cat, rank, links in rows:
+            try: ls = json.loads(links or "[]")
+            except Exception: ls = []
+            if any(l.get("source") in off for l in ls):
+                continue
+            hosts = [h for h in (_host(l.get("url")) for l in ls) if h][:3] or ["example.com"]
+            why = _reject(title or "", cat or "", rank or 3, hosts, False)
+            if why:
+                gone.append(cid); _rej("swept: " + why)
+        if gone:
+            with c:
+                c.executemany("DELETE FROM clusters WHERE cluster_id=?", [(g,) for g in gone])
+    finally:
+        c.close()
+    if gone:
+        ST["swept"] = ST.get("swept", 0) + len(gone)
+        try:
+            import wire_timeline as WT
+            WT._release([])
+        except Exception:
+            pass
+    return gone
+
 def _rel_run():
     """Separate publisher thread: a slow ingest pass (0.15 CPU) never holds back the steady release."""
+    try:
+        if on():
+            sweep()
+    except Exception as ex:
+        ST["err"] = ("sweep %s: %s" % (type(ex).__name__, ex))[:200]
     while True:
         try:
             if on():
@@ -655,7 +699,7 @@ def status():
     srcs = {k: {"name": v["name"], "ok": v["ok"], "err": v["err"], "accepted": v["acc"], "last_err": v["last_err"],
                 "last_ok_age_s": int(now - v["last_ok"]) if v["last_ok"] else None} for k, v in ST["src"].items()}
     return {"on": on(), "alive": bool(ST["thread"] and ST["thread"].is_alive()), "started": ST["started"], "cycles": ST["cycles"],
-            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0),
+            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0), "swept": ST.get("swept", 0),
             "last_ingest_age_s": int(now - ST["last_ingest"]) if ST["last_ingest"] else None, "queue": q,
             "accepted": ST["accepted"], "merged": ST["merged"], "released": ST["released"],
             "released_last_hour": len([t for t in ST["rel_times"] if now - t < 3600]),
