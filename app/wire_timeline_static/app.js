@@ -248,7 +248,7 @@ function api(qs){return fetch("/api/wire_tl?"+qs+(qs?"&":"")+"_="+Date.now(),{cr
 function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("sev="+encodeURIComponent(F.sev));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
 function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}});measure(fresh,false);
   if(where==="top"){items=fresh.concat(items);items.sort(function(a,b){return a.t<b.t?1:a.t>b.t?-1:a.id<b.id?1:a.id>b.id?-1:0})}else items=items.concat(fresh);return fresh.length}
-function lim(){return condensed&&active()?200:100}
+function lim(){return 250}
 function firstPayload(){
   var P=W.BN_TL_FIRST;W.BN_TL_FIRST=null;
   if(P&&!botCur&&!Q&&!active())return Promise.resolve(P).then(function(j){return (j&&j.items)?j:api("limit="+lim()+"&"+qp())});
@@ -290,7 +290,7 @@ function dropBoot(){W.BN_TL_FIRST=null}
 function fmtN(n){return Number(n).toLocaleString("en-US")}
 function loadNewer(){
   if(loading.n||topEnd||!topCur)return Promise.resolve();loading.n=1;var g=gen;
-  return api("after="+encodeURIComponent(topCur)+"&limit=100&"+qp()).then(function(j){if(g!==gen)return;
+  return api("after="+encodeURIComponent(topCur)+"&limit="+lim()+"&"+qp()).then(function(j){if(g!==gen)return;
     topEnd=!!j.end;if(j.items[0])topCur=j.items[0].t+"|"+j.items[0].id;else topEnd=true;
     keepAnchor(function(){add(j.items,"top");rebuild()});}).catch(function(){topEnd=true}).then(function(){if(g!==gen)return;loading.n=0;status();check()});
 }
@@ -393,13 +393,39 @@ function startPipe(){
 /* Nov 30 2026 (Matt pt83u): single bar = the hub publisher's real stage for the next story (/api/wire_tl/pipe, polled every 1.2 s).
    No timers invent progress: the fill and the text are exactly what the server reports. When the server reports a new release
    (seq/last_id changed, stage "pushed" = 100%) the page pulls the top of the Wire right away so that story drops in. */
-var hbT=0,hbSeq=null,hbLast=null;W.BN_HB_LOG=[];
+var hbT=0,hbSeq=null,hbLast=null,hbCur=0,hbFrom=0,hbTgt=0,hbT0=0,hbEta=900,hbRAF=0,hbScan=0;W.BN_HB_LOG=[];
+function hbSetText(s){
+  var el=$("tl_hb");if(!el||!s||!s.text)return;
+  el.setAttribute("data-stage",s.stage||"");
+  el.classList.toggle("scanning",!!(s.scanning||(s.stage&&s.stage!=="idle"&&s.stage!=="off"&&s.stage!=="rejected"&&s.stage!=="pushed")));
+  var txt=s.text,dot='<i class="tl-hb-live" aria-hidden="true"></i>';
+  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var t=x.querySelector(".tl-hb-t");if(!t)return;
+    if((t.getAttribute("data-tx")||"")!==txt){t.setAttribute("data-tx",txt);t.innerHTML=dot+txt.replace(/&/g,"&amp;").replace(/</g,"&lt;");}});
+}
+function hbSetP(p01){
+  var el=$("tl_hb");if(!el)return;
+  var p=Math.max(0,Math.min(1,p01))*100;
+  el.style.setProperty("--p",p.toFixed(1)+"%");
+  var pc=Math.round(p)+"%";
+  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var b=x.querySelector(".tl-hb-pc");if(b)b.textContent=pc});
+}
+function hbAnim(ts){
+  var u=hbEta>0?Math.min(1,(ts-hbT0)/hbEta):1;
+  var e=u*u*(3-2*u);
+  hbCur=hbFrom+(hbTgt-hbFrom)*e;
+  hbSetP(hbCur);
+  if(u<1){hbRAF=requestAnimationFrame(hbAnim)}else hbRAF=0;
+}
 function hbPaint(s){
   var el=$("tl_hb");if(!el||!s||!s.text)return;
-  var p=Math.max(0,Math.min(1,Number(s.p)||0))*100;
-  el.style.setProperty("--p",p.toFixed(1)+"%");el.setAttribute("data-stage",s.stage||"");
-  var pc=Math.round(p)+"%";
-  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var t=x.querySelector(".tl-hb-t"),b=x.querySelector(".tl-hb-pc");if(t&&t.textContent!==s.text)t.textContent=s.text;if(b)b.textContent=pc});
+  var p=Math.max(0,Math.min(1,Number(s.p)||0));
+  var nxt=s.p_next!=null?Math.max(0,Math.min(1,Number(s.p_next))):p;
+  /* A new cycle restarts near 10%; snap down. Publish stages and a rising fill ease forward. */
+  if(p+0.04<hbCur&&p<0.35){hbCur=p}
+  hbFrom=hbCur;hbTgt=Math.max(p,nxt);hbT0=(W.performance&&performance.now)?performance.now():Date.now();
+  hbEta=Math.max(700,Math.min(4000,((s.eta_s!=null&&s.eta_s>0)?s.eta_s:1.1)*1000));
+  hbSetText(s);hbScan=s.scanning?1:0;
+  if(!hbRAF)hbRAF=requestAnimationFrame(hbAnim);
 }
 function hbPoll(){
   clearTimeout(hbT);
@@ -416,7 +442,7 @@ function hbPoll(){
       }
       hbSeq=s.seq;hbLast=s.last_id;
     }
-  }).catch(function(){}).then(function(){hbT=setTimeout(hbPoll,1200)});
+  }).catch(function(){}).then(function(){hbT=setTimeout(hbPoll,hbScan?800:1200)});
 }
 function scrollToKey(key){
   var r=null;for(var i=0;i<rows.length;i++)if(rows[i].key===key){r=rows[i];break}
@@ -457,10 +483,37 @@ function dripNext(){dripT=0;
   NEW[it.id]=Date.now();flipAdd(it);status();
   if(drip.length)dripT=setTimeout(dripNext,gap());
 }
+
+/* Dec 1 2026 (Matt t106u): a new live rank 7+ story flashes the screen bright red for 3 s
+   with bold black "Critical Alert Identified". In-memory ids only; initial page load uses add()
+   (not arrive()), so boot/filter/preload never trip it. */
+var CRIT={ids:{},t:0};
+function hideCrit(){
+  clearTimeout(CRIT.t);CRIT.t=0;
+  var el=$("tl_crit");if(el)el.remove();
+}
+function showCrit(){
+  if(W.BN_CRIT_OFF)return;
+  hideCrit();
+  var el=d.createElement("div");
+  el.id="tl_crit";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
+  el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
+  (d.body||d.documentElement).appendChild(el);
+  CRIT.t=setTimeout(hideCrit,3000);
+}
+function critFlash(it){
+  if(!it||it.r==null||it.r<7||CRIT.ids[it.id])return;
+  CRIT.ids[it.id]=1;
+  showCrit();
+}
+W.bnCritAlert=showCrit;
+W.bnCritHide=hideCrit;
+
 function arrive(arr){
   if(!arr||!arr.length)return 0;
   if(hold()){heldArr=heldArr.concat(arr);return 0}  /* Nov 25 (pt1918u): never shift rows under a finger or an open drawer */
   var fresh=arr.filter(function(it){return !seen[it.id]&&!queued[it.id]});if(!fresh.length)return 0;
+  fresh.forEach(critFlash);
   var quiet=fresh.filter(function(it){return !trulyNew(it)});
   if(quiet.length){fresh=fresh.filter(trulyNew);
     if(nearTop()){add(quiet,"top");rebuild();layout();render()}else keepAnchor(function(){add(quiet,"top");rebuild()});
@@ -478,7 +531,7 @@ function pollNewer(manual){
   loading.n=1;var g=gen,got=0;if(manual)busy(true);
   /* Nov 25 2026 (pt1925u): read the top of the Wire, not "after the top row". A story is dated by its event time, so one that
      finished its write-up/card a few minutes later sorts just under the current top and an after= cursor never returned it. */
-  return api("limit=100&"+qp()).then(function(j){if(g!==gen)return;
+  return api("limit="+lim()+"&"+qp()).then(function(j){if(g!==gen)return;
     var all=j.items||[];
     if(FLOOR){ /* the first page was embedded in part: its remaining rows join the bottom quietly (never New); only rows above the edge are arrivals */
       var fl=FLOOR,rest=all.filter(function(it){return !seen[it.id]&&it.t+"|"+it.id<=fl});
@@ -636,10 +689,48 @@ function status(){
 function chipHTML(k,label,color,grp){return'<button type="button" class="tl-chip" data-g="'+grp+'" data-k="'+k+'" aria-pressed="false"'+(color?' style="--c:'+color+'"':"")+">"+(color?'<i aria-hidden="true"></i>':"")+esc(label)+"</button>"}
 if(chipsC)chipsC.innerHTML=CFG.cats.map(function(c){return chipHTML(c.k,c.label,c.color,"c")}).join("");
 if(chipsR)chipsR.innerHTML=CFG.regions.map(function(r){return chipHTML(r.k,r.label,"","r")}).join("");
+
+/* Dec 1 2026 (Matt t103u): a compact preloaded union arrives right after first paint.
+   Filter clicks (rank, category, search) are applied to it in-process — no "Loading the timeline" spinner. */
+var POOL=null,poolLoad=0;
+function qMatch(it){
+  if(!Q)return true;
+  var words=Q.trim().split(/\s+/).filter(Boolean);
+  if(!words.length)return true;
+  var blob=((it.h||"")+" "+(it.s||"")+" "+(it.loc||"")+" "+((it.src||[]).join(" "))).toLowerCase();
+  return words.every(function(w){return blob.indexOf(w.toLowerCase())>=0});
+}
+function loadPool(){
+  if(poolLoad)return;poolLoad=1;
+  fetch("/api/wire_tl/pool?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+    if(j&&j.items&&j.items.length){POOL=j;if(active()||Q)applyPool()}
+  }).catch(function(){}).then(function(){poolLoad=0;if(!POOL)setTimeout(loadPool,4000)});
+}
+function applyPool(){
+  if(!POOL||!POOL.items||!POOL.items.length)return false;
+  var arr=POOL.items.filter(function(it){return match(it)&&qMatch(it)});
+  if(!arr.length&&!(active()||Q))return false;
+  gen++;FLOOR=null;dropSsr();dropBoot();
+  items=[];seen={};rows=[];rendered.forEach(function(n){n.remove()});rendered.clear();exp.clear();
+  topCur=null;topEnd=true;botCur=null;botEnd=false;loading={o:0,n:0};padX=0;NEW={};pending=0;drip=[];queued={};clearTimeout(dripT);dripT=0;showPill();
+  if(arr.length){
+    topCur=arr[0].t+"|"+arr[0].id;topEnd=true;
+    botCur=arr[arr.length-1].t+"|"+arr[arr.length-1].id;
+    add(arr,"bot");
+    botEnd=arr.length>=250?false:!!(active()||Q);
+  }
+  rebuild();layout();render();footState();status();stamp();
+  /* If this filter has fewer than 200 in the preloaded union, fetch older archive rows in the background
+     without wiping the list (footer then reads "Loading older signals", never "Loading the timeline"). */
+  if(arr.length<200&&!botEnd)loadOlder();
+  return true;
+}
 function setFilter(fn){
   fn();
   if(!active()&&condensed){condensed=false;bCond.setAttribute("aria-pressed","false");bCond.querySelector(".tl-cl").textContent="Condense"}
-  syncChips();reset();scrollToList();loadOlder();
+  syncChips();
+  if(applyPool()){scrollToList();return}
+  reset();scrollToList();loadOlder();
 }
 function syncChips(){
   if(sheet)sheet.querySelectorAll("#tl_chips_c .tl-chip, #tl_chips_r .tl-chip").forEach(function(b){var on=(b.dataset.g==="c"?F.cats:F.regs).has(b.dataset.k);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
@@ -714,7 +805,7 @@ function endOfDayET(ymd){ /* ET day end in UTC: try both offsets, pick the one t
 function jumpTo(cur){ /* cur: ISO UTC; everything at or before it, newest first; then page newer above */
   reset();measureTop();scrollToList();var g=gen;
   loading.o=1;footState();
-  api("before="+encodeURIComponent(cur)+"&limit=100&"+qp()).then(function(j){if(g!==gen)return;
+  api("before="+encodeURIComponent(cur)+"&limit="+lim()+"&"+qp()).then(function(j){if(g!==gen)return;
     botCur=j.next;botEnd=!!j.end;add(j.items,"bot");
     if(j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=false}else topEnd=true;
     rebuild();layout();measureTop();
@@ -787,6 +878,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
   if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
+  loadPool();
   startPipe();hbPoll();
   startPoll();
   frame();

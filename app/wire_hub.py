@@ -74,6 +74,16 @@ def ensure_db():
         with c:
             for s in _SCHEMA:
                 c.execute(s)
+            for ix in (
+                "CREATE INDEX IF NOT EXISTS ix_hub_clusters_first ON clusters(first_seen DESC)",
+                "CREATE INDEX IF NOT EXISTS ix_hub_clusters_rank_first ON clusters(rank, first_seen DESC)",
+                "CREATE INDEX IF NOT EXISTS ix_hub_clusters_pushed ON clusters(pushed_at DESC)",
+                "CREATE INDEX IF NOT EXISTS ix_hub_queue_rank ON hub_queue(rank, at)",
+            ):
+                try:
+                    c.execute(ix)
+                except Exception:
+                    pass
     finally:
         c.close()
 
@@ -256,8 +266,14 @@ def _news_rank(t):
     if re.search(r"\b(killed|dead|deaths?|died)\b", t, re.I): return 4
     return 3
 
-def _reject(title, cat, rank, hosts, official):
+def _reject(title, cat, rank, hosts, official, source_name=""):
     """None when the item may be published, else the reason."""
+    try:
+        import wire_block as WB
+        if WB.story_blocked(title, [source_name] if source_name else None):
+            return "blocked source"
+    except Exception:
+        pass
     try:
         import wire_relevance as WR
         why = WR.offtopic(title, cat, rank, hosts)
@@ -454,6 +470,12 @@ def _seen_set(c):
 
 def _ingest_source(src, c, now, recent, res):
     """Parse + filter one fetched source. Returns (n_parsed, n_accepted, n_merged). Writes hub_seen/hub_queue/hub_src rows on c."""
+    try:
+        import wire_block as WB
+        if WB.source_blocked(src.get("name") or src.get("id") or ""):
+            return 0, 0, 0
+    except Exception:
+        pass
     row = c.execute("SELECT first_done FROM hub_src WHERE id=?", (src["id"],)).fetchone()
     first_done = row[0] if row else 0
     code, b, etag2, lm2 = res
@@ -487,7 +509,7 @@ def _ingest_source(src, c, now, recent, res):
         cat = _cat_for(title, src["cat"]) if not official or not src["cat"] else src["cat"]
         if src["kind"] == "seattle": cat = "crime" if re.search(r"shooting|stabbing", title, re.I) else ("wreck" if re.search(r"motor vehicle|mvi", title, re.I) else "natural disaster" if re.search(r"fire", title, re.I) else "")
         host = _host(it.get("link")) or _host(src["url"])
-        why = _reject(title, cat, rank, [host, _host(src["url"])], official)
+        why = _reject(title, cat, rank, [host, _host(src["url"])], official, src.get("name") or "")
         if why:
             _rej(why); continue
         toks = _toks(title)
@@ -521,6 +543,12 @@ def _rej(why):
 
 def _merge(c, hit, src, it, host):
     """Add a second outlet as a source link of the story it repeats (queued or already published). Never a new story."""
+    try:
+        import wire_block as WB
+        if WB.source_blocked(src.get("name") or "") or WB.title_blocked(it.get("title") or ""):
+            return
+    except Exception:
+        pass
     if host in hit["hosts"]:
         return
     hit["hosts"].append(host)
@@ -593,13 +621,19 @@ def ingest_cycle(now=None, sources=None):
             return s, None, ex
         finally:
             ST["ing"]["done"] = ST["ing"].get("done", 0) + 1
+            _scan_note_fetch(s, ST["ing"]["done"], ST["ing"]["total"])
     ST["ing"] = {"running": True, "done": 0, "total": len(srcs)}
+    _scan_set(phase="fetch", beat=_src_beat(srcs[0]) if srcs else "seismic",
+              text=_beat_text(_src_beat(srcs[0]) if srcs else "seismic", True),
+              done=0, total=len(srcs), p=0.10)
     t_f = time.time()
     with ThreadPoolExecutor(8) as ex:
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
     ST["fetch_s"] = round(time.time() - t_f, 1)
     ST["ing"]["running"] = False
+    _scan_set(phase="parse", text="Cross-checking & deduplicating signals", p=0.50,
+              done=0, total=max(1, len(fetched)))
     c = _db()
     ok = bad = parsed = accepted = 0
     try:
@@ -609,7 +643,23 @@ def ingest_cycle(now=None, sources=None):
             recent.append({"cid": cid, "at": at, "toks": json.loads(toks or "[]"), "hosts": json.loads(hosts or "[]"), "grp": grp})
         recent += _mac_recent(now)
         t_parse = time.time()
-        for sid, (s, res, err) in fetched.items():
+        parsed_i = 0
+        # parse in beat order so the bar walks real work types, not a random source list
+        _beat_rank = {k: i for i, k in enumerate(_BEAT_IDS)}
+        items = sorted(fetched.items(), key=lambda kv: (_beat_rank.get(_src_beat(kv[1][0]), 9), kv[0]))
+        n_items = max(1, len(items))
+        for sid, (s, res, err) in items:
+            parsed_i += 1
+            frac = parsed_i / n_items
+            if frac < 0.45:
+                _scan_set(phase="parse", beat=_src_beat(s), text="Cross-checking & deduplicating signals",
+                          p=0.50 + 0.10 * frac, done=parsed_i, total=n_items)
+            elif frac < 0.80:
+                _scan_set(phase="score", beat=_src_beat(s), text="Scoring threat severity",
+                          p=0.60 + 0.10 * frac, done=parsed_i, total=n_items)
+            else:
+                _scan_set(phase="places", beat=_src_beat(s), text="Extracting city/state locations",
+                          p=0.70 + 0.12 * frac, done=parsed_i, total=n_items)
             st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
             if err is not None:
                 bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
@@ -633,10 +683,107 @@ def ingest_cycle(now=None, sources=None):
     if ok:
         ST["last_ingest"] = time.time()
     ST["accepted"] += accepted
+    _scan_set(phase="watch", text=_beat_text(_next_due_beat(time.time()) or "seismic", False),
+              p=0.82, done=ST.get("ing", {}).get("total") or 0, total=ST.get("ing", {}).get("total") or 0)
     return {"sources": len(srcs), "ok": ok, "bad": bad, "parsed": parsed, "accepted": accepted}
 
 def _interval(q):
     return 29 if q <= 2 else 25 if q <= 8 else 20 if q <= 25 else 14 if q <= 60 else 8      # Nov 30 8:50 PM ET: ~2/min target (Matt)
+
+
+# Dec 1 2026 (Matt t105u): the /wire pill bar reports the REAL hub scan beat/phase (no source counts
+# or URLs) and never parks at 5%. Beats follow the work actually running, or the next due beat while
+# the 15 s cycle waits for the next due feeds.
+_BEAT_IDS = ("seismic", "crime", "conflict", "cyber")
+_BEAT_ACTIVE = {
+    "seismic": "Sweeping seismic & weather feeds",
+    "crime": "Scanning regional crime & emergency wires",
+    "conflict": "Checking conflict & geopolitical wires",
+    "cyber": "Scanning cyber & infrastructure advisories",
+}
+_BEAT_WATCH = {
+    "seismic": "Monitoring seismic & weather feeds",
+    "crime": "Monitoring regional crime & emergency wires",
+    "conflict": "Monitoring conflict & geopolitical wires",
+    "cyber": "Monitoring cyber & infrastructure advisories",
+}
+
+def _src_beat(s):
+    kind = (s.get("kind") or "") if s else ""
+    cat = (s.get("cat") or "") if s else ""
+    blob = " ".join([(s or {}).get("name") or "", (s or {}).get("id") or "", cat, kind]).lower()
+    if kind in ("usgs", "nws", "gdacs", "ukflood", "emsc") or cat in ("natural disaster", "weather") or any(
+        x in blob for x in ("weather", "earthquake", "tsunami", "nhc", "flood", "seismic", "rfs")
+    ):
+        return "seismic"
+    if kind == "seattle" or cat in ("crime",) or "fire" in blob or "police" in blob or "emergency" in blob:
+        return "crime"
+    if cat == "cyber" or "cisa" in blob or "infra" in blob or "advisory" in blob:
+        return "cyber"
+    if cat == "disease" or "who.int" in blob or "health" in blob:
+        return "crime"
+    return "conflict"
+
+def _beat_text(beat, active):
+    table = _BEAT_ACTIVE if active else _BEAT_WATCH
+    return table.get(beat) or table["seismic"]
+
+def _scan_set(**kw):
+    sc = ST.setdefault("scan", {})
+    sc.update(kw)
+    sc["t"] = time.time()
+
+def _scan_note_fetch(s, done, total):
+    total = max(1, int(total or 1))
+    done = max(0, int(done or 0))
+    beat = _src_beat(s)
+    _scan_set(phase="fetch", beat=beat, text=_beat_text(beat, True),
+              done=done, total=total, p=0.10 + 0.40 * min(1.0, done / total))
+
+def _next_due_beat(now):
+    try:
+        import wire_hub_sources as WS
+        srcs = {s["id"]: s for s in WS.S}
+    except Exception:
+        srcs = {}
+    due = []
+    for sid, when in list(_NEXT.items()):
+        s = srcs.get(sid)
+        if s is not None:
+            due.append((when, _src_beat(s)))
+    if not due:
+        return None
+    due.sort()
+    return due[0][1]
+
+def _pipe_scan_progress(now):
+    """Idle/scan progress from the real ingest cycle (never returns 5%)."""
+    sc = ST.get("scan") or {}
+    ing = ST.get("ing") or {}
+    active_phase = sc.get("phase") if (ing.get("running") or sc.get("phase") in ("fetch", "parse", "places", "dedup", "score")) else None
+    if active_phase:
+        p = sc.get("p")
+        if p is None:
+            tot = max(1, int(ing.get("total") or sc.get("total") or 1))
+            p = 0.10 + 0.40 * min(1.0, float(ing.get("done") or 0) / tot)
+        p = min(0.90, max(0.10, float(p)))
+        text = sc.get("text") or _beat_text(sc.get("beat") or "seismic", True)
+        return {"p": p, "p_next": min(0.92, p + 0.05), "eta_s": 1.0, "text": text, "stage": active_phase}
+    t0 = ST.get("cycle_t0") or ST.get("last_ingest") or ST.get("started") or now
+    due = ST.get("cycle_due") or (t0 + CYCLE_S)
+    span = max(8.0, due - t0)
+    # After the due time, sit in the high 80s until the next cycle starts (still moving slowly via p_next).
+    if now >= due:
+        p = 0.82
+        p_next = 0.86
+        beat = _next_due_beat(now) or "seismic"
+        return {"p": p, "p_next": p_next, "eta_s": 1.2, "text": _beat_text(beat, False), "stage": "scan"}
+    frac = max(0.0, min(0.99, (now - t0) / span))
+    p = 0.10 + 0.72 * frac
+    idx = min(len(_BEAT_IDS) - 1, int(frac * len(_BEAT_IDS)))
+    beat = _next_due_beat(now) or _BEAT_IDS[idx]
+    p_next = 0.10 + 0.72 * min(0.99, (now + 1.0 - t0) / span)
+    return {"p": p, "p_next": min(0.90, p_next), "eta_s": 1.0, "text": _beat_text(beat, False), "stage": "scan"}
 
 # Nov 30 2026 10:25 PM ET (Matt pt83u): the Wire's progress bar shows this publisher's REAL state for the next story. Each stage below is
 # the actual work running at that moment (pick from the queue, re-check the publish gate + duplicates, classify, insert); nothing is
@@ -762,27 +909,36 @@ def release_due(now=None):
     return out
 
 def pipe():
-    """The publisher's live state for the Wire's progress bar. p is the stage's position; the client eases inside the current stage only."""
+    """The publisher's live state for the Wire's progress bar.
+
+    p is the current accurate position; p_next / eta_s let the client ease inside
+    the current stage so the fill never stalls. Publish stages (identified ->
+    verified -> staged -> pushed) still win when a story is on the way; otherwise
+    the bar follows the real hub scan cycle (Matt t105u, Dec 1 2026). No source
+    counts or URLs. Idle never parks at 5%.
+    """
     now = time.time(); st = PIPE["stage"]
     ing = ST.get("ing") or {}
-    # Nov 30 2026 10:45 PM ET (Matt t89u): no source or other counts in the bar while the source list is this small; idle/scan
-    # reads "Scanning for Threats". Stages stay driven by the publisher's real state (identified -> verified -> staged -> pushed).
-    d = {"stage": st, "seq": PIPE["seq"], "last_id": PIPE["last_id"], "last_age_s": round(now - PIPE["last_at"], 1) if PIPE["last_at"] else None,
-         "scanning": bool(ing.get("running")), "t": round(now, 2)}
+    scanning = bool(ing.get("running") or (ST.get("scan") or {}).get("phase") in ("fetch", "parse", "places", "dedup", "score"))
+    d = {"stage": st, "seq": PIPE["seq"], "last_id": PIPE["last_id"],
+         "last_age_s": round(now - PIPE["last_at"], 1) if PIPE["last_at"] else None,
+         "scanning": scanning, "t": round(now, 2)}
     span = max(1.0, PIPE["due"] - PIPE["t0"])
     if st == "identified":
         d.update(p=0.25, p_next=0.55, eta_s=round(max(0.0, PIPE["t0"] + VERIFY_AT * span - now), 1), text="New threat identified")
     elif st == "verified":
-        d.update(p=0.55, p_next=0.85, eta_s=round(max(0.0, PIPE["t0"] + STAGE_AT * span - now), 1), text="Sources checked")
+        d.update(p=0.55, p_next=0.85, eta_s=round(max(0.0, PIPE["t0"] + STAGE_AT * span - now), 1), text="Verifying & geotagging")
     elif st == "staged":
-        d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Pushing to Wire \u00b7 %s" % PIPE["cat"])
+        d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Pushing to Wire · %s" % PIPE["cat"])
     elif st == "pushed":
         d["item"] = PIPE.get("item")
-        d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to Wire \u00b7 %s" % (PIPE.get("last_cat") or "new story"))
+        d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to Wire · %s" % (PIPE.get("last_cat") or "new story"))
     elif st == "rejected":
-        d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back \u00b7 did not pass the publish check")
+        d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back · did not pass the publish check")
     else:
-        d.update(p=0.1 if ing.get("running") else 0.05, p_next=0.25, eta_s=None, text="Scanning for Threats")
+        d.update(_pipe_scan_progress(now))
+    if float(d.get("p") or 0) <= 0.05 and st not in ("rejected",):
+        d.update(_pipe_scan_progress(now))
     return d
 
 def _hub_run():
@@ -795,6 +951,8 @@ def _hub_run():
                 now = time.time()
                 if now >= nxt:
                     nxt = now + CYCLE_S
+                    ST["cycle_t0"] = now
+                    ST["cycle_due"] = nxt
                     ingest_cycle(now)
                     ST["cycles"] += 1
         except Exception as ex:

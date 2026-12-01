@@ -1,0 +1,172 @@
+# -*- coding: utf-8 -*-
+"""Preloaded filter pool + hub scan bar (Matt t103u / t105u, Dec 1 2026)."""
+import os, sys, time, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+class PipeBar(unittest.TestCase):
+    def setUp(self):
+        import wire_hub as H
+        self.H = H
+        H.PIPE.update(stage="idle", cid=None, t0=0.0, due=0.0, cat="", last_id=None, last_at=0.0, seq=0, item=None)
+        now = time.time()
+        H.ST["started"] = now
+        H.ST["cycle_t0"] = now - 3
+        H.ST["cycle_due"] = now + 12
+        H.ST["ing"] = {}
+        H.ST["scan"] = {}
+
+    def test_idle_never_parks_at_five_percent(self):
+        d = self.H.pipe()
+        self.assertGreaterEqual(d["p"], 0.10)
+        self.assertLess(d["p"], 0.90)
+        self.assertNotEqual(d.get("text"), "Scanning for Threats")
+        self.assertTrue(d.get("text"))
+        self.assertGreater(d.get("p_next") or 0, d["p"] - 0.001)
+        # no source counts or URLs
+        blob = str(d)
+        self.assertNotIn("http", blob.lower())
+        self.assertFalse(any(k in d for k in ("n_src", "src", "sources")))
+
+    def test_progress_advances_across_the_cycle(self):
+        H = self.H
+        now = time.time()
+        H.ST["cycle_t0"] = now - 1
+        H.ST["cycle_due"] = now + 14
+        a = H.pipe()["p"]
+        H.ST["cycle_t0"] = now - 10
+        H.ST["cycle_due"] = now + 5
+        b = H.pipe()["p"]
+        self.assertGreater(b, a)
+
+    def test_publish_stages(self):
+        H = self.H
+        now = time.time()
+        H.PIPE.update(stage="identified", t0=now, due=now + 8, cat="War & conflict", ts=now, seq=1)
+        d = H.pipe()
+        self.assertEqual(d["text"], "New threat identified")
+        self.assertAlmostEqual(d["p"], 0.25, places=3)
+        H.PIPE["stage"] = "verified"
+        d = H.pipe()
+        self.assertEqual(d["text"], "Verifying & geotagging")
+        self.assertAlmostEqual(d["p"], 0.55, places=3)
+        H.PIPE["stage"] = "staged"
+        d = H.pipe()
+        self.assertTrue(d["text"].startswith("Pushing to Wire"))
+        self.assertAlmostEqual(d["p"], 0.85, places=3)
+        H.PIPE.update(stage="pushed", last_cat="War & conflict")
+        d = H.pipe()
+        self.assertTrue(d["text"].startswith("Pushed to Wire"))
+        self.assertEqual(d["p"], 1.0)
+
+    def test_active_fetch_uses_real_beat_and_percent(self):
+        H = self.H
+        H._scan_set(phase="fetch", beat="seismic", text=H._beat_text("seismic", True),
+                    done=4, total=10, p=0.10 + 0.40 * 0.4)
+        H.ST["ing"] = {"running": True, "done": 4, "total": 10}
+        d = H.pipe()
+        self.assertEqual(d["text"], "Sweeping seismic & weather feeds")
+        self.assertGreaterEqual(d["p"], 0.20)
+        self.assertLess(d["p"], 0.50)
+        self.assertTrue(d["scanning"])
+
+class ClientAndHtml(unittest.TestCase):
+    def _js(self):
+        import wire_timeline as W
+        return open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.js"), encoding="utf-8").read()
+
+    def _css(self):
+        import wire_timeline as W
+        return open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.css"), encoding="utf-8").read()
+
+    def test_js_preloads_and_filters_locally(self):
+        js = self._js()
+        self.assertIn("function lim(){return 250}", js)
+        self.assertIn("/api/wire_tl/pool", js)
+        self.assertIn("function applyPool()", js)
+        self.assertIn("function loadPool()", js)
+        self.assertIn("if(applyPool()){scrollToList();return}", js)
+        self.assertIn("reset();scrollToList();loadOlder()", js)  # fallback still present
+        self.assertIn("Loading the timeline", js)  # only for empty first fetch fallback
+
+    def test_js_eases_the_bar(self):
+        js = self._js()
+        self.assertIn("function hbAnim", js)
+        self.assertIn("p_next", js)
+        self.assertIn("tl-hb-live", js)
+        css = self._css()
+        self.assertIn("tl-hb-sweep", css)
+        self.assertIn("tl-hb-pulse", css)
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertIn("height:40px", css)
+
+    def test_page_html_preloads_the_pool_and_has_a_live_dot(self):
+        import wire_timeline as W
+        html = W.hub_bar_html()
+        self.assertIn("tl-hb-live", html)
+        self.assertIn("id=\"tl_hb\"", html)
+        # preload link lives on the full page; skip if page_html needs a lot of env
+        src = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline.py"), encoding="utf-8").read()
+        self.assertIn('rel="preload" href="/api/wire_tl/pool"', src)
+        self.assertIn("MAXL = 250", src)
+        self.assertIn("POOL_N = 250", src)
+
+    def test_pool_filter_helpers(self):
+        import wire_timeline as W
+        W._POOL.update(ready=True, items=[
+            {"id": "h-1", "t": "2026-12-01T05:00:00Z", "h": "Quake in Chile", "r": 8, "k": "quake", "g": "sa",
+             "src": ["USGS"], "l": [{"s": "USGS"}], "s": "", "loc": "Chile", "lat": -33.0, "lon": -70.0},
+            {"id": "h-2", "t": "2026-12-01T04:00:00Z", "h": "[LIVE] Times Now World: IRAN NEWS LIVE | Nuclear Attack", "r": 8,
+             "k": "conflict", "g": "me", "src": ["YouTube LIVE: Times Now World"], "l": [{"s": "YouTube LIVE: Times Now World"}],
+             "s": "", "loc": "", "lat": None, "lon": None},
+            {"id": "h-3", "t": "2026-12-01T03:00:00Z", "h": "City council budget vote", "r": 2, "k": "politics", "g": "na",
+             "src": ["AP"], "l": [{"s": "AP"}], "s": "", "loc": "Iowa", "lat": 41.6, "lon": -93.6},
+        ], counts={"all": 3, "hi": 2}, at=time.time())
+        # Times Now World is excluded even if it is in the raw pool
+        out = W._page_from_pool(limit=250, sev="hi")
+        self.assertIsNotNone(out)
+        ids = [it["id"] for it in out["items"]]
+        self.assertIn("h-1", ids)
+        self.assertNotIn("h-2", ids)
+        self.assertNotIn("h-3", ids)
+        allp = W._page_from_pool(limit=250)
+        ids = [it["id"] for it in allp["items"]]
+        self.assertNotIn("h-2", ids)
+        self.assertGreaterEqual(len(ids), 2)
+        pay = W.pool_payload()
+        self.assertIn("items", pay)
+        self.assertEqual(pay["v"], 1)
+
+    def test_api_exposes_pool(self):
+        import wire_timeline as W
+        src = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline.py"), encoding="utf-8").read()
+        self.assertIn('if n == "pool"', src)
+        self.assertIn("limit must be 1..{MAXL}", src)
+        self.assertIn("MAXL = 250", src)
+
+
+    def test_critical_alert_flash_on_new_rank7(self):
+        js = self._js()
+        css = self._css()
+        self.assertIn("function showCrit()", js)
+        self.assertIn("function critFlash(it)", js)
+        self.assertIn("fresh.forEach(critFlash)", js)
+        self.assertIn('it.r<7', js)
+        self.assertIn("CRIT.ids[it.id]", js)
+        self.assertIn("setTimeout(hideCrit,3000)", js)
+        self.assertIn("Critical Alert Identified", js)
+        self.assertIn("W.bnCritAlert=showCrit", js)
+        # initial load uses add() / applyPool, not arrive()
+        self.assertIn("function add(arr,where)", js)
+        self.assertIn("function arrive(arr)", js)
+        self.assertIn("#tl_crit", css)
+        self.assertIn("z-index:99999", css)
+        self.assertIn("background:#ff1414", css)
+        self.assertIn("color:#000", css)
+        self.assertIn("font:900", css)
+        self.assertIn("clamp(28px", css)
+        self.assertIn("tl-crit-flash 3s", css)
+        self.assertIn("pointer-events:none", css)
+        self.assertIn("prefers-reduced-motion", css)
+
+if __name__ == "__main__":
+    unittest.main()
