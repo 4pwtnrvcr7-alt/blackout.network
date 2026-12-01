@@ -816,13 +816,19 @@ class PullToRefresh(unittest.TestCase):
             for s in ("PULL TO REFRESH", "RELEASE TO REFRESH", "REFRESHING LIVE STREAM", "LIVE STREAM UPDATED"):
                 self.assertIn(s, js)
             for s in ("BN_PTR_OFF", "BN_PTR_MUTE", "ptr-womp-down", "/audio/\"+STEMS[k]+\".mp3?v=", "STEP_AT=[.30,.65,1]", "STEP_BACK=.15", "STAGGER=.095", "decodeAudioData", "createBufferSource",
-                      "webkitAudioContext", "c.state===\"suspended\"", "{passive:false", "preventDefault", "translate3d", "bnPullRefreshTrigger"):
+                      "webkitAudioContext", "c.state===\"interrupted\"", "function synth(c,k)", "SYN={w1:[125,185,.20", "function wake()", "function keepAlive(on)", "navigator.audioSession", "function gate()", "{passive:false", "preventDefault", "translate3d", "bnPullRefreshTrigger"):
                 self.assertIn(s, js)
             self.assertNotIn("1046", js[js.index("pull-to-refresh (Matt t164u"):js.index("keep the controls under the site bar")])
             # the unlock must never play the real file
             blk = js[js.index("pull-to-refresh (Matt t164u"):js.index("keep the controls under the site bar")]
             self.assertIn("createBuffer(1,1,22050)", blk)
-            self.assertNotIn(".play()", blk[blk.index("function unlock()"):blk.index("function log(")])
+            self.assertNotIn(".play()", blk[blk.index("function wake()"):blk.index("function log(")])
+            # every browser/platform: unlock on touch, pointer, mouse, key, click and wheel; nothing may lock out a new pull
+            for ev in ("touchstart", "touchend", "pointerdown", "mousedown", "keydown", "click", "wheel"):
+                self.assertIn('"%s"' % ev, blk[blk.index("function wake()"):blk.index("function revive()")])
+            self.assertNotIn("if(busy)return Promise.resolve();\n    busy=1", blk)
+            self.assertNotIn("if(!sOK||busy)return", blk)
+            self.assertNotIn("if(busy||e.ctrlKey", blk)
             # the four #3 Deep Tactile Radar stems ship as text masters and are served as audio/mpeg
             import static_files
             for n in ("1", "2", "3", "down"):
