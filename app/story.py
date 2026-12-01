@@ -65,8 +65,59 @@ def _desk(cid):
 _LOAD_COLS = "cluster_id, title, brief, rank, location, category, watchlist, confidence, families, n_items, first_seen, updated, event_time, lat, lon, links"
 _LOAD_COLS_MIN = "cluster_id, title, brief, rank, location, category, watchlist, confidence, families, n_items, first_seen, updated"
 
+# Nov 30 2026 (Matt pt92u): cloud-hub stories ("h-" + 14 hex) live in wire_hub.db (wire_hub.py), never in blackout.db. /wire/<id>
+# reads them from there (read-only) so every hub row on The Wire opens a full story page instead of the generic 404.
+HUB_DB = os.environ.get("BN_WIRE_HUB_DB") or os.path.join(BASE, "wire_hub.db")
+HUB_CID = re.compile(r"^h-[0-9a-f]{6,40}$")
+PATH_RE = re.compile(r"^/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})/?$")
+
+def _jl(v):
+    if isinstance(v, (list, tuple)): return list(v)
+    try:
+        x = json.loads(v or "[]")
+        return x if isinstance(x, list) else []
+    except Exception:
+        return [p for p in str(v or "").split(",") if p]
+
+def hub_load(cid):
+    """(cluster, reports) for a hub row from wire_hub.db, shaped like a blackout.db cluster + alerts; (None, []) if absent."""
+    if os.environ.get("BN_WIRE_HUB_STORY", "1") == "0" or not os.path.exists(HUB_DB) or os.path.abspath(HUB_DB) == os.path.abspath(DB):
+        return None, []
+    try:
+        c = sqlite3.connect(f"file:{HUB_DB}?mode=ro", uri=True, timeout=1.0); c.row_factory = sqlite3.Row
+    except Exception:
+        return None, []
+    try:
+        r = c.execute("SELECT * FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
+        if not r: return None, []
+        cl = dict(r)
+    except Exception:
+        return None, []
+    finally:
+        try: c.close()
+        except Exception: pass
+    fams = [str(f) for f in _jl(cl.get("families")) if f]
+    cl["families"] = ",".join(dict.fromkeys(fams))
+    cl["hub"] = 1
+    ts = cl.get("first_seen") or cl.get("event_time") or ""
+    items = []
+    for l in _jl(cl.get("links"))[:20]:
+        if not isinstance(l, dict): continue
+        u = str(l.get("url") or "")
+        src = str(l.get("source") or "") or re.sub(r"^https?://(www\.)?([^/]+).*$", r"\2", u)
+        items.append({"source": src, "family": src, "title": cl.get("title") or "", "source_url": u, "first_seen": ts,
+                      "official": 1 if (cl.get("confidence") or "") == "High" else 0, "location": cl.get("location") or ""})
+    try:
+        import story_display as SD
+        cl = SD.apply(cl)
+    except Exception:
+        pass
+    return cl, items
+
 def load(cid):
     """Cluster + alerts from the DB. Never waits more than 1 s on a lock; if the alerts query fails, still returns the title and brief."""
+    if HUB_CID.match(cid or ""):
+        return hub_load(cid)
     try: c = _ro()
     except Exception: return _desk(cid)   # no readable blackout.db: desk stories still render
     r = None
@@ -182,6 +233,8 @@ def _preparing(cid):
 
 def _ensure_writeup(cid, r, al):
     """Store a free DB template immediately so a known story can be served in this request. Cards may trail."""
+    if HUB_CID.match(cid or ""):
+        return True   # hub rows skip the write-up gate (wire_hub.py); the page renders from wire_hub.db alone
     try:
         import story_writer as SW
         if SW.has_writeup(cid):
@@ -194,7 +247,7 @@ def _ensure_writeup(cid, r, al):
 def _known_row(cid):
     """Load from the site DB, then the writer source DB. Held items are still known."""
     r, al = load(cid)
-    if r:
+    if r or HUB_CID.match(cid or ""):
         return r, al
     try:
         import story_writer as SW
@@ -425,12 +478,14 @@ def handle_get(path, qs, headers=None):
     if path in ("/wire", "/wire/"):
         import wire_page
         return wire_page.page()
-    m = re.match(r"^/wire/([0-9a-f]{16})/?$", path)
+    m = PATH_RE.match(path)
     if not m: return 404, {"error": "not found"}
     since = (qs.get("since") or [""])[0][:25]
     key = (m.group(1), since)
     try: mt = os.path.getmtime(DB)
-    except OSError: return 503, {"error": "warming up"}
+    except OSError:
+        if not HUB_CID.match(m.group(1)): return 503, {"error": "warming up"}
+        mt = 0
     try:   # t1276u: a new story_reports.json (box push) refreshes cached pages too
         import story_report as SR; mt = (mt, SR.reports_mtime())
     except Exception: pass
