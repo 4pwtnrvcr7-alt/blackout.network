@@ -80,7 +80,12 @@ class ClientAndHtml(unittest.TestCase):
 
     def test_js_preloads_and_filters_locally(self):
         js = self._js()
-        self.assertIn("function lim(){return 250}", js)
+        self.assertIn("function lim(){return botCur?40:80}", js)
+        self.assertIn("API_MS=8000", js)
+        self.assertIn("AbortController", js)
+        self.assertIn("Could not load older signals", js)
+        self.assertIn("END OF WIRE", js)
+        self.assertIn("tl-retry", js)
         self.assertIn("/api/wire_tl/pool", js)
         self.assertIn("function applyPool()", js)
         self.assertIn("function loadPool()", js)

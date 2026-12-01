@@ -42,6 +42,9 @@ class Catalog(unittest.TestCase):
         self.assertIn("cisa_kev", ids)
         # confirmed dead existing feed must stay gone
         self.assertNotIn("loc3_45", ids)
+        # Dec 1 2026 (Matt t140u): GovInfo bills.xml metadata feed is disabled
+        self.assertNotIn("mac_p_www_govinfo_gov_govinfo_bills", ids)
+        self.assertFalse(any("govinfo.gov/rss/bills.xml" in (s.get("url") or "") for s in WS.S))
 
     def test_regions_cover_all_nine(self):
         regs = {s.get("region") for s in WS.S}
