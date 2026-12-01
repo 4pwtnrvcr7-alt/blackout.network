@@ -38,7 +38,7 @@ FILES = {
 # Dec 1 2026: NASA VIIRS Black Marble city lights (public domain, GIBS), greyscale Web Mercator mosaics for the v3 globe.
 # Stored base64 (bm*.webp.b64) and decoded once; served as image/webp. GIBS's own empty tiles carry no CORS header, so the map
 # cannot read them live without console errors.
-B64_FILES = {"bm2048.webp": "image/webp", "bm4096.webp": "image/webp"}
+B64_FILES = {"bm2048.webp": "image/webp", "bm4096.webp": "image/webp", "crit-alert-defcon.mp3": "audio/mpeg"}
 _B64 = {}
 def _b64_file(name):
     if name not in _B64:

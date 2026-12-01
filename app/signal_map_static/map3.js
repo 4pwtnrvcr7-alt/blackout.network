@@ -15,7 +15,7 @@
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
   var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
-  var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "", sev: "", heat: true, pins: true, lights: false, follow: false };
+  var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "24h", sev: "", heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false };
   var ripples = [], rafOn = false, counts = null, rtMode = "off";
   function W0() { return innerWidth; }
   function small() { return W0() < 700; }
@@ -60,7 +60,13 @@
 
   /* ---------- filters ---------- */
   function timeCut() {
-    var w = st.time; if (!w) return 0;
+    var w = st.time || "24h";
+    if (w === "all" || w === "") return 0;
+    if (w === "1h") return Date.now() - 3600000;
+    if (w === "6h") return Date.now() - 6 * 3600000;
+    if (w === "24h" || w === "1") return Date.now() - 86400000;
+    if (w === "7d" || w === "7") return Date.now() - 7 * 86400000;
+    if (w === "30d" || w === "30") return Date.now() - 30 * 86400000;
     if (w === "today") { try { var p = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(new Date());
       var g = {}; p.forEach(function (x) { g[x.type] = +x.value; }); return Date.now() - ((g.hour * 3600 + g.minute * 60 + g.second) * 1000); } catch (e) { return Date.now() - 86400000; } }
     return Date.now() - (+w) * 86400000;
@@ -75,7 +81,7 @@
     return true;
   }
   function anyOn(m) { for (var k in m) if (m[k]) return true; return false; }
-  function nActive() { return (anyOn(st.k) ? 1 : 0) + (anyOn(st.g) ? 1 : 0) + (st.loc ? 1 : 0) + (st.time ? 1 : 0) + (st.sev ? 1 : 0) + (st.q ? 1 : 0); }
+  function nActive() { return (anyOn(st.k) ? 1 : 0) + (anyOn(st.g) ? 1 : 0) + (st.loc ? 1 : 0) + (st.time && st.time !== "24h" ? 1 : 0) + (st.sev ? 1 : 0) + (st.q ? 1 : 0); }
   function apply() {
     var cut = timeCut();
     shown = rows.filter(function (o) { return pass(o, null, cut); });
@@ -165,7 +171,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); } };   /* QA hook */
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
@@ -214,7 +220,7 @@
       map.addLayer({ id: "rip", type: "circle", source: "rip", paint: {
         "circle-radius": ["+", 6, ["*", 42, ["get", "p"]]], "circle-color": "rgba(0,0,0,0)", "circle-pitch-alignment": "map",
         "circle-stroke-color": ["get", "c"], "circle-stroke-width": ["-", 2.2, ["*", 1.6, ["get", "p"]]], "circle-stroke-opacity": ["*", 0.85, ["-", 1, ["get", "p"]]] } });
-      ready = true; apply(); layerVis(); wire(); veilWhenDrawn();
+      ready = true; apply(); layerVis(); wire(); veilWhenDrawn(); map.on("rotate", setNeedle); map.on("move", setNeedle); setNeedle();
       if (spin) spinTick();
     });
   }
@@ -224,7 +230,7 @@
   function layerVis() { if (!ready) return;
     map.setLayoutProperty("heat", "visibility", st.heat ? "visible" : "none");
     ["cl-h", "cl", "cl-n", "pin-h", "pin", "pin2-h", "pin2"].forEach(function (l) { map.setLayoutProperty(l, "visibility", st.pins ? "visible" : "none"); });
-    lightsVis(); }
+    lightsVis(); sunVis(); }
   /* City lights are OFF at first load (the clean dark globe). The Black Marble image is only requested when the user turns them on. */
   function lightsVis() { if (!ready) return;
     if (st.lights && !map.getLayer("lights")) {
@@ -234,6 +240,59 @@
         "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 3.5, 0.85, 5.5, 0.35, 7.5, 0], "raster-fade-duration": 0, "raster-resampling": "linear" } }, "water");
     }
     if (map.getLayer("lights")) map.setLayoutProperty("lights", "visibility", st.lights ? "visible" : "none"); }
+  function setNeedle() {
+    if (!map) return;
+    var b = map.getBearing() || 0, n = d.querySelector("#m3_north .m3-needle");
+    if (n) n.style.transform = "rotate(" + (-b) + "deg)";
+    if (st.northLock && Math.abs(b) > 0.25) { try { map.setBearing(0); } catch (e) {} }
+  }
+  /* Day/Night sunlight (OFF by default): a terminator shade from the current UTC sun position. */
+  function sunPos(date) {
+    var d0 = (date.getTime() - Date.UTC(2000, 0, 1, 12)) / 86400000;
+    var g = (357.529 + 0.98560028 * d0) * Math.PI / 180;
+    var L = (280.459 + 0.98564736 * d0) * Math.PI / 180 + (1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * Math.PI / 180;
+    var e = (23.439 - 0.00000036 * d0) * Math.PI / 180;
+    var dec = Math.asin(Math.sin(e) * Math.sin(L));
+    var ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+    var gmst = (18.697374558 + 24.06570982441908 * d0) % 24; if (gmst < 0) gmst += 24;
+    var lon = ra * 180 / Math.PI - gmst * 15;
+    lon = ((lon + 540) % 360) - 180;
+    return { dec: dec, lon: lon };
+  }
+  function paintSun() {
+    var c = d.createElement("canvas"); c.width = 1024; c.height = 512;
+    var ctx = c.getContext("2d"), im = ctx.createImageData(1024, 512), sun = sunPos(new Date());
+    var dec = sun.dec, sl = sun.lon * Math.PI / 180;
+    for (var y = 0; y < 512; y++) {
+      var lat = (90 - (y + 0.5) / 512 * 180) * Math.PI / 180, slat = Math.sin(lat), clat = Math.cos(lat);
+      for (var x = 0; x < 1024; x++) {
+        var lon = ((x + 0.5) / 1024 * 360 - 180) * Math.PI / 180;
+        var cosz = slat * Math.sin(dec) + clat * Math.cos(dec) * Math.cos(lon - sl);
+        var a = 0;
+        if (cosz >= 0.18) a = 0;
+        else if (cosz >= 0) a = Math.round(28 * (1 - cosz / 0.18));
+        else if (cosz >= -0.22) a = Math.round(28 + 130 * (-cosz / 0.22));
+        else a = 168;
+        var i = (y * 1024 + x) * 4;
+        im.data[i] = 4; im.data[i + 1] = 6; im.data[i + 2] = 14; im.data[i + 3] = a;
+      }
+    }
+    ctx.putImageData(im, 0, 0);
+    return c.toDataURL("image/png");
+  }
+  var sunTimer = 0;
+  function sunVis() {
+    if (!ready) return;
+    if (st.sun && !map.getLayer("sun")) {
+      var coords = [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]];
+      if (!map.getSource("sun")) map.addSource("sun", { type: "image", url: paintSun(), coordinates: coords });
+      var before = map.getLayer("lbl-country") ? "lbl-country" : (map.getLayer("heat") ? "heat" : undefined);
+      map.addLayer({ id: "sun", type: "raster", source: "sun", paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, before);
+      clearInterval(sunTimer);
+      sunTimer = setInterval(function () { if (st.sun && map.getSource("sun") && map.getSource("sun").updateImage) map.getSource("sun").updateImage({ url: paintSun() }); }, 60000);
+    }
+    if (map.getLayer("sun")) map.setLayoutProperty("sun", "visibility", st.sun ? "visible" : "none");
+  }
 
   /* auto-spin on the globe until the user touches it */
   function spinTick() {
@@ -277,6 +336,7 @@
     if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
     if (tgt) followTo(tgt);
     added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
+    added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa }); });
     setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
   }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
@@ -284,7 +344,9 @@
     if (!ready || !map || !st.follow) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
-    map.flyTo({ center: [o.lon, o.lat], zoom: z, pitch: 0, bearing: 0, speed: 0.9, curve: 1.35, duration: reduce ? 0 : 2200, essential: true });
+    map.flyTo({ center: [o.lon, o.lat], zoom: z, pitch: st.northLock ? 0 : map.getPitch(), bearing: st.northLock ? 0 : 0, speed: 0.9, curve: 1.35, duration: reduce ? 0 : 2200, essential: true });
+    function openFollowed() { openCard([o], 0); }
+    if (reduce) openFollowed(); else map.once("moveend", openFollowed);
   }
   function injectNew(o) { var x = add(Object.assign({ t: new Date().toISOString(), fs: new Date().toISOString(), r: 5, k: "other", src: "QA", prec: "city" }, o), true); landed([x]); return !!x; }
 
@@ -302,20 +364,30 @@
       }
     }).catch(function () {}).then(function () { if (!histDone) setTimeout(loadHist, 25000); else setTimeout(loadHist, 20 * 60000); });
   }
+  function winOf() { return st.time || "24h"; }
+  var haveWin = {};
+  function depth(w) { return w === "all" ? 4 : (w === "30d" || w === "30") ? 3 : (w === "7d" || w === "7") ? 2 : 1; }
+  function needFetch(w) {
+    var d0 = depth(w), max = 0;
+    for (var k in haveWin) if (haveWin[k] && depth(k) > max) max = depth(k);
+    return d0 > max;
+  }
   function load(first) {
     first = first || !loadedOnce;   /* until one read succeeds, a re-read is the first read (no ripple storm) */
-    return fetch("/api/signal/map3" + (first ? "" : "?v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000)), { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
-      if (j.same) { counts = j.counts || counts; return; }       /* nothing changed since the last read: a few bytes, no redraw */
-      counts = j.counts || counts; loadedOnce = true; curV = j.v || "";
+    var win = winOf();
+    var q = "?win=" + encodeURIComponent(win) + (first ? "" : "&v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000));
+    return fetch("/api/signal/map3" + q, { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+      if (j.same) { counts = j.counts || counts; return; }
+      counts = j.counts || counts; loadedOnce = true; curV = j.v || ""; haveWin[j.win || win] = true;
       var list = fromCols(j.cols, j.rows), fresh = [];
-      var seen = {}; list.forEach(function (o) { seen[o.id] = 1; });
-      if (!first) { rows = rows.filter(function (o) { return seen[o.id] || o.hist || Date.now() - o.ts > 6 * 86400000 || (o.nw && Date.now() - o.nw < 600000); }); var m = {}; rows.forEach(function (o) { m[o.id] = o; }); byId = m; }
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;
         var x = add(o, isNew); if (x && isNew) fresh.push(x);
       });
-      if (first || !fresh.length) { if (first) firstLoad = Date.now(); apply(); } else landed(fresh);
-      if (!histOn) { histOn = true; setTimeout(loadHist, first ? 300 : 0); }
+      if (first || !fresh.length) {
+        if (first) { firstLoad = Date.now(); if (typeof critRemember === "function") rows.forEach(critRemember); setTimeout(function () { if (typeof critArm === "function") critArm(); }, 2500); }
+        apply();
+      } else landed(fresh);
     }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; });
   }
   function askIds(ids, delay) {
@@ -446,7 +518,13 @@
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
     d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
       d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
-    seg("m3_rad", "rad"); seg("m3_time", "time"); seg("m3_sev", "sev"); seg("m3_lyr", null, true);
+    seg("m3_rad", "rad"); seg("m3_sev", "sev"); seg("m3_lyr", null, true);
+    $("m3_time").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-v]"); if (!b) return;
+      st.time = b.getAttribute("data-v") || "24h";
+      $("m3_time").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      if (needFetch(st.time)) load(false); else apply();
+    });
     $("m3_locf").addEventListener("submit", function (e) { e.preventDefault(); var q = $("m3_loc").value.trim(), m = $("m3_locmsg");
       if (!q) { st.loc = null; m.hidden = true; drawRad(false); apply(); return; }
       m.hidden = false; m.textContent = "Finding " + q + "…";
@@ -456,12 +534,25 @@
         drawRad(true); apply(); if (small()) setPanel(false);
       }).catch(function () { m.textContent = "Location lookup failed. Try again."; }); });
     $("m3_clear").onclick = function () {
-      st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = ""; st.sev = ""; $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
+      st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = "24h"; st.sev = ""; $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
       d.querySelectorAll("#m3_types button,#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
-      [["m3_time", ""], ["m3_sev", ""]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
+      [["m3_time", "24h"], ["m3_sev", ""]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
       drawRad(false); apply(); };
     $("m3_follow").onclick = function () { st.follow = !st.follow; this.setAttribute("aria-checked", String(st.follow));
-      $("m3_follow_s").textContent = st.follow ? "On · the map glides to each new pin" : "Off · the map stays where you put it"; };
+      $("m3_follow_s").textContent = st.follow ? "On · the map glides to each new pin and opens its story" : "Off · the map stays where you put it"; };
+    $("m3_north").onclick = function () {
+      if (!map) return; userTouched();
+      st.northLock = !st.northLock;
+      this.setAttribute("aria-pressed", String(st.northLock));
+      this.setAttribute("aria-label", st.northLock ? "North is locked. Tap to unlock free rotation." : "Reset to north");
+      this.title = st.northLock ? "North locked" : "North — tap to face north and lock";
+      map.easeTo({ bearing: 0, pitch: 0, duration: reduce ? 0 : 600, essential: true });
+      try {
+        if (st.northLock) { map.dragRotate.disable(); if (map.touchZoomRotate) map.touchZoomRotate.disableRotation(); }
+        else { map.dragRotate.enable(); if (map.touchZoomRotate) map.touchZoomRotate.enableRotation(); }
+      } catch (e) {}
+      setNeedle();
+    };
     $("m3_zin").onclick = function () { userTouched(); map && map.zoomIn({ duration: 400 }); };
     $("m3_zout").onclick = function () { userTouched(); map && map.zoomOut({ duration: 400 }); };
     $("m3_reset").onclick = function () { if (!map) return; var h = HOME(); lastInt = 0; map.flyTo({ center: h.center, zoom: h.zoom, pitch: 0, bearing: 0, duration: reduce ? 0 : 1800, essential: true }); };
@@ -495,4 +586,247 @@
     setInterval(function () { if (!$("m3_card").hidden && group[gi]) { /* keep "x min ago" fresh */ } countLine(); }, 30000);
   }
   if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", start); else start();
+
+  /* Critical Alert (same as /wire): full-red #e01212 for 5s + War Room DEFCON Pulse #14.
+     Unlock AudioContext with a silent 1-sample buffer on first touch (never attach the MP3
+     during unlock — that leaked the tone on Refresh). Kill switches: BN_CRIT_OFF, BN_CRIT_MUTE. */
+  var CRIT_KEY="bn.wire.crit.v1",CRIT_SKEW=15000,CRIT_MS=5000,CRIT_BOOT=Date.now();
+  var CRIT={ids:{},t:0,ready:0,hold:0};
+  (function(){
+    function ingest(raw){try{var a=JSON.parse(raw||"[]");if(Array.isArray(a))a.forEach(function(id){if(id)CRIT.ids[String(id)]=1})}catch(e){}}
+    try{ingest(sessionStorage.getItem(CRIT_KEY))}catch(e){}
+    try{ingest(localStorage.getItem(CRIT_KEY))}catch(e){}
+  })();
+  function critId(it){return it&&it.id!=null&&String(it.id).trim()?String(it.id).trim():""}
+  function critKeys(it){
+    var id=critId(it),out=[];
+    if(!id)return out;
+    out.push(id);
+    if(/^h-/i.test(id)){var alt=id.slice(2);if(alt)out.push(alt)}
+    else out.push("h-"+id);
+    return out;
+  }
+  function critKnown(it){return critKeys(it).some(function(k){return !!CRIT.ids[k]})}
+  function critSave(){try{var a=JSON.stringify(Object.keys(CRIT.ids));sessionStorage.setItem(CRIT_KEY,a);localStorage.setItem(CRIT_KEY,a)}catch(e){}}
+  function critArm(){CRIT.ready=1}
+  function critHold(on){CRIT.hold=Math.max(0,CRIT.hold+(on?1:-1))}
+  function critRemember(it){
+    var keys=critKeys(it),i,ch=0;
+    if(!keys.length)return;
+    for(i=0;i<keys.length;i++)if(!CRIT.ids[keys[i]]){CRIT.ids[keys[i]]=1;ch=1}
+    if(ch)critSave();
+  }
+  function rkDisp(r){
+    if(r==null||r==="")return null;
+    var n=Number(r);
+    if(!isFinite(n))return null;
+    n=Math.round(n);
+    if(n<0||n>10)return null;
+    return n;
+  }
+  function critStamp(it){
+    var raw=it&&(it.fs||it.t),t=raw?Date.parse(raw):NaN;
+    return isFinite(t)?t:0;
+  }
+  function critLive(it){return critStamp(it)>=(CRIT_BOOT-CRIT_SKEW)}
+  var CRIT_AUDIO_URL="/api/signal/crit-alert-defcon.mp3?v=2";
+  var CRIT_AUD={ac:null,buf:null,ab:null,src:null,el:null,unlocked:0,loading:0,raf:0};
+  var CRIT_RED_A=[255,30,30],CRIT_RED_B=[224,18,18];
+  function critMuted(){return !!(W.BN_CRIT_OFF||W.BN_CRIT_MUTE)}
+  function critCtx(){
+    try{
+      if(CRIT_AUD.ac)return CRIT_AUD.ac;
+      var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;
+      CRIT_AUD.ac=new AC();return CRIT_AUD.ac;
+    }catch(e){return null}
+  }
+  function critDecode(){
+    var c=critCtx(),ab=CRIT_AUD.ab;
+    if(!c||!ab||CRIT_AUD.buf)return;
+    function ok(buf){if(buf)CRIT_AUD.buf=buf}
+    try{
+      var p=c.decodeAudioData(ab.slice(0),ok,function(){});
+      if(p&&p.then)p.then(ok).catch(function(){});
+    }catch(e){}
+  }
+  function critPrefetch(){
+    if(CRIT_AUD.ab||CRIT_AUD.buf||CRIT_AUD.loading)return;
+    CRIT_AUD.loading=1;
+    try{
+      fetch(CRIT_AUDIO_URL).then(function(r){if(!r||!r.ok)throw new Error("tone");return r.arrayBuffer()}).then(function(ab){
+        CRIT_AUD.ab=ab;CRIT_AUD.loading=0;
+        if(CRIT_AUD.unlocked)critDecode();
+      }).catch(function(){CRIT_AUD.loading=0});
+    }catch(e){CRIT_AUD.loading=0}
+  }
+  function critUnlock(){
+    try{
+      var c=critCtx();
+      if(c){
+        if(c.state==="suspended")c.resume();
+        if(!CRIT_AUD.silentOk){
+          var z=c.createBuffer(1,1,22050),src=c.createBufferSource();
+          src.buffer=z;src.connect(c.destination);src.start(0);
+          CRIT_AUD.silentOk=1;
+        }
+      }
+    }catch(e){}
+    CRIT_AUD.unlocked=1;
+    if(CRIT_AUD.ab)critDecode();else critPrefetch();
+  }
+  function critEnsureEl(){
+    if(CRIT_AUD.el)return CRIT_AUD.el;
+    try{
+      var el=d.createElement("audio");
+      el.preload="auto";el.src=CRIT_AUDIO_URL;el.setAttribute("playsinline","");
+      el.setAttribute("webkit-playsinline","");el.setAttribute("aria-hidden","true");
+      el.style.cssText="position:absolute;width:0;height:0;opacity:0;pointer-events:none";
+      (d.body||d.documentElement).appendChild(el);
+      CRIT_AUD.el=el;return el;
+    }catch(e){return null}
+  }
+  function critSynthPlay(){
+    try{
+      var c=critCtx();if(!c)return;
+      if(c.state==="suspended")c.resume();
+      var t=c.currentTime;
+      [[0.04,0.42],[0.88,0.42],[1.72,0.42]].forEach(function(stv){
+        var t0=t+stv[0],dur=stv[1];
+        [98.0,146.83,196.0,293.66].forEach(function(f,j){
+          [-5,0,7].forEach(function(cents){
+            var o=c.createOscillator();o.type="sawtooth";
+            o.frequency.value=f*Math.pow(2,cents/1200);
+            var ftr=c.createBiquadFilter();ftr.type="lowpass";
+            ftr.frequency.setValueAtTime(420,t0);ftr.frequency.exponentialRampToValueAtTime(180,t0+dur);ftr.Q.value=3.2;
+            var g=c.createGain(),amp=(0.22-j*0.03)*0.35;
+            g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(amp,t0+0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+            o.connect(ftr);ftr.connect(g);g.connect(c.destination);o.start(t0);o.stop(t0+dur+0.02);
+          });
+        });
+      });
+    }catch(e){}
+  }
+  function critStopTone(){
+    try{if(CRIT_AUD.src){CRIT_AUD.src.onended=null;CRIT_AUD.src.stop(0)}}catch(e){}
+    CRIT_AUD.src=null;
+    try{if(CRIT_AUD.el){CRIT_AUD.el.pause();CRIT_AUD.el.currentTime=0}}catch(e){}
+  }
+  function critFallbackPlay(){
+    if(critMuted())return;
+    var el=critEnsureEl();
+    if(el){
+      try{
+        el.currentTime=0;
+        var p=el.play();
+        if(p&&p.catch)p.catch(function(){critSynthPlay()});
+        return;
+      }catch(e){}
+    }
+    critSynthPlay();
+  }
+  function critStartBuffer(){
+    var c=critCtx();
+    if(!c||!CRIT_AUD.buf||critMuted())return false;
+    try{
+      var src=c.createBufferSource();src.buffer=CRIT_AUD.buf;src.connect(c.destination);
+      src.start(0);CRIT_AUD.src=src;return true;
+    }catch(e){return false}
+  }
+  function critPlayTone(){
+    if(critMuted())return;
+    critUnlock();
+    critStopTone();
+    function go(){
+      if(critMuted())return;
+      if(critStartBuffer())return;
+      var c=critCtx();
+      if(c&&CRIT_AUD.ab&&!CRIT_AUD.buf){
+        try{
+          function ok(buf){
+            if(buf)CRIT_AUD.buf=buf;
+            if(!critMuted()&&buf){critStopTone();if(!critStartBuffer())critFallbackPlay()}
+          }
+          var p=c.decodeAudioData(CRIT_AUD.ab.slice(0),ok,function(){critFallbackPlay()});
+          if(p&&p.then)p.then(ok).catch(function(){critFallbackPlay()});
+          return;
+        }catch(e){}
+      }
+      critFallbackPlay();
+    }
+    var c=critCtx();
+    if(c&&c.state==="suspended"){
+      try{
+        var rp=c.resume();
+        if(rp&&rp.then){rp.then(go).catch(go);return}
+      }catch(e){}
+    }
+    go();
+  }
+  ["touchstart","touchend","pointerdown","click","keydown"].forEach(function(ev){
+    d.addEventListener(ev,critUnlock,{passive:true,capture:true});
+  });
+  critPrefetch();
+  function critStyleOverlay(el){
+    el.style.cssText=[
+      "position:fixed","top:0","right:0","bottom:0","left:0","inset:0",
+      "z-index:2147483647","display:flex","align-items:center","justify-content:center",
+      "margin:0","padding:6vw 5vw","box-sizing:border-box","width:100%","height:100%",
+      "min-height:100vh","background:#e01212","background-color:#ff1e1e","opacity:1",
+      "pointer-events:none","color-scheme:only light","forced-color-adjust:none",
+      "-webkit-filter:none","filter:none","mix-blend-mode:normal","isolation:isolate","transform:none"
+    ].join(";");
+    var msg=el.querySelector(".tl-crit-msg");
+    if(msg){
+      msg.style.cssText="margin:0;max-width:92vw;color:#ffffff;-webkit-text-fill-color:#ffffff;font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;letter-spacing:.01em;text-align:center";
+    }
+  }
+  function critPulse(el){
+    var t0=Date.now();
+    function tick(){
+      if(!el||!el.isConnected){CRIT_AUD.raf=0;return}
+      var p=(Date.now()-t0)/CRIT_MS;
+      if(p>=1){CRIT_AUD.raf=0;return}
+      var u=0.5-0.5*Math.cos(p*Math.PI*6);
+      var r=Math.round(CRIT_RED_A[0]+(CRIT_RED_B[0]-CRIT_RED_A[0])*u);
+      var g=Math.round(CRIT_RED_A[1]+(CRIT_RED_B[1]-CRIT_RED_A[1])*u);
+      var b=Math.round(CRIT_RED_A[2]+(CRIT_RED_B[2]-CRIT_RED_A[2])*u);
+      el.style.backgroundColor="rgb("+r+","+g+","+b+")";
+      CRIT_AUD.raf=W.requestAnimationFrame(tick);
+    }
+    if(CRIT_AUD.raf)W.cancelAnimationFrame(CRIT_AUD.raf);
+    tick();
+  }
+  function hideCrit(){
+    clearTimeout(CRIT.t);CRIT.t=0;
+    if(CRIT_AUD.raf){W.cancelAnimationFrame(CRIT_AUD.raf);CRIT_AUD.raf=0}
+    var el=$("tl_crit");if(el)el.remove();
+    critStopTone();
+  }
+  function showCrit(){
+    if(W.BN_CRIT_OFF)return;
+    hideCrit();
+    var el=d.createElement("div");
+    el.id="tl_crit";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
+    el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
+    critStyleOverlay(el);
+    (d.body||d.documentElement).appendChild(el);
+    critPulse(el);
+    CRIT.t=setTimeout(hideCrit,CRIT_MS);
+    if(!W.BN_CRIT_MUTE)critPlayTone();
+  }
+  function critFlash(it){
+    var rk=rkDisp(it&&it.r);
+    if(!it||rk==null||rk<7||rk>10||critKnown(it)||!critLive(it))return;
+    if((!CRIT.ready||CRIT.hold)&&!it._qa){critRemember(it);return}
+    critRemember(it);
+    showCrit();
+  }
+  W.bnCritAlert=showCrit;
+  W.bnCritHide=hideCrit;
+  W.bnCritPlay=critPlayTone;
+  W.bnCritAudioState=function(){var el=CRIT_AUD.el,src=CRIT_AUD.src;return{unlocked:!!CRIT_AUD.unlocked,hasBuf:!!CRIT_AUD.buf,hasEl:!!el,playing:!!(src||(el&&!el.paused&&!el.ended)),t:el?el.currentTime:0,muted:critMuted(),url:CRIT_AUDIO_URL,ac:!!CRIT_AUD.ac}};
+  W.bnCritTest=function(rk,id,extra){var it={id:id||("crit-test-"+Date.now()),r:rk,fs:new Date().toISOString(),_qa:1};if(extra){for(var k in extra)if(Object.prototype.hasOwnProperty.call(extra,k))it[k]=extra[k]}critFlash(it);return!!document.getElementById("tl_crit")};
+
+
 })();

@@ -48,7 +48,7 @@ class Page(unittest.TestCase):
         self.assertEqual(len(re.findall(r'class="m3-c" data-g=', body)), 9)
         for lab in ("War &amp; conflict", "Quakes &amp; volcanoes", "UFO / UAP", "Religion", "Oceans &amp; poles", "Global"):
             self.assertIn(lab, body)
-        for v in ('data-v="10"', 'data-v="25"', 'data-v="50"', 'data-v="100"', 'data-v="today"', 'data-v="30"', 'data-v="7-10"', 'id="m3_q"', 'id="m3_loc"', 'id="m3_clear"'):
+        for v in ('data-v="10"', 'data-v="25"', 'data-v="50"', 'data-v="100"', 'data-v="1h"', 'data-v="6h"', 'data-v="24h"', 'data-v="7d"', 'data-v="30d"', 'data-v="all"', 'data-v="7-10"', 'id="m3_q"', 'id="m3_loc"', 'id="m3_clear"', 'id="m3_north"'):
             self.assertIn(v, body)
         self.assertIn('id="bnm_ref"', body)
         self.assertIn("/api/signal/map3.js?v=", body)
@@ -68,7 +68,9 @@ class Page(unittest.TestCase):
         js = open(os.path.join(APP, "signal_map_static", "map3.js")).read()
         self.assertIn('projection: { type: "globe" }', js)
         self.assertIn('id: "rip", type: "circle"', js)      # ripples are a native map layer, not an overlay canvas
-        self.assertNotIn("getContext(\"2d\")", js)
+        # getContext("2d") is only used to paint the optional Day/Night terminator texture (a map image source), not a pin overlay
+        self.assertIn("function paintSun", js)
+        self.assertLess(js.count('getContext("2d")'), 2)
         css = open(os.path.join(APP, "signal_map_static", "map3.css")).read()
         self.assertNotRegex(re.sub(r"/\*.*?\*/", "", css.lower(), flags=re.S), r"#ff[cd][0-9a-f]00|yellow|gold")
 
