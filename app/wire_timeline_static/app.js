@@ -863,6 +863,183 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 (function(){var v=d.querySelector(".tl-vid"),n=navigator.connection||{};if(!v||W.innerWidth<=700||RM||n.saveData)return;
   setTimeout(function(){[["webm","video/webm"],["mp4","video/mp4"]].forEach(function(a){var s=d.createElement("source");s.src=v.getAttribute("data-"+a[0]);s.type=a[1];v.appendChild(s)});
     v.muted=true;v.autoplay=true;v.preload="auto";v.addEventListener("playing",function(){v.classList.add("on")},{once:true});v.load();var p=v.play();if(p&&p.catch)p.catch(function(){})},300)})();
+/* ---------- pull-to-refresh (Matt t113u): 1:1 radar lock in the gap under the site bar, plus a short sonar chime */
+(function(){
+  var box=$("tl_ptr"),lab=$("tl_ptr_lab");
+  var arc=box?box.querySelector(".tl-ptr-arc"):null,xh=box?box.querySelector(".tl-ptr-xhair"):null;
+  var MAX=92,THR=68,C=2*Math.PI*14.5;
+  var pulling=0,armed=0,busy=0,sx=0,startY=0,h=0,tickOn=0,ac=null;
+  function enabled(){return !(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")}
+  function ctx(){
+    try{if(ac)return ac;var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;ac=new AC();return ac}catch(e){return null}
+  }
+  function unlock(){
+    try{
+      var c=ctx();if(!c)return;
+      if(c.state==="suspended")c.resume();
+      if(!unlock.ok){
+        var o=c.createOscillator(),g=c.createGain();
+        g.gain.value=0.00001;o.connect(g);g.connect(c.destination);
+        o.start();o.stop(c.currentTime+0.01);unlock.ok=1;
+      }
+    }catch(e){}
+  }
+  function damp(dy){
+    if(dy<=0)return 0;
+    if(dy<=THR)return dy;
+    var extra=dy-THR,room=MAX-THR;
+    return THR+room*(1-Math.exp(-extra/room));
+  }
+  function setH(px,anim){
+    if(!box)return;
+    box.style.transition=anim&&!RM?"height .28s cubic-bezier(.22,.8,.24,1)":"none";
+    box.style.height=Math.max(0,px)+"px";
+    h=px;
+  }
+  function paint(px){
+    if(!box)return;
+    var p=Math.max(0,Math.min(1,px/THR));
+    box.style.setProperty("--ptr-p",String(p));
+    if(!busy)box.classList.toggle("is-lock",p>=1);
+    if(arc)arc.style.strokeDashoffset=String(C*(1-p));
+    if(xh)xh.style.transform="rotate("+(p*90)+"deg)";
+    if(!busy&&lab){
+      lab.textContent=p>=1?"RELEASE TO LOCK":"PULL TO SCAN";
+      box.setAttribute("data-state",p>=1?"lock":(px>0?"pull":"idle"));
+    }
+    if(p>=1&&!tickOn){tickOn=1;tick();try{if(navigator.vibrate)navigator.vibrate(12)}catch(e){}}
+    if(p<0.7)tickOn=0;
+  }
+  function tick(){
+    try{
+      var c=ctx();if(!c)return;
+      var t=c.currentTime,n=Math.ceil(c.sampleRate*0.028);
+      var buf=c.createBuffer(1,n,c.sampleRate),data=buf.getChannelData(0);
+      for(var i=0;i<n;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/(n*0.25));
+      var src=c.createBufferSource();src.buffer=buf;
+      var bp=c.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1800;bp.Q.value=2.5;
+      var g=c.createGain();g.gain.setValueAtTime(0.11,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.028);
+      src.connect(bp);bp.connect(g);g.connect(c.destination);src.start(t);
+      var o=c.createOscillator();o.type="sine";o.frequency.value=880;
+      var g2=c.createGain();g2.gain.setValueAtTime(0.07,t);g2.gain.exponentialRampToValueAtTime(0.001,t+0.028);
+      o.connect(g2);g2.connect(c.destination);o.start(t);o.stop(t+0.03);
+    }catch(e){}
+  }
+  function chime(){
+    try{
+      var c=ctx();if(!c)return;
+      var t=c.currentTime;
+      var o1=c.createOscillator();o1.type="sine";
+      o1.frequency.setValueAtTime(140,t);o1.frequency.exponentialRampToValueAtTime(95,t+0.055);
+      var g1=c.createGain();g1.gain.setValueAtTime(0.2,t);g1.gain.exponentialRampToValueAtTime(0.001,t+0.055);
+      o1.connect(g1);g1.connect(c.destination);o1.start(t);o1.stop(t+0.06);
+      var t2=t+0.04;
+      [[1046,0.1],[1568,0.065]].forEach(function(pair){
+        var o=c.createOscillator();o.type="sine";o.frequency.value=pair[0];
+        var g=c.createGain();g.gain.setValueAtTime(pair[1],t2);g.gain.exponentialRampToValueAtTime(0.001,t2+0.14);
+        o.connect(g);g.connect(c.destination);o.start(t2);o.stop(t2+0.145);
+      });
+    }catch(e){}
+  }
+  function collapse(){
+    if(!box)return;
+    box.classList.remove("is-lock","is-sync","is-locked");
+    box.setAttribute("data-state","idle");
+    box.setAttribute("aria-hidden","true");
+    if(lab)lab.textContent="PULL TO SCAN";
+    tickOn=0;busy=0;
+    setH(0,1);
+    if(arc)arc.style.strokeDashoffset=String(C);
+    if(xh)xh.style.transform="rotate(0deg)";
+    box.style.setProperty("--ptr-p","0");
+  }
+  function runRefresh(){
+    if(busy)return Promise.resolve();
+    busy=1;
+    if(box){
+      box.setAttribute("aria-hidden","false");
+      box.setAttribute("data-state","sync");
+      box.classList.remove("is-lock");box.classList.add("is-sync");
+    }
+    if(lab)lab.textContent="SYNCING SIGNAL";
+    setH(Math.max(h,THR),1);paint(THR);
+    chime();
+    var t0=Date.now(),p;
+    try{p=refresh()}catch(e){p=Promise.resolve()}
+    function waitMin(){var wait=RM?0:Math.max(0,450-(Date.now()-t0));return new Promise(function(res){setTimeout(res,wait)})}
+    return Promise.resolve(p).then(waitMin,waitMin).then(function(){
+      if(box){box.classList.remove("is-sync");box.classList.add("is-locked");box.setAttribute("data-state","locked")}
+      if(lab)lab.textContent="SIGNAL LOCKED";
+      return new Promise(function(res){setTimeout(res,RM?0:250)});
+    }).then(function(){collapse()});
+  }
+  function pulseBtn(){
+    if(!bRef)return;
+    bRef.classList.remove("tl-ptr-pulse");
+    void bRef.offsetWidth;
+    bRef.classList.add("tl-ptr-pulse");
+    setTimeout(function(){if(bRef)bRef.classList.remove("tl-ptr-pulse")},RM?0:480);
+  }
+  W.bnPullRefreshTrigger=function(){
+    if(!enabled()||!box){try{return refresh()}catch(e){return Promise.resolve()}}
+    unlock();pulseBtn();setH(THR,1);paint(THR);return runRefresh();
+  };
+  function atTop(){return (W.scrollY||d.documentElement.scrollTop||0)<=2}
+  function ignore(t){
+    if(!t||!t.closest)return false;
+    var tag=(t.tagName||"").toLowerCase();
+    return tag==="input"||tag==="textarea"||tag==="select"||!!t.isContentEditable;
+  }
+  function pt(e,xy){
+    var t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);
+    return t?t[xy]:e[xy];
+  }
+  function onStart(e){
+    unlock();
+    if(!enabled()||busy||!box)return;
+    if(e.touches&&e.touches.length!==1)return;
+    if(!atTop())return;
+    if(ignore(e.target))return;
+    startY=pt(e,"clientY");sx=pt(e,"clientX");pulling=0;armed=1;tickOn=0;
+  }
+  function onMove(e){
+    if(!armed||busy||!enabled())return;
+    if(e.touches&&e.touches.length!==1){cancel();return}
+    var y=pt(e,"clientY"),x=pt(e,"clientX"),dy=y-startY,dx=x-sx;
+    if(!pulling){
+      if(!atTop()){armed=0;return}
+      if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)){armed=0;return}
+      if(dy<8)return;
+      pulling=1;
+      box.setAttribute("aria-hidden","false");
+      box.setAttribute("data-state","pull");
+    }
+    if(pulling){
+      if(e.cancelable)try{e.preventDefault()}catch(err){}
+      var px=damp(dy);
+      setH(px,0);paint(px);
+    }
+  }
+  function onEnd(){
+    if(!armed&&!pulling)return;
+    var go=pulling&&h>=THR-0.5;
+    armed=0;pulling=0;
+    if(go)runRefresh();
+    else if(h>0){
+      tickOn=0;setH(0,1);paint(0);
+      setTimeout(function(){if(!busy&&!pulling&&box){box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle")}},RM?0:280);
+    }
+  }
+  function cancel(){
+    armed=0;pulling=0;tickOn=0;
+    if(!busy&&h>0){setH(0,1);paint(0)}
+  }
+  d.addEventListener("touchstart",onStart,{passive:true,capture:true});
+  d.addEventListener("touchmove",onMove,{passive:false,capture:true});
+  d.addEventListener("touchend",onEnd,{passive:true,capture:true});
+  d.addEventListener("touchcancel",onEnd,{passive:true,capture:true});
+  if(bRef)bRef.addEventListener("click",function(){unlock();if(enabled()){chime();pulseBtn()}});
+})();
 /* keep the controls under the site bar (the bar stays put on this page) */
 function syncBar(){d.documentElement.style.setProperty("--tl-bar",barH()+"px");d.documentElement.style.setProperty("--tl-ctl",ctl.offsetHeight+"px")}
 /* ---------- feed freshness notice (clears on its own when scans resume) */

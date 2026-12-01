@@ -2572,6 +2572,30 @@ def _rt_ver():
     try: return str(int(os.path.getmtime(os.path.join(BASE, "realtime_static", "client.js")))) + "r"
     except OSError: return "0"
 
+def ptr_on():
+    """Matt t113u pull-to-refresh on /wire. BN_WIRE_PTR=0 hides the widget and disables the gesture."""
+    return os.environ.get("BN_WIRE_PTR", "1") != "0"
+
+_PTR_HTML = (
+    '<div class="tl-ptr" id="tl_ptr" aria-hidden="true" data-state="idle">'
+    '<div class="tl-ptr-inner">'
+    '<span class="tl-ptr-waves tl-ptr-waves-l" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+    '<svg class="tl-ptr-ring" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">'
+    '<circle class="tl-ptr-track" cx="17" cy="17" r="14.5" fill="none" stroke="currentColor" stroke-width="1"/>'
+    '<circle class="tl-ptr-arc" cx="17" cy="17" r="14.5" fill="none" stroke="currentColor" stroke-width="1.7" '
+    'stroke-linecap="round" stroke-dasharray="91.106" stroke-dashoffset="91.106" transform="rotate(-90 17 17)"/>'
+    '<circle class="tl-ptr-inner-ring" cx="17" cy="17" r="8" fill="none" stroke="currentColor" stroke-width="0.8"/>'
+    '<g class="tl-ptr-xhair">'
+    '<path d="M17 3.8v6.2M17 24v6.2M3.8 17h6.2M24 17h6.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>'
+    '<circle cx="17" cy="17" r="1.5" fill="currentColor"/>'
+    '</g>'
+    '<path class="tl-ptr-sweep" d="M17 17L17 3.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>'
+    '</svg>'
+    '<span class="tl-ptr-waves tl-ptr-waves-r" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
+    '<span class="tl-ptr-lab" id="tl_ptr_lab">PULL TO SCAN</span>'
+    '</div></div>'
+)
+
 def page_html():
     start_warm()
     try:
@@ -2626,6 +2650,7 @@ def page_html():
 <main id="tl_main">
 <p class="tl-stale" id="tl_stale" hidden aria-live="polite"></p>
 <div id="tl_start"></div>
+{_PTR_HTML if ptr_on() else ""}
 <div class="tl-ctl" id="tl_ctl">
  <div class="tl-row1">
   <label class="tl-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="1.4"/></svg>
@@ -2656,7 +2681,7 @@ def page_html():
 <button type="button" class="tl-top" id="tl_top" hidden aria-label="Back to the latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Latest</span></button>
 </main>
 <footer class="w2-foot"><p class="w2-tag">Global threat monitoring</p><p class="w2-legal">Independent early-warning signals. Not an official alert service. <a href="/scoring">How we score</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a></p></footer>
-<script>window.BN_TL={json.dumps(cfg)};</script>{ssr_js}{boot_js}{pipe_js}
+<script>window.BN_TL={json.dumps(cfg)};window.BN_WIRE_PTR={1 if ptr_on() else 0};</script>{ssr_js}{boot_js}{pipe_js}
 <script src="{w2}/wire2.js?v=3" defer></script><script src="/bn-refresh.js" defer></script><script src="/api/rt/client.js?v={_rt_ver()}" defer></script><script src="/api/wire_tl/app.js?v={v_js}" defer></script></body></html>'''
 
 # ------------------------------------------------------------------ location (keyless) + local crime
