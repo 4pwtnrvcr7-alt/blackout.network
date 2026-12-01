@@ -155,7 +155,6 @@ PROFILES = {
  "Google News: The Seattle Times": "The Seattle Times, a major US regional daily.",
  # ---------------- YouTube live
  "YouTube LIVE: Firstpost": "Firstpost, an Indian digital news outlet whose YouTube livestreams cover world conflicts with dramatic headlines.",
- "YouTube LIVE: Times Now": "Times Now, an Indian English-language TV news channel. Livestream titles are often sensational.",
  "YouTube LIVE: WION": "WION, an Indian international news channel. Its livestreams cover global conflicts, often with dramatic titles.",
  "YouTube LIVE: News18 Urdu": "News18 Urdu, an Indian Urdu-language TV news channel's livestreams.",
  "YouTube LIVE: TV9 Bharatvarsh": "TV9 Bharatvarsh, a Hindi TV news channel known for sensational livestream titles.",
@@ -237,7 +236,7 @@ KNOWN = [
  ("aol.com", "outlet", 6, "syndicates wire/partner content"), ("tradingview.com", "outlet", 6, "republishes wire stories"), ("mymotherlode.com", "outlet", 6, "local site republishing AP"),
  ("mirror.co.uk", "outlet", 5, "UK tabloid"), ("YouTube: WION", "outlet", 5, "Indian international channel, sensational titles"),
  ("YouTube LIVE: WION", "outlet", 5, "Indian international channel, sensational titles"), ("YouTube LIVE: Firstpost", "outlet", 5, "Indian digital outlet, sensational titles"),
- ("YouTube LIVE: Times Now", "outlet", 4, "Indian TV channel, often sensational livestream titles"), ("YouTube LIVE: TV9 Bharatvarsh", "outlet", 4, "Hindi TV channel, sensational titles"),
+ ("YouTube LIVE: TV9 Bharatvarsh", "outlet", 4, "Hindi TV channel, sensational titles"),
  ("YouTube LIVE: MIRROR NOW", "outlet", 4, "Indian TV channel, sensational titles"), ("YouTube LIVE: News18 Urdu", "outlet", 4, "Indian TV channel"),
  ("tipranks.com", "outlet", 4, "automated stock-research notes"), ("ad-hoc-news.de", "outlet", 4, "automated financial newswire"), ("bioengineer.org", "outlet", 4, "press-release aggregator"),
  ("tass.ru", "outlet", 3, "Russian state news agency (state messaging)"), ("rt.com", "outlet", 2, "Russian state broadcaster (state messaging)"),
