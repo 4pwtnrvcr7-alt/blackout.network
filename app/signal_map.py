@@ -726,6 +726,12 @@ def handle_get(path, qs):
     return 404, {"error": "not found"}
 
 try:
+    import heat3_hist as _heat3_hist
+    _heat3_hist.start()      # preview only (BN_PREVIEW_TOKEN / BN_MAP3_HIST=1): historical located pins from the first request after a deploy
+except Exception as _h3_ex:
+    print("heat3_hist start:", _h3_ex, flush=True)
+
+try:
     import location_guard as _location_guard
     _location_guard.start_hourly()
 except Exception as _lg_ex:

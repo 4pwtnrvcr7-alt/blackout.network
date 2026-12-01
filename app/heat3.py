@@ -17,7 +17,7 @@ COLS = ["id", "lat", "lon", "r", "k", "g", "t", "h", "loc", "src", "u", "prec", 
 GENERIC = re.compile(r"^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n/?a|none|online|"
                      r"internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$", re.I)
 _LK = threading.Lock()
-_C = {"src": None, "v": None}
+_C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None}
 
 def on():
     return os.environ.get("BN_MAP3", "1") != "0"
@@ -115,7 +115,21 @@ def convert(body):
             "rule": "Only stories with a specific named place (city, county, state or country) are mapped. "
                     "No-location, region-only, generic (Global / Worldwide / International) and (0, 0) items are excluded."}
 
+def _hist():
+    try:
+        import heat3_hist as H
+        return H if H.on() else None
+    except Exception:
+        return None
+
+def _first(qs, k): return ((qs or {}).get(k) or [""])[0]
+
 def payload(qs=None):
+    """GET /api/signal/map3
+         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
+         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
+         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
+         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
     qs = qs or {}
     ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
     if ids:
@@ -129,11 +143,36 @@ def payload(qs=None):
             return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
     import signal_map
     body = signal_map.heat_payload()
+    H = _hist()
+    hv = H.version() if H else 0
+    hour = int(time.time() // 600)
     with _LK:
-        if _C["src"] is body and _C["v"] is not None: return _C["v"]
-    v = convert(body)
-    with _LK:
-        _C["src"], _C["v"] = body, v
+        if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
+        else: v = None
+    if v is None:
+        v = convert(body); older = None
+        if H:
+            try: v, older = H.merge(v)
+            except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
+        v["window_days"] = 7
+        if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
+        tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
+        v["v"] = tok
+        with _LK:
+            _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"] = body, v, hv, hour, older
+    if _first(qs, "hist"):
+        st = H.status() if H else {}
+        ix = {c: i for i, c in enumerate(COLS)}
+        rows = []
+        for r in (older or []):
+            r = list(r); r[ix["s"]] = ""; r[ix["fs"]] = ""
+            rows.append(r)
+        done = (not H) or st.get("recent", 0) > 0 or st.get("err") is not None
+        if _first(qs, "v") == "h%x-%d" % (hv, len(rows)): return {"same": True, "v": "h%x-%d" % (hv, len(rows)), "done": done}
+        return {"generated": v.get("generated"), "cols": COLS, "rows": rows, "v": "h%x-%d" % (hv, len(rows)), "done": done,
+                "counts": {"older_mapped": len(rows)}}
+    if _first(qs, "v") and _first(qs, "v") == v.get("v"):
+        return {"same": True, "v": v["v"], "counts": v.get("counts")}
     return v
 
 def item(qs):
@@ -144,7 +183,13 @@ def item(qs):
         it = (WT.items_for([cid]) if WT else []) or []
     except Exception as ex:
         return 503, {"error": str(ex)[:160]}
-    if not it: return 404, {"error": "not found"}
+    if not it:
+        H = _hist(); r = H.lookup(cid) if H else None
+        if r:
+            ix = {c: i for i, c in enumerate(COLS)}
+            return 200, {"id": cid, "s": r[ix["s"]] or "", "d": "", "k": r[ix["k"]], "src": [r[ix["src"]]] if r[ix["src"]] else [],
+                         "l": [{"s": r[ix["src"]], "u": r[ix["u"]]}] if r[ix["u"]] else []}
+        return 404, {"error": "not found"}
     x = it[0]
     return 200, {"id": x.get("id"), "s": x.get("s") or "", "d": x.get("d") or "", "k": x.get("k"), "src": x.get("src") or [], "l": (x.get("l") or [])[:6]}
 
@@ -218,6 +263,7 @@ def page(qs):
  <div class="m3-grab" aria-hidden="true"></div>
  <div class="m3-ph"><p class="m3-eb">Filters</p><span class="m3-pn" id="m3_pn"></span><button type="button" class="m3-x" id="m3_pclose" aria-label="Close filters">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
  <div class="m3-scroll">
+ <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false"><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off · the map stays where you put it</em></span><i class="m3-knob" aria-hidden="true"></i></button>
  <label class="m3-l" for="m3_q">Search</label>
  <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Headline, summary, place or source" autocomplete="off" enterkeyhint="search"></div>
  <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k">All types</button></p><div class="m3-chips" id="m3_types">{tbtn}</div>
@@ -231,9 +277,9 @@ def page(qs):
  <p class="m3-l">Severity</p>
  <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
  <p class="m3-l">Layers</p>
- <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="true">City lights</button></div>
+ <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button></div>
  <div class="m3-leg"><div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
- <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Red is reserved for severity 7–10.</p></div>
+ <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Older pins come from the Wire archive. Red is reserved for severity 7–10.</p></div>
  </div>
  <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
