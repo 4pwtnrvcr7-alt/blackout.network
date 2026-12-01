@@ -52,6 +52,10 @@ def build(quiet=False):
                              json.dumps([{"source": r[11], "url": r[12]}]), json.dumps([r[11]]), json.dumps([t for t in r[10] if t]), r[13], k, g))
         c.executemany("INSERT OR REPLACE INTO stories VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows); n += len(rows)
     c.executescript("CREATE INDEX ix_a_t ON stories(t, id); CREATE INDEX ix_a_k ON stories(k, t); CREATE INDEX ix_a_g ON stories(g, t); CREATE INDEX ix_a_r ON stories(rank, t);")
+    # Dec 1 2026: the Wire's Type / Region depth read (wire_timeline._depth_page) orders by the display time expression (_ATCOL);
+    # these let SQLite walk k or g in that order instead of sorting ~45k quake rows per page.
+    _AT = "(CASE WHEN substr(t,12)='00:00:00Z' THEN substr(t,1,10)||'T05:00:00Z' ELSE t END)"
+    c.executescript(f"CREATE INDEX ix_a_kat ON stories(k, {_AT}, id); CREATE INDEX ix_a_gat ON stories(g, {_AT}, id);")
     c.execute("INSERT INTO meta VALUES('data_id',?)", (data_id(),)); c.execute("INSERT INTO meta VALUES('rows',?)", (str(n),))
     c.commit(); c.execute("VACUUM"); c.close()
     os.replace(tmp, DBF)

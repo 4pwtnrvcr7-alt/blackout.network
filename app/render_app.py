@@ -1122,6 +1122,24 @@ if __name__ == "__main__":
         threading.Thread(target=_hub_wait, name="bn-wire-hub-wait", daemon=True).start()
     except Exception:
         traceback.print_exc()
+    try:   # Dec 1 2026 (Matt pt157u "It's a ghost town"): Wire filter depth store (wire_depth.py) - its own wire_depth_data/wire_depth.db,
+        # every Type / Region filter reads it by index. Starts after the handoff settles (the CPU is busy installing during it);
+        # this thread then stays as its watchdog. Kill switch: BN_WIRE_DEPTH=0.
+        def _depth_wait():
+            t0 = time.time()
+            while HANDOFF.get("state") == "pending" and time.time() - t0 < 600:
+                time.sleep(3)
+            import wire_depth
+            print(f"wire depth: on={wire_depth.on()} handoff={HANDOFF.get('state')}", flush=True)
+            while True:
+                try:
+                    wire_depth.start()
+                except Exception:
+                    traceback.print_exc()
+                time.sleep(30)
+        threading.Thread(target=_depth_wait, name="bn-wire-depth-wait", daemon=True).start()
+    except Exception:
+        traceback.print_exc()
     try:   # Nov 25 2026: /tmp hit Render's 2 GB eviction limit 4x; one thread trims stale archives and rebuildable caches
         import tmp_janitor
         tmp_janitor.start()

@@ -741,7 +741,9 @@ def ingest_cycle(now=None, sources=None):
     if not due:
         return None
     _CRIT = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
-    due.sort(key=lambda s: (0 if s["id"] in _CRIT else 1 if s.get("official") else 2, s.get("every") or 999, s["id"]))
+    # Dec 1 2026 (Matt pt157u): critical feeds first, then the most overdue. Sorting every official feed ahead of every publisher
+    # feed meant ~570 of the 749 sources were never polled (live /hub: 180 of 749 after a restart).
+    due.sort(key=lambda s: (0 if s["id"] in _CRIT else 1, _NEXT.get(s["id"], 0), s["id"]))
     srcs = due[:12]   # Dec 1 2026 (Matt t140u): 36×10 threads starved /api/wire_tl on the 1c-2g plan
     for s in srcs:
         _NEXT[s["id"]] = now + s["every"]

@@ -89,13 +89,19 @@ def hub_load(cid):
         return None, []
     try:
         r = c.execute("SELECT * FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
-        if not r: return None, []
-        cl = dict(r)
+        cl = dict(r) if r else None
     except Exception:
-        return None, []
+        cl = None
     finally:
         try: c.close()
         except Exception: pass
+    if cl is None:   # Dec 1 2026: a feed-depth story (wire_depth.py: free feed entries of the last 60 days behind the Wire's filters)
+        try:
+            import wire_depth as WD
+            cl = WD.story_row(cid)
+        except Exception:
+            cl = None
+        if not cl: return None, []
     fams = [str(f) for f in _jl(cl.get("families")) if f]
     cl["families"] = ",".join(dict.fromkeys(fams))
     cl["hub"] = 1
