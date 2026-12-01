@@ -38,8 +38,11 @@ SPARSE = ("patents", "uap", "faith", "deaths", "scandal", "unrest", "people", "s
 SPARSE_DAYS = float(os.environ.get("BN_WIRE_DEPTH_SPARSE_DAYS", "365"))
 MAX_FEED_ROWS = int(os.environ.get("BN_WIRE_DEPTH_MAX", "90000"))    # hard cap on feed rows (oldest go first)
 EVERY_S = int(os.environ.get("BN_WIRE_DEPTH_EVERY", "1500"))          # seconds between reads of one feed (ETag makes repeats cheap)
-WORKERS = int(os.environ.get("BN_WIRE_DEPTH_WORKERS", "4"))
-BOOT_WORKERS = int(os.environ.get("BN_WIRE_DEPTH_BOOT_WORKERS", "8"))
+WORKERS = int(os.environ.get("BN_WIRE_DEPTH_WORKERS", "3"))
+# CPU share: the public node has 1 CPU and request threads share the GIL with this one. After every story the thread sleeps
+# YIELD_S, so it never holds more than about half the CPU (a filtered page stays a few ms even mid-hydration).
+YIELD_S = float(os.environ.get("BN_WIRE_DEPTH_YIELD", "0.004"))
+BOOT_WORKERS = int(os.environ.get("BN_WIRE_DEPTH_BOOT_WORKERS", "4"))
 READY_MIN = 200
 UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"
 ST = {"thread": None, "started": None, "cycles": 0, "fetched": 0, "fetch_err": 0, "not_modified": 0, "parsed": 0, "added": 0,
@@ -732,6 +735,7 @@ def ingest(src, res, now):
         rows.append((cid, ts, item["k"], item["g"], item.get("r"), "rss", src["id"], tkey, 0, now, json.dumps(item, separators=(",", ":")),
                      json.dumps(row, separators=(",", ":")), 1 if ST["hydrated"] else 0))
         seen.add(cid); tk.add(tkey)
+        time.sleep(YIELD_S)
         if len(_SEEN["rej"]) > 400000:
             _SEEN["rej"].clear()
     with c:
@@ -784,6 +788,7 @@ def mirror(full=False):
                         continue
                 except Exception:
                     continue
+                time.sleep(YIELD_S / 2)
                 batch.append((it["id"], it["t"] or "", it.get("k"), it.get("g"), it.get("r"), "live", None, _tkey(it.get("h")), gen, time.time(),
                               json.dumps(it, separators=(",", ":")), None))
                 if len(batch) >= 400:
@@ -813,6 +818,8 @@ def mirror(full=False):
                                     continue
                             except Exception:
                                 continue
+                            if len(batch) % 20 == 0:
+                                time.sleep(YIELD_S)
                             batch.append((it["id"], it["t"] or "", it.get("k"), it.get("g"), it.get("r"), "hist", None, None, gen, time.time(),
                                           json.dumps(it, separators=(",", ":")), None))
                             if len(batch) >= 1000:
@@ -865,6 +872,7 @@ def enrich(budget_s=0.6, n=30):
                         it["g"] = _region(title, summary, loc, row.get("lat"), row.get("lon"), "gl")
             it["xu"] = WT._hub_xu(cid, it.get("h") or title, it.get("d") or summary, it.get("k"), loc) or it.get("xu")
             ups.append((json.dumps(it, separators=(",", ":")), json.dumps(row, separators=(",", ":")), it.get("g"), cid))
+            time.sleep(YIELD_S * 3)
         except Exception:
             ups.append((j, rowj, None, cid))
         done += 1
@@ -930,7 +938,7 @@ def cycle(now=None, max_n=None, workers=None):
         due = _order_first_pass(due)
     else:
         due.sort(key=lambda s: _NEXT.get(s["id"], 0))
-    due = due[: (max_n or (48 if not ST["hydrated"] else 24))]
+    due = due[: (max_n or (20 if not ST["hydrated"] else 12))]
     c = _wdb()
     meta = {r[0]: (r[1], r[2]) for r in c.execute("SELECT id, etag, lm FROM feeds WHERE id IN (%s)" % ",".join("?" * len(due)), [s["id"] for s in due])}
     for s in due:
@@ -993,7 +1001,7 @@ def _run():
                     ST["err"] = ("enrich %s: %s" % (type(ex).__name__, ex))[:200]
             if now - last_prune > 3600:
                 last_prune = now; prune()
-            time.sleep(0.5 if (n and not ST["hydrated"]) else 3.0)
+            time.sleep(1.5 if (n and not ST["hydrated"]) else 3.0)
         except Exception as ex:
             ST["err"] = ("%s: %s" % (type(ex).__name__, ex))[:200]
             time.sleep(10)
