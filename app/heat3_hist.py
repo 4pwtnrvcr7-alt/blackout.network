@@ -212,13 +212,20 @@ def _loop():
         time.sleep(REFRESH_S if bad == 0 else min(600, 30 * 2 ** min(bad, 5)))      # the live site answers badly: back off, never hammer it
 
 def start():
-    """Idempotent. Loads the bundled seed and last cache synchronously (fast, local), then refreshes from the live site in one daemon thread."""
+    """Idempotent. Loads the bundled seed and last cache synchronously (fast, local), then refreshes from the live site in one daemon thread.
+    Safe after a prefork: Gunicorn may load the module (and this function) in the master, then fork; the copied thread is dead, so a worker
+    calls start() again and gets a live thread of its own. The seed is already in memory and is not re-read."""
     if not on(): return False
     with _LK:
-        if _S["started"]: return True
+        th = _S.get("thread")
+        if th is not None and th.is_alive(): return True
+        first = not _S["started"]
         _S["started"] = True
-    load_seed(); _load_cache()
-    threading.Thread(target=_loop, name="heat3_hist", daemon=True).start()
+    if first:
+        load_seed(); _load_cache()
+    th = threading.Thread(target=_loop, name="heat3_hist", daemon=True)
+    with _LK: _S["thread"] = th
+    th.start()
     return True
 
 # ---------------------------------------------------------------- read side
@@ -227,7 +234,7 @@ def version():
 
 def status():
     with _LK:
-        return {"on": on(), "recent": len(_S["recent"]), "older": len(_S["old"]), "seed": _S["seed"], "total": _S["total"], "t": _S["t"], "err": _S["err"], "cache": _S["loaded_cache"]}
+        th=_S.get("thread"); return {"on": on(), "recent": len(_S["recent"]), "older": len(_S["old"]), "seed": _S["seed"], "total": _S["total"], "t": _S["t"], "err": _S["err"], "cache": _S["loaded_cache"], "thread": bool(th and th.is_alive())}
 
 def lookup(cid):
     with _LK: return _S["recent"].get(cid) or _S["old"].get(cid)

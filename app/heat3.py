@@ -144,6 +144,9 @@ def payload(qs=None):
     import signal_map
     body = signal_map.heat_payload()
     H = _hist()
+    if H:
+        try: H.start()          # a Gunicorn worker may have inherited a dead thread from the master; restart it
+        except Exception as ex: print("heat3 hist start:", str(ex)[:160], flush=True)
     hv = H.version() if H else 0
     hour = int(time.time() // 600)
     with _LK:
