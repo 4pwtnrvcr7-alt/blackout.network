@@ -220,6 +220,10 @@ class CritAlertAudio(unittest.TestCase):
         self.assertEqual(ctype, "audio/mpeg")
         self.assertEqual(len(body), 71514)
         self.assertTrue(body[:3] == b"ID3" or body[0] == 0xFF)
+        import base64
+        b64p = os.path.join(os.path.dirname(static_files.__file__), "static", "audio", "crit-alert-defcon.mp3.b64")
+        self.assertTrue(os.path.isfile(b64p))
+        self.assertEqual(len(base64.b64decode(open(b64p, encoding="ascii").read())), 71514)
         self.assertEqual(static_files.handle_get("/audio/../theme.css", {})[0], 404)
         self.assertEqual(static_files.handle_get("/audio/missing.mp3", {})[0], 404)
 

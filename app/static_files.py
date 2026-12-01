@@ -28,6 +28,14 @@ def handle_get(path, qs):
             name = path[len(pre) + 1:]
             if not re.fullmatch(r"[A-Za-z0-9_\-]+(\.[A-Za-z0-9]+)", name): return 404, {"error": "not found"}
             f = os.path.join(d, name); ext = os.path.splitext(name)[1].lower()
-            if ext not in TYPES or not os.path.isfile(f): return 404, {"error": "not found"}
-            with open(f, "rb") as fh: return 200, fh.read(), TYPES[ext]
+            if ext not in TYPES: return 404, {"error": "not found"}
+            if os.path.isfile(f):
+                with open(f, "rb") as fh: return 200, fh.read(), TYPES[ext]
+            # Text-safe sibling master (binary files cannot be pushed as raw blobs via the GitHub file API)
+            b64p = f + ".b64"
+            if os.path.isfile(b64p):
+                import base64
+                with open(b64p, "r", encoding="ascii") as fh:
+                    return 200, base64.b64decode(fh.read()), TYPES[ext]
+            return 404, {"error": "not found"}
     return 404, {"error": "not found"}
