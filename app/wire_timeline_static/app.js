@@ -407,8 +407,8 @@ function hbPoll(){
       hbPaint(s);
       if(hbSeq!=null&&s.seq>hbSeq&&s.last_id&&s.last_id!==hbLast){
         var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);
-        pollNewer(false).then(function(){ev.inserted=!!seen[id];ev.inserted_at=new Date().toISOString();
-          if(!seen[id])setTimeout(function(){pollNewer(false).then(function(){ev.inserted=!!seen[id];ev.inserted_at=new Date().toISOString()})},1500)});
+        var tries=0;(function pull(){pollNewer(false).then(function(){ev.inserted=!!seen[id];ev.inserted_at=new Date().toISOString();ev.tries=++tries;
+          if(!seen[id]&&tries<10)setTimeout(pull,1000)})})();
       }
       hbSeq=s.seq;hbLast=s.last_id;
     }

@@ -210,7 +210,7 @@ SOFT = re.compile(r"\b(reopens?|reopened|elimination game|playoff|through the ye
                   r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)[- ]years? (after|since|later|ago|on)|years after|marks \w+ years|vigil|"
                   r"honou?r(s|ed|ing)?|awards?|awarded|recogni[sz]ed|medal|ceremony|pays? off|mortgages?|foundation|donat(es|ed|ion|ions)|fundrais\w*|charity|gofundme|"
                   r"stormy stretch|looms?|quiet start|week ahead|weekend outlook|rain chances|cool(s|ing)? down|warm(s|ing)? up|"
-                  r"(posts?|posted|record(s|ed)?) zero crimes?|zero crimes?|declared [\w-]*-?free|insurgency-free|risk is not raised|not raised after|no (added|increased|raised) risk|rates relief|no rates|relief for (impacted |affected )?businesses|"
+                  r"distribut(es|ing|ed)|appliances|calls (grow|mount)|not guilty|acquitt\w*|(posts?|posted|record(s|ed)?) zero crimes?|zero crimes?|declared [\w-]*-?free|insurgency-free|risk is not raised|not raised after|no (added|increased|raised) risk|rates relief|no rates|relief for (impacted |affected )?businesses|"
                   r"remainder of (the )?season|rest of (the )?season|season-ending|knee injury|hamstring|acl|injured reserve|\bqb\b|day-to-day)\b", re.I)
 
 def _strong(t):
