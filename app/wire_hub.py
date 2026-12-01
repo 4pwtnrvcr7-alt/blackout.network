@@ -727,6 +727,10 @@ def release_due(now=None):
         if PIPE["stage"] == "staged" and now >= PIPE["due"] and now - PIPE.get("ts", 0) >= DWELL_S:
             ts = _iso(now)
             row["event_time"] = ts      # Nov 30 10:25 PM ET (Matt pt83u): dated by its Wire publish time so it drops in at the top at 100%
+            g = _place_for(row)
+            if g:
+                row["location"] = g["label"] or row.get("location")
+                if row.get("lat") is None and g.get("lat") is not None: row["lat"], row["lon"] = g["lat"], g["lon"]
             with c:
                 c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
                              confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)
@@ -736,6 +740,7 @@ def release_due(now=None):
                            json.dumps(row["links"][:10]), row["brief"], ts if row["rank"] >= 7 else None, len(row["links"]),
                            len(set(row["families"])), row["rank"]))
                 c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+                if g: _place_mark(c, cid, None, None, None, g)
             ST["hold_s"] = (ST["hold_s"] + [now - at])[-500:]
             out.append(cid)
             ST["last_release"] = now; ST["released"] += 1
@@ -830,6 +835,69 @@ def sweep(now=None):
             pass
     return gone
 
+# ------------------------------------------------------------------ places (Dec 1 2026, Matt pt94u: city, state, country - or "Not listed", never a fake "Global")
+def _place_on():
+    return os.environ.get("BN_HUB_PLACE", "1") != "0"
+
+def _place_for(row):
+    """hub_place.locate for a queued row: {'label', 'lat', 'lon', 'how'} or None (off / error)."""
+    if not _place_on(): return None
+    try:
+        import hub_place as HP
+        src = ((row.get("links") or [{}])[0].get("source") or "")
+        return HP.locate(row.get("title") or "", row.get("brief") or "", row.get("location") or "", src, row.get("lat"), row.get("lon"))
+    except Exception as ex:
+        ST["err"] = ("place %s: %s" % (type(ex).__name__, ex))[:200]
+        return None
+
+def _place_mark(c, cid, orig_loc, orig_lat, orig_lon, g):
+    import hub_place as HP
+    c.execute("CREATE TABLE IF NOT EXISTS hub_loc(cid TEXT PRIMARY KEY, v INTEGER, orig_loc TEXT, orig_lat REAL, orig_lon REAL, label TEXT, how TEXT, at REAL)")
+    c.execute("INSERT OR REPLACE INTO hub_loc(cid, v, orig_loc, orig_lat, orig_lon, label, how, at) VALUES (?,?,?,?,?,?,?,?)",
+              (cid, HP.VERSION, orig_loc, orig_lat, orig_lon, g.get("label"), g.get("how"), time.time()))
+
+def backfill_places():
+    """One pass per hub_place.VERSION over published hub rows (idempotent: hub_loc remembers each row's version and its
+    original location/lat/lon, so a rollback can restore them). Returns the number of rows updated."""
+    if not _place_on(): return 0
+    import hub_place as HP
+    c = _db(); n = 0
+    try:
+        with c:
+            c.execute("CREATE TABLE IF NOT EXISTS hub_loc(cid TEXT PRIMARY KEY, v INTEGER, orig_loc TEXT, orig_lat REAL, orig_lon REAL, label TEXT, how TEXT, at REAL)")
+        rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links FROM clusters k
+                            LEFT JOIN hub_loc h ON h.cid = k.cluster_id WHERE k.cluster_id LIKE 'h-%' AND (h.v IS NULL OR h.v < ?)""",
+                         (HP.VERSION,)).fetchall()
+        done = []
+        for cid, title, brief, loc, lat, lon, links in rows:
+            try: src = (json.loads(links or "[]") or [{}])[0].get("source") or ""
+            except Exception: src = ""
+            prev = c.execute("SELECT orig_loc, orig_lat, orig_lon FROM hub_loc WHERE cid=?", (cid,)).fetchone()
+            o_loc, o_lat, o_lon = prev if prev else (loc, lat, lon)
+            try:
+                g = HP.locate(title or "", brief or "", o_loc or "", src, o_lat, o_lon)
+            except Exception:
+                continue
+            nl = g.get("label") or o_loc
+            nla, nlo = (o_lat, o_lon) if o_lat is not None else (g.get("lat"), g.get("lon"))
+            done.append((cid, o_loc, o_lat, o_lon, g, nl, nla, nlo))
+        for i in range(0, len(done), 200):
+            with c:
+                for cid, o_loc, o_lat, o_lon, g, nl, nla, nlo in done[i:i + 200]:
+                    c.execute("UPDATE clusters SET location=?, lat=?, lon=? WHERE cluster_id=?", (nl, nla, nlo, cid))
+                    _place_mark(c, cid, o_loc, o_lat, o_lon, g)
+                    n += 1
+    finally:
+        c.close()
+    ST["places_backfilled"] = ST.get("places_backfilled", 0) + n
+    if n:
+        try:
+            import wire_timeline as WT
+            WT._release([])
+        except Exception:
+            pass
+    return n
+
 def _rel_run():
     """Separate publisher thread: a slow ingest pass (0.15 CPU) never holds back the steady release."""
     try:   # live site: off by default (published stories are never removed); BN_WIRE_HUB_SWEEP=1 turns the boot clean-up on
@@ -837,6 +905,10 @@ def _rel_run():
             sweep()
     except Exception as ex:
         ST["err"] = ("sweep %s: %s" % (type(ex).__name__, ex))[:200]
+    try:
+        if on(): backfill_places()
+    except Exception as ex:
+        ST["err"] = ("places %s: %s" % (type(ex).__name__, ex))[:200]
     while True:
         try:
             if on():
@@ -875,7 +947,7 @@ def status():
     srcs = {k: {"name": v["name"], "ok": v["ok"], "err": v["err"], "accepted": v["acc"], "last_err": v["last_err"],
                 "last_ok_age_s": int(now - v["last_ok"]) if v["last_ok"] else None} for k, v in ST["src"].items()}
     return {"on": on(), "alive": bool(ST["thread"] and ST["thread"].is_alive()), "started": ST["started"], "cycles": ST["cycles"],
-            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0), "swept": ST.get("swept", 0),
+            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0), "swept": ST.get("swept", 0), "places_backfilled": ST.get("places_backfilled", 0),
             "last_ingest_age_s": int(now - ST["last_ingest"]) if ST["last_ingest"] else None, "queue": q,
             "accepted": ST["accepted"], "merged": ST["merged"], "released": ST["released"],
             "released_last_hour": len([t for t in ST["rel_times"] if now - t < 3600]),
