@@ -192,7 +192,7 @@ def share_html(url, text, campaign="story", intent=None):
     if not intent:
         intent = f"https://x.com/intent/post?text={quote(text[:200])}&url={quote(u)}&via=BlkoutNtw"
     return (f'<div class="bng-share" data-url="{E(url)}" data-text="{E(text[:200])}"><span class="bng-share-l">Share</span>'
-            f'<a class="bng-sb" href="{E(intent)}" target="_blank" rel="noopener">Post on X</a>'
+            f'<a class="bng-sb" href="{E(intent)}" target="_blank" rel="noopener noreferrer">Post on X</a>'
             f'<button type="button" class="bng-sb bng-copy">Copy link</button><button type="button" class="bng-sb bng-native" hidden>Share…</button>'
             f'<button type="button" class="bng-sb bng-mesh" hidden aria-haspopup="dialog" title="Send this story to a mesh channel from your own radio">Push to Mesh</button></div>')
 

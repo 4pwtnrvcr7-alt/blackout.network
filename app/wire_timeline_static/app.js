@@ -68,6 +68,9 @@ function itemHTML(it,open){
   if(open)h+=drawerHTML(it);
   return h;
 }
+function xIntent(it){
+  /* Nov 30 2026 (Matt pt93u): Post on X always opens X's compose window (headline + story link); lazyXu upgrades it to the tagged URL */
+  return"https://x.com/intent/post?text="+encodeURIComponent(String(it.h||"").slice(0,240))+"&url="+encodeURIComponent("https://blackout.network/wire/"+it.id+"?s=x")}
 function lazyXu(it){
   /* rows the server has not pre-warmed arrive with no xu: fetch the 3-5 tag Post-on-X URL once, then fix the link */
   if(!it._xp){it._xp=1;fetch("/api/wire_tl/xu?id="+encodeURIComponent(it.id),{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){
@@ -78,8 +81,8 @@ function drawerHTML(it){
   var when=it["do"]?fU.format(dt(seenAt(it)))+" (date only)":fF.format(dt(seenAt(it)))+" ET";
   var go=!it.a?'<a class="w2-btn tl-go" href="/wire/'+esc(it.id)+'">Full story <span aria-hidden="true">&rarr;</span></a>':
         ((it.l&&it.l[0])?'<a class="w2-btn tl-go" href="'+esc(it.l[0].u)+'" target="_blank" rel="noopener nofollow">View source record <span aria-hidden="true">&#8599;</span></a>':"");
-  var xshare=(!it.a&&it.xu)?'<a class="w2-btn tl-go" href="'+esc(it.xu)+'" target="_blank" rel="noopener">Post on X</a>':
-    (!it.a?'<a class="w2-btn tl-go" data-xid="'+esc(it.id)+'" href="/wire/'+esc(it.id)+'?s=x" target="_blank" rel="noopener">Post on X</a>'+lazyXu(it):"");
+  var xshare=(!it.a&&it.xu)?'<a class="w2-btn tl-go" href="'+esc(it.xu)+'" target="_blank" rel="noopener noreferrer">Post on X</a>':
+    (!it.a?'<a class="w2-btn tl-go" data-xid="'+esc(it.id)+'" href="'+esc(it.xu||xIntent(it))+'" target="_blank" rel="noopener noreferrer">Post on X</a>'+lazyXu(it):"");
   return'<div class="tl-dr"><div class="tl-dri">'+(it.d?'<p class="tl-d">'+hl(it.d)+"</p>":"")+
     '<dl class="tl-facts"><div><dt>'+(it.a?"Archive rank":"Rank")+'</dt><dd class="tl-rkf '+rkc(r)+'">'+ticks(r)+"<b>"+(r==null?"&ndash;":r)+"</b><span>"+(r==null?"":esc(RN[r]||""))+"</span></dd></div>"+
     (it.c?"<div><dt>Confidence</dt><dd>"+esc(it.c)+"</dd></div>":"")+

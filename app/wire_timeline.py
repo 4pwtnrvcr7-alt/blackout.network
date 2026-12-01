@@ -797,6 +797,12 @@ def _xu_build(r, rk, h, title, loc, links, what, dek, hid):
         return x_share.intent_url(x_share.with_body(item), tags=stored[:5])
     return x_share.intent_url(x_share.with_body(item))
 
+def _plain_xu(cid, headline_text):
+    """X compose URL with just the headline and the story link (no paid tag step)."""
+    q = urllib.parse.quote
+    return ("https://x.com/intent/post?text=" + q((headline_text or "")[:240], safe="") +
+            "&url=" + q("https://blackout.network/wire/" + str(cid) + "?s=x", safe=""))
+
 def _vt_intent(x_share, body, vt):
     """X intent URL with exactly the validated tags (3-5). text + url + hashtags, one tap."""
     href, _h, tags = x_share.compose_intent(body, tags=list(vt)[:5])
@@ -949,6 +955,8 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         if _hub_row(r):
             go = False          # hub rows: no paid X tags
         d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
+        if not d["xu"] and _hub_row(r):   # Nov 30 2026 (Matt pt93u): hub rows still get a real X compose link (headline + story URL, no tags)
+            d["xu"] = _plain_xu(r["id"], h or title)
     except Exception:
         d["xu"] = ""
     return d
