@@ -1,4 +1,4 @@
-"""Nov 27 2026 (Matt pt1984u): menu city blackout + mesh animation. Run: cd app && python3 -m unittest tests.test_menu_city -v"""
+"""Dec 1 2026 (Matt t128u-t131u): menu 3D radio-wave field (replaces the Nov 27 city/mesh). Run: cd app && python3 -m unittest tests.test_menu_city -v"""
 import os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import menu5
@@ -36,15 +36,15 @@ class MenuCity(unittest.TestCase):
         with open(JS, encoding="utf-8") as f:
             s = f.read()
         for needle in ("prefers-reduced-motion", "visibilitychange", "document.hidden", "devicePixelRatio", "Math.min(window.devicePixelRatio || 1, 2",
-                       "GRID DOWN", "blackout.network activated", "requestAnimationFrame", "cancelAnimationFrame"):
+                       "blackout.network activated", "requestAnimationFrame", "cancelAnimationFrame", "BN_MENU_3D_OFF"):
             self.assertIn(needle, s)
         self.assertNotIn("NODES ", s)
         low = s.lower()
         for bad in ("meshtastic", "lora", "http://", "https://", "fetch(", "xmlhttprequest", "#ffc21a", "yellow"):
             self.assertNotIn(bad, low, bad)
         self.assertIsNone(re.search(r"\.(png|jpe?g|webp|gif|mp4)\b", low))
-        self.assertNotIn("d.rotate(rot)", s)
-        self.assertIn("bAng", s)
+        self.assertIn("function project(", s)
+        self.assertIn("radio", low)
 
 class MenuThumbLayout(unittest.TestCase):
     def test_install_and_alerts_are_regular_menu_items(self):
