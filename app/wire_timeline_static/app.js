@@ -72,7 +72,7 @@ function xIntent(it){
   /* Nov 30 2026 (Matt pt93u): Post on X always opens X's compose window (headline + story link); lazyXu upgrades it to the tagged URL */
   return"https://x.com/intent/post?text="+encodeURIComponent(String(it.h||"").slice(0,240))+"&url="+encodeURIComponent("https://blackout.network/wire/"+it.id+"?s=x")}
 function lazyXu(it){
-  /* rows the server has not pre-warmed arrive with no xu: fetch the 3-5 tag Post-on-X URL once, then fix the link */
+  /* rows the server has not pre-warmed arrive with no xu: fetch the 5-tag Post-on-X URL once, then fix the link */
   if(!it._xp){it._xp=1;fetch("/api/wire_tl/xu?id="+encodeURIComponent(it.id),{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){
     if(!j||!j.xu)return;it.xu=j.xu;var a=document.querySelectorAll('a[data-xid="'+it.id+'"]');for(var i=0;i<a.length;i++)a[i].href=j.xu}).catch(function(){it._xp=0})}
   return""}

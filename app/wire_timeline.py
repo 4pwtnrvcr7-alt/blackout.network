@@ -9,7 +9,7 @@ GET /api/wire_tl               items, newest first by last activity (COALESCE(up
                                time=today|<days> (event_time or first_seen, America/New_York for today).
                                The server keeps reading until it fills `limit` matches or the true end;
                                end is true only when no older/newer matching row remains.
-GET /api/wire_tl/xu?id=         Post-on-X URL (3-5 entity tags) for one live row the warm thread has not reached yet.
+GET /api/wire_tl/xu?id=         Post-on-X URL (5 entity tags) for one live row the warm thread has not reached yet.
 GET /api/wire_tl/meta          totals, earliest/latest, per-category and per-region counts, per-month histogram.
 GET /api/wire_tl/geo?q=        keyless ZIP/place geocode (US Census ZCTA table + offline gazetteer).
 GET /api/wire_tl/crime?q=      local crime headlines for a US place when BN_CRIME_NEWS is on (cached).
@@ -134,6 +134,30 @@ _STORED = {"war/conflict": "conflict", "disease": "disease", "space weather": "s
            "financial": "markets", "political": "politics", "ufo/uap": "uap", "spiritual/religious": "faith",
            "crime": "crime", "people": "people", "patent": "patents", "patents": "patents", "obituary": "deaths"}
 
+
+# Dec 1 2026 (Matt): "Open drought" in golf/tennis/NBA/NFL is not Weather & fire.
+_SPORT_WX = re.compile(
+    r"\b(Australian Open|U\.?S\.? Open|French Open|Wimbledon|PGA|LPGA|"
+    r"title drought|winless drought|scoring drought|championship drought|playoff drought|"
+    r"goal drought|batting drought|Open drought|"
+    r"\bNBA\b|\bNFL\b|\bMLB\b|\bNHL\b|\bMLS\b|Premier League|Champions League|"
+    r"\bgolf\b|\btennis\b|\bplayoffs?\b)\b", re.I)
+
+def _sports_drought(t):
+    if not t or not re.search(r"\bdrought\b", t, re.I):
+        return False
+    if re.search(r"\b(farm|crop|farmers?|reservoir|rainfall|water shortage|wildfire|"
+                 r"California drought|hydrolog|aquifer|irrigation|famine)\b", t, re.I):
+        return False
+    return bool(_SPORT_WX.search(t) or re.search(r"\bOpen drought\b", t, re.I))
+
+def _wx_hay(t):
+    if _sports_drought(t):
+        return re.sub(r"\bdrought\b", " ", t or "", flags=re.I)
+    return t or ""
+
+import war_cue as _WAR
+
 def cat_key(category, title, archive):
     """Display category. Title rules run first so a stored war/conflict tag on a quake (or similar mislabel) is corrected."""
     c = (category or "").lower(); t = title or ""
@@ -152,7 +176,7 @@ def cat_key(category, title, archive):
         ty = m.group(1)
         if _QK.search(ty): return "quake"
         if _DZ.search(ty) or re.search(r"epidemic|outbreak", ty, re.I): return "disease"
-        if _WX.search(ty): return "weather"
+        if _WX.search(_wx_hay(ty)): return "weather"
         if re.search(r"conflict|violence|displacement|refugee|unrest|crisis", ty, re.I): return "conflict"
         return "hazard"
     # Nov 25 2026 (pt1917u): these stored tags are specific, so they win over title words
@@ -171,8 +195,10 @@ def cat_key(category, title, archive):
     if _DZ.search(t): return "disease"
     if _WRECK.search(t): return "wreck"
     if _INFRA.search(t): return "infra"
+    # Matt t127u: War & conflict always outranks a stored Crime tag when the title is military.
+    if _WAR.is_war(t): return "conflict"
     if c == "natural disaster":
-        if _WX.search(tw): return "weather"
+        if _WX.search(_wx_hay(tw)): return "weather"
         return "hazard"
     if _is_obit(t): return "deaths"
     if _OBIT.search(t) and c != "war/conflict" and _CRIME_V.search(t): return "crime"   # someone died in an attack: Crime, not Obituaries
@@ -181,7 +207,7 @@ def cat_key(category, title, archive):
         if _CRIME.search(t): return "crime"
         if _PEOPLE.search(t): return "people"
     if _SCANDAL.search(t): return "scandal"
-    if _WX.search(tw) and c not in ("war/conflict", "political"): return "weather"
+    if _WX.search(_wx_hay(tw)) and c not in ("war/conflict", "political"): return "weather"
     return _STORED.get(c, "other")
 
 # ------------------------------------------------------------------ regions (display only)
@@ -288,7 +314,7 @@ def _links(js):
 # #243 did that work per row under the global lock and the list hung on "database is locked".
 _TL = threading.local()
 _SNAP = {}; _SNAP_LK = threading.Lock(); _SNAP_TTL = 4.0
-_XC = {}; _XC_MAX = 4000; _XC_TTL = 900.0      # cid -> (sig, xu, built_at); rows with fewer than 3 tags are cached too
+_XC = {}; _XC_MAX = 4000; _XC_TTL = 900.0      # cid -> (sig, xu, built_at); rows with fewer than 5 tags are cached too
 _PC = {"t": {}, "v": {}}; _PC_TTL = 3.0; _PC_LK = threading.Lock()
 _PA = {}                                         # page key -> (args, last_requested)
 _FRESH = {"t": 0.0}
@@ -778,7 +804,7 @@ def _xu_build(r, rk, h, title, loc, links, what, dek, hid):
         try:
             import wire_check as WC
             body = x_share.with_body(item)
-            raw = stored[:5] if (len(stored) >= 3 and not hid) else x_share.hashtags(body)
+            raw = stored[:5] if (len(stored) >= 5 and not hid) else x_share.hashtags(body)
             try:
                 lt = x_share.location_tags(body)
             except Exception:
@@ -795,11 +821,11 @@ def _xu_build(r, rk, h, title, loc, links, what, dek, hid):
                 xu = x_share.intent_url(body); final = []
             # Trust WC.tags (already tag_ok + category fills). A second all(tag_ok) wipe used to
             # drop a valid 3-tag set to [] and leave the row stuck on a "tags" hold.
-            _VT[r["id"]] = list(final)[:5] if 3 <= len(final) <= 5 else []
+            _VT[r["id"]] = list(final)[:5] if len(final) >= 5 else list(final)[:5]
             return xu
         except Exception as ex:
             _WARM["err"] = f"vtags: {type(ex).__name__}: {ex}"[:160]
-    if len(stored) >= 3 and not hid:
+    if len(stored) >= 5 and not hid:
         return x_share.intent_url(x_share.with_body(item), tags=stored[:5])
     return x_share.intent_url(x_share.with_body(item))
 
@@ -819,7 +845,7 @@ def _hub_xu(cid, headline_text, summary, cat_key, loc):
         return _plain_xu(cid, headline_text)
 
 def _vt_intent(x_share, body, vt):
-    """X intent URL with exactly the validated tags (3-5). text + url + hashtags, one tap."""
+    """X intent URL with the validated tags (padded to 5). text + url + hashtags, one tap."""
     href, _h, tags = x_share.compose_intent(body, tags=list(vt)[:5])
     return href, tags
 
