@@ -643,7 +643,7 @@ def _interval(q):
 # simulated. The release pace (_interval) spaces the stages out; PIPE is what /api/wire_tl/pipe returns.
 PIPE = {"stage": "idle", "cid": None, "t0": 0.0, "due": 0.0, "cat": "", "n_src": 0, "src": "", "checked": 0, "note": "",
         "seq": 0, "last_id": None, "last_at": 0.0, "last_cat": "", "dropped": 0}
-VERIFY_AT, STAGE_AT, MIN_CYCLE_S = 0.34, 0.68, 6.0
+VERIFY_AT, STAGE_AT, MIN_CYCLE_S, DWELL_S = 0.34, 0.68, 7.5, 2.4   # every stage stays on screen >= 2.4 s (page polls every 1.2 s)
 _CATLAB = {"war/conflict": "Conflict", "natural disaster": "Hazard", "crime": "Crime", "wreck": "Crash", "cyber": "Cyber", "disease": "Health"}
 
 def _pipe_label(cat, title):
@@ -701,13 +701,13 @@ def release_due(now=None):
             gap = min(_interval(q), 8) if stale else _interval(q)
             rr = c.execute("SELECT cid, at, row FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
             row = json.loads(rr[2])
-            PIPE.update(stage="identified", cid=rr[0], t0=now, due=max(ST["last_release"] + gap, now + MIN_CYCLE_S),
+            PIPE.update(stage="identified", cid=rr[0], t0=now, ts=now, due=max(ST["last_release"] + gap, now + MIN_CYCLE_S),
                         cat=_pipe_label(row.get("category") or "", row["title"]), n_src=len(row.get("links") or []),
                         src=((row.get("links") or [{}])[0].get("source") or "")[:40], checked=0, note="")
             return []
         at, row = r[0], json.loads(r[1])
         span = max(1.0, PIPE["due"] - PIPE["t0"]); frac = (now - PIPE["t0"]) / span
-        if PIPE["stage"] == "identified" and frac >= VERIFY_AT:
+        if PIPE["stage"] == "identified" and frac >= VERIFY_AT and now - PIPE.get("ts", 0) >= DWELL_S:
             why, checked, nsrc = _verify(c, now, cid, row)
             PIPE.update(checked=checked, n_src=max(PIPE["n_src"], nsrc))
             if why:
@@ -715,17 +715,18 @@ def release_due(now=None):
                 _rej("release check: " + why); PIPE["dropped"] += 1
                 PIPE.update(stage="rejected", cid=None, t0=now, note=why)
                 return []
-            PIPE["stage"] = "verified"
+            PIPE.update(stage="verified", ts=now)
             return []
-        if PIPE["stage"] == "verified" and frac >= STAGE_AT:
+        if PIPE["stage"] == "verified" and frac >= STAGE_AT and now - PIPE.get("ts", 0) >= DWELL_S:
             cat = _cat_for(row["title"], "") if row.get("confidence") != "High" else (row.get("category") or "")
             if row.get("confidence") != "High" and cat != (row.get("category") or ""):
                 row["category"] = cat
                 with c: c.execute("UPDATE hub_queue SET row=? WHERE cid=?", (json.dumps(row), cid))
-            PIPE.update(stage="staged", cat=_pipe_label(row.get("category") or "", row["title"]))
+            PIPE.update(stage="staged", ts=now, cat=_pipe_label(row.get("category") or "", row["title"]))
             return []
-        if PIPE["stage"] == "staged" and now >= PIPE["due"]:
+        if PIPE["stage"] == "staged" and now >= PIPE["due"] and now - PIPE.get("ts", 0) >= DWELL_S:
             ts = _iso(now)
+            row["event_time"] = ts      # Nov 30 10:25 PM ET (Matt pt83u): dated by its Wire publish time so it drops in at the top at 100%
             with c:
                 c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
                              confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)

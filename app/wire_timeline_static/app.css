@@ -273,5 +273,5 @@ body.tl{background:#000}
 .tl-hb[data-stage="pushed"]{border-color:#fff}
 .tl-hb.swap .tl-hb-t{opacity:.35}
 .tl-hb-t{transition:opacity .2s}
-@media (max-width:520px){.tl-hb{height:30px;font-size:10px;letter-spacing:.1em}.tl-hb-a,.tl-hb-b{padding:0 12px;gap:8px}}
+@media (max-width:520px){.tl-hb{height:32px}.tl-hb-a,.tl-hb-b{padding:0 12px;gap:8px}}
 @media (prefers-reduced-motion:reduce){.tl-hb-fill,.tl-hb-a,.tl-hb-b,.tl-hb-t{transition:none}}
