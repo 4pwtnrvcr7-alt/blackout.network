@@ -1054,7 +1054,7 @@ def page(item=None):
         f'<link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">'
         f'<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={mlc}"><link rel="stylesheet" href="/api/water/app.css?v={_v("app.css")}">'
         f'<script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>'
-        f'<link rel="icon" href="/favicon.ico?v=5" sizes="any"></head>'
+        f'<link rel="icon" href="/favicon.ico?v=b2" sizes="any"></head>'
         f'<body class="wt bn-has-ref"><a class="skip" href="#wt_list">Skip to the list</a>'
         f'{sitenav.header_html("")}'
         f'<div id="wt_main" role="main">'

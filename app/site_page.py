@@ -77,14 +77,14 @@ def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=N
                 import og as _og
                 img = _og.story_share_image(rank)
             except Exception:
-                img = f"{SITE}/img/share-logo-1200.png"
+                img = f"{SITE}/img/share-logo-1200.png?v=b2"
             meta = (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
                     f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}"><meta property="og:image" content="{E(img)}">'
                     f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200"><meta property="og:image:alt" content="{E(BRAND)}">'
                     f'<meta name="twitter:card" content="summary"><meta name="twitter:site" content="@BlkoutNtw">'
                     f'<meta name="twitter:title" content="{E(t)}"><meta name="twitter:description" content="{E(desc)}"><meta name="twitter:image" content="{E(img)}">')
         else:
-            img = f"{SITE}/img/share-logo-1200.png"
+            img = f"{SITE}/img/share-logo-1200.png?v=b2"
             meta = (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
                     f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}"><meta property="og:image" content="{E(img)}">'
                     f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200"><meta property="og:image:alt" content="{E(BRAND)}">'
@@ -112,7 +112,7 @@ def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=N
         top = '<header class="bn-hd"><h1><a href="/" style="color:inherit;text-decoration:none">BLACKOUT.<b style="color:#c8102e">NETWORK</b></a></h1></header>'
     body_attr = f' class="{body_cls}"' if body_cls else ""
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + head +
-            '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=5" sizes="any">'
+            '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
             f'<style>{CSS}</style></head><body{body_attr}><a class="skip" href="#main">Skip to content</a>{top}<main class="wrap" id="main">{body}</main>'
             '<footer class="ft">Research only: BLACKOUT.NETWORK is not an official warning service. Always follow official instructions from local authorities. · '
             '<a href="/wire">The Wire</a> · <a href="/newsletter">Newsletter</a> · <a href="/scoring">How we score</a> · '

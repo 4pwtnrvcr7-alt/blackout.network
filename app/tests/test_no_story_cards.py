@@ -54,7 +54,7 @@ class StoryCardsOff(unittest.TestCase):
         html = og.tags(title="A headline", desc="d", url="https://blackout.network/wire/" + cid,
                        story_id=cid, rank=7, og_type="article")
         logo = og.story_share_image(7)
-        self.assertEqual(logo, "https://blackout.network/img/share-logo-1200-red.png")
+        self.assertEqual(logo, "https://blackout.network/img/share-logo-1200-red.png?v=b2")
         self.assertIn('name="twitter:card" content="summary"', html)
         self.assertNotIn("summary_large_image", html)
         self.assertIn(f'property="og:image" content="{logo}"', html)
@@ -62,12 +62,12 @@ class StoryCardsOff(unittest.TestCase):
         self.assertIn('property="og:image:width" content="1200"', html)
         self.assertIn('property="og:image:height" content="1200"', html)
         self.assertNotIn("/og/wire/", html)
-        self.assertNotIn("?v=", html)
+        self.assertIn("?v=b2", html)
 
     def test_site_page_wire_uses_logo_not_story_card(self):
         import site_page
         html = site_page.page("A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1").decode()
-        logo = "https://blackout.network/img/share-logo-1200.png"
+        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
         self.assertIn('name="twitter:card" content="summary"', html)
         self.assertNotIn("summary_large_image", html)
         self.assertIn(f'property="og:image" content="{logo}"', html)
@@ -115,7 +115,7 @@ class StoryCardsOff(unittest.TestCase):
         self.assertIn("twitter:image", h)
         self.assertIn('name="twitter:card" content="summary"', h)
         self.assertNotIn("summary_large_image", h)
-        self.assertIn("share-logo-1200.png", h)
+        self.assertIn("share-logo-1200.png?v=b2", h)
         self.assertNotIn("/og/crime.png", h)
 
     def test_story_og_endpoint_is_404(self):

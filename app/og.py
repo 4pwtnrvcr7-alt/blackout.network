@@ -2,7 +2,7 @@
 
 Every public page's og:image and twitter:image points at /og/<page>.png (stories at
 /og/wire/<id>.png). Images are rendered with Pillow from that page's own hero still,
-darkened, with the page title, a small white B mark beside the "blackout.network" wordmark and
+darkened, with the page title, a small white lowercase-b mark beside the "blackout.network" wordmark and
 the optional "Global threat monitoring" tagline. No yellow, no old dashboard tile,
 no image credits, no emoji. Rank is a small grey label, or red when the rank is 7+.
 
@@ -23,21 +23,22 @@ TAGLINE = "Global threat monitoring"
 HANDLE = "@BlkoutNtw"
 # Static square logo for /wire/<id> share tags when photo cards are off (Matt, Nov 27 2026).
 # New filename rather than a ?v= bump of og.VERSION.
-# Severity colours (Matt, Nov 27 8:47 PM ET): background behind the B uses the
+# Severity colours (Matt, Nov 27 8:47 PM ET): background behind the b uses the
 # Refresh-button fill stops from PR #293. Per-severity filenames bust the X cache
 # without bumping VERSION.
-STORY_SHARE_IMAGE = f"{SITE}/img/share-logo-1200.png"
+ICON_V = "b2"  # cache-bust for the Dec 1 2026 lowercase-b mark (Matt t134u-t136u)
+STORY_SHARE_IMAGE = f"{SITE}/img/share-logo-1200.png?v={ICON_V}"
 STORY_SHARE_SIZE = 1200
 # Exact #293 Refresh fill stops: yellow, orange, red.
 SHARE_YELLOW = (255, 229, 102)  # #FFE566
 SHARE_ORANGE = (255, 154, 26)   # #FF9A1A
 SHARE_RED = (255, 90, 60)       # #FF5A3C
-SHARE_INK = (11, 13, 16)        # #0B0D10 — dark B on the three fills (WCAG AA)
+SHARE_INK = (11, 13, 16)        # #0B0D10 — dark b on the three fills (WCAG AA)
 STORY_SHARE_BY_TIER = {
     "black": STORY_SHARE_IMAGE,
-    "yellow": f"{SITE}/img/share-logo-1200-yellow.png",
-    "orange": f"{SITE}/img/share-logo-1200-orange.png",
-    "red": f"{SITE}/img/share-logo-1200-red.png",
+    "yellow": f"{SITE}/img/share-logo-1200-yellow.png?v={ICON_V}",
+    "orange": f"{SITE}/img/share-logo-1200-orange.png?v={ICON_V}",
+    "red": f"{SITE}/img/share-logo-1200-red.png?v={ICON_V}",
 }
 VERSION = "25"  # do not bump; per-severity image URLs bust the X cache instead
 W, H = 1200, 630
@@ -501,7 +502,7 @@ _MARK_PATH = BASE / "static" / "img" / "white-b.png"
 _MARK_IM = None
 
 def _brand_im():
-    """Cached white B mark (black square). Loaded once per process."""
+    """Cached white lowercase-b mark (black square). Loaded once per process."""
     global _MARK_IM
     if _MARK_IM is None:
         if _MARK_PATH.is_file():
@@ -514,7 +515,7 @@ def _brand_im():
 
 
 def draw_wordmark(im, d, x, y, font, fill, tracking=0, mark=36, gap=10, wordmark=WORDMARK):
-    """Small white B to the left of the wordmark. Returns x after the lockup."""
+    """Small white lowercase-b mark to the left of the wordmark. Returns x after the lockup."""
     size = int(mark)
     m = _brand_im().resize((size, size), Image.Resampling.LANCZOS)
     th = int(getattr(font, "size", size) or size)
@@ -826,9 +827,9 @@ def attr(s):
 def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og_type="website"):
     """Open Graph + Twitter meta tags.
 
-    Default (BN_STORY_CARDS off, Matt Nov 27-28 2026): every X link preview uses the
-    static serif-B logo on a severity-colored background (black if unscored, yellow
-    0-3, orange 4-6, red 7-10). An explicit image= or /og/<page>.png is ignored so
+    Default (BN_STORY_CARDS off): every X link preview uses the lowercase-b mark
+    (Montserrat 700, rule-of-thirds on a 1:1 square) on a severity-colored background
+    (black if unscored, yellow 0-3, orange 4-6, red 7-10). An explicit image= or /og/<page>.png is ignored so
     newsletter, dams, quakes, water, Wire stories and grid items never ship a unique
     per-item share card. BN_STORY_CARDS=1 restores per-item photo / typographic cards.
     """
