@@ -169,6 +169,8 @@ body.tl{background:#000}
 @keyframes tlflat{to{stroke-dashoffset:0}}
 .tl-zero{font:600 11px/1 Inter,sans-serif!important;letter-spacing:.24em;text-transform:uppercase;color:#fff}
 .tl-foot p{margin:0;max-width:44ch}
+.tl-retry{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 16px;margin-top:8px;border:1px solid rgba(255,255,255,.55);color:#fff;font:600 10.5px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;background:transparent}
+.tl-retry:hover,.tl-retry:focus{border-color:#fff}
 /* back to latest */
 .tl-top{all:unset;position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));z-index:45;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
  height:40px;padding:0 14px;background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.6);color:#fff;font:600 10.5px/1 Inter,sans-serif;letter-spacing:.16em;text-transform:uppercase}

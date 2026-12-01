@@ -499,7 +499,9 @@ _a("mac_p_www_fbi_gov_federal_bureau_of_investigatio", "rss", "https://www.fbi.g
 _a("mac_p_www_federalregister_gov_federal_register_presidential", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Btype%5D%5B%5D=PRESDOCU&order=newest", 300, "", True, "Federal Register presidential documents RSS", "na")
 _a("mac_p_www_gao_gov_gao_reports", "rss", "https://www.gao.gov/rss/reports.xml", 300, "", True, "GAO reports", "na")
 _a("mac_p_www_globalcitizen_org_global_citizen", "rss", "https://www.globalcitizen.org/content/feed/", 300, "", True, "Global Citizen", "na")
-_a("mac_p_www_govinfo_gov_govinfo_bills", "rss", "https://www.govinfo.gov/rss/bills.xml", 300, "", True, "GovInfo bills", "na")
+# Dec 1 2026 (Matt t140u): GovInfo bills.xml dumps "Content Files PDF XML TEXT / MODS / PREMIS"
+# metadata boilerplate, not bill text. Disabled; existing rows are hidden at read time.
+# _a("mac_p_www_govinfo_gov_govinfo_bills", "rss", "https://www.govinfo.gov/rss/bills.xml", 300, "", True, "GovInfo bills", "na")
 _a("mac_p_www_govinfo_gov_govinfo_congressional_record", "rss", "https://www.govinfo.gov/rss/crec.xml", 300, "", True, "GovInfo Congressional Record", "na")
 _a("mac_p_www_iaru_org_international_amateur_radio_un", "rss", "https://www.iaru.org/feed/", 300, "", True, "International Amateur Radio Union", "na")
 _a("mac_p_www_momsforliberty_org_moms_for_liberty", "rss", "https://www.momsforliberty.org/feed/", 300, "", True, "Moms for Liberty", "na")
