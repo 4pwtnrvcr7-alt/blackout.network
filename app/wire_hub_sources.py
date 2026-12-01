@@ -227,3 +227,58 @@ for i, (u, n) in enumerate([
     ("https://www.securityweek.com/feed/", "SecurityWeek"), ("https://therecord.media/feed", "The Record"),
 ]):
     _a("cyber%02d" % i, "rss", u, 600, "cyber", False, n)
+
+# ---- more US local newsrooms (Hearst /topstories-rss, Gray /arc/outboundfeeds, TEGNA /feeds/syndication), added Nov 30 2026 8:55 PM ET for the 2/min target
+_more_local3 = """https://www.12news.com/feeds/syndication/rss/news|12News
+https://www.abc10.com/feeds/syndication/rss/news|ABC10
+https://www.azfamily.com/arc/outboundfeeds/rss/?outputType=xml|azfamily
+https://www.firstcoastnews.com/feeds/syndication/rss/news|First Coast News
+https://www.kalb.com/arc/outboundfeeds/rss/?outputType=xml|KALB
+https://www.kcbd.com/arc/outboundfeeds/rss/?outputType=xml|KCBD
+https://www.kens5.com/feeds/syndication/rss/news|KENS 5
+https://www.ketv.com/topstories-rss|KETV
+https://www.kgw.com/feeds/syndication/rss/news|KGW
+https://www.kiiitv.com/feeds/syndication/rss/news|KIII
+https://www.kold.com/arc/outboundfeeds/rss/?outputType=xml|KOLD
+https://www.kplctv.com/arc/outboundfeeds/rss/?outputType=xml|KPLCTV
+https://www.kptv.com/arc/outboundfeeds/rss/?outputType=xml|KPTV
+https://www.krem.com/feeds/syndication/rss/news|KREM
+https://www.ksdk.com/feeds/syndication/rss/news|KSDK
+https://www.ksla.com/arc/outboundfeeds/rss/?outputType=xml|KSLA
+https://www.ktvb.com/feeds/syndication/rss/news|KTVB
+https://www.kvue.com/feeds/syndication/rss/news|KVUE
+https://www.kwtx.com/arc/outboundfeeds/rss/?outputType=xml|KWTX
+https://www.newscentermaine.com/feeds/syndication/rss/news|NEWS CENTER Maine
+https://www.wafb.com/arc/outboundfeeds/rss/?outputType=xml|WAFB
+https://www.wapt.com/topstories-rss|WAPT
+https://www.wbir.com/feeds/syndication/rss/news|WBIR
+https://www.wbrc.com/arc/outboundfeeds/rss/?outputType=xml|WBRC
+https://www.wcnc.com/feeds/syndication/rss/news|WCNC
+https://www.wcvb.com/topstories-rss|WCVB
+https://www.wgal.com/topstories-rss|WGAL
+https://www.wgrz.com/feeds/syndication/rss/news|WGRZ
+https://www.whas11.com/feeds/syndication/rss/news|WHAS
+https://www.wistv.com/arc/outboundfeeds/rss/?outputType=xml|WISTV
+https://www.wjcl.com/topstories-rss|WJCL
+https://www.wkyc.com/feeds/syndication/rss/news|WKYC
+https://www.wlbt.com/arc/outboundfeeds/rss/?outputType=xml|WLBT
+https://www.wlky.com/topstories-rss|WLKY
+https://www.wltx.com/feeds/syndication/rss/news|WLTX
+https://www.wmaz.com/feeds/syndication/rss/news|WMAZ
+https://www.wmcactionnews5.com/arc/outboundfeeds/rss/?outputType=xml|Action News 5
+https://www.wndu.com/arc/outboundfeeds/rss/?outputType=xml|WNDU
+https://www.wnep.com/feeds/syndication/rss/news|WNEP
+https://www.wpbf.com/topstories-rss|WPBF
+https://www.wqad.com/feeds/syndication/rss/news|WQAD
+https://www.wsfa.com/arc/outboundfeeds/rss/?outputType=xml|WSFA
+https://www.wthr.com/feeds/syndication/rss/news|WTHR
+https://www.wtoc.com/arc/outboundfeeds/rss/?outputType=xml|WTOC
+https://www.wtsp.com/feeds/syndication/rss/news|WTSP
+https://www.wtvg.com/arc/outboundfeeds/rss/?outputType=xml|WTVG
+https://www.wvtm13.com/topstories-rss|WVTM
+https://www.wxii12.com/topstories-rss|WXII
+https://www.wyff4.com/topstories-rss|WYFF
+https://www.wzzm13.com/feeds/syndication/rss/news|WZZM"""
+for i, ln in enumerate(_more_local3.splitlines()):
+    u, n = ln.split("|")
+    _a("loc3_%02d" % i, "rss", u, 300, "", False, n, "na")

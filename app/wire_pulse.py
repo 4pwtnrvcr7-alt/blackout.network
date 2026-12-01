@@ -13,14 +13,19 @@ from datetime import datetime, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 _DB = os.path.join(BASE, "wire_lastgood.db")
-STORY_RED_S = 180
+STORY_RED_S = int(os.environ.get("BN_WIRE_PULSE_RED_S") or 120)    # Nov 30 8:50 PM ET: target 2/min, red after 2 min with no story
+TARGET = max(1, int(os.environ.get("BN_WIRE_TARGET") or 2))       # stories per minute a minute must reach to count as "met"
 INGEST_RED_S = 300
 TICK_S = 15.0
 _ST = {"thread": None, "since": None, "landed": {}, "seeded": False, "loaded": False, "err": None, "ticks": 0, "last_tick": 0.0}
 _LK = threading.Lock()
 
 def on():
-    return os.environ.get("BN_WIRE_PULSE", "1") != "0"
+    """Testing strip: on only on the token-gated preview unless BN_WIRE_PULSE says otherwise (never on the live site by default)."""
+    v = os.environ.get("BN_WIRE_PULSE")
+    if v is not None and v != "":
+        return v != "0"
+    return bool(os.environ.get("BN_PREVIEW_TOKEN"))
 
 def _iso_epoch(s):
     try:
@@ -158,13 +163,15 @@ def status():
     cur = int(now // 60); m = cur if mins.get(cur) else cur - 1
     floor_m = int(since // 60) + 1 if since else cur
     streak = 0
-    while m >= floor_m and mins.get(m):
+    if m == cur and mins.get(cur, 0) < TARGET: m = cur - 1
+    while m >= floor_m and mins.get(m, 0) >= TARGET:
         streak += 1; m -= 1
     best = 0; run = 0
     for mm in range(floor_m, cur):
-        run = run + 1 if mins.get(mm) else 0; best = max(best, run)
+        run = run + 1 if mins.get(mm, 0) >= TARGET else 0; best = max(best, run)
     full_mins = [mm for mm in range(max(floor_m, cur - 60), cur)]
-    met = sum(1 for mm in full_mins if mins.get(mm))
+    met = sum(1 for mm in full_mins if mins.get(mm, 0) >= TARGET)
+    met1 = sum(1 for mm in full_mins if mins.get(mm))
     ing_t, ing_src = _last_ingest()
     story_age = (now - last[0]) if last else None
     ingest_age = (now - ing_t) if ing_t else None
@@ -180,7 +187,7 @@ def status():
             "last_age_s": None if story_age is None else int(story_age),
             "n60": n60, "per_min": round(n60 / (win / 60.0), 2),
             "streak_min": streak, "best_streak_min": best,
-            "minutes_met_60": met, "minutes_measured_60": len(full_mins),
+            "minutes_met_60": met, "minutes_with_any_60": met1, "target_per_min": TARGET, "minutes_measured_60": len(full_mins),
             "ticks": _ST["ticks"], "last_tick": _ST["last_tick"] or None, "err": _ST["err"],
             "thresholds": {"story_red_s": STORY_RED_S, "ingest_red_s": INGEST_RED_S}}
 
@@ -232,7 +239,7 @@ def _inner(d):
             f'<span{sb}>Last story <b data-p="last">{E(_ago(d["last_age_s"]))}</b></span>',
             f'<span><b>{d["n60"]}</b> {"story" if d["n60"] == 1 else "stories"} {E(n_lab)}</span>',
             f'<span><b>{d["per_min"]:.2f}</b>/min</span>']
-    rows2 = [f'<span>Target 1/min: met <b>{d["minutes_met_60"]}</b> of {d["minutes_measured_60"]} min</span>',
+    rows2 = [f'<span>Target {d.get("target_per_min", 1)}/min: met <b>{d["minutes_met_60"]}</b> of {d["minutes_measured_60"]} min</span>',
              f'<span>Streak <b>{d["streak_min"]}</b> min</span>',
              f'<span{ib}>Intake <b data-p="ing">{E(_ago(d["ingest_age_s"]))}</b></span>']
     last = ""

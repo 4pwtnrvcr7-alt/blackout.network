@@ -199,6 +199,10 @@ FORECAST = re.compile(r"\b(forecast|chance of|are possible|is possible|quiet wea
 POLICY = re.compile(r"\b(insurance|policy|policies|proposal|unveils? (a |bold )?plan|plans? to overhaul|bill\b|legislation|lawmakers|budget|funding|grants?|tax|regulation|ruling|new (law|rules?)|age verification|appeal|lawsuit|sues|hearing|council|committee|deportations?)\b", re.I)
 SPORTJ = re.compile(r"\b\d+-\d+ (win|victory|defeat|loss|draw|lead)\b|\bvictory over\b|\b(wickets?|batting|batsman|bowlers?|t20|odi|test match|innings|runs? chase|fixture|kick-?off|half-?time|goalkeeper|line-?up|hat-?trick|semi-?final|quarter-?final|title race|race weekend|week \d+|injury update|offseason|draft pick|roster)\b", re.I)
 
+SOFT = re.compile(r"\b(reopens?|reopened|elimination game|playoff|through the years|polite|midterms?|carmakers?|model launch(es)?|neurosurgeons|"
+                  r"budget cuts?|fear (the )?cost|honou?rs? (the )?first responders|free (flood )?clean-?up|clean-?up assistance|reporting rules|bombshell|"
+                  r"what it means|here'?s what|raises concerns?|not a precursor|neighbou?r dispute|obstructions|ai tool news|marks \d+\w* birthday)\b", re.I)
+
 def _strong(t):
     t = re.sub(r"cardiac arrest|heart attack", " ", t, flags=re.I)
     return bool(HARD_EV.search(t)) or len({m.group(0).lower() for m in WEAK_EV.finditer(t)}) >= 2
@@ -248,6 +252,7 @@ def _reject(title, cat, rank, hosts, official):
         if OBIT.search(title) and not VIOLENT.search(title): return "obituary"
         if POLICY.search(title) and not VIOLENT.search(title): return "policy/legal process"
         if FORECAST.search(title): return "forecast/feature/first-person"
+        if SOFT.search(title): return "soft news (sport/politics/business/aftermath)"
         if not _strong(title): return "no threat in headline"
         if len(title) < 25 or len(title.split()) < 5: return "thin headline"
     return None
@@ -554,7 +559,7 @@ def ingest_cycle(now=None, sources=None):
     return {"sources": len(srcs), "ok": ok, "bad": bad, "parsed": parsed, "accepted": accepted}
 
 def _interval(q):
-    return 58 if q <= 2 else 45 if q <= 8 else 35 if q <= 25 else 20 if q <= 60 else 10
+    return 29 if q <= 2 else 25 if q <= 8 else 20 if q <= 25 else 14 if q <= 60 else 8      # Nov 30 8:50 PM ET: ~2/min target (Matt)
 
 def release_due(now=None):
     """Publish the next queued story when its turn has come. Returns the released cluster ids."""
@@ -573,7 +578,7 @@ def release_due(now=None):
             if not q: return []
         stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
         pick = []
-        if now - ST["last_release"] >= (min(_interval(q), 10) if stale else _interval(q)):   # one at a time, never a burst
+        if now - ST["last_release"] >= (min(_interval(q), 8) if stale else _interval(q)):   # one at a time, never a burst
             r = c.execute("SELECT cid FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
             pick = [r[0]] if r else []
         for cid in pick:
