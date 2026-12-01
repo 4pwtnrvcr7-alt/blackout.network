@@ -150,6 +150,15 @@ def _db_snapshot(src_rel, slim_mb=None):
         return handoff_db.slim_cards_snapshot(os.path.join(BASE, src_rel), STATE, slim_mb)
     return handoff_db.snapshot_sqlite(os.path.join(BASE, src_rel), STATE)
 
+def _disk_status():
+    try:
+        import disk_persist
+        st = disk_persist.status()
+        return {"on": st.get("on"), "dir": st.get("dir"), "restored": len(st.get("restored") or []), "last_save": st.get("last_save"),
+                "mirrored": st.get("mirrored"), "used_mb": st.get("disk_used_mb"), "total_mb": st.get("disk_total_mb"), "error": st.get("last_error")}
+    except Exception:
+        return {"on": False}
+
 def has_data(): return os.path.exists(os.path.join(BASE, "blackout.db"))
 
 # ---------- auth ----------
@@ -850,7 +859,7 @@ class RH(server.H):
                 ps = share_card.photo_status() or {}
             except Exception:
                 ps = {}
-            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"],
+            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(),
                                                  "wire": BOOT_WARM["wire"], "og": BOOT_WARM["og"],
                                                  "photo_q": int(ps.get("depth") or 0), "photo_last": ps.get("last") or "",
                                                  "photo_worker": bool(ps.get("worker")),
@@ -1052,6 +1061,13 @@ if __name__ == "__main__":
     server.passcode()      # creates a random one if none was provided (admin then unusable until the box pushes the real one)
     port = int(os.environ.get("PORT", "10000"))
     if not SYNC_SECRET: print("WARNING: BN_SYNC_SECRET not set; the box cannot push data", flush=True)
+    try:   # Nov 30 2026 (Matt t87u): 5 GB Render disk at /var/data. Restore the DB mirror BEFORE the handoff/readers start, then keep it
+        # fresh in the background (disk_persist.py). No-op without a mounted disk (BN_DISK_PERSIST=0 = off).
+        import disk_persist
+        disk_persist.restore_on_boot()
+        disk_persist.start(ready=lambda: has_data() and HANDOFF["state"] != "pending")
+    except Exception:
+        traceback.print_exc()
     t = threading.Thread(target=_render_bg, daemon=True); t.start()
     start_handoff()
     print(f"deploy handoff: {HANDOFF['state']} (peer url set: {bool(HANDOFF_URL)})", flush=True)

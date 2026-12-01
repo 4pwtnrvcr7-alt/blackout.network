@@ -760,29 +760,24 @@ def pipe():
     """The publisher's live state for the Wire's progress bar. p is the stage's position; the client eases inside the current stage only."""
     now = time.time(); st = PIPE["stage"]
     ing = ST.get("ing") or {}
+    # Nov 30 2026 10:45 PM ET (Matt t89u): no source or other counts in the bar while the source list is this small; idle/scan
+    # reads "Scanning for Threats". Stages stay driven by the publisher's real state (identified -> verified -> staged -> pushed).
     d = {"stage": st, "seq": PIPE["seq"], "last_id": PIPE["last_id"], "last_age_s": round(now - PIPE["last_at"], 1) if PIPE["last_at"] else None,
-         "queue": PIPE.get("queue"), "sources": len(ST["src"]) or None, "scanning": bool(ing.get("running")),
-         "scan_done": ing.get("done"), "scan_total": ing.get("total"), "t": round(now, 2)}
+         "scanning": bool(ing.get("running")), "t": round(now, 2)}
     span = max(1.0, PIPE["due"] - PIPE["t0"])
     if st == "identified":
-        d.update(p=0.25, p_next=0.55, eta_s=round(max(0.0, PIPE["t0"] + VERIFY_AT * span - now), 1),
-                 text="New threat identified \u00b7 %s" % (PIPE["src"] or "source"))
+        d.update(p=0.25, p_next=0.55, eta_s=round(max(0.0, PIPE["t0"] + VERIFY_AT * span - now), 1), text="New threat identified")
     elif st == "verified":
-        d.update(p=0.55, p_next=0.85, eta_s=round(max(0.0, PIPE["t0"] + STAGE_AT * span - now), 1),
-                 text="Verified \u00b7 %d source%s \u00b7 checked against %d recent stories" % (PIPE["n_src"], "" if PIPE["n_src"] == 1 else "s", PIPE["checked"]))
+        d.update(p=0.55, p_next=0.85, eta_s=round(max(0.0, PIPE["t0"] + STAGE_AT * span - now), 1), text="Sources checked")
     elif st == "staged":
-        d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Classified %s \u00b7 pushing to the Wire" % PIPE["cat"])
+        d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Pushing to Wire \u00b7 %s" % PIPE["cat"])
     elif st == "pushed":
         d["item"] = PIPE.get("item")
-        d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to the Wire \u00b7 %s" % (PIPE.get("last_cat") or "new story"))
+        d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to Wire \u00b7 %s" % (PIPE.get("last_cat") or "new story"))
     elif st == "rejected":
-        d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back \u00b7 %s" % (PIPE["note"] or "failed the publish gate"))
+        d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back \u00b7 did not pass the publish check")
     else:
-        n = len(ST["src"]) or 0
-        if ing.get("running"):
-            d.update(p=0.1, p_next=0.25, eta_s=None, text="Scanning sources \u00b7 %d of %d read" % (ing.get("done") or 0, ing.get("total") or 0))
-        else:
-            d.update(p=0.05, p_next=0.25, eta_s=None, text="Watching %d sources \u00b7 no new threats queued" % n)
+        d.update(p=0.1 if ing.get("running") else 0.05, p_next=0.25, eta_s=None, text="Scanning for Threats")
     return d
 
 def _hub_run():
