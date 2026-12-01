@@ -392,7 +392,7 @@ def _story_intent(cid, title, loc, category, brief, rank, watch, hidden, alerts,
 
     The href already includes text, url and hashtags, so the button is one tap.
     """
-    if str(cid).startswith("h-"):   # Dec 1 2026 (Matt t95u-t101u): hub stories get 5 free tags (location, topic, specifics); no paid step
+    if str(cid).startswith("h-"):   # Dec 1 2026 (Matt t95u-t101u): hub and Mac stories get 5 free legal tags (location, topic, specifics); no paid step
         try:
             import hub_place as HP, wire_timeline as WT
             k = WT.cat_key(category or "", title or "", False)

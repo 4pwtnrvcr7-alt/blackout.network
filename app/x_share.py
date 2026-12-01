@@ -23,6 +23,7 @@ _ARMED_RX = re.compile(
     r"drone (?:attack|strike)s?|ballistic(?:\s+missile)?\s+(?:strikes?|attacks?|hits?)|"
     r"combat|bombard(?:ment)?|offensive|warship|aerial attacks?|ground assault|"
     r"ceasefire|battlefield|front lines?|troop(?:s)? (?:advance|attack)|ukraine war|"
+    r"(?:russian|ukrainian|israeli|military)\s+forces|forces\s+attack|"
     r"declaration of war|invades?|invaded|struck in (?:an?\s+)?(?:aerial |air )?attack)\b",
     re.I,
 )
@@ -2219,6 +2220,32 @@ def finalize_tags(tags, item=None, headline=None, topics=True):
             if all(t.lower() != k.lower() for k in keep):
                 keep.append(t)
     keep = _order_tags(keep[:MAX_TAGS], item, headline)
+    # Dec 1 2026 (Matt t119u-t121u): explode mashups, allow only listed two-word compounds,
+    # never 3+ word joins, never over 18 chars, always exactly 5 tags.
+    # Do not re-run entity_fill here: that used to put dropped topics (#Hurricane, #Ebola, #INGV) back.
+    try:
+        import x_tag_guard as XG
+        legal = []
+        seen = set()
+        for tg in keep:
+            for n in XG.explode(tg):
+                ht = "#" + n
+                if n.lower() in seen or not XG.ok_tag(n):
+                    continue
+                if _is_filler(ht) or n.lower() in SOURCE_FEEDS or _is_place_filler(ht):
+                    continue
+                seen.add(n.lower())
+                legal.append(n)
+        fillers = ["News", "Alert", "Security", "Safety", "World"]
+        keep = ["#" + x for x in XG.pad_five(legal, fillers)]
+    except Exception:
+        if len(keep) < MIN_TAGS:
+            for tg in ("#News", "#Alert", "#Security", "#Safety", "#World"):
+                if len(keep) >= MIN_TAGS:
+                    break
+                if all(tg.lower() != k.lower() for k in keep):
+                    keep.append(tg)
+        keep = keep[:MAX_TAGS]
     return keep[:MAX_TAGS]
 
 

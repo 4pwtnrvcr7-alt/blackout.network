@@ -1,284 +1,833 @@
-"""Cloud wire hub sources (preview, Nov 30 2026). Public feeds only: official agency APIs/feeds and publishers' own RSS.
-No Telegram, Google News, YouTube, social networks or anything behind a login or a rate-limited API.
-kind: nws | usgs | gdacs | seattle | ukflood | rss.  every: seconds between polls (per source).
-official: agency source (headline passes without a threat word; still filtered for routine/minor alerts)."""
+"""Cloud wire hub sources. Public feeds only: official agency APIs/feeds and publishers' own RSS.
+No Telegram, Google News, YouTube, social networks, Times Now World, or anything behind a login or a rate-limited API.
+Curated and live-verified Dec 1 2026 (Matt t115u): ~750 free feeds across all 20 Types and 9 Regions.
+kind: nws | usgs | gdacs | seattle | ukflood | emsc | swpc | eonet | kev | rss.
+every: seconds between polls (staggered). official: agency/sensor source.
+"""
 S = []
 def _a(id, kind, url, every, cat="", official=False, name=None, region=None):
     S.append({"id": id, "kind": kind, "url": url, "every": every, "cat": cat, "official": official, "name": name or id, "region": region})
 
-# ---- official agencies
-_a("nws", "nws", "https://api.weather.gov/alerts/active?status=actual&message_type=alert", 90, "natural disaster", True, "weather.gov")
-_a("usgs", "usgs", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson", 60, "natural disaster", True, "earthquake.usgs.gov")
-_a("gdacs", "gdacs", "https://www.gdacs.org/xml/rss.xml", 300, "natural disaster", True, "gdacs.org")
-_a("cisa", "rss", "https://www.cisa.gov/cybersecurity-advisories/all.xml", 600, "cyber", True, "cisa.gov")
-_a("who", "rss", "https://www.who.int/rss-feeds/news-english.xml", 900, "disease", True, "who.int")
-_a("reliefweb", "rss", "https://reliefweb.int/updates/rss.xml", 300, "natural disaster", True, "reliefweb.int")
-_a("ukflood", "ukflood", "https://environment.data.gov.uk/flood-monitoring/id/floods?min-severity=2", 300, "natural disaster", True, "environment.data.gov.uk")
-_a("seattlefire", "seattle", "https://data.seattle.gov/resource/kzjm-xkqj.json?$order=datetime%20DESC&$limit=60", 120, "", True, "Seattle Fire Department")
-_a("nswrfs", "rss", "https://www.rfs.nsw.gov.au/feeds/majorIncidents.xml", 300, "natural disaster", True, "rfs.nsw.gov.au")
-_a("nhc", "rss", "https://www.nhc.noaa.gov/index-at.xml", 900, "natural disaster", True, "nhc.noaa.gov")
-_a("tsunami", "rss", "https://www.tsunami.gov/events/xml/PAAQAtom.xml", 300, "natural disaster", True, "tsunami.gov")
-_a("un", "rss", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", 600, "", False, "news.un.org")
+# ---- existing live feeds (ids preserved; loc3_45 WTVG dropped: HTML, not a feed)
+_a("nws", "nws", "https://api.weather.gov/alerts/active?status=actual&message_type=alert", 90, "natural disaster", True, "weather.gov", None)
+_a("usgs", "usgs", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson", 60, "natural disaster", True, "earthquake.usgs.gov", None)
+_a("gdacs", "gdacs", "https://www.gdacs.org/xml/rss.xml", 300, "natural disaster", True, "gdacs.org", None)
+_a("cisa", "rss", "https://www.cisa.gov/cybersecurity-advisories/all.xml", 600, "cyber", True, "cisa.gov", None)
+_a("who", "rss", "https://www.who.int/rss-feeds/news-english.xml", 900, "disease", True, "who.int", None)
+_a("reliefweb", "rss", "https://reliefweb.int/updates/rss.xml", 300, "natural disaster", True, "reliefweb.int", None)
+_a("ukflood", "ukflood", "https://environment.data.gov.uk/flood-monitoring/id/floods?min-severity=2", 300, "natural disaster", True, "environment.data.gov.uk", None)
+_a("seattlefire", "seattle", "https://data.seattle.gov/resource/kzjm-xkqj.json?$order=datetime%20DESC&$limit=60", 120, "", True, "Seattle Fire Department", None)
+_a("nswrfs", "rss", "https://www.rfs.nsw.gov.au/feeds/majorIncidents.xml", 300, "natural disaster", True, "rfs.nsw.gov.au", None)
+_a("nhc", "rss", "https://www.nhc.noaa.gov/index-at.xml", 900, "natural disaster", True, "nhc.noaa.gov", None)
+_a("tsunami", "rss", "https://www.tsunami.gov/events/xml/PAAQAtom.xml", 300, "natural disaster", True, "tsunami.gov", None)
+_a("un", "rss", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", 600, "", False, "news.un.org", None)
+_a("news00", "rss", "https://www.aljazeera.com/xml/rss/all.xml", 180, "", False, "Al Jazeera", None)
+_a("news01", "rss", "https://www.theguardian.com/world/rss", 180, "", False, "The Guardian", None)
+_a("news02", "rss", "https://www.theguardian.com/us-news/rss", 180, "", False, "The Guardian", None)
+_a("news03", "rss", "https://www.theguardian.com/uk-news/rss", 180, "", False, "The Guardian", None)
+_a("news04", "rss", "https://feeds.npr.org/1004/rss.xml", 180, "", False, "NPR", None)
+_a("news05", "rss", "https://feeds.npr.org/1003/rss.xml", 180, "", False, "NPR", None)
+_a("news06", "rss", "https://www.cbsnews.com/latest/rss/world", 180, "", False, "CBS News", None)
+_a("news07", "rss", "https://www.cbsnews.com/latest/rss/us", 180, "", False, "CBS News", None)
+_a("news08", "rss", "https://abcnews.go.com/abcnews/internationalheadlines", 180, "", False, "ABC News", None)
+_a("news09", "rss", "https://abcnews.go.com/abcnews/usheadlines", 180, "", False, "ABC News", None)
+_a("news10", "rss", "https://feeds.nbcnews.com/nbcnews/public/news", 180, "", False, "NBC News", None)
+_a("news11", "rss", "https://moxie.foxnews.com/google-publisher/world.xml", 180, "", False, "Fox News", None)
+_a("news12", "rss", "https://moxie.foxnews.com/google-publisher/us.xml", 180, "", False, "Fox News", None)
+_a("news13", "rss", "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", 180, "", False, "The New York Times", None)
+_a("news14", "rss", "https://rss.nytimes.com/services/xml/rss/nyt/US.xml", 180, "", False, "The New York Times", None)
+_a("news15", "rss", "https://rss.dw.com/rdf/rss-en-world", 180, "", False, "DW", None)
+_a("news16", "rss", "https://www.france24.com/en/rss", 180, "", False, "France 24", None)
+_a("news17", "rss", "https://www.euronews.com/rss?level=theme&name=news", 180, "", False, "Euronews", None)
+_a("news18", "rss", "https://feeds.skynews.com/feeds/rss/world.xml", 180, "", False, "Sky News", None)
+_a("news19", "rss", "https://feeds.skynews.com/feeds/rss/uk.xml", 180, "", False, "Sky News", None)
+_a("news20", "rss", "https://feeds.skynews.com/feeds/rss/us.xml", 180, "", False, "Sky News", None)
+_a("news21", "rss", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311", 180, "", False, "CNA", None)
+_a("news22", "rss", "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms", 180, "", False, "Times of India", None)
+_a("news23", "rss", "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", 180, "", False, "Times of India", None)
+_a("news24", "rss", "https://www.thehindu.com/news/national/feeder/default.rss", 180, "", False, "The Hindu", None)
+_a("news25", "rss", "https://www.abc.net.au/news/feed/2942460/rss.xml", 180, "", False, "ABC Australia", None)
+_a("news26", "rss", "https://www.timesofisrael.com/feed/", 180, "", False, "The Times of Israel", None)
+_a("news27", "rss", "https://kyivindependent.com/news-archive/rss/", 180, "", False, "The Kyiv Independent", None)
+_a("news28", "rss", "https://rss.upi.com/news/top_news.rss", 180, "", False, "UPI", None)
+_a("news29", "rss", "https://www.straitstimes.com/news/world/rss.xml", 180, "", False, "The Straits Times", None)
+_a("news30", "rss", "https://www.japantimes.co.jp/feed/", 180, "", False, "The Japan Times", None)
+_a("news31", "rss", "https://www.dawn.com/feeds/home", 180, "", False, "Dawn", None)
+_a("news32", "rss", "https://www.africanews.com/feed/rss", 180, "", False, "Africanews", None)
+_a("news33", "rss", "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf", 180, "", False, "AllAfrica", None)
+_a("news34", "rss", "https://www.rte.ie/feeds/rss/?index=/news/", 180, "", False, "RTE", None)
+_a("news35", "rss", "https://www.rnz.co.nz/rss/national.xml", 180, "", False, "RNZ", None)
+_a("news36", "rss", "https://www.stuff.co.nz/rss", 180, "", False, "Stuff", None)
+_a("news37", "rss", "https://globalnews.ca/feed/", 180, "", False, "Global News", None)
+_a("news38", "rss", "https://www.dailymail.co.uk/news/index.rss", 180, "", False, "Daily Mail", None)
+_a("news39", "rss", "https://www.thesun.co.uk/news/feed/", 180, "", False, "The Sun", None)
+_a("news40", "rss", "https://www.militarytimes.com/arc/outboundfeeds/rss/?outputType=xml", 180, "", False, "Military Times", None)
+_a("local00", "rss", "https://nypost.com/news/feed/", 240, "", False, "New York Post", "na")
+_a("local01", "rss", "https://ktla.com/news/feed/", 240, "", False, "KTLA", "na")
+_a("local02", "rss", "https://www.latimes.com/california/rss2.0.xml", 240, "", False, "Los Angeles Times", "na")
+_a("local03", "rss", "https://www.clickorlando.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WKMG ClickOrlando", "na")
+_a("local04", "rss", "https://www.wsbtv.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WSB-TV", "na")
+_a("local05", "rss", "https://www.nbcnewyork.com/news/local/feed/", 240, "", False, "NBC New York", "na")
+_a("local06", "rss", "https://www.nbcchicago.com/news/local/feed/", 240, "", False, "NBC Chicago", "na")
+_a("local07", "rss", "https://www.nbclosangeles.com/news/local/feed/", 240, "", False, "NBC Los Angeles", "na")
+_a("local08", "rss", "https://www.fox5dc.com/rss/category/news", 240, "", False, "FOX 5 DC", "na")
+_a("local09", "rss", "https://www.local10.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "Local 10 Miami", "na")
+_a("local10", "rss", "https://www.click2houston.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "KPRC Houston", "na")
+_a("local11", "rss", "https://www.khou.com/feeds/syndication/rss/news", 240, "", False, "KHOU", "na")
+_a("loc2_00", "rss", "https://feeds.bbci.co.uk/news/world/rss.xml", 240, "", False, "BBC News", None)
+_a("loc2_01", "rss", "https://feeds.bbci.co.uk/news/uk/rss.xml", 240, "", False, "BBC News", None)
+_a("loc2_02", "rss", "https://wfla.com/news/feed/", 240, "", False, "WFLA", "na")
+_a("loc2_03", "rss", "https://wgntv.com/news/feed/", 240, "", False, "WGN-TV", "na")
+_a("loc2_04", "rss", "https://www.kron4.com/news/feed/", 240, "", False, "KRON4", "na")
+_a("loc2_05", "rss", "https://fox59.com/news/feed/", 240, "", False, "FOX59", "na")
+_a("loc2_06", "rss", "https://wreg.com/news/feed/", 240, "", False, "WREG", "na")
+_a("loc2_07", "rss", "https://www.wkrn.com/news/feed/", 240, "", False, "WKRN", "na")
+_a("loc2_08", "rss", "https://pix11.com/news/feed/", 240, "", False, "PIX11", "na")
+_a("loc2_09", "rss", "https://www.kxan.com/news/feed/", 240, "", False, "KXAN", "na")
+_a("loc2_10", "rss", "https://www.wavy.com/news/feed/", 240, "", False, "WAVY", "na")
+_a("loc2_11", "rss", "https://fox8.com/news/feed/", 240, "", False, "FOX 8 Cleveland", "na")
+_a("loc2_12", "rss", "https://www.wtnh.com/news/feed/", 240, "", False, "WTNH", "na")
+_a("loc2_13", "rss", "https://www.cbs17.com/news/feed/", 240, "", False, "CBS17", "na")
+_a("loc2_14", "rss", "https://kdvr.com/news/feed/", 240, "", False, "FOX31 Denver", "na")
+_a("loc2_15", "rss", "https://kfor.com/news/feed/", 240, "", False, "KFOR", "na")
+_a("loc2_16", "rss", "https://www.wpri.com/news/feed/", 240, "", False, "WPRI", "na")
+_a("loc2_17", "rss", "https://www.wkbn.com/news/feed/", 240, "", False, "WKBN", "na")
+_a("loc2_18", "rss", "https://www.wate.com/news/feed/", 240, "", False, "WATE", "na")
+_a("loc2_19", "rss", "https://www.wric.com/news/feed/", 240, "", False, "WRIC", "na")
+_a("loc2_20", "rss", "https://www.abc4.com/news/feed/", 240, "", False, "ABC4 Utah", "na")
+_a("loc2_21", "rss", "https://www.kget.com/news/feed/", 240, "", False, "KGET", "na")
+_a("loc2_22", "rss", "https://www.nbcwashington.com/news/local/feed/", 240, "", False, "NBC Washington", "na")
+_a("loc2_23", "rss", "https://www.nbcphiladelphia.com/news/local/feed/", 240, "", False, "NBC Philadelphia", "na")
+_a("loc2_24", "rss", "https://www.nbcdfw.com/news/local/feed/", 240, "", False, "NBC DFW", "na")
+_a("loc2_25", "rss", "https://www.nbcmiami.com/news/local/feed/", 240, "", False, "NBC Miami", "na")
+_a("loc2_26", "rss", "https://www.nbcboston.com/news/local/feed/", 240, "", False, "NBC Boston", "na")
+_a("loc2_27", "rss", "https://www.nbcbayarea.com/news/local/feed/", 240, "", False, "NBC Bay Area", "na")
+_a("loc2_28", "rss", "https://www.nbcsandiego.com/news/local/feed/", 240, "", False, "NBC San Diego", "na")
+_a("loc2_29", "rss", "https://www.ksat.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "KSAT", "na")
+_a("loc2_30", "rss", "https://www.clickondetroit.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WDIV ClickOnDetroit", "na")
+_a("loc2_31", "rss", "https://www.news4jax.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "News4JAX", "na")
+_a("loc2_32", "rss", "https://www.wftv.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WFTV", "na")
+_a("loc2_33", "rss", "https://www.kiro7.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "KIRO 7", "na")
+_a("loc2_34", "rss", "https://www.boston25news.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "Boston 25 News", "na")
+_a("loc2_35", "rss", "https://www.wpxi.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WPXI", "na")
+_a("loc2_36", "rss", "https://www.whio.com/arc/outboundfeeds/rss/category/news/?outputType=xml", 240, "", False, "WHIO", "na")
+_a("loc2_37", "rss", "https://www.fox32chicago.com/rss/category/news", 240, "", False, "FOX 32 Chicago", "na")
+_a("loc2_38", "rss", "https://www.foxla.com/rss/category/news", 240, "", False, "FOX 11 Los Angeles", "na")
+_a("loc2_39", "rss", "https://www.fox29.com/rss/category/news", 240, "", False, "FOX 29 Philadelphia", "na")
+_a("loc2_40", "rss", "https://www.fox26houston.com/rss/category/news", 240, "", False, "FOX 26 Houston", "na")
+_a("loc2_41", "rss", "https://www.fox4news.com/rss/category/news", 240, "", False, "FOX 4 Dallas", "na")
+_a("loc2_42", "rss", "https://www.fox35orlando.com/rss/category/news", 240, "", False, "FOX 35 Orlando", "na")
+_a("loc2_43", "rss", "https://www.fox13news.com/rss/category/news", 240, "", False, "FOX 13 Tampa Bay", "na")
+_a("loc2_44", "rss", "https://www.fox9.com/rss/category/news", 240, "", False, "FOX 9 Minneapolis", "na")
+_a("loc2_45", "rss", "https://www.fox10phoenix.com/rss/category/news", 240, "", False, "FOX 10 Phoenix", "na")
+_a("loc2_46", "rss", "https://www.fox2detroit.com/rss/category/news", 240, "", False, "FOX 2 Detroit", "na")
+_a("loc2_47", "rss", "https://www.ktvu.com/rss/category/news", 240, "", False, "KTVU", "na")
+_a("loc2_48", "rss", "https://www.fox5atlanta.com/rss/category/news", 240, "", False, "FOX 5 Atlanta", "na")
+_a("loc2_49", "rss", "https://www.fox13seattle.com/rss/category/news", 240, "", False, "FOX 13 Seattle", "na")
+_a("loc2_50", "rss", "https://www.fox5ny.com/rss/category/news", 240, "", False, "FOX 5 New York", "na")
+_a("loc2_51", "rss", "https://www.wral.com/news/rss/48/", 240, "", False, "WRAL", "na")
+_a("loc2_52", "rss", "https://www.11alive.com/feeds/syndication/rss/news", 240, "", False, "11Alive", "na")
+_a("loc2_53", "rss", "https://www.wfaa.com/feeds/syndication/rss/news", 240, "", False, "WFAA", "na")
+_a("loc2_54", "rss", "https://www.kare11.com/feeds/syndication/rss/news", 240, "", False, "KARE 11", "na")
+_a("loc2_55", "rss", "https://www.9news.com/feeds/syndication/rss/news", 240, "", False, "9NEWS Denver", "na")
+_a("loc2_56", "rss", "https://www.wusa9.com/feeds/syndication/rss/news", 240, "", False, "WUSA9", "na")
+_a("loc2_57", "rss", "https://www.king5.com/feeds/syndication/rss/news", 240, "", False, "KING 5", "na")
+_a("loc2_58", "rss", "https://www.abc15.com/news.rss", 240, "", False, "ABC15 Arizona", "na")
+_a("loc2_59", "rss", "https://www.wcpo.com/news.rss", 240, "", False, "WCPO", "na")
+_a("loc2_60", "rss", "https://www.wxyz.com/news.rss", 240, "", False, "WXYZ", "na")
+_a("loc2_61", "rss", "https://www.abc7news.com/feed/", 240, "", False, "ABC7 San Francisco", "na")
+_a("loc2_62", "rss", "https://abc13.com/feed/", 240, "", False, "ABC13 Houston", "na")
+_a("loc2_63", "rss", "https://6abc.com/feed/", 240, "", False, "6abc Philadelphia", "na")
+_a("loc2_64", "rss", "https://abc11.com/feed/", 240, "", False, "ABC11 Raleigh-Durham", "na")
+_a("world2_00", "rss", "https://feeds.feedburner.com/ndtvnews-india-news", 240, "", False, "NDTV", None)
+_a("world2_01", "rss", "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml", 240, "", False, "Hindustan Times", None)
+_a("world2_02", "rss", "https://newsinfo.inquirer.net/feed", 240, "", False, "Inquirer", None)
+_a("world2_03", "rss", "https://punchng.com/feed/", 240, "", False, "Punch Nigeria", None)
+_a("world2_04", "rss", "https://www.premiumtimesng.com/feed", 240, "", False, "Premium Times Nigeria", None)
+_a("world2_05", "rss", "https://mexiconewsdaily.com/feed/", 240, "", False, "Mexico News Daily", None)
+_a("world2_06", "rss", "https://www.standardmedia.co.ke/rss/headlines.php", 240, "", False, "The Standard Kenya", None)
+_a("world2_07", "rss", "https://www.thejournal.ie/feed/", 240, "", False, "TheJournal.ie", None)
+_a("world2_08", "rss", "https://www.scmp.com/rss/91/feed", 240, "", False, "South China Morning Post", None)
+_a("world2_09", "rss", "https://www.bangkokpost.com/rss/data/topstories.xml", 240, "", False, "Bangkok Post", None)
+_a("world2_10", "rss", "https://www.manilatimes.net/news/feed/", 240, "", False, "The Manila Times", None)
+_a("world2_11", "rss", "https://www.voanews.com/api/zq$omekvi_", 240, "", False, "VOA", None)
+_a("world2_12", "rss", "https://www.jpost.com/rss/rssfeedsheadlines.aspx", 240, "", False, "The Jerusalem Post", None)
+_a("w3_00", "rss", "https://feeds.bbci.co.uk/news/england/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_01", "rss", "https://feeds.bbci.co.uk/news/scotland/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_02", "rss", "https://feeds.bbci.co.uk/news/wales/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_03", "rss", "https://feeds.bbci.co.uk/news/northern_ireland/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_04", "rss", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_05", "rss", "https://feeds.bbci.co.uk/news/world/africa/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_06", "rss", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_07", "rss", "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_08", "rss", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", 240, "", False, "BBC News", None)
+_a("w3_09", "rss", "https://www.theguardian.com/australia-news/rss", 240, "", False, "The Guardian", None)
+_a("w3_10", "rss", "https://www.sbs.com.au/news/feed", 240, "", False, "SBS News", None)
+_a("w3_11", "rss", "https://www.abc.net.au/news/feed/51120/rss.xml", 240, "", False, "ABC Australia", None)
+_a("w3_12", "rss", "https://www.brisbanetimes.com.au/rss/feed.xml", 240, "", False, "Brisbane Times", None)
+_a("w3_13", "rss", "https://www.smh.com.au/rss/national/nsw.xml", 240, "", False, "The Sydney Morning Herald", None)
+_a("w3_14", "rss", "https://www.indiatoday.in/rss/1206514", 240, "", False, "India Today", None)
+_a("w3_15", "rss", "https://timesofindia.indiatimes.com/rssfeeds/-2128838597.cms", 240, "", False, "Times of India", None)
+_a("w3_16", "rss", "https://timesofindia.indiatimes.com/rssfeeds/-2128839596.cms", 240, "", False, "Times of India", None)
+_a("w3_17", "rss", "https://timesofindia.indiatimes.com/rssfeeds/2647163.cms", 240, "", False, "Times of India", None)
+_a("w3_18", "rss", "https://www.thedailystar.net/frontpage/rss.xml", 240, "", False, "The Daily Star", None)
+_a("w3_19", "rss", "https://kathmandupost.com/rss", 240, "", False, "The Kathmandu Post", None)
+_a("w3_20", "rss", "https://www.geo.tv/rss/1/1", 240, "", False, "Geo News", None)
+_a("w3_21", "rss", "https://en.yna.co.kr/RSS/news.xml", 240, "", False, "Yonhap", None)
+_a("w3_22", "rss", "https://www.rappler.com/feed/", 240, "", False, "Rappler", None)
+_a("w3_23", "rss", "https://data.gmanetwork.com/gno/rss/news/feed.xml", 240, "", False, "GMA News", None)
+_a("w3_24", "rss", "https://www.vanguardngr.com/feed/", 240, "", False, "Vanguard Nigeria", None)
+_a("w3_25", "rss", "https://nation.africa/kenya/rss.xml", 240, "", False, "Nation Kenya", None)
+_a("w3_26", "rss", "https://www.ansa.it/english/news/english_nr_rss.xml", 240, "", False, "ANSA", None)
+_a("w3_27", "rss", "https://notesfrompoland.com/feed/", 240, "", False, "Notes from Poland", None)
+_a("w3_28", "rss", "https://www.pravda.com.ua/eng/rss/", 240, "", False, "Ukrainska Pravda", None)
+_a("w3_29", "rss", "https://www.rte.ie/feeds/rss/?index=/news/ireland/", 240, "", False, "RTE", None)
+_a("w3_30", "rss", "https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/?outputType=xml", 240, "", False, "The Irish Times", None)
+_a("w3_31", "rss", "https://www.thelocal.de/feeds/rss.php", 240, "", False, "The Local Germany", None)
+_a("w3_32", "rss", "https://www.thelocal.fr/feeds/rss.php", 240, "", False, "The Local France", None)
+_a("w3_33", "rss", "https://www.standard.co.uk/news/crime/rss", 240, "", False, "Evening Standard", None)
+_a("w3_34", "rss", "https://www.express.co.uk/posts/rss/1/news", 240, "", False, "Daily Express", None)
+_a("w3_35", "rss", "https://metro.co.uk/news/feed/", 240, "", False, "Metro", None)
+_a("w3_36", "rss", "https://globalnews.ca/canada/feed/", 240, "", False, "Global News", None)
+_a("w3_37", "rss", "https://www.citynews.ca/feed/", 240, "", False, "CityNews", None)
+_a("w3_38", "rss", "https://torontosun.com/category/news/feed", 240, "", False, "Toronto Sun", None)
+_a("w3_39", "rss", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/nz/?outputType=xml", 240, "", False, "NZ Herald", None)
+_a("w3_40", "rss", "https://www.1news.co.nz/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "1News", None)
+_a("w3_41", "rss", "https://www.wsvn.com/feed/", 240, "", False, "WSVN", None)
+_a("w3_42", "rss", "https://www.kcra.com/topstories-rss", 240, "", False, "KCRA", None)
+_a("w3_43", "rss", "https://www.wesh.com/topstories-rss", 240, "", False, "WESH", None)
+_a("w3_44", "rss", "https://www.wlwt.com/topstories-rss", 240, "", False, "WLWT", None)
+_a("w3_45", "rss", "https://www.wmur.com/topstories-rss", 240, "", False, "WMUR", None)
+_a("w3_46", "rss", "https://www.wtae.com/topstories-rss", 240, "", False, "WTAE", None)
+_a("w3_47", "rss", "https://www.kmbc.com/topstories-rss", 240, "", False, "KMBC", None)
+_a("w3_48", "rss", "https://www.koat.com/topstories-rss", 240, "", False, "KOAT", None)
+_a("w3_49", "rss", "https://www.wdsu.com/topstories-rss", 240, "", False, "WDSU", None)
+_a("w3_50", "rss", "https://www.wbaltv.com/topstories-rss", 240, "", False, "WBAL-TV", None)
+_a("w3_51", "rss", "https://www.kcci.com/topstories-rss", 240, "", False, "KCCI", None)
+_a("w3_52", "rss", "https://www.wisn.com/topstories-rss", 240, "", False, "WISN", None)
+_a("w3_53", "rss", "https://www.ksl.com/rss/news", 240, "", False, "KSL", None)
+_a("w3_54", "rss", "https://www.oregonlive.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "The Oregonian", None)
+_a("w3_55", "rss", "https://www.al.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "AL.com", None)
+_a("w3_56", "rss", "https://www.nj.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "NJ.com", None)
+_a("w3_57", "rss", "https://www.cleveland.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "Cleveland.com", None)
+_a("w3_58", "rss", "https://www.masslive.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "MassLive", None)
+_a("w3_59", "rss", "https://www.mlive.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "MLive", None)
+_a("w3_60", "rss", "https://www.pennlive.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "PennLive", None)
+_a("w3_61", "rss", "https://www.syracuse.com/arc/outboundfeeds/rss/?outputType=xml", 240, "", False, "Syracuse.com", None)
+_a("w3_62", "rss", "https://www.nola.com/search/?f=rss&t=article&c=news&l=50&s=start_time&sd=desc", 240, "", False, "NOLA.com", None)
+_a("w3_63", "rss", "https://www.startribune.com/local/index.rss2", 240, "", False, "Star Tribune", None)
+_a("emsc", "emsc", "https://www.seismicportal.eu/fdsnws/event/1/query?limit=60&minmag=3.5&format=json", 180, "natural disaster", True, "seismicportal.eu", None)
+_a("cyber00", "rss", "https://www.bleepingcomputer.com/feed/", 600, "cyber", False, "BleepingComputer", None)
+_a("cyber01", "rss", "https://feeds.feedburner.com/TheHackersNews", 600, "cyber", False, "The Hacker News", None)
+_a("cyber02", "rss", "https://www.securityweek.com/feed/", 600, "cyber", False, "SecurityWeek", None)
+_a("cyber03", "rss", "https://therecord.media/feed", 600, "cyber", False, "The Record", None)
+_a("loc3_00", "rss", "https://www.12news.com/feeds/syndication/rss/news", 300, "", False, "12News", "na")
+_a("loc3_01", "rss", "https://www.abc10.com/feeds/syndication/rss/news", 300, "", False, "ABC10", "na")
+_a("loc3_02", "rss", "https://www.azfamily.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "azfamily", "na")
+_a("loc3_03", "rss", "https://www.firstcoastnews.com/feeds/syndication/rss/news", 300, "", False, "First Coast News", "na")
+_a("loc3_04", "rss", "https://www.kalb.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KALB", "na")
+_a("loc3_05", "rss", "https://www.kcbd.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KCBD", "na")
+_a("loc3_06", "rss", "https://www.kens5.com/feeds/syndication/rss/news", 300, "", False, "KENS 5", "na")
+_a("loc3_07", "rss", "https://www.ketv.com/topstories-rss", 300, "", False, "KETV", "na")
+_a("loc3_08", "rss", "https://www.kgw.com/feeds/syndication/rss/news", 300, "", False, "KGW", "na")
+_a("loc3_09", "rss", "https://www.kiiitv.com/feeds/syndication/rss/news", 300, "", False, "KIII", "na")
+_a("loc3_10", "rss", "https://www.kold.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KOLD", "na")
+_a("loc3_11", "rss", "https://www.kplctv.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KPLCTV", "na")
+_a("loc3_12", "rss", "https://www.kptv.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KPTV", "na")
+_a("loc3_13", "rss", "https://www.krem.com/feeds/syndication/rss/news", 300, "", False, "KREM", "na")
+_a("loc3_14", "rss", "https://www.ksdk.com/feeds/syndication/rss/news", 300, "", False, "KSDK", "na")
+_a("loc3_15", "rss", "https://www.ksla.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KSLA", "na")
+_a("loc3_16", "rss", "https://www.ktvb.com/feeds/syndication/rss/news", 300, "", False, "KTVB", "na")
+_a("loc3_17", "rss", "https://www.kvue.com/feeds/syndication/rss/news", 300, "", False, "KVUE", "na")
+_a("loc3_18", "rss", "https://www.kwtx.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "KWTX", "na")
+_a("loc3_19", "rss", "https://www.newscentermaine.com/feeds/syndication/rss/news", 300, "", False, "NEWS CENTER Maine", "na")
+_a("loc3_20", "rss", "https://www.wafb.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WAFB", "na")
+_a("loc3_21", "rss", "https://www.wapt.com/topstories-rss", 300, "", False, "WAPT", "na")
+_a("loc3_22", "rss", "https://www.wbir.com/feeds/syndication/rss/news", 300, "", False, "WBIR", "na")
+_a("loc3_23", "rss", "https://www.wbrc.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WBRC", "na")
+_a("loc3_24", "rss", "https://www.wcnc.com/feeds/syndication/rss/news", 300, "", False, "WCNC", "na")
+_a("loc3_25", "rss", "https://www.wcvb.com/topstories-rss", 300, "", False, "WCVB", "na")
+_a("loc3_26", "rss", "https://www.wgal.com/topstories-rss", 300, "", False, "WGAL", "na")
+_a("loc3_27", "rss", "https://www.wgrz.com/feeds/syndication/rss/news", 300, "", False, "WGRZ", "na")
+_a("loc3_28", "rss", "https://www.whas11.com/feeds/syndication/rss/news", 300, "", False, "WHAS", "na")
+_a("loc3_29", "rss", "https://www.wistv.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WISTV", "na")
+_a("loc3_30", "rss", "https://www.wjcl.com/topstories-rss", 300, "", False, "WJCL", "na")
+_a("loc3_31", "rss", "https://www.wkyc.com/feeds/syndication/rss/news", 300, "", False, "WKYC", "na")
+_a("loc3_32", "rss", "https://www.wlbt.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WLBT", "na")
+_a("loc3_33", "rss", "https://www.wlky.com/topstories-rss", 300, "", False, "WLKY", "na")
+_a("loc3_34", "rss", "https://www.wltx.com/feeds/syndication/rss/news", 300, "", False, "WLTX", "na")
+_a("loc3_35", "rss", "https://www.wmaz.com/feeds/syndication/rss/news", 300, "", False, "WMAZ", "na")
+_a("loc3_36", "rss", "https://www.wmcactionnews5.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "Action News 5", "na")
+_a("loc3_37", "rss", "https://www.wndu.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WNDU", "na")
+_a("loc3_38", "rss", "https://www.wnep.com/feeds/syndication/rss/news", 300, "", False, "WNEP", "na")
+_a("loc3_39", "rss", "https://www.wpbf.com/topstories-rss", 300, "", False, "WPBF", "na")
+_a("loc3_40", "rss", "https://www.wqad.com/feeds/syndication/rss/news", 300, "", False, "WQAD", "na")
+_a("loc3_41", "rss", "https://www.wsfa.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WSFA", "na")
+_a("loc3_42", "rss", "https://www.wthr.com/feeds/syndication/rss/news", 300, "", False, "WTHR", "na")
+_a("loc3_43", "rss", "https://www.wtoc.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WTOC", "na")
+_a("loc3_44", "rss", "https://www.wtsp.com/feeds/syndication/rss/news", 300, "", False, "WTSP", "na")
+_a("loc3_46", "rss", "https://www.wvtm13.com/topstories-rss", 300, "", False, "WVTM", "na")
+_a("loc3_47", "rss", "https://www.wxii12.com/topstories-rss", 300, "", False, "WXII", "na")
+_a("loc3_48", "rss", "https://www.wyff4.com/topstories-rss", 300, "", False, "WYFF", "na")
+_a("loc3_49", "rss", "https://www.wzzm13.com/feeds/syndication/rss/news", 300, "", False, "WZZM", "na")
 
-# ---- world / national outlets (publisher RSS)
-for i, (u, n) in enumerate([
-    ("https://www.aljazeera.com/xml/rss/all.xml", "Al Jazeera"),
-    ("https://www.theguardian.com/world/rss", "The Guardian"), ("https://www.theguardian.com/us-news/rss", "The Guardian"),
-    ("https://www.theguardian.com/uk-news/rss", "The Guardian"),
-    ("https://feeds.npr.org/1004/rss.xml", "NPR"), ("https://feeds.npr.org/1003/rss.xml", "NPR"),
-    ("https://www.cbsnews.com/latest/rss/world", "CBS News"), ("https://www.cbsnews.com/latest/rss/us", "CBS News"),
-    ("https://abcnews.go.com/abcnews/internationalheadlines", "ABC News"), ("https://abcnews.go.com/abcnews/usheadlines", "ABC News"),
-    ("https://feeds.nbcnews.com/nbcnews/public/news", "NBC News"),
-    ("https://moxie.foxnews.com/google-publisher/world.xml", "Fox News"), ("https://moxie.foxnews.com/google-publisher/us.xml", "Fox News"),
-    ("https://rss.nytimes.com/services/xml/rss/nyt/World.xml", "The New York Times"), ("https://rss.nytimes.com/services/xml/rss/nyt/US.xml", "The New York Times"),
-    ("https://rss.dw.com/rdf/rss-en-world", "DW"), ("https://www.france24.com/en/rss", "France 24"),
-    ("https://www.euronews.com/rss?level=theme&name=news", "Euronews"),
-    ("https://feeds.skynews.com/feeds/rss/world.xml", "Sky News"), ("https://feeds.skynews.com/feeds/rss/uk.xml", "Sky News"),
-    ("https://feeds.skynews.com/feeds/rss/us.xml", "Sky News"),
-    ("https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6311", "CNA"),
-    ("https://timesofindia.indiatimes.com/rssfeeds/296589292.cms", "Times of India"),
-    ("https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", "Times of India"),
-    ("https://www.thehindu.com/news/national/feeder/default.rss", "The Hindu"),
-    ("https://www.abc.net.au/news/feed/2942460/rss.xml", "ABC Australia"),
-    ("https://www.timesofisrael.com/feed/", "The Times of Israel"), ("https://kyivindependent.com/news-archive/rss/", "The Kyiv Independent"),
-    ("https://rss.upi.com/news/top_news.rss", "UPI"),
-    ("https://www.straitstimes.com/news/world/rss.xml", "The Straits Times"), ("https://www.japantimes.co.jp/feed/", "The Japan Times"),
-    ("https://www.dawn.com/feeds/home", "Dawn"), ("https://www.africanews.com/feed/rss", "Africanews"),
-    ("https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf", "AllAfrica"),
-    ("https://www.rte.ie/feeds/rss/?index=/news/", "RTE"), ("https://www.rnz.co.nz/rss/national.xml", "RNZ"),
-    ("https://www.stuff.co.nz/rss", "Stuff"), ("https://globalnews.ca/feed/", "Global News"),
-    ("https://www.dailymail.co.uk/news/index.rss", "Daily Mail"), ("https://www.thesun.co.uk/news/feed/", "The Sun"),
-    ("https://www.militarytimes.com/arc/outboundfeeds/rss/?outputType=xml", "Military Times"),
-]):
-    _a("news%02d" % i, "rss", u, 180, "", False, n)
+# ---- expansion (live-verified Dec 1 2026): official sensors, beat feeds, thin regions
+_a("cisa_kev", "kev", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", 600, "cyber", True, "CISA Known Exploited Vulnerabilities", "gl")
+_a("eonet", "eonet", "https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=50", 300, "natural disaster", True, "NASA EONET Open Events", "gl")
+_a("swpc_alerts", "swpc", "https://services.swpc.noaa.gov/products/alerts.json", 120, "space weather", True, "NOAA SWPC Alerts", "gl")
+_a("mac_p_www_counterterrorism_police_uk_uk_counter_terrorism_polici", "rss", "https://www.counterterrorism.police.uk/feed/", 300, "crime", True, "UK Counter Terrorism Policing", "eu")
+_a("mac_p_www_nationalcrimeagency_gov_uk_national_crime_agency", "rss", "https://www.nationalcrimeagency.gov.uk/news?format=feed&type=atom", 300, "crime", True, "National Crime Agency", "eu")
+_a("mac_p_www_nationalcrimeagency_gov_uk_uk_national_crime_agency_ne", "rss", "https://www.nationalcrimeagency.gov.uk/news?format=feed&type=rss", 300, "crime", True, "UK National Crime Agency news", "eu")
+_a("doj_press", "rss", "https://www.justice.gov/news/rss?type=press_release&m=1", 300, "crime", True, "DOJ Press Releases", "na")
+_a("mac_agency_dhs_cbp_newsroom_seizures_border_security", "rss", "https://www.cbp.gov/rss/newsroom", 1800, "crime", True, "CBP newsroom (seizures, border, security)", "na")
+_a("mac_p_mpdc_dc_gov_metropolitan_police_department", "rss", "https://mpdc.dc.gov/rss.xml", 300, "crime", True, "Metropolitan Police Department of the District of Columbia", "na")
+_a("mac_p_mypolice_qld_gov_au_queensland_police_news", "rss", "https://mypolice.qld.gov.au/feed/", 300, "crime", True, "Queensland Police news", "oc")
+_a("mac_p_www_police_govt_nz_nz_police_news", "rss", "https://www.police.govt.nz/rss/news", 300, "crime", True, "NZ Police news", "oc")
+_a("mac_p_www_jpcert_or_jp_japan_computer_emergency_respo", "rss", "https://www.jpcert.or.jp/rss/jpcert.rdf", 300, "cyber", True, "Japan Computer Emergency Response Team Coordination Center", "as")
+_a("mac_p_cert_pl_cert_polska", "rss", "https://cert.pl/en/atom.xml", 300, "cyber", True, "CERT Polska", "eu")
+_a("mac_p_www_cert_dk_danish_computer_security_incid", "rss", "https://www.cert.dk/news/rss", 300, "cyber", True, "Danish Computer Security Incident Response Team", "eu")
+_a("mac_p_www_circl_lu_computer_incident_response_cen", "rss", "https://www.circl.lu/rss.xml", 300, "cyber", True, "Computer Incident Response Center Luxembourg", "eu")
+_a("mac_tech_security_ubuntu_security_notices", "rss", "https://ubuntu.com/security/notices/rss.xml", 420, "cyber", True, "Ubuntu Security Notices", "eu")
+_a("ncsc_uk", "rss", "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml", 600, "cyber", True, "NCSC UK", "eu")
+_a("mac_tech_status_heroku_status_rss", "rss", "https://status.heroku.com/feed", 300, "cyber", True, "Heroku Status RSS", "gl")
+_a("mac_tech_status_ibm_cloud_status", "rss", "https://cloud.ibm.com/status/api/notifications/feed.rss", 300, "cyber", True, "IBM Cloud Status", "gl")
+_a("mac_tech_status_microsoft_365_status", "rss", "https://status.office365.com/api/feed/mac", 300, "cyber", True, "Microsoft 365 Status", "gl")
+_a("mac_tech_status_slack_status_rss", "rss", "https://slack-status.com/feed/rss", 300, "cyber", True, "Slack Status RSS", "gl")
+_a("mac_tech_security_aws_security_bulletins", "rss", "https://aws.amazon.com/security/security-bulletins/feed/", 420, "cyber", True, "AWS Security Bulletins", "na")
+_a("mac_tech_security_cccs_canada", "rss", "https://www.cyber.gc.ca/api/cccs/rss/v1/get?feed=alerts_advisories&lang=en", 420, "cyber", True, "CCCS Canada", "na")
+_a("mac_tech_security_cisco_security_advisories", "rss", "https://sec.cloudapps.cisco.com/security/center/psirtrss20/CiscoSecurityAdvisory.xml", 420, "cyber", True, "Cisco Security Advisories", "na")
+_a("mac_tech_security_fortinet_psirt", "rss", "https://www.fortiguard.com/rss/ir.xml", 420, "cyber", True, "Fortinet PSIRT", "na")
+_a("mac_tech_security_palo_alto_security_advisories", "rss", "https://security.paloaltonetworks.com/rss.xml", 420, "cyber", True, "Palo Alto Security Advisories", "na")
+_a("mac_tech_security_unit_42", "rss", "https://unit42.paloaltonetworks.com/feed/", 420, "cyber", True, "Unit 42", "na")
+_a("mac_p_health_gov_ng_federal_ministry_of_health", "rss", "https://health.gov.ng/feed/", 300, "disease", True, "Federal Ministry of Health", "af")
+_a("mac_p_www_nicd_ac_za_nicd_south_africa", "rss", "https://www.nicd.ac.za/feed/", 300, "disease", True, "NICD South Africa", "af")
+_a("mac_p_weekly_chinacdc_cn_china_cdc_weekly", "rss", "https://weekly.chinacdc.cn/rss/current.xml", 300, "disease", True, "China CDC Weekly", "as")
+_a("mac_p_ansp_md_national_agency_for_public_hea", "rss", "https://ansp.md/feed/", 300, "disease", True, "National Agency for Public Health", "eu")
+_a("mac_p_www_eurosurveillance_org_eurosurveillance_latest", "rss", "https://www.eurosurveillance.org/rss/content/eurosurveillance/latestarticles?fmt=rss", 300, "disease", True, "Eurosurveillance latest", "eu")
+_a("mac_p_www_terviseamet_ee_health_board", "rss", "https://www.terviseamet.ee/en/rss-feeds/rss.xml", 300, "disease", True, "Health Board", "eu")
+_a("ukhsa", "rss", "https://www.gov.uk/government/organisations/uk-health-security-agency.atom", 600, "disease", True, "UKHSA News", "eu")
+_a("mac_p_news_un_org_un_news_health", "rss", "https://news.un.org/feed/subscribe/en/news/topic/health/feed/rss.xml", 300, "disease", True, "UN News health", "gl")
+_a("mac_p_www_afro_who_int_who_afro_news", "rss", "https://www.afro.who.int/rss.xml", 300, "disease", True, "WHO AFRO news", "gl")
+_a("mac_p_www_moh_gov_jm_ministry_of_health_and_wellnes", "rss", "https://www.moh.gov.jm/feed/", 300, "disease", True, "Ministry of Health and Wellness", "la")
+_a("cdc_han", "rss", "https://tools.cdc.gov/api/v2/resources/media/285680.rss", 300, "disease", True, "CDC Health Alert Network", "na")
+_a("cdc_newsroom", "rss", "https://tools.cdc.gov/api/v2/resources/media/132608.rss", 300, "disease", True, "CDC Newsroom", "na")
+_a("fda_press", "rss", "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/press-releases/rss.xml", 300, "disease", True, "FDA Press Releases", "na")
+_a("fda_recalls", "rss", "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/recalls/rss.xml", 300, "disease", True, "FDA Recalls", "na")
+_a("mac_agency_cdc_cdc_food_safety_fda_and_fsis_recalls_outbreak_not", "rss", "https://tools.cdc.gov/api/v2/resources/media/316422.rss", 900, "disease", True, "CDC Food Safety (FDA and FSIS recalls, outbreak notices)", "na")
+_a("mac_agency_cdc_cdc_outbreak_notices_u_s", "rss", "https://tools.cdc.gov/api/v2/resources/media/285676.rss", 1800, "disease", True, "CDC outbreak notices (U.S.)", "na")
+_a("mac_agency_fda_fda_drug_recalls", "rss", "https://www.fda.gov/about-fda/contact-fda/stay-informed/rss-feeds/drug-recalls/rss.xml", 900, "disease", True, "FDA drug recalls", "na")
+_a("mac_agency_fr_aphis", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=animal-and-plant-health-inspection-service&order=newest", 3600, "disease", True, "USDA APHIS (Federal Register): animal and plant disease emergencies", "na")
+_a("mac_agency_fr_cdc", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=centers-for-disease-control-and-prevention&order=newest", 3600, "disease", True, "CDC (Federal Register): public health orders and emergencies", "na")
+_a("mac_agency_fr_hhs", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=health-and-human-services-department&order=newest", 3600, "disease", True, "HHS (Federal Register): public health emergency declarations", "na")
+_a("mac_agency_hhs_aspr_hhs_preparedness_and_response_news", "rss", "https://www.aspr.gov/rss.xml", 1800, "disease", True, "ASPR (HHS preparedness and response) news", "na")
+_a("mac_p_dph_sbcounty_gov_san_bernardino_county_departme", "rss", "https://dph.sbcounty.gov/feed/", 300, "disease", True, "San Bernardino County Department of Public Health", "na")
+_a("mac_p_tools_cdc_gov_cdc_mmwr", "rss", "https://tools.cdc.gov/api/v2/resources/media/342778.rss", 300, "disease", True, "CDC MMWR", "na")
+_a("mac_p_www_vdh_virginia_gov_virginia_department_of_health", "rss", "https://www.vdh.virginia.gov/feed/", 300, "disease", True, "Virginia Department of Health", "na")
+_a("mac_p_wwwnc_cdc_gov_cdc_eid_journal_ahead_of_print", "rss", "https://wwwnc.cdc.gov/eid/rss/ahead-of-print.xml", 300, "disease", True, "CDC EID journal ahead of print", "na")
+_a("fed_press", "rss", "https://www.federalreserve.gov/feeds/press_all.xml", 300, "financial", True, "Federal Reserve Press", "na")
+_a("mac_agency_cfpb_cfpb_newsroom", "rss", "https://www.consumerfinance.gov/about-us/newsroom/feed/", 1800, "financial", True, "CFPB newsroom", "na")
+_a("mac_agency_ftc_ftc_press_releases_scams_data_consumer_harm", "rss", "https://www.ftc.gov/feeds/press-release.xml", 1800, "financial", True, "FTC press releases (scams, data, consumer harm)", "na")
+_a("mac_agency_occ_occ_news_releases", "rss", "https://www.occ.gov/rss/occ_news.xml", 1800, "financial", True, "OCC news releases", "na")
+_a("mac_agency_sec_sec_litigation_releases_large_frauds", "rss", "https://www.sec.gov/enforcement-litigation/litigation-releases/rss", 1800, "financial", True, "SEC litigation releases (large frauds)", "na")
+_a("mac_agency_sec_sec_trading_suspensions", "rss", "https://www.sec.gov/enforcement-litigation/trading-suspensions/rss", 1800, "financial", True, "SEC trading suspensions", "na")
+_a("sec_press", "rss", "https://www.sec.gov/news/pressreleases.rss", 300, "financial", True, "SEC Press Releases", "na")
+_a("mac_p_www_bgs_ac_uk_british_geological_survey", "rss", "https://www.bgs.ac.uk/feed/", 300, "natural disaster", True, "British Geological Survey", "eu")
+_a("mac_agency_fema_region_i", "rss", "https://www.fema.gov/news/news_region-i.rss", 300, "natural disaster", True, "FEMA news - Region 1 (New England)", "na")
+_a("mac_agency_fema_region_ii", "rss", "https://www.fema.gov/news/news_region-ii.rss", 300, "natural disaster", True, "FEMA news - Region 2 (New York, New Jersey, Puerto Rico, USVI)", "na")
+_a("mac_agency_fema_region_iv", "rss", "https://www.fema.gov/news/news_region-iv.rss", 300, "natural disaster", True, "FEMA news - Region 4 (Southeast)", "na")
+_a("mac_agency_fema_region_ix", "rss", "https://www.fema.gov/news/news_region-ix.rss", 300, "natural disaster", True, "FEMA news - Region 9 (Pacific Southwest)", "na")
+_a("mac_agency_fema_region_vi", "rss", "https://www.fema.gov/news/news_region-vi.rss", 300, "natural disaster", True, "FEMA news - Region 6 (South Central)", "na")
+_a("mac_agency_fema_region_viii", "rss", "https://www.fema.gov/news/news_region-viii.rss", 300, "natural disaster", True, "FEMA news - Region 8 (Mountain and Plains)", "na")
+_a("mac_agency_fema_region_x", "rss", "https://www.fema.gov/news/news_region-x.rss", 300, "natural disaster", True, "FEMA news - Region 10 (Pacific Northwest)", "na")
+_a("mac_agency_fr_fema", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=federal-emergency-management-agency&order=newest", 300, "natural disaster", True, "FEMA (Federal Register): disaster declarations and emergency notices", "na")
+_a("mac_agency_noaa_noaa_news", "rss", "https://www.noaa.gov/rss.xml", 300, "natural disaster", True, "NOAA news", "na")
+_a("mac_agency_state_ca_california_office_of_emergency_services_news", "rss", "https://news.caloes.ca.gov/feed/", 300, "natural disaster", True, "California Office of Emergency Services news", "na")
+_a("mac_agency_usace_us_army_corps_of_engineers_news", "rss", "https://www.usace.army.mil/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=420&max=10", 300, "natural disaster", True, "US Army Corps of Engineers news", "na")
+_a("nhc_cp", "rss", "https://www.nhc.noaa.gov/index-cp.xml", 180, "natural disaster", True, "NHC Central Pacific", "sea")
+_a("nhc_ep", "rss", "https://www.nhc.noaa.gov/index-ep.xml", 180, "natural disaster", True, "NHC Eastern Pacific", "sea")
+_a("tsunami_ptwc", "rss", "https://www.tsunami.gov/events/xml/PHEBAtom.xml", 180, "natural disaster", True, "PTWC Pacific Tsunami", "sea")
+_a("mac_p_me_rks_gov_net_geological_survey_of_kosovo", "rss", "https://me.rks-gov.net/en/feed/", 300, "natural disaster", True, "Geological Survey of Kosovo", None)
+_a("mac_agency_fr_dhs", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=homeland-security-department&order=newest", 3600, "other", True, "DHS (Federal Register): security and emergency notices", "na")
+_a("mac_agency_fr_doe", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=energy-department&order=newest", 3600, "other", True, "DOE (Federal Register): emergency orders and grid actions", "na")
+_a("mac_agency_fr_epa", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=environmental-protection-agency&order=newest", 3600, "other", True, "EPA (Federal Register): hazards, enforcement and emergency actions", "na")
+_a("mac_agency_fr_faa", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=federal-aviation-administration&order=newest", 3600, "other", True, "FAA (Federal Register): emergency directives and flight restrictions", "na")
+_a("mac_agency_fr_nhtsa", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=national-highway-traffic-safety-administration&order=newest", 3600, "other", True, "NHTSA (Federal Register): defects, recalls and investigations", "na")
+_a("mac_agency_fr_nrc", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=nuclear-regulatory-commission&order=newest", 3600, "other", True, "NRC (Federal Register): incidents, orders and enforcement", "na")
+_a("epo_news", "rss", "https://www.epo.org/en/news-events/news/feed", 900, "patent", True, "EPO News", "eu")
+_a("mac_patent_uk_intellectual_property_office", "rss", "https://www.gov.uk/government/organisations/intellectual-property-office.atom", 600, "patent", True, "UK Intellectual Property Office", "eu")
+_a("wipo_news", "rss", "https://www.wipo.int/pressroom/en/rss.xml", 900, "patent", True, "WIPO News", "gl")
+_a("mac_patent_federal_register_patent_notices", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bterm%5D=patent", 600, "patent", True, "Federal Register: patent notices", "na")
+_a("mac_patent_federal_register_uspto_notices", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=patent-and-trademark-office", 600, "patent", True, "Federal Register: USPTO notices", "na")
+_a("eu_comm", "rss", "https://ec.europa.eu/commission/presscorner/api/rss?language=en", 300, "political", True, "European Commission Press", "eu")
+_a("mac_agency_fr_ofac", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=foreign-assets-control-office&order=newest", 3600, "political", True, "Treasury OFAC (Federal Register): sanctions actions", "na")
+_a("mac_space_esa_blogs", "rss", "https://blogs.esa.int/feed/", 300, "space weather", True, "ESA blogs", "eu")
+_a("mac_space_uksa", "rss", "https://www.gov.uk/government/organisations/uk-space-agency.atom", 300, "space weather", True, "UK Space Agency", "eu")
+_a("nasa_breaking", "rss", "https://www.nasa.gov/rss/dyn/breaking_news.rss", 300, "space weather", True, "NASA Breaking News", "gl")
+_a("mac_space_nasa_artemis", "rss", "https://blogs.nasa.gov/artemis/feed/", 300, "space weather", True, "NASA Artemis blog", "na")
+_a("mac_space_nasa_iss_blog", "rss", "https://blogs.nasa.gov/spacestation/feed/", 300, "space weather", True, "NASA ISS blog", "na")
+_a("mac_space_nasa_iss_mission", "rss", "https://www.nasa.gov/missions/station/feed/", 300, "space weather", True, "NASA ISS mission news", "na")
+_a("mac_agency_dod_us_army_news_army_mil_last_36_hours", "rss", "https://www.army.mil/rss/static/0.xml", 1800, "war/conflict", True, "US Army news (army.mil, last 36 hours)", "na")
+_a("mac_agency_dod_us_marine_corps_news_marines_mil", "rss", "https://www.marines.mil/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=1&max=10", 1800, "war/conflict", True, "US Marine Corps news (marines.mil)", "na")
+_a("mac_p_ametvigilance_meteo_dz_algeria_national_meteorologica", "rss", "https://ametvigilance.meteo.dz/rss/rss_meteo_dz.xml", 300, "", True, "Algeria: National Meteorological Office", "af")
+_a("mac_p_cap_sources_s3_amazonaws_com_tanzania_mamlaka_ya_hali_ya_h", "rss", "https://cap-sources.s3.amazonaws.com/tz-tma-sw/rss.xml", 300, "", True, "Tanzania: Mamlaka ya Hali ya Hewa Tanzania", "af")
+_a("mac_p_cap_sources_s3_amazonaws_com_tanzania_meteorological_autho", "rss", "https://cap-sources.s3.amazonaws.com/tz-tma-en/rss.xml", 300, "", True, "Tanzania: Meteorological Authority", "af")
+_a("mac_p_caps_weathersa_co_za_south_africa_south_african_wea", "rss", "https://caps.weathersa.co.za/Home/RssFeed", 300, "", True, "South Africa: South African Weather Service", "af")
+_a("mac_p_nannews_ng_news_agency_of_nigeria", "rss", "https://nannews.ng/feed/", 300, "", True, "News Agency of Nigeria", "af")
+_a("mac_p_www_ethiomet_gov_et_ethiopia_ethiopian_meteorologi", "rss", "https://www.ethiomet.gov.et/api/cap/rss.xml", 300, "", True, "Ethiopia: Ethiopian Meteorological Institute", "af")
+_a("mac_p_www_meteo_gov_gh_ghana_ghana_meteorological_age", "rss", "https://www.meteo.gov.gh/api/cap/rss.xml", 300, "", True, "Ghana: Ghana Meteorological Agency", "af")
+_a("mac_p_www_nrf_ac_za_national_research_foundation", "rss", "https://www.nrf.ac.za/feed/", 300, "", True, "National Research Foundation", "af")
+_a("mac_p_www_nuc_edu_ng_national_universities_commissi", "rss", "https://www.nuc.edu.ng/feed/", 300, "", True, "National Universities Commission", "af")
+_a("mac_p_www_sahra_org_za_south_african_heritage_resourc", "rss", "https://www.sahra.org.za/feed/", 300, "", True, "South African Heritage Resources Agency", "af")
+_a("mac_p_www_weatherzw_org_zw_zimbabwe_meteorological_servic", "rss", "https://www.weatherzw.org.zw/api/cap/rss.xml", 300, "", True, "Zimbabwe: Meteorological Services Department", "af")
+_a("mac_p_chr_gov_ph_commission_on_human_rights", "rss", "https://chr.gov.ph/feed/", 300, "", True, "Commission on Human Rights", "as")
+_a("mac_p_meteoalert_meteoinfo_ru_kazakhstan_kazhydromet", "rss", "https://meteoalert.meteoinfo.ru/kazakhstan/cap-feed/en/atom.xml", 300, "", True, "Kazakhstan: Kazhydromet", "as")
+_a("mac_p_parliament_bangsamoro_gov_ph_bangsamoro_parliament", "rss", "https://parliament.bangsamoro.gov.ph/feed/", 300, "", True, "Bangsamoro Parliament", "as")
+_a("mac_p_philsa_gov_ph_philippine_space_agency", "rss", "https://philsa.gov.ph/feed/", 300, "", True, "Philippine Space Agency", "as")
+_a("mac_p_rss_weather_gov_hk_hong_kong_observatory_warning", "rss", "https://rss.weather.gov.hk/rss/WeatherWarningBulletin.xml", 300, "", True, "Hong Kong Observatory warning RSS", "as")
+_a("mac_p_sachet_ndma_gov_in_ndma_india_sachet_cap_national", "rss", "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml", 300, "", True, "NDMA India SACHET CAP national", "as")
+_a("mac_p_www_aqhi_gov_hk_hong_kong_epd_aqhi_rss", "rss", "https://www.aqhi.gov.hk/epd/ddata/html/out/aqhi_ind_rss_Eng.xml", 300, "", True, "Hong Kong EPD AQHI RSS", "as")
+_a("mac_p_www_ombudsman_gov_ph_ombudsman_of_the_philippines", "rss", "https://www.ombudsman.gov.ph/?feed=rss2", 300, "", True, "Ombudsman of the Philippines", "as")
+_a("mac_p_www_telangana_gov_in_government_of_telangana", "rss", "https://www.telangana.gov.in/feed/", 300, "", True, "Government of Telangana", "as")
+_a("mac_p_www_tmd_go_th_thailand_thai_meteorological_d", "rss", "https://www.tmd.go.th/en/api/xml/CAP", 300, "", True, "Thailand: Thai Meteorological Department", "as")
+_a("mac_p_alerts_fmi_fi_finland_finnish_meteorological", "rss", "https://alerts.fmi.fi/cap/feed/rss_en-GB.rss", 300, "", True, "Finland: Finnish Meteorological Institute", "eu")
+_a("mac_p_api_vedur_is_iceland_ve_urstofa_slands", "rss", "https://api.vedur.is/cap/v1/capbroker/active/feed/met", 300, "", True, "Iceland: Veðurstofa Íslands", "eu")
+_a("mac_p_edri_org_european_digital_rights", "rss", "https://edri.org/feed/", 300, "", True, "European Digital Rights", "eu")
+_a("mac_p_en_svscr_cz_q12056874", "rss", "https://en.svscr.cz/?dl_name=rss", 300, "", True, "Q12056874", "eu")
+_a("mac_p_feeds_meteoalarm_org_slovenia_national_meteorologic", "rss", "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-slovenia", 300, "", True, "Slovenia: National Meteorological Service", "eu")
+_a("mac_p_feeds_meteoalarm_org_ukraine_ukrainian_hydrometeoro", "rss", "https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-ukraine", 300, "", True, "Ukraine: Ukrainian Hydrometeorological Center", "eu")
+_a("mac_p_helcom_fi_helcom", "rss", "https://helcom.fi/feed/", 300, "", True, "HELCOM", "eu")
+_a("mac_p_iaap_org_international_association_for", "rss", "https://iaap.org/feed/", 300, "", True, "International Association for Analytical Psychology", "eu")
+_a("mac_p_iarf_net_international_association_for", "rss", "https://iarf.net/feed/", 300, "", True, "International Association for Religious Freedom", "eu")
+_a("mac_p_meteoalert_meteoinfo_ru_belarus_belhydromet", "rss", "https://meteoalert.meteoinfo.ru/belarus/cap-feed/en/atom.xml", 300, "", True, "Belarus: Belhydromet", "eu")
+_a("mac_p_nammco_no_north_atlantic_marine_mammal_c", "rss", "https://nammco.no/feed/", 300, "", True, "North Atlantic Marine Mammal Commission", "eu")
+_a("mac_p_peoplesmomentum_com_momentum", "rss", "https://peoplesmomentum.com/feed/", 300, "", True, "Momentum", "eu")
+_a("mac_p_pp_international_net_pirate_parties_international", "rss", "https://pp-international.net/feed/", 300, "", True, "Pirate Parties International", "eu")
+_a("mac_p_sre_gouvernement_lu_service_de_renseignement_de_l", "rss", "https://sre.gouvernement.lu/en/actualites.rss", 300, "", True, "Service de Renseignement de l’État", "eu")
+_a("mac_p_the_akdn_aga_khan_development_network", "rss", "https://the.akdn/en/feed.xml", 300, "", True, "Aga Khan Development Network", "eu")
+_a("mac_p_theblueshield_org_blue_shield_international", "rss", "https://theblueshield.org/feed/", 300, "", True, "Blue Shield International", "eu")
+_a("mac_p_uk_air_defra_gov_uk_uk_defra_current_air_pollution", "rss", "https://uk-air.defra.gov.uk/assets/rss/current_site_levels.xml", 300, "", True, "UK DEFRA current air pollution RSS", "eu")
+_a("mac_p_www_bic_org_bah_international_community", "rss", "https://www.bic.org/news/rss.xml", 300, "", True, "Bahá'í International Community", "eu")
+_a("mac_p_www_britishirishcouncil_org_british_irish_council", "rss", "https://www.britishirishcouncil.org/feed/", 300, "", True, "British–Irish Council", "eu")
+_a("mac_p_www_cerl_org_consortium_of_european_researc", "rss", "https://www.cerl.org/feed/", 300, "", True, "Consortium of European Research Libraries", "eu")
+_a("mac_p_www_croptrust_org_global_crop_diversity_trust", "rss", "https://www.croptrust.org/news-events/news/rss", 300, "", True, "Global Crop Diversity Trust", "eu")
+_a("mac_p_www_embl_org_european_molecular_biology_lab", "rss", "https://www.embl.org/news/feed/", 300, "", True, "European Molecular Biology Laboratory", "eu")
+_a("mac_p_www_enabel_be_enabel", "rss", "https://www.enabel.be/feed/", 300, "", True, "Enabel", "eu")
+_a("mac_p_www_eumetnet_eu_eumetnet", "rss", "https://www.eumetnet.eu/feed/", 300, "", True, "EUMETNET", "eu")
+_a("mac_p_www_euspa_europa_eu_european_union_agency_for_the", "rss", "https://www.euspa.europa.eu/rss.xml", 300, "", True, "European Union Agency for the Space Programme", "eu")
+_a("mac_p_www_gov_uk_gov_uk_all_news_and_communicat", "rss", "https://www.gov.uk/search/news-and-communications.atom", 300, "", True, "gov.uk all news and communications", "eu")
+_a("mac_p_www_gov_uk_gov_uk_fcdo", "rss", "https://www.gov.uk/government/organisations/foreign-commonwealth-development-office.atom", 300, "", True, "gov.uk FCDO", "eu")
+_a("mac_p_www_gov_uk_gov_uk_ministry_of_defence", "rss", "https://www.gov.uk/government/organisations/ministry-of-defence.atom", 300, "", True, "gov.uk Ministry of Defence", "eu")
+_a("mac_p_www_ifaj_org_international_federation_of_ag", "rss", "https://www.ifaj.org/feed/", 300, "", True, "International Federation of Agricultural Journalists", "eu")
+_a("mac_p_www_iut_nu_international_union_of_tenants", "rss", "https://www.iut.nu/feed/", 300, "", True, "International Union of Tenants", "eu")
+_a("mac_p_www_lymec_eu_european_liberal_youth", "rss", "https://www.lymec.eu/blog/news-2/feed", 300, "", True, "European Liberal Youth", "eu")
+_a("mac_p_www_onr_org_uk_office_for_nuclear_regulation", "rss", "https://www.onr.org.uk/rss-global", 300, "", True, "Office for Nuclear Regulation", "eu")
+_a("mac_p_www_parliament_cy_house_of_representatives", "rss", "https://www.parliament.cy/feed", 300, "", True, "House of Representatives", "eu")
+_a("mac_p_www_southcentre_int_south_centre", "rss", "https://www.southcentre.int/feed/", 300, "", True, "South Centre", "eu")
+_a("mac_p_www_umu_se_q1144565", "rss", "https://www.umu.se/nyheter/alla-nyheter/rssnews?id=10421080", 300, "", True, "Q1144565", "eu")
+_a("mac_p_www_wano_info_world_association_of_nuclear_o", "rss", "https://www.wano.info/feed/", 300, "", True, "World Association of Nuclear Operators", "eu")
+_a("mac_utility_ofgem_news", "rss", "https://www.ofgem.gov.uk/rss.xml", 420, "", True, "Ofgem news", "eu")
+_a("aws_status", "rss", "https://status.aws.amazon.com/rss/all.rss", 300, "", True, "AWS Service Status", "gl")
+_a("azure_status", "rss", "https://azure.status.microsoft/en-us/status/feed/", 300, "", True, "Azure Status", "gl")
+_a("cf_status", "rss", "https://www.cloudflarestatus.com/history.atom", 300, "", True, "Cloudflare Status", "gl")
+_a("gcp_status", "rss", "https://status.cloud.google.com/feed.atom", 300, "", True, "Google Cloud Status", "gl")
+_a("mac_p_cbss_org_council_of_the_baltic_sea_stat", "rss", "https://cbss.org/feed/", 300, "", True, "Council of the Baltic Sea States", "gl")
+_a("mac_p_discordstatus_com_discord_status", "rss", "https://discordstatus.com/history.atom", 300, "", True, "Discord status", "gl")
+_a("mac_p_feeds_feedburner_com_progressive_democrats_of_ameri", "rss", "https://feeds.feedburner.com/ProgressiveDemocratsOfAmericaPda", 300, "", True, "Progressive Democrats of America", "gl")
+_a("mac_p_igad_int_intergovernmental_authority_on", "rss", "https://igad.int/feed/", 300, "", True, "Intergovernmental Authority on Development", "gl")
+_a("mac_p_news_un_org_un_news_africa", "rss", "https://news.un.org/feed/subscribe/en/news/region/africa/feed/rss.xml", 300, "", True, "UN News Africa", "gl")
+_a("mac_p_news_un_org_un_news_humanitarian_aid", "rss", "https://news.un.org/feed/subscribe/en/news/topic/humanitarian-aid/feed/rss.xml", 300, "", True, "UN News humanitarian aid", "gl")
+_a("mac_p_press_un_org_un_press_meetings_coverage", "rss", "https://press.un.org/en/rss.xml", 300, "", True, "UN press meetings coverage", "gl")
+_a("mac_p_status_anthropic_com_anthropic_status", "rss", "https://status.anthropic.com/history.atom", 300, "", True, "Anthropic status", "gl")
+_a("mac_p_status_coinbase_com_coinbase_status", "rss", "https://status.coinbase.com/history.atom", 300, "", True, "Coinbase status", "gl")
+_a("mac_p_status_epicgames_com_epic_games_status", "rss", "https://status.epicgames.com/history.atom", 300, "", True, "Epic Games status", "gl")
+_a("mac_p_status_gitlab_com_gitlab_status", "rss", "https://status.gitlab.com/pages/5b36dc6502d06804c08349f7/rss", 300, "", True, "GitLab status", "gl")
+_a("mac_p_status_hetzner_com_hetzner_status", "rss", "https://status.hetzner.com/en.atom", 300, "", True, "Hetzner status", "gl")
+_a("mac_p_status_linode_com_linode_status", "rss", "https://status.linode.com/history.atom", 300, "", True, "Linode status", "gl")
+_a("mac_p_status_newrelic_com_new_relic_status", "rss", "https://status.newrelic.com/history.atom", 300, "", True, "New Relic status", "gl")
+_a("mac_p_status_npmjs_org_npm_status", "rss", "https://status.npmjs.org/history.atom", 300, "", True, "npm status", "gl")
+_a("mac_p_status_openai_com_openai_status", "rss", "https://status.openai.com/history.atom", 300, "", True, "OpenAI status", "gl")
+_a("mac_p_status_render_com_render_status", "rss", "https://status.render.com/history.atom", 300, "", True, "Render status", "gl")
+_a("mac_p_status_supabase_com_supabase_status", "rss", "https://status.supabase.com/history.atom", 300, "", True, "Supabase status", "gl")
+_a("mac_p_wfrtds_org_world_federation_of_right_to_d", "rss", "https://wfrtds.org/feed/", 300, "", True, "World Federation of Right to Die Societies", "gl")
+_a("mac_p_wftda_com_women_s_flat_track_derby_assoc", "rss", "https://wftda.com/feed/", 300, "", True, "Women's Flat Track Derby Association", "gl")
+_a("mac_p_www_aitaiata_net_international_amateur_theatre", "rss", "https://www.aitaiata.net/feed/", 300, "", True, "International Amateur Theatre Association", "gl")
+_a("mac_p_www_berec_europa_eu_body_of_european_regulators_fo", "rss", "https://www.berec.europa.eu/en/rss.xml", 300, "", True, "Body of European Regulators for Electronic Communications", "gl")
+_a("mac_p_www_cipaheritagedocumentation_cipa", "rss", "https://www.cipaheritagedocumentation.org/feed/", 300, "", True, "CIPA", "gl")
+_a("mac_p_www_danubecommission_org_danube_commission", "rss", "https://www.danubecommission.org/dc/en/feed/", 300, "", True, "Danube Commission", "gl")
+_a("mac_p_www_eac_int_east_african_community", "rss", "https://www.eac.int/press-releases?format=feed&type=rss", 300, "", True, "East African Community", "gl")
+_a("mac_p_www_githubstatus_com_github_status", "rss", "https://www.githubstatus.com/history.atom", 300, "", True, "GitHub status", "gl")
+_a("mac_p_www_icc_cpi_int_international_criminal_court", "rss", "https://www.icc-cpi.int/rss/records/all", 300, "", True, "International Criminal Court", "gl")
+_a("mac_p_www_ihffc_org_international_humanitarian_fac", "rss", "https://www.ihffc.org/rss.xml", 300, "", True, "International Humanitarian Fact-Finding Commission", "gl")
+_a("mac_p_www_netlifystatus_com_netlify_status", "rss", "https://www.netlifystatus.com/history.atom", 300, "", True, "Netlify status", "gl")
+_a("mac_p_www_olacde_org_latin_american_energy_organiza", "rss", "https://www.olacde.org/en/feed/", 300, "", True, "Latin American Energy Organization", "gl")
+_a("mac_p_www_poynter_org_international_fact_checking_ne", "rss", "https://www.poynter.org/feed/", 300, "", True, "International Fact-Checking Network", "gl")
+_a("mac_p_www_ulmwp_org_united_liberation_movement_for", "rss", "https://www.ulmwp.org/feed", 300, "", True, "United Liberation Movement for West Papua", "gl")
+_a("mac_p_www_vercel_status_com_vercel_status", "rss", "https://www.vercel-status.com/history.atom", 300, "", True, "Vercel status", "gl")
+_a("mac_tech_status_digitalocean_status", "rss", "https://status.digitalocean.com/history.atom", 180, "", True, "DigitalOcean status", "gl")
+_a("mac_tech_status_hashicorp_status", "rss", "https://status.hashicorp.com/history.atom", 180, "", True, "HashiCorp status", "gl")
+_a("state_travel", "rss", "https://travel.state.gov/_res/rss/TAsTWs.xml", 600, "", True, "State Dept Travel Advisories", "gl")
+_a("mac_p_alert_metservice_gov_jm_jamaica_meteorological_service", "rss", "https://alert.metservice.gov.jm/capfeed.php", 300, "", True, "Jamaica: Meteorological Service", "la")
+_a("mac_p_cap_sources_s3_amazonaws_com_dominican_republic_instituto_", "rss", "https://cap-sources.s3.amazonaws.com/do-indomet-es/rss.xml", 300, "", True, "Dominican Republic: Instituto Dominicano de Meteorología", "la")
+_a("mac_p_isa_org_jm_international_seabed_authority", "rss", "https://isa.org.jm/rss.xml", 300, "", True, "International Seabed Authority", "la")
+_a("mac_p_metproducts_gov_tt_trinidad_and_tobago_trinidad_a", "rss", "https://metproducts.gov.tt/ttms/public/api/feed?type=rss", 300, "", True, "Trinidad and Tobago: Trinidad and Tobago Meteorological Service", "la")
+_a("mac_p_opm_gov_jm_jamaica_defence_force", "rss", "https://opm.gov.jm/feed/", 300, "", True, "Jamaica Defence Force", "la")
+_a("mac_p_www_bpw_international_org_international_federation_of_bu", "rss", "https://www.bpw-international.org/rss/blog", 300, "", True, "International Federation of Business and Professional Women", "la")
+_a("mac_p_climweb_med_gov_sy_syria", "rss", "https://climweb.med.gov.sy/api/cap/rss.xml", 300, "", True, "Syria: وزارة الطوارئ والكوارث", "me")
+_a("mac_p_ncm_gov_sa_saudi_arabia_national_center_f", "rss", "https://ncm.gov.sa/en/cap-alerts", 300, "", True, "Saudi Arabia: National Center for Meteorology", "me")
+_a("mac_p_sana_sy_sana_syria", "rss", "https://sana.sy/en/?feed=rss2", 300, "", True, "SANA Syria", "me")
+_a("mac_p_www_met_gov_kw_kuwait_meteorological_departme", "rss", "https://www.met.gov.kw/rss_eng/kuwait_cap.xml", 300, "", True, "Kuwait: Meteorological Department", "me")
+_a("cpsc_recalls", "rss", "https://www.cpsc.gov/Newsroom/CPSC-RSS-Feed/Recalls-RSS", 600, "", True, "CPSC Recalls", "na")
+_a("mac_p_api_io_canada_ca_canada_news_all_depts_atom", "rss", "https://api.io.canada.ca/io-server/gc/news/en/v2?sort=publishedDate&orderBy=desc&pick=50&format=atom", 300, "", True, "Canada news all depts Atom", "na")
+_a("mac_p_dcps_dc_gov_district_of_columbia_public_sc", "rss", "https://dcps.dc.gov/rss.xml", 300, "", True, "District of Columbia Public Schools", "na")
+_a("mac_p_eeoc_gov_equal_employment_opportunity_c", "rss", "https://eeoc.gov/rss.xml", 300, "", True, "Equal Employment Opportunity Commission", "na")
+_a("mac_p_feeds_enviroflash_info_united_states_environmental_pr", "rss", "https://feeds.enviroflash.info/cap/aggregate.xml", 300, "", True, "United States: Environmental Protection Agency (EPA), Air Quality Alerts", "na")
+_a("mac_p_ofcs_org_online_film_critics_society", "rss", "https://ofcs.org/feed/", 300, "", True, "Online Film Critics Society", "na")
+_a("mac_p_ori_hhs_gov_united_states_office_of_resear", "rss", "https://ori.hhs.gov/ORI_PHS_alert.rss", 300, "", True, "United States Office of Research Integrity", "na")
+_a("mac_p_ourrevolution_com_our_revolution", "rss", "https://ourrevolution.com/feed/", 300, "", True, "Our Revolution", "na")
+_a("mac_p_tsunami_gov_united_states_national_oceanic", "rss", "https://tsunami.gov/events/xml/PAAQAtom.xml", 300, "", True, "United States: National Oceanic and Atmospheric Administration (NOAA), National Tsunami Warning Center", "na")
+_a("mac_p_ustda_gov_united_states_trade_and_develo", "rss", "https://ustda.gov/feed/", 300, "", True, "United States Trade and Development Agency", "na")
+_a("mac_p_volcanoes_usgs_gov_united_states_u_s_geological_s", "rss", "https://volcanoes.usgs.gov/hans2/cap/rss/", 300, "", True, "United States: U.S. Geological Survey (USGS), Volcano Hazard Program", "na")
+_a("mac_p_wdo_org_world_design_organization", "rss", "https://wdo.org/feed/", 300, "", True, "World Design Organization", "na")
+_a("mac_p_www_archives_gov_national_archives_and_records", "rss", "https://www.archives.gov/rss.xml", 300, "", True, "National Archives and Records Administration", "na")
+_a("mac_p_www_army_mil_united_states_army_corps_of_en", "rss", "https://www.army.mil/rss/static/129.xml", 300, "", True, "United States Army Corps of Engineers", "na")
+_a("mac_p_www_asist_org_association_for_information_sc", "rss", "https://www.asist.org/feed/", 300, "", True, "Association for Information Science and Technology", "na")
+_a("mac_p_www_csce_gov_commission_on_security_and_coo", "rss", "https://www.csce.gov/rss.xml", 300, "", True, "Commission on Security and Cooperation in Europe", "na")
+_a("mac_p_www_dvidshub_net_dvids_news", "rss", "https://www.dvidshub.net/rss/news", 300, "", True, "DVIDS news", "na")
+_a("mac_p_www_eac_gov_election_assistance_commission", "rss", "https://www.eac.gov/rss.xml", 300, "", True, "Election Assistance Commission", "na")
+_a("mac_p_www_energy_gov_us_doe_news", "rss", "https://www.energy.gov/rss/newsroom.xml", 300, "", True, "US DOE news", "na")
+_a("mac_p_www_fbi_gov_federal_bureau_of_investigatio", "rss", "https://www.fbi.gov/news/press-releases/RSS", 300, "", True, "Federal Bureau of Investigation", "na")
+_a("mac_p_www_federalregister_gov_federal_register_presidential", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Btype%5D%5B%5D=PRESDOCU&order=newest", 300, "", True, "Federal Register presidential documents RSS", "na")
+_a("mac_p_www_gao_gov_gao_reports", "rss", "https://www.gao.gov/rss/reports.xml", 300, "", True, "GAO reports", "na")
+_a("mac_p_www_globalcitizen_org_global_citizen", "rss", "https://www.globalcitizen.org/content/feed/", 300, "", True, "Global Citizen", "na")
+_a("mac_p_www_govinfo_gov_govinfo_bills", "rss", "https://www.govinfo.gov/rss/bills.xml", 300, "", True, "GovInfo bills", "na")
+_a("mac_p_www_govinfo_gov_govinfo_congressional_record", "rss", "https://www.govinfo.gov/rss/crec.xml", 300, "", True, "GovInfo Congressional Record", "na")
+_a("mac_p_www_iaru_org_international_amateur_radio_un", "rss", "https://www.iaru.org/feed/", 300, "", True, "International Amateur Radio Union", "na")
+_a("mac_p_www_momsforliberty_org_moms_for_liberty", "rss", "https://www.momsforliberty.org/feed/", 300, "", True, "Moms for Liberty", "na")
+_a("mac_p_www_nasa_gov_nasa_news", "rss", "https://www.nasa.gov/feed/", 300, "", True, "NASA news", "na")
+_a("mac_p_www_ncei_noaa_gov_national_centers_for_environme", "rss", "https://www.ncei.noaa.gov/news.xml", 300, "", True, "National Centers for Environmental Information", "na")
+_a("mac_p_www_nhc_noaa_gov_central_pacific_hurricane_cent", "rss", "https://www.nhc.noaa.gov/gtwo.xml", 300, "", True, "Central Pacific Hurricane Center", "na")
+_a("mac_p_www_nhc_noaa_gov_nhc_atlantic_gis_rss", "rss", "https://www.nhc.noaa.gov/gis-at.xml", 300, "", True, "NHC Atlantic GIS RSS", "na")
+_a("mac_p_www_odni_gov_office_of_the_director_of_nati", "rss", "https://www.odni.gov/feed/", 300, "", True, "Office of the Director of National Intelligence", "na")
+_a("mac_p_www_pm_gc_ca_canada_pm_news", "rss", "https://www.pm.gc.ca/en/news.rss", 300, "", True, "Canada PM news", "na")
+_a("mac_p_www_pm_gc_ca_q839078", "rss", "https://www.pm.gc.ca/en/media.rss", 300, "", True, "Q839078", "na")
+_a("mac_p_www_ukrainianworldcongress_org_ukrainian_world_congress", "rss", "https://www.ukrainianworldcongress.org/feed/", 300, "", True, "Ukrainian World Congress", "na")
+_a("mac_p_www_whitehouse_gov_white_house_news", "rss", "https://www.whitehouse.gov/news/feed/", 300, "", True, "White House news", "na")
+_a("mac_p_www_whitehouse_gov_white_house_presidential_actio", "rss", "https://www.whitehouse.gov/presidential-actions/feed/", 300, "", True, "White House presidential actions", "na")
+_a("mac_p_wya_net_world_youth_alliance", "rss", "https://wya.net/feed/", 300, "", True, "World Youth Alliance", "na")
+_a("mac_utility_aep_news", "rss", "https://www.aep.com/news/rss", 420, "", True, "AEP news", "na")
+_a("mac_utility_aha_process", "rss", "https://www.ahaprocess.com/feed/", 600, "", True, "Aha! Process", "na")
+_a("mac_utility_amigo_mobility_international_inc", "rss", "https://www.amigomobility.com/feed/", 600, "", True, "Amigo Mobility International, Inc.", "na")
+_a("mac_utility_archie_comics", "rss", "https://archiecomics.com/feed/", 600, "", True, "Archie Comics", "na")
+_a("mac_utility_eia_today_in_energy", "rss", "https://www.eia.gov/rss/todayinenergy.xml", 420, "", True, "EIA Today in Energy", "na")
+_a("mac_utility_genesis_publishing_consortium_limited", "rss", "https://www.genesispcl.com/feed/", 600, "", True, "Genesis Publishing Consortium Limited", "na")
+_a("mac_utility_green_mountain_power", "rss", "https://greenmountainpower.com/feed/", 600, "", True, "Green Mountain Power", "na")
+_a("mac_utility_hachette_book_group", "rss", "https://www.hachettebookgroup.com/feed/", 600, "", True, "Hachette Book Group", "na")
+_a("mac_utility_indrastra_global", "rss", "https://www.indrastra.com/feeds/posts/default", 600, "", True, "IndraStra Global", "na")
+_a("mac_utility_linn_county_rural_electric_cooperative", "rss", "https://corridorenergy.coop/feed/", 600, "", True, "Linn County Rural Electric Cooperative", "na")
+_a("mac_utility_matthews_international", "rss", "https://www.matw.com/news-media/press-releases/rss", 600, "", True, "Matthews International", "na")
+_a("mac_utility_penguin_random_house", "rss", "https://global.penguinrandomhouse.com/feed/", 600, "", True, "Penguin Random House", "na")
+_a("mac_utility_publishdrive", "rss", "https://publishdrive.com/feed.xml", 600, "", True, "PublishDrive", "na")
+_a("mac_utility_rit_press", "rss", "https://press.rit.edu/feed/", 600, "", True, "RIT Press", "na")
+_a("mac_utility_sterling_publishing", "rss", "https://www.sterlingpublishing.com/feed/", 600, "", True, "Sterling Publishing", "na")
+_a("mac_utility_suntup_editions", "rss", "https://suntup.press/feed/", 600, "", True, "Suntup Editions", "na")
+_a("mac_utility_viking_press", "rss", "https://www.penguin.com/feed/", 600, "", True, "Viking Press", "na")
+_a("mac_p_www_met_gov_fj_fiji_meteorological_service", "rss", "https://www.met.gov.fj/feed/warnings/", 300, "", True, "Fiji Meteorological Service", "oc")
+_a("sea_bas", "rss", "https://www.bas.ac.uk/feed/", 900, "", True, "British Antarctic Survey", "sea")
+_a("mac_p_cap_meteorology_gov_mv_maldives_maldives_meteorologic", "rss", "https://cap.meteorology.gov.mv/rss/alerts/", 300, "", True, "Maldives: Maldives Meteorological Service", None)
+_a("mac_p_meteoguinebissau_gw_guinea_bissau_instituto_nacion", "rss", "https://meteoguinebissau.gw/api/cap/rss.xml", 300, "", True, "Guinea-Bissau: Instituto Nacional de Meteorologia", None)
+_a("mac_p_meteomauritanie_mr_mauritania_office_national_de", "rss", "https://meteomauritanie.mr/api/cap/rss.xml", 300, "", True, "Mauritania: Office National de Météorologie", None)
+_a("mac_p_meteosomalia_so_somalia_national_meteorologica", "rss", "https://meteosomalia.so/api/cap/rss.xml", 300, "", True, "Somalia: National Meteorological Agency", None)
+_a("mac_p_meteotogo_tg_togo_agence_nationale_de_la_m", "rss", "https://meteotogo.tg/api/cap/rss.xml", 300, "", True, "Togo: Agence Nationale de la Météorologie du Togo", None)
+_a("mac_p_oqaasileriffik_gl_oqaasileriffik", "rss", "https://oqaasileriffik.gl/en/feed/", 300, "", True, "Oqaasileriffik", None)
+_a("mac_p_rss_smg_gov_mo_macao_china", "rss", "https://rss.smg.gov.mo/cap_rss.xml", 300, "", True, "Macao, China: 地球物理暨氣象局", None)
+_a("mac_p_www_igebu_bi_burundi_institut_g_ographique", "rss", "https://www.igebu.bi/api/cap/rss.xml", 300, "", True, "Burundi: Institut Géographique du Burundi", None)
+_a("mac_p_www_meteobenin_bj_benin_service_m_t_orologique_n", "rss", "https://www.meteobenin.bj/api/cap/rss.xml", 300, "", True, "Benin: Service Météorologique National", None)
+_a("mac_p_www_meteotchad_org_chad_agence_nationale_de_la_m", "rss", "https://www.meteotchad.org/api/cap/rss.xml", 300, "", True, "Chad: Agence Nationale de la Météorologie", None)
+_a("mac_p_www_metmalawi_gov_mw_malawi_department_of_climate_c", "rss", "https://www.metmalawi.gov.mw/api/cap/rss.xml", 300, "", True, "Malawi: Department of Climate Change and Meteorological Services", None)
+_a("mac_p_www_usp_ac_fj_university_of_the_south_pacifi", "rss", "https://www.usp.ac.fj/feed/", 300, "", True, "University of the South Pacific", None)
+_a("krebsonsec", "rss", "https://krebsonsecurity.com/feed/", 600, "cyber", False, "Krebs on Security", "gl")
+_a("mac_tech_security_debian_security_advisories", "rss", "https://www.debian.org/security/dsa", 420, "cyber", False, "Debian Security Advisories", "gl")
+_a("mac_tech_security_haveibeenpwned_breaches", "rss", "https://feeds.feedburner.com/HaveIBeenPwnedLatestBreaches", 420, "cyber", False, "HaveIBeenPwned breaches", "gl")
+_a("malwarebytes", "rss", "https://www.malwarebytes.com/blog/feed/index.xml", 600, "cyber", False, "Malwarebytes Labs", "gl")
+_a("securityaffairs", "rss", "https://securityaffairs.com/feed", 600, "cyber", False, "Security Affairs", "gl")
+_a("mac_tech_security_ars_technica_security", "rss", "https://arstechnica.com/security/feed/", 420, "cyber", False, "Ars Technica security", "na")
+_a("mac_tech_security_microsoft_security_blog", "rss", "https://www.microsoft.com/en-us/security/blog/feed/", 420, "cyber", False, "Microsoft Security blog", "na")
+_a("mac_tech_security_rapid7_blog", "rss", "https://blog.rapid7.com/rss/", 420, "cyber", False, "Rapid7 blog", "na")
+_a("mac_tech_security_tenable_blog", "rss", "https://www.tenable.com/blog/feed", 420, "cyber", False, "Tenable blog", "na")
+_a("cnbc_top", "rss", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114", 300, "financial", False, "CNBC Top News", "gl")
+_a("cnbc_world", "rss", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", 300, "financial", False, "CNBC World Economy", "gl")
+_a("economist_fin", "rss", "https://www.economist.com/finance-and-economics/rss.xml", 600, "financial", False, "The Economist Finance", "gl")
+_a("ft_world", "rss", "https://www.ft.com/world?format=rss", 300, "financial", False, "Financial Times World", "gl")
+_a("marketwatch", "rss", "https://feeds.content.dowjones.io/public/rss/mw_topstories", 300, "financial", False, "MarketWatch Top Stories", "gl")
+_a("mac_obit_the_economist_obituaries", "rss", "https://www.economist.com/obituary/rss.xml", 600, "obituary", False, "The Economist Obituaries", "eu")
+_a("telegraph_obit", "rss", "https://www.telegraph.co.uk/obituaries/rss.xml", 900, "obituary", False, "Telegraph Obituaries", "eu")
+_a("guardian_obit", "rss", "https://www.theguardian.com/tone/obituaries/rss", 900, "obituary", False, "Guardian Obituaries", "gl")
+_a("nyt_obit", "rss", "https://rss.nytimes.com/services/xml/rss/nyt/Obituaries.xml", 900, "obituary", False, "NYT Obituaries", "gl")
+_a("mac_obit_billboard_obituaries", "rss", "https://www.billboard.com/tag/obituaries/feed/", 600, "obituary", False, "Billboard Obituaries", "na")
+_a("mac_obit_chicago_sun_times_obituaries", "rss", "https://chicago.suntimes.com/rss/obituaries/index.xml", 600, "obituary", False, "Chicago Sun-Times Obituaries", "na")
+_a("mac_obit_hollywood_reporter_obituaries", "rss", "https://www.hollywoodreporter.com/t/obituaries/feed/", 600, "obituary", False, "Hollywood Reporter Obituaries", "na")
+_a("mac_obit_la_times_obituaries", "rss", "https://www.latimes.com/obituaries/rss2.0.xml", 600, "obituary", False, "LA Times Obituaries", "na")
+_a("mac_obit_nyt_obituaries_section", "rss", "https://www.nytimes.com/svc/collections/v1/publish/https://www.nytimes.com/section/obituaries/rss.xml", 600, "obituary", False, "NYT Obituaries (section)", "na")
+_a("mac_obit_rolling_stone_obituaries", "rss", "https://www.rollingstone.com/t/obituaries/feed/", 600, "obituary", False, "Rolling Stone Obituaries", "na")
+_a("mac_obit_seattle_times_obituaries", "rss", "https://www.seattletimes.com/obituaries/feed/", 600, "obituary", False, "Seattle Times Obituaries", "na")
+_a("mac_patent_iam_media", "rss", "https://www.iam-media.com/rss", 600, "patent", False, "IAM Media", "gl")
+_a("mac_patent_ieee_spectrum", "rss", "https://spectrum.ieee.org/feeds/feed.rss", 600, "patent", False, "IEEE Spectrum", "gl")
+_a("ipwatchdog", "rss", "https://ipwatchdog.com/feed/", 900, "patent", False, "IPWatchdog", "na")
+_a("mac_patent_law360_ip", "rss", "https://www.law360.com/ip/rss", 600, "patent", False, "Law360 IP", "na")
+_a("mac_patent_pr_newswire_biotech_patent_filter", "rss", "https://www.prnewswire.com/rss/health/biotechnology-latest-news/biotechnology-latest-news-list.rss", 600, "patent", False, "PR Newswire biotech (patent filter)", "na")
+_a("mac_patent_pr_newswire_energy_patent_filter", "rss", "https://www.prnewswire.com/rss/energy/energy-latest-news/energy-latest-news-list.rss", 600, "patent", False, "PR Newswire energy (patent filter)", "na")
+_a("mac_patent_pr_newswire_releases_patent_filter", "rss", "https://www.prnewswire.com/rss/news-releases-list.rss", 600, "patent", False, "PR Newswire releases (patent filter)", "na")
+_a("mac_patent_pr_newswire_technology_patent_filter", "rss", "https://www.prnewswire.com/rss/consumer-technology/technology-latest-news/technology-latest-news-list.rss", 600, "patent", False, "PR Newswire technology (patent filter)", "na")
+_a("mac_patent_techdirt", "rss", "https://www.techdirt.com/feed/", 600, "patent", False, "Techdirt", "na")
+_a("mac_patent_the_verge_patent_filter", "rss", "https://www.theverge.com/rss/index.xml", 600, "patent", False, "The Verge (patent filter)", "na")
+_a("patentlyo", "rss", "https://patentlyo.com/feed", 900, "patent", False, "Patently-O", "na")
+_a("politico_eu", "rss", "https://www.politico.eu/feed/", 300, "political", False, "Politico Europe", "eu")
+_a("axios", "rss", "https://api.axios.com/feed/", 300, "political", False, "Axios", "na")
+_a("opensecrets", "rss", "https://www.opensecrets.org/news/feed", 900, "political", False, "OpenSecrets", "na")
+_a("politico", "rss", "https://rss.politico.com/politics-news.xml", 300, "political", False, "Politico", "na")
+_a("thehill", "rss", "https://thehill.com/news/feed/", 300, "political", False, "The Hill", "na")
+_a("mac_space_sfn", "rss", "https://spaceflightnow.com/feed/", 600, "space weather", False, "Spaceflight Now", "na")
+_a("mac_space_spacenews", "rss", "https://spacenews.com/feed/", 600, "space weather", False, "SpaceNews", "na")
+_a("christianitytoday", "rss", "https://www.christianitytoday.com/feed/", 900, "spiritual/religious", False, "Christianity Today", "gl")
+_a("cna", "rss", "https://www.catholicnewsagency.com/rss/news.xml", 900, "spiritual/religious", False, "Catholic News Agency", "gl")
+_a("crux", "rss", "https://cruxnow.com/feed", 900, "spiritual/religious", False, "Crux", "gl")
+_a("rns", "rss", "https://religionnews.com/feed/", 900, "spiritual/religious", False, "Religion News Service", "gl")
+_a("vatican", "rss", "https://www.vaticannews.va/en.rss.xml", 900, "spiritual/religious", False, "Vatican News", "gl")
+_a("baptistnews", "rss", "https://baptistnews.com/feed/", 900, "spiritual/religious", False, "Baptist News Global", "na")
+_a("forward", "rss", "https://forward.com/feed/", 900, "spiritual/religious", False, "The Forward", "na")
+_a("liberationtimes", "rss", "https://www.liberationtimes.com/home?format=rss", 900, "ufo/uap", False, "Liberation Times", "gl")
+_a("crisisgroup", "rss", "https://www.crisisgroup.org/rss.xml", 900, "war/conflict", False, "International Crisis Group", "gl")
+_a("af_africanews2", "rss", "https://www.africanews.com/feed/", 450, "", False, "Africanews", "af")
+_a("af_malawi24", "rss", "https://malawi24.com/feed/", 450, "", False, "Malawi 24", "af")
+_a("af_myjoy", "rss", "https://www.myjoyonline.com/feed/", 450, "", False, "MyJoyOnline", "af")
+_a("af_newsday_zw", "rss", "https://www.newsday.co.zw/feed/", 450, "", False, "NewsDay Zimbabwe", "af")
+_a("af_thereporteret", "rss", "https://www.thereporterethiopia.com/feed/", 450, "", False, "The Reporter Ethiopia", "af")
+_a("af_thisday", "rss", "https://www.thisdaylive.com/index.php/feed/", 450, "", False, "ThisDay Nigeria", "af")
+_a("af_zambianobserver", "rss", "https://zambianobserver.com/feed/", 450, "", False, "Zambian Observer", "af")
+_a("mac_p_www_ripplesnigeria_com_ripples_nigeria", "rss", "https://www.ripplesnigeria.com/feed/", 300, "", False, "Ripples Nigeria", "af")
+_a("as_cambodiadaily", "rss", "https://cambojanews.com/feed/", 450, "", False, "Cambodia Daily / CamboJA", "as")
+_a("as_cgtn", "rss", "https://www.cgtn.com/subscribe/rss/section/world.xml", 450, "", False, "CGTN", "as")
+_a("as_cna_asia", "rss", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", 450, "", False, "CNA Asia", "as")
+_a("as_dhakatribune", "rss", "https://www.dhakatribune.com/feed/", 450, "", False, "Dhaka Tribune", "as")
+_a("as_dvb", "rss", "https://english.dvb.no/feed/", 450, "", False, "DVB Burma", "as")
+_a("as_expresstribune", "rss", "https://tribune.com.pk/feed/latest", 450, "", False, "Express Tribune", "as")
+_a("as_hkfp", "rss", "https://hongkongfp.com/feed/", 450, "", False, "Hong Kong Free Press", "as")
+_a("as_indianexpress", "rss", "https://indianexpress.com/feed/", 450, "", False, "Indian Express", "as")
+_a("as_irrawaddy", "rss", "https://www.irrawaddy.com/feed", 450, "", False, "The Irrawaddy", "as")
+_a("as_kbs", "rss", "https://world.kbs.co.kr/rss/rss_news.htm?lang=e", 450, "", False, "KBS World", "as")
+_a("as_koreatimes", "rss", "https://www.koreatimes.co.kr/www/rss/nation.xml", 450, "", False, "Korea Times", "as")
+_a("as_livemint", "rss", "https://www.livemint.com/rss/news", 450, "", False, "Mint", "as")
+_a("as_malaymail", "rss", "https://www.malaymail.com/feed/rss/malaysia", 450, "", False, "Malay Mail", "as")
+_a("as_nepalitimes", "rss", "https://www.nepalitimes.com/feed/", 450, "", False, "Nepali Times", "as")
+_a("as_nikkei", "rss", "https://asia.nikkei.com/rss/feed/nar", 450, "", False, "Nikkei Asia", "as")
+_a("as_philstar", "rss", "https://www.philstar.com/rss/headlines", 450, "", False, "Philippine Star", "as")
+_a("as_phnompenhpost", "rss", "https://www.phnompenhpost.com/rss", 450, "", False, "Phnom Penh Post", "as")
+_a("as_scmp_china", "rss", "https://www.scmp.com/rss/4/feed", 450, "", False, "SCMP China", "as")
+_a("as_straitstimes2", "rss", "https://www.straitstimes.com/news/asia/rss.xml", 450, "", False, "Straits Times Asia", "as")
+_a("as_vnexpress", "rss", "https://e.vnexpress.net/rss/news.rss", 450, "", False, "VNExpress International", "as")
+_a("as_xinhua", "rss", "https://english.news.cn/rss/worldrss.xml", 450, "", False, "Xinhua English", "as")
+_a("mac_p_www_eco_business_com_eco_business", "rss", "https://www.eco-business.com/feeds/all/", 300, "", False, "Eco-Business", "as")
+_a("mac_p_www_peoplemediamyanmar_com_people_media", "rss", "https://www.peoplemediamyanmar.com/feed/", 300, "", False, "People Media", "as")
+_a("mac_p_www_scriling_com_q106907516", "rss", "https://www.scriling.com/feed", 300, "", False, "Q106907516", "as")
+_a("eu_ansa_en", "rss", "https://www.ansa.it/english/news/english_rss.xml", 450, "", False, "ANSA English", "eu")
+_a("eu_balkaninsight", "rss", "https://balkaninsight.com/feed/", 450, "", False, "Balkan Insight", "eu")
+_a("eu_balkanweb", "rss", "https://www.balkanweb.com/feed/", 450, "", False, "BalkanWeb EN", "eu")
+_a("eu_dutchnews", "rss", "https://www.dutchnews.nl/feed/", 450, "", False, "DutchNews", "eu")
+_a("eu_eldiario", "rss", "https://www.eldiario.es/rss/", 450, "", False, "El Diario", "eu")
+_a("eu_emergingeu", "rss", "https://emerging-europe.com/feed/", 450, "", False, "Emerging Europe", "eu")
+_a("eu_err", "rss", "https://news.err.ee/rss", 450, "", False, "ERR News Estonia", "eu")
+_a("eu_euractiv", "rss", "https://www.euractiv.com/feed/", 450, "", False, "Euractiv", "eu")
+_a("eu_expats_cz", "rss", "https://www.expats.cz/feed", 450, "", False, "Expats.cz", "eu")
+_a("eu_hungarytoday", "rss", "https://hungarytoday.hu/feed/", 450, "", False, "Hungary Today", "eu")
+_a("eu_kyivpost", "rss", "https://www.kyivpost.com/feed", 450, "", False, "Kyiv Post", "eu")
+_a("eu_lemonde_en", "rss", "https://www.lemonde.fr/en/rss/une.xml", 450, "", False, "Le Monde English", "eu")
+_a("eu_lsm", "rss", "https://eng.lsm.lv/rss/", 450, "", False, "LSM Latvia", "eu")
+_a("eu_moscowtimes", "rss", "https://www.themoscowtimes.com/rss/news", 450, "", False, "Moscow Times", "eu")
+_a("eu_newvoice", "rss", "https://english.nv.ua/rss/all.xml", 450, "", False, "The New Voice of Ukraine", "eu")
+_a("eu_nltimes", "rss", "https://nltimes.nl/rssfeed", 450, "", False, "NL Times", "eu")
+_a("eu_novaya", "rss", "https://novayagazeta.eu/feed/en", 450, "", False, "Novaya Gazeta Europe", "eu")
+_a("eu_portugalresident", "rss", "https://www.portugalresident.com/feed/", 450, "", False, "Portugal Resident", "eu")
+_a("eu_prague_morning", "rss", "https://praguemorning.cz/feed/", 450, "", False, "Prague Morning", "eu")
+_a("eu_spiegel_en", "rss", "https://www.spiegel.de/international/index.rss", 450, "", False, "Der Spiegel International", "eu")
+_a("eu_tagesschau", "rss", "https://www.tagesschau.de/xml/rss2/", 450, "", False, "Tagesschau", "eu")
+_a("eu_thelocal_at", "rss", "https://www.thelocal.at/feeds/rss.php", 450, "", False, "The Local Austria", "eu")
+_a("eu_thelocal_ch", "rss", "https://www.thelocal.ch/feeds/rss.php", 450, "", False, "The Local Switzerland", "eu")
+_a("eu_thelocal_dk", "rss", "https://www.thelocal.dk/feeds/rss.php", 450, "", False, "The Local Denmark", "eu")
+_a("eu_thelocal_es", "rss", "https://www.thelocal.es/feeds/rss.php", 450, "", False, "The Local Spain", "eu")
+_a("eu_thelocal_it", "rss", "https://www.thelocal.it/feeds/rss.php", 450, "", False, "The Local Italy", "eu")
+_a("eu_thelocal_no", "rss", "https://www.thelocal.no/feeds/rss.php", 450, "", False, "The Local Norway", "eu")
+_a("eu_thelocal_se", "rss", "https://www.thelocal.se/feeds/rss.php", 450, "", False, "The Local Sweden", "eu")
+_a("eu_yle", "rss", "https://feeds.yle.fi/uutiset/v1/recent.rss?publisherIds=YLE_NEWS", 450, "", False, "Yle News Finland", "eu")
+_a("mac_p_www_croatiaweek_com_croatia_week", "rss", "https://www.croatiaweek.com/feed/", 300, "", False, "Croatia Week", "eu")
+_a("mac_p_www_dailymail_com_daily_mail", "rss", "https://www.dailymail.com/articles.rss", 300, "", False, "Daily Mail", "eu")
+_a("mac_p_www_dailyrecord_co_uk_daily_record", "rss", "https://www.dailyrecord.co.uk/rss.xml", 300, "", False, "Daily Record", "eu")
+_a("mac_p_www_economist_com_economist_international", "rss", "https://www.economist.com/international/rss.xml", 300, "", False, "Economist International", "eu")
+_a("mac_p_www_euronews_com_euronews", "rss", "https://www.euronews.com/rss", 300, "", False, "Euronews", "eu")
+_a("mac_p_www_express_co_uk_daily_express", "rss", "https://www.express.co.uk/posts/rss/77/news", 300, "", False, "Daily Express", "eu")
+_a("mac_p_www_independent_co_uk_the_independent", "rss", "https://www.independent.co.uk/us/rss", 300, "", False, "The Independent", "eu")
+_a("mac_p_www_ipn_md_ipn_moldova", "rss", "https://www.ipn.md/en/rss", 300, "", False, "IPN Moldova", "eu")
+_a("mac_p_www_nickalive_net_q105811471", "rss", "https://www.nickalive.net/feeds/posts/default?alt=rss", 300, "", False, "Q105811471", "eu")
+_a("mac_p_www_oreanda_news_com_oreanda_news_agency", "rss", "https://www.oreanda-news.com/en/rssfeeds/news.rss", 300, "", False, "Oreanda – news agency", "eu")
+_a("mac_p_www_rferl_org_radio_free_europe_radio_libert", "rss", "https://www.rferl.org/api/", 300, "", False, "Radio Free Europe/Radio Liberty", "eu")
+_a("mac_p_www_theguardian_com_the_guardian", "rss", "https://www.theguardian.com/us/rss", 300, "", False, "The Guardian", "eu")
+_a("mac_p_www_theretailbulletin_com_q141591255", "rss", "https://www.theretailbulletin.com/rss/", 300, "", False, "Q141591255", "eu")
+_a("mac_p_www_vrt_be_q2355111", "rss", "https://www.vrt.be/vrtnws/en.rss.articles.xml", 300, "", False, "Q2355111", "eu")
+_a("bellingcat", "rss", "https://www.bellingcat.com/feed/", 900, "", False, "Bellingcat", "gl")
+_a("icij", "rss", "https://www.icij.org/feed/", 900, "", False, "ICIJ", "gl")
+_a("intercept", "rss", "https://theintercept.com/feed/?rss", 900, "", False, "The Intercept", "gl")
+_a("mac_p_www_coyotemedia_org_q136298536", "rss", "https://www.coyotemedia.org/latest/rss/", 300, "", False, "Q136298536", "gl")
+_a("mac_p_www_droid_life_com_q124344063", "rss", "https://www.droid-life.com/feed/", 300, "", False, "Q124344063", "gl")
+_a("mac_p_www_foodsafetynews_com_food_safety_news", "rss", "https://www.foodsafetynews.com/feed/", 300, "", False, "Food Safety News", "gl")
+_a("mac_p_www_intellinews_com_bne_intellinews", "rss", "https://www.intellinews.com/feed/", 300, "", False, "bne IntelliNews", "gl")
+_a("mac_p_www_levernews_com_q118352447", "rss", "https://www.levernews.com/rss/", 300, "", False, "Q118352447", "gl")
+_a("mac_p_www_longwarjournal_org_long_war_journal", "rss", "https://www.longwarjournal.org/feed", 300, "", False, "Long War Journal", "gl")
+_a("mac_p_www_musicbusinessworldwide_com_q104880831", "rss", "https://www.musicbusinessworldwide.com/feed/", 300, "", False, "Q104880831", "gl")
+_a("mac_p_www_nasaspaceflight_com_nasaspaceflight", "rss", "https://www.nasaspaceflight.com/feed/", 300, "", False, "NASASpaceflight", "gl")
+_a("mac_p_www_newsday_com_newsday", "rss", "https://www.newsday.com/api/rss/recent", 300, "", False, "Newsday", "gl")
+_a("mac_p_www_prahain_cz_q132473695", "rss", "https://www.prahain.cz/rss.xml", 300, "", False, "Q132473695", "gl")
+_a("mac_p_www_rogreviews_com_q108880631", "rss", "https://www.rogreviews.com/feed/", 300, "", False, "Q108880631", "gl")
+_a("occrp", "rss", "https://www.occrp.org/en/feed", 900, "", False, "OCCRP", "gl")
+_a("thewarzone", "rss", "https://www.twz.com/feed", 600, "", False, "The War Zone", "gl")
+_a("la_ba_herald", "rss", "https://buenosairesherald.com/feed", 450, "", False, "Buenos Aires Herald", "la")
+_a("la_batimes", "rss", "https://www.batimes.com.ar/feed", 450, "", False, "Buenos Aires Times", "la")
+_a("la_clarin", "rss", "https://www.clarin.com/rss/lo-ultimo/", 450, "", False, "Clarin", "la")
+_a("la_elpais_en", "rss", "https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada", 450, "", False, "El Pais English", "la")
+_a("la_eltiempo", "rss", "https://www.eltiempo.com/rss/mundo.xml", 450, "", False, "El Tiempo Colombia", "la")
+_a("la_folha_en", "rss", "https://www1.folha.uol.com.br/internacional/en/rss091.xml", 450, "", False, "Folha English", "la")
+_a("la_insightcrime", "rss", "https://insightcrime.org/feed/", 450, "", False, "Insight Crime", "la")
+_a("la_kaieteur", "rss", "https://www.kaieteurnewsonline.com/feed/", 450, "", False, "Kaieteur News", "la")
+_a("la_lanacion_ar", "rss", "https://www.lanacion.com.ar/arc/outboundfeeds/rss/?outputType=xml", 450, "", False, "La Nacion Argentina", "la")
+_a("la_mercopress", "rss", "https://en.mercopress.com/rss/", 450, "", False, "MercoPress", "la")
+_a("la_riotimes", "rss", "https://www.riotimesonline.com/feed/", 450, "", False, "The Rio Times", "la")
+_a("la_ticotimes", "rss", "https://ticotimes.net/feed", 450, "", False, "Tico Times", "la")
+_a("la_tribune242", "rss", "https://www.tribune242.com/rss/headlines/", 450, "", False, "Tribune 242", "la")
+_a("mac_p_www_pressenza_com_pressenza", "rss", "https://www.pressenza.com/feed/", 300, "", False, "Pressenza", "la")
+_a("mac_p_www_israelnationalnews_com_arutz_sheva", "rss", "https://www.israelnationalnews.com/Rss.aspx?act=.1", 300, "", False, "Arutz Sheva", "me")
+_a("mac_p_www_khaleejtimes_com_khaleej_times", "rss", "https://www.khaleejtimes.com/api/v1/collections/business.rss", 300, "", False, "Khaleej Times", "me")
+_a("me_almasry", "rss", "https://www.egyptindependent.com/feed/", 450, "", False, "Al-Masry Al-Youm English", "me")
+_a("me_almonitor", "rss", "https://www.al-monitor.com/rss", 450, "", False, "Al-Monitor", "me")
+_a("me_haaretz", "rss", "https://www.haaretz.com/srv/haaretz-latest-headlines", 450, "", False, "Haaretz", "me")
+_a("me_mee", "rss", "https://www.middleeasteye.net/rss", 450, "", False, "Middle East Eye", "me")
+_a("me_mem", "rss", "https://www.middleeastmonitor.com/feed/", 450, "", False, "Middle East Monitor", "me")
+_a("me_tehrantimes", "rss", "https://www.tehrantimes.com/rss", 450, "", False, "Tehran Times", "me")
+_a("me_thenational", "rss", "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml", 450, "", False, "The National UAE", "me")
+_a("defensescoop", "rss", "https://defensescoop.com/feed/", 600, "", False, "DefenseScoop", "na")
+_a("mac_p_www_defenseone_com_defense_one", "rss", "https://www.defenseone.com/rss/all/", 300, "", False, "Defense One", "na")
+_a("mac_p_www_deseret_com_deseret_news", "rss", "https://www.deseret.com/rss/latest.rss", 300, "", False, "Deseret News", "na")
+_a("mac_p_www_dowjones_com_dow_jones_newswires", "rss", "https://www.dowjones.com/feed/", 300, "", False, "Dow Jones Newswires", "na")
+_a("mac_p_www_ign_com_ign", "rss", "https://www.ign.com/rss/v2/videos/feed", 300, "", False, "IGN", "na")
+_a("mac_p_www_jns_org_jerusalem_news_syndicate", "rss", "https://www.jns.org/index.rss", 300, "", False, "Jerusalem News Syndicate", "na")
+_a("mac_p_www_jta_org_jewish_telegraphic_agency", "rss", "https://www.jta.org/feed", 300, "", False, "Jewish Telegraphic Agency", "na")
+_a("mac_p_www_ms_now_ms_now", "rss", "https://www.ms.now/feed", 300, "", False, "MS NOW", "na")
+_a("mac_p_www_osvnews_com_osv_news", "rss", "https://www.osvnews.com/feed/", 300, "", False, "OSV News", "na")
+_a("mac_p_www_out_com_out", "rss", "https://www.out.com/feeds/feed.rss", 300, "", False, "Out", "na")
+_a("mac_p_www_scotusblog_com_scotusblog", "rss", "https://www.scotusblog.com/feed/", 300, "", False, "SCOTUSblog", "na")
+_a("mac_p_www_sltrib_com_the_salt_lake_tribune", "rss", "https://www.sltrib.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "The Salt Lake Tribune", "na")
+_a("mac_p_www_space_com_space_com", "rss", "https://www.space.com/feeds.xml", 300, "", False, "space.com", "na")
+_a("mac_p_www_theblaze_com_blaze_media", "rss", "https://www.theblaze.com/feeds/feed.rss", 300, "", False, "Blaze Media", "na")
+_a("mac_p_www_voanews_com_voice_of_america", "rss", "https://www.voanews.com/api/", 300, "", False, "Voice of America", "na")
+_a("mac_p_www_washingtonexaminer_com_washington_examiner", "rss", "https://www.washingtonexaminer.com/feed/", 300, "", False, "Washington Examiner", "na")
+_a("mac_p_zeteo_com_q124695497", "rss", "https://zeteo.com/feed", 300, "", False, "Q124695497", "na")
+_a("na_csmonitor", "rss", "https://rss.csmonitor.com/feeds/world", 300, "", False, "Christian Science Monitor", "na")
+_a("na_globe", "rss", "https://www.theglobeandmail.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "The Globe and Mail", "na")
+_a("na_lapresse", "rss", "https://www.lapresse.ca/actualites/rss", 300, "", False, "La Presse", "na")
+_a("na_latimes_world", "rss", "https://www.latimes.com/world-nation/rss2.0.xml", 300, "", False, "LA Times World", "na")
+_a("na_macleans", "rss", "https://macleans.ca/feed/", 300, "", False, "Maclean's", "na")
+_a("na_newyorker", "rss", "https://www.newyorker.com/feed/news", 300, "", False, "The New Yorker News", "na")
+_a("na_pbs", "rss", "https://www.pbs.org/newshour/feeds/rss/headlines", 300, "", False, "PBS NewsHour", "na")
+_a("na_reforma", "rss", "https://www.reforma.com/rss/portada.xml", 300, "", False, "Reforma", "na")
+_a("na_theatlantic", "rss", "https://www.theatlantic.com/feed/all/", 300, "", False, "The Atlantic", "na")
+_a("na_thestar_ca", "rss", "https://www.thestar.com/search/?f=rss&t=article&l=50&s=start_time&sd=desc", 300, "", False, "Toronto Star", "na")
+_a("propublica", "rss", "https://www.propublica.org/feeds/propublica/main", 600, "", False, "ProPublica", "na")
+_a("reveal", "rss", "https://revealnews.org/feed/", 900, "", False, "Reveal News", "na")
+_a("utilitydive", "rss", "https://www.utilitydive.com/feeds/news/", 600, "", False, "Utility Dive", "na")
+_a("oc_afr", "rss", "https://www.afr.com/rss/feed.xml", 450, "", False, "Australian Financial Review", "oc")
+_a("oc_canberratimes", "rss", "https://www.canberratimes.com.au/rss.xml", 450, "", False, "Canberra Times", "oc")
+_a("oc_cookislandsnews", "rss", "https://www.cookislandsnews.com/rss", 450, "", False, "Cook Islands News", "oc")
+_a("oc_islandsbiz", "rss", "https://islandsbusiness.com/feed/", 450, "", False, "Islands Business", "oc")
+_a("oc_perthnow", "rss", "https://www.perthnow.com.au/news/feed", 450, "", False, "PerthNow", "oc")
+_a("oc_postcourier", "rss", "https://www.postcourier.com.pg/feed/", 450, "", False, "PNG Post-Courier", "oc")
+_a("oc_rnz_pacific", "rss", "https://www.rnz.co.nz/rss/pacific.xml", 450, "", False, "RNZ Pacific", "oc")
+_a("oc_rnz_world", "rss", "https://www.rnz.co.nz/rss/world.xml", 450, "", False, "RNZ World", "oc")
+_a("oc_seven", "rss", "https://7news.com.au/feed", 450, "", False, "7News", "oc")
+_a("oc_smh2", "rss", "https://www.smh.com.au/rss/feed.xml", 450, "", False, "Sydney Morning Herald", "oc")
+_a("oc_theage", "rss", "https://www.theage.com.au/rss/feed.xml", 450, "", False, "The Age", "oc")
+_a("oc_watoday", "rss", "https://www.watoday.com.au/rss/feed.xml", 450, "", False, "WAtoday", "oc")
+_a("gcaptain", "rss", "https://gcaptain.com/feed/", 900, "", False, "gCaptain", "sea")
+_a("marinelink", "rss", "https://www.marinelink.com/news/rss", 600, "", False, "MarineLink", "sea")
+_a("sea_eyearctic", "rss", "https://www.rcinet.ca/eye-on-the-arctic/feed/", 900, "", False, "Eye on the Arctic", "sea")
+_a("sea_gcaptain2", "rss", "https://gcaptain.com/category/incidents/feed/", 600, "", False, "gCaptain Maritime", "sea")
+_a("sea_polarjournal", "rss", "https://polarjournal.net/feed/", 900, "", False, "Polar Journal", "sea")
+_a("splash247", "rss", "https://splash247.com/feed/", 900, "", False, "Splash247", "sea")
+_a("mac_p_www_nknews_org_nk_news", "rss", "https://www.nknews.org/feed/", 300, "", False, "NK News", None)
+_a("mac_p_www_nyasatimes_com_nyasa_times", "rss", "https://www.nyasatimes.com/feed/", 300, "", False, "Nyasa Times", None)
 
-# ---- US local news (crime, fires, crashes)
-for i, (u, n) in enumerate([
-    ("https://nypost.com/news/feed/", "New York Post"), ("https://ktla.com/news/feed/", "KTLA"),
-    ("https://www.latimes.com/california/rss2.0.xml", "Los Angeles Times"),
-    ("https://www.clickorlando.com/arc/outboundfeeds/rss/category/news/?outputType=xml", "WKMG ClickOrlando"),
-    ("https://www.wsbtv.com/arc/outboundfeeds/rss/category/news/?outputType=xml", "WSB-TV"),
-    ("https://www.nbcnewyork.com/news/local/feed/", "NBC New York"), ("https://www.nbcchicago.com/news/local/feed/", "NBC Chicago"),
-    ("https://www.nbclosangeles.com/news/local/feed/", "NBC Los Angeles"), ("https://www.fox5dc.com/rss/category/news", "FOX 5 DC"),
-    ("https://www.local10.com/arc/outboundfeeds/rss/category/news/?outputType=xml", "Local 10 Miami"),
-    ("https://www.click2houston.com/arc/outboundfeeds/rss/category/news/?outputType=xml", "KPRC Houston"),
-    ("https://www.khou.com/feeds/syndication/rss/news", "KHOU"),
-]):
-    _a("local%02d" % i, "rss", u, 240, "", False, n, "na")
+# ---- region fill for legacy rows that were ingested without a region tag.
+# Public sensors and world desks default to a real region (never left blank) so
+# the catalog covers all 9 Wire regions with a complete breakdown.
+_CC_REGION = {
+    "uk": "eu", "de": "eu", "fr": "eu", "it": "eu", "es": "eu", "pl": "eu", "ie": "eu",
+    "nl": "eu", "se": "eu", "no": "eu", "fi": "eu", "dk": "eu", "ch": "eu", "at": "eu",
+    "be": "eu", "pt": "eu", "cz": "eu", "gr": "eu", "ru": "eu", "ua": "eu", "ro": "eu",
+    "hu": "eu", "bg": "eu", "hr": "eu", "sk": "eu", "si": "eu", "lt": "eu", "lv": "eu",
+    "ee": "eu", "is": "eu", "lu": "eu", "mt": "eu", "cy": "eu", "by": "eu", "md": "eu",
+    "us": "na", "ca": "na", "gl": "na", "bm": "na", "pr": "na", "vi": "na",
+    "mx": "la", "br": "la", "ar": "la", "cl": "la", "co": "la", "pe": "la", "ve": "la",
+    "uy": "la", "py": "la", "bo": "la", "ec": "la", "cr": "la", "pa": "la", "gt": "la",
+    "hn": "la", "sv": "la", "ni": "la", "cu": "la", "do": "la", "ht": "la", "jm": "la",
+    "au": "oc", "nz": "oc", "fj": "oc", "pg": "oc", "sb": "oc", "vu": "oc", "ws": "oc",
+    "to": "oc", "ki": "oc", "tv": "oc", "nr": "oc", "pw": "oc", "fm": "oc", "mh": "oc",
+    "jp": "as", "cn": "as", "in": "as", "kr": "as", "tw": "as", "hk": "as", "sg": "as",
+    "mo": "as", "mv": "as", "kp": "as", "my": "as", "th": "as", "vn": "as", "ph": "as",
+    "id": "as", "pk": "as", "bd": "as", "lk": "as", "np": "as", "mm": "as", "kh": "as",
+    "la": "as", "mn": "as", "kz": "as", "uz": "as", "kg": "as", "tj": "as", "af": "as",
+    "za": "af", "ng": "af", "ke": "af", "et": "af", "eg": "af", "tz": "af", "gh": "af",
+    "ug": "af", "rw": "af", "mw": "af", "td": "af", "bj": "af", "bi": "af", "tg": "af",
+    "so": "af", "mr": "af", "gw": "af", "sn": "af", "ml": "af", "ne": "af", "bf": "af",
+    "ci": "af", "cm": "af", "sd": "af", "ss": "af", "ly": "af", "tn": "af", "dz": "af",
+    "ma": "af", "ao": "af", "mz": "af", "zm": "af", "zw": "af", "bw": "af", "na": "af",
+    "mg": "af", "mu": "af", "sc": "af", "cd": "af", "cg": "af", "ga": "af", "lr": "af",
+    "sl": "af", "gm": "af", "gn": "af", "dj": "af", "er": "af", "cf": "af",
+    "il": "me", "qa": "me", "ae": "me", "sa": "me", "ir": "me", "jo": "me", "lb": "me",
+    "ye": "me", "tr": "me", "iq": "me", "sy": "me", "ps": "me", "om": "me", "bh": "me",
+    "kw": "me",
+}
+_ID_REGION = {
+    "nws": "na", "usgs": "gl", "gdacs": "gl", "cisa": "na", "who": "gl",
+    "reliefweb": "gl", "ukflood": "eu", "seattlefire": "na", "nswrfs": "oc",
+    "nhc": "na", "tsunami": "sea", "un": "gl",
+}
 
-# ---- more US local TV (publisher RSS), world national outlets
-_more_local = """https://feeds.bbci.co.uk/news/world/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/uk/rss.xml|BBC News
-https://wfla.com/news/feed/|WFLA
-https://wgntv.com/news/feed/|WGN-TV
-https://www.kron4.com/news/feed/|KRON4
-https://fox59.com/news/feed/|FOX59
-https://wreg.com/news/feed/|WREG
-https://www.wkrn.com/news/feed/|WKRN
-https://pix11.com/news/feed/|PIX11
-https://www.kxan.com/news/feed/|KXAN
-https://www.wavy.com/news/feed/|WAVY
-https://fox8.com/news/feed/|FOX 8 Cleveland
-https://www.wtnh.com/news/feed/|WTNH
-https://www.cbs17.com/news/feed/|CBS17
-https://kdvr.com/news/feed/|FOX31 Denver
-https://kfor.com/news/feed/|KFOR
-https://www.wpri.com/news/feed/|WPRI
-https://www.wkbn.com/news/feed/|WKBN
-https://www.wate.com/news/feed/|WATE
-https://www.wric.com/news/feed/|WRIC
-https://www.abc4.com/news/feed/|ABC4 Utah
-https://www.kget.com/news/feed/|KGET
-https://www.nbcwashington.com/news/local/feed/|NBC Washington
-https://www.nbcphiladelphia.com/news/local/feed/|NBC Philadelphia
-https://www.nbcdfw.com/news/local/feed/|NBC DFW
-https://www.nbcmiami.com/news/local/feed/|NBC Miami
-https://www.nbcboston.com/news/local/feed/|NBC Boston
-https://www.nbcbayarea.com/news/local/feed/|NBC Bay Area
-https://www.nbcsandiego.com/news/local/feed/|NBC San Diego
-https://www.ksat.com/arc/outboundfeeds/rss/category/news/?outputType=xml|KSAT
-https://www.clickondetroit.com/arc/outboundfeeds/rss/category/news/?outputType=xml|WDIV ClickOnDetroit
-https://www.news4jax.com/arc/outboundfeeds/rss/category/news/?outputType=xml|News4JAX
-https://www.wftv.com/arc/outboundfeeds/rss/category/news/?outputType=xml|WFTV
-https://www.kiro7.com/arc/outboundfeeds/rss/category/news/?outputType=xml|KIRO 7
-https://www.boston25news.com/arc/outboundfeeds/rss/category/news/?outputType=xml|Boston 25 News
-https://www.wpxi.com/arc/outboundfeeds/rss/category/news/?outputType=xml|WPXI
-https://www.whio.com/arc/outboundfeeds/rss/category/news/?outputType=xml|WHIO
-https://www.fox32chicago.com/rss/category/news|FOX 32 Chicago
-https://www.foxla.com/rss/category/news|FOX 11 Los Angeles
-https://www.fox29.com/rss/category/news|FOX 29 Philadelphia
-https://www.fox26houston.com/rss/category/news|FOX 26 Houston
-https://www.fox4news.com/rss/category/news|FOX 4 Dallas
-https://www.fox35orlando.com/rss/category/news|FOX 35 Orlando
-https://www.fox13news.com/rss/category/news|FOX 13 Tampa Bay
-https://www.fox9.com/rss/category/news|FOX 9 Minneapolis
-https://www.fox10phoenix.com/rss/category/news|FOX 10 Phoenix
-https://www.fox2detroit.com/rss/category/news|FOX 2 Detroit
-https://www.ktvu.com/rss/category/news|KTVU
-https://www.fox5atlanta.com/rss/category/news|FOX 5 Atlanta
-https://www.fox13seattle.com/rss/category/news|FOX 13 Seattle
-https://www.fox5ny.com/rss/category/news|FOX 5 New York
-https://www.wral.com/news/rss/48/|WRAL
-https://www.11alive.com/feeds/syndication/rss/news|11Alive
-https://www.wfaa.com/feeds/syndication/rss/news|WFAA
-https://www.kare11.com/feeds/syndication/rss/news|KARE 11
-https://www.9news.com/feeds/syndication/rss/news|9NEWS Denver
-https://www.wusa9.com/feeds/syndication/rss/news|WUSA9
-https://www.king5.com/feeds/syndication/rss/news|KING 5
-https://www.abc15.com/news.rss|ABC15 Arizona
-https://www.wcpo.com/news.rss|WCPO
-https://www.wxyz.com/news.rss|WXYZ
-https://www.abc7news.com/feed/|ABC7 San Francisco
-https://abc13.com/feed/|ABC13 Houston
-https://6abc.com/feed/|6abc Philadelphia
-https://abc11.com/feed/|ABC11 Raleigh-Durham"""
-for i, ln in enumerate(_more_local.splitlines()):
-    u, n = ln.split("|")
-    _a("loc2_%02d" % i, "rss", u, 240, "", False, n, None if "bbc" in u else "na")
-_more_world = """https://feeds.feedburner.com/ndtvnews-india-news|NDTV
-https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml|Hindustan Times
-https://newsinfo.inquirer.net/feed|Inquirer
-https://punchng.com/feed/|Punch Nigeria
-https://www.premiumtimesng.com/feed|Premium Times Nigeria
-https://mexiconewsdaily.com/feed/|Mexico News Daily
-https://www.standardmedia.co.ke/rss/headlines.php|The Standard Kenya
-https://www.thejournal.ie/feed/|TheJournal.ie
-https://www.scmp.com/rss/91/feed|South China Morning Post
-https://www.bangkokpost.com/rss/data/topstories.xml|Bangkok Post
-https://www.manilatimes.net/news/feed/|The Manila Times
-https://www.voanews.com/api/zq$omekvi_|VOA
-https://www.jpost.com/rss/rssfeedsheadlines.aspx|The Jerusalem Post"""
-for i, ln in enumerate(_more_world.splitlines()):
-    u, n = ln.split("|")
-    _a("world2_%02d" % i, "rss", u, 240, "", False, n)
+def _host_cc(url):
+    host = (url or "").split("://", 1)[-1].split("/", 1)[0].lower().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    parts = host.split(".")
+    if len(parts) >= 2:
+        return parts[-1]
+    return ""
 
-_more3 = """https://feeds.bbci.co.uk/news/england/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/scotland/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/wales/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/northern_ireland/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/world/asia/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/world/africa/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/world/europe/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/world/middle_east/rss.xml|BBC News
-https://feeds.bbci.co.uk/news/world/latin_america/rss.xml|BBC News
-https://www.theguardian.com/australia-news/rss|The Guardian
-https://www.sbs.com.au/news/feed|SBS News
-https://www.abc.net.au/news/feed/51120/rss.xml|ABC Australia
-https://www.brisbanetimes.com.au/rss/feed.xml|Brisbane Times
-https://www.smh.com.au/rss/national/nsw.xml|The Sydney Morning Herald
-https://www.indiatoday.in/rss/1206514|India Today
-https://timesofindia.indiatimes.com/rssfeeds/-2128838597.cms|Times of India
-https://timesofindia.indiatimes.com/rssfeeds/-2128839596.cms|Times of India
-https://timesofindia.indiatimes.com/rssfeeds/2647163.cms|Times of India
-https://www.thedailystar.net/frontpage/rss.xml|The Daily Star
-https://kathmandupost.com/rss|The Kathmandu Post
-https://www.geo.tv/rss/1/1|Geo News
-https://en.yna.co.kr/RSS/news.xml|Yonhap
-https://www.rappler.com/feed/|Rappler
-https://data.gmanetwork.com/gno/rss/news/feed.xml|GMA News
-https://www.vanguardngr.com/feed/|Vanguard Nigeria
-https://nation.africa/kenya/rss.xml|Nation Kenya
-https://www.ansa.it/english/news/english_nr_rss.xml|ANSA
-https://notesfrompoland.com/feed/|Notes from Poland
-https://www.pravda.com.ua/eng/rss/|Ukrainska Pravda
-https://www.rte.ie/feeds/rss/?index=/news/ireland/|RTE
-https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/?outputType=xml|The Irish Times
-https://www.thelocal.de/feeds/rss.php|The Local Germany
-https://www.thelocal.fr/feeds/rss.php|The Local France
-https://www.standard.co.uk/news/crime/rss|Evening Standard
-https://www.express.co.uk/posts/rss/1/news|Daily Express
-https://metro.co.uk/news/feed/|Metro
-https://globalnews.ca/canada/feed/|Global News
-https://www.citynews.ca/feed/|CityNews
-https://torontosun.com/category/news/feed|Toronto Sun
-https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/nz/?outputType=xml|NZ Herald
-https://www.1news.co.nz/arc/outboundfeeds/rss/?outputType=xml|1News
-https://www.wsvn.com/feed/|WSVN
-https://www.kcra.com/topstories-rss|KCRA
-https://www.wesh.com/topstories-rss|WESH
-https://www.wlwt.com/topstories-rss|WLWT
-https://www.wmur.com/topstories-rss|WMUR
-https://www.wtae.com/topstories-rss|WTAE
-https://www.kmbc.com/topstories-rss|KMBC
-https://www.koat.com/topstories-rss|KOAT
-https://www.wdsu.com/topstories-rss|WDSU
-https://www.wbaltv.com/topstories-rss|WBAL-TV
-https://www.kcci.com/topstories-rss|KCCI
-https://www.wisn.com/topstories-rss|WISN
-https://www.ksl.com/rss/news|KSL
-https://www.oregonlive.com/arc/outboundfeeds/rss/?outputType=xml|The Oregonian
-https://www.al.com/arc/outboundfeeds/rss/?outputType=xml|AL.com
-https://www.nj.com/arc/outboundfeeds/rss/?outputType=xml|NJ.com
-https://www.cleveland.com/arc/outboundfeeds/rss/?outputType=xml|Cleveland.com
-https://www.masslive.com/arc/outboundfeeds/rss/?outputType=xml|MassLive
-https://www.mlive.com/arc/outboundfeeds/rss/?outputType=xml|MLive
-https://www.pennlive.com/arc/outboundfeeds/rss/?outputType=xml|PennLive
-https://www.syracuse.com/arc/outboundfeeds/rss/?outputType=xml|Syracuse.com
-https://www.nola.com/search/?f=rss&t=article&c=news&l=50&s=start_time&sd=desc|NOLA.com
-https://www.startribune.com/local/index.rss2|Star Tribune"""
-for i, ln in enumerate(_more3.splitlines()):
-    u, n = ln.split("|")
-    _a("w3_%02d" % i, "rss", u, 240, "", False, n)
-_a("emsc", "emsc", "https://www.seismicportal.eu/fdsnws/event/1/query?limit=60&minmag=3.5&format=json", 180, "natural disaster", True, "seismicportal.eu")
+def _fill_regions():
+    for s in S:
+        if s.get("region"):
+            continue
+        if s["id"] in _ID_REGION:
+            s["region"] = _ID_REGION[s["id"]]; continue
+        url = s.get("url") or ""
+        name = (s.get("name") or "") + " " + url
+        # US / UK / AU desk paths
+        if "theguardian.com/uk-news" in url or "feeds.skynews.com/feeds/rss/uk" in url:
+            s["region"] = "eu"; continue
+        if "theguardian.com/us-news" in url or "/rss/nyt/US" in url or "feeds.skynews.com/feeds/rss/us" in url:
+            s["region"] = "na"; continue
+        if "channelnewsasia.com" in url or "nknews.org" in url:
+            s["region"] = "as"; continue
+        if "aljazeera.com" in url:
+            s["region"] = "me"; continue
+        cc = _host_cc(url)
+        if cc in _CC_REGION:
+            s["region"] = _CC_REGION[cc]; continue
+        s["region"] = "gl"
 
-# ---- cyber
-for i, (u, n) in enumerate([
-    ("https://www.bleepingcomputer.com/feed/", "BleepingComputer"), ("https://feeds.feedburner.com/TheHackersNews", "The Hacker News"),
-    ("https://www.securityweek.com/feed/", "SecurityWeek"), ("https://therecord.media/feed", "The Record"),
-]):
-    _a("cyber%02d" % i, "rss", u, 600, "cyber", False, n)
+_fill_regions()
 
-# ---- more US local newsrooms (Hearst /topstories-rss, Gray /arc/outboundfeeds, TEGNA /feeds/syndication), added Nov 30 2026 8:55 PM ET for the 2/min target
-_more_local3 = """https://www.12news.com/feeds/syndication/rss/news|12News
-https://www.abc10.com/feeds/syndication/rss/news|ABC10
-https://www.azfamily.com/arc/outboundfeeds/rss/?outputType=xml|azfamily
-https://www.firstcoastnews.com/feeds/syndication/rss/news|First Coast News
-https://www.kalb.com/arc/outboundfeeds/rss/?outputType=xml|KALB
-https://www.kcbd.com/arc/outboundfeeds/rss/?outputType=xml|KCBD
-https://www.kens5.com/feeds/syndication/rss/news|KENS 5
-https://www.ketv.com/topstories-rss|KETV
-https://www.kgw.com/feeds/syndication/rss/news|KGW
-https://www.kiiitv.com/feeds/syndication/rss/news|KIII
-https://www.kold.com/arc/outboundfeeds/rss/?outputType=xml|KOLD
-https://www.kplctv.com/arc/outboundfeeds/rss/?outputType=xml|KPLCTV
-https://www.kptv.com/arc/outboundfeeds/rss/?outputType=xml|KPTV
-https://www.krem.com/feeds/syndication/rss/news|KREM
-https://www.ksdk.com/feeds/syndication/rss/news|KSDK
-https://www.ksla.com/arc/outboundfeeds/rss/?outputType=xml|KSLA
-https://www.ktvb.com/feeds/syndication/rss/news|KTVB
-https://www.kvue.com/feeds/syndication/rss/news|KVUE
-https://www.kwtx.com/arc/outboundfeeds/rss/?outputType=xml|KWTX
-https://www.newscentermaine.com/feeds/syndication/rss/news|NEWS CENTER Maine
-https://www.wafb.com/arc/outboundfeeds/rss/?outputType=xml|WAFB
-https://www.wapt.com/topstories-rss|WAPT
-https://www.wbir.com/feeds/syndication/rss/news|WBIR
-https://www.wbrc.com/arc/outboundfeeds/rss/?outputType=xml|WBRC
-https://www.wcnc.com/feeds/syndication/rss/news|WCNC
-https://www.wcvb.com/topstories-rss|WCVB
-https://www.wgal.com/topstories-rss|WGAL
-https://www.wgrz.com/feeds/syndication/rss/news|WGRZ
-https://www.whas11.com/feeds/syndication/rss/news|WHAS
-https://www.wistv.com/arc/outboundfeeds/rss/?outputType=xml|WISTV
-https://www.wjcl.com/topstories-rss|WJCL
-https://www.wkyc.com/feeds/syndication/rss/news|WKYC
-https://www.wlbt.com/arc/outboundfeeds/rss/?outputType=xml|WLBT
-https://www.wlky.com/topstories-rss|WLKY
-https://www.wltx.com/feeds/syndication/rss/news|WLTX
-https://www.wmaz.com/feeds/syndication/rss/news|WMAZ
-https://www.wmcactionnews5.com/arc/outboundfeeds/rss/?outputType=xml|Action News 5
-https://www.wndu.com/arc/outboundfeeds/rss/?outputType=xml|WNDU
-https://www.wnep.com/feeds/syndication/rss/news|WNEP
-https://www.wpbf.com/topstories-rss|WPBF
-https://www.wqad.com/feeds/syndication/rss/news|WQAD
-https://www.wsfa.com/arc/outboundfeeds/rss/?outputType=xml|WSFA
-https://www.wthr.com/feeds/syndication/rss/news|WTHR
-https://www.wtoc.com/arc/outboundfeeds/rss/?outputType=xml|WTOC
-https://www.wtsp.com/feeds/syndication/rss/news|WTSP
-https://www.wtvg.com/arc/outboundfeeds/rss/?outputType=xml|WTVG
-https://www.wvtm13.com/topstories-rss|WVTM
-https://www.wxii12.com/topstories-rss|WXII
-https://www.wyff4.com/topstories-rss|WYFF
-https://www.wzzm13.com/feeds/syndication/rss/news|WZZM"""
-for i, ln in enumerate(_more_local3.splitlines()):
-    u, n = ln.split("|")
-    _a("loc3_%02d" % i, "rss", u, 300, "", False, n, "na")
