@@ -1,0 +1,767 @@
+"""Cloud wire hub (preview, Nov 30 2026, Matt: "one always-on hub, nothing on my Mac").
+
+One process does it all, inside the preview web service: pull public agency feeds and publisher RSS (wire_hub_sources.py),
+drop non-threat items (the Wire's own relevance and junk gates plus a finance/sports/entertainment/lifestyle filter),
+merge repeats of the same story (a second outlet becomes a second source link, not a second story), categorise, and publish
+into blackout.db clusters (cluster_id "h-...", watchlist=1) at a steady pace. Nothing here depends on the Mac: when the hub
+is on, box/Mac pushes of blackout.db and realtime deltas are refused on this service (render_app).
+
+Pacing: accepted stories wait in a queue (hub_queue) and are released one at a time, faster when more are waiting, never
+held more than MAX_HOLD_S. Sources keep their own times (event_time = the publisher's time); first_seen/updated = release.
+State (seen keys, queue, per-source ETags) lives in blackout.db, which the deploy handoff copies to the next instance.
+
+On by default only on the preview (BN_PREVIEW_TOKEN set); BN_WIRE_HUB=0 turns it off, BN_WIRE_HUB=1 forces it on.
+Never calls a paid API. Hub rows skip the paid write-up, tag and place readers (they carry their own source summary).
+"""
+import email.utils, gzip, hashlib, html, json, os, re, sqlite3, threading, time, urllib.request, urllib.error, zlib
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+# Live site (Nov 30 2026, Matt): the hub keeps its OWN database. blackout.db stays the Mac's (pushed, read-only here), so Mac pushes
+# never wipe hub stories and the hub never touches the map/alerts/write-up data. wire_timeline reads both (UNION view, h- ids).
+DB = os.environ.get("BN_WIRE_HUB_DB") or os.path.join(BASE, "wire_hub.db")
+MAC_DB = os.path.join(BASE, "blackout.db")
+UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"
+MAX_AGE_S = 3 * 3600          # older items are marked seen, never published
+FIRST_AGE_S = 3600            # first run on an empty hub: only the last hour
+MAX_HOLD_S = 45 * 60
+DROP_HOLD_S = 120 * 60
+CYCLE_S = 15
+ST = {"thread": None, "started": None, "last_ingest": None, "cycles": 0, "src": {}, "accepted": 0, "merged": 0,
+      "released": 0, "rejected": {}, "err": None, "rel_times": [], "last_release": 0.0, "hold_s": []}
+_LK = threading.Lock()
+
+def on():
+    v = os.environ.get("BN_WIRE_HUB")
+    if v is not None and v != "":
+        return v != "0"
+    return bool(os.environ.get("BN_PREVIEW_TOKEN"))
+
+def is_hub_id(cid):
+    return str(cid or "").startswith("h-")
+
+def last_ingest():
+    return ST["last_ingest"] if on() else None
+
+# ------------------------------------------------------------------ database
+_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS clusters(cluster_id TEXT PRIMARY KEY, title TEXT, category TEXT, location TEXT, lat REAL, lon REAL,
+      event_time TEXT, first_seen TEXT, updated TEXT, score INTEGER, confidence TEXT, n_items INTEGER, n_families INTEGER,
+      families TEXT, links TEXT, watchlist INTEGER, brief TEXT, high_at TEXT, rising INTEGER DEFAULT 0, mentions_3h INTEGER DEFAULT 0,
+      eff_families INTEGER DEFAULT 0, rank INTEGER DEFAULT 0, pushed_at TEXT)""",
+    """CREATE TABLE IF NOT EXISTS scans(id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT, finished TEXT, trigger TEXT,
+      fetched INTEGER, new_items INTEGER, ok_sources INTEGER, failed_sources INTEGER, error TEXT)""",
+    "CREATE TABLE IF NOT EXISTS hub_seen(k TEXT PRIMARY KEY, at REAL)",
+    "CREATE TABLE IF NOT EXISTS hub_queue(cid TEXT PRIMARY KEY, at REAL, rank INTEGER, row TEXT)",
+    "CREATE TABLE IF NOT EXISTS hub_src(id TEXT PRIMARY KEY, etag TEXT, lm TEXT, ok_at REAL, first_done INTEGER DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS hub_recent(cid TEXT PRIMARY KEY, at REAL, toks TEXT, hosts TEXT, grp TEXT)",
+]
+
+def _db():
+    c = sqlite3.connect(DB, timeout=30)
+    try: c.execute("PRAGMA synchronous=NORMAL")       # WAL + NORMAL: a commit is cheap (one commit per source below)
+    except sqlite3.Error: pass
+    return c
+
+def ensure_db():
+    c = _db()
+    try:
+        try:
+            c.execute("PRAGMA journal_mode=WAL")        # readers (the Wire) never block the hub's writes, and vice versa
+        except sqlite3.Error:
+            pass
+        with c:
+            for s in _SCHEMA:
+                c.execute(s)
+    finally:
+        c.close()
+
+def _iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+# ------------------------------------------------------------------ fetch
+def _fetch(src, etag=None, lm=None, timeout=20):
+    h = {"User-Agent": UA, "Accept": "application/json, application/geo+json, application/rss+xml, application/xml, text/xml, */*",
+         "Accept-Encoding": "gzip, deflate"}
+    if etag: h["If-None-Match"] = etag
+    if lm: h["If-Modified-Since"] = lm
+    req = urllib.request.Request(src["url"], headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            b = r.read(6_000_000)
+            enc = (r.headers.get("Content-Encoding") or "").lower()
+            if enc == "gzip" or b[:2] == b"\x1f\x8b":
+                b = gzip.decompress(b)
+            elif enc == "deflate":
+                b = zlib.decompress(b)
+            return 200, b, r.headers.get("ETag"), r.headers.get("Last-Modified")
+    except urllib.error.HTTPError as e:
+        if e.code == 304:
+            return 304, b"", etag, lm
+        raise
+
+# ------------------------------------------------------------------ parsing helpers
+_TAG = re.compile(r"<[^>]+>")
+def _txt(s, n=600):
+    s = html.unescape(_TAG.sub(" ", html.unescape(str(s or ""))))
+    s = " ".join(s.split())
+    return s[:n]
+
+def _when(s):
+    if not s:
+        return None
+    s = str(s).strip()
+    try:
+        return email.utils.parsedate_to_datetime(s).timestamp()
+    except Exception:
+        pass
+    try:
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return d.timestamp()
+    except Exception:
+        return None
+
+def _strip_ns(tag):
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+def _rss_items(b):
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(b)
+    except ET.ParseError:
+        b2 = re.sub(rb"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", b"&amp;", b)
+        root = ET.fromstring(b2)
+    out = []
+    for el in root.iter():
+        nm = _strip_ns(el.tag)
+        if nm not in ("item", "entry"):
+            continue
+        d = {"cat_tags": []}
+        for ch in el:
+            cn = _strip_ns(ch.tag)
+            if cn == "title": d["title"] = (ch.text or "").strip()
+            elif cn == "link":
+                href = ch.get("href")
+                if href and (ch.get("rel") in (None, "alternate")): d.setdefault("link", href.strip())
+                elif ch.text and ch.text.strip(): d.setdefault("link", ch.text.strip())
+            elif cn in ("pubdate", "published", "updated", "date", "issued") and ch.text: d.setdefault("pub", ch.text.strip())
+            elif cn in ("description", "summary", "content", "encoded") and ch.text: d.setdefault("desc", ch.text)
+            elif cn == "guid" and ch.text: d["guid"] = ch.text.strip()
+            elif cn == "id" and ch.text: d.setdefault("guid", ch.text.strip())
+            elif cn == "category":
+                d["cat_tags"].append((ch.text or ch.get("term") or "").strip())
+            elif cn == "point" and ch.text:
+                try:
+                    la, lo = [float(x) for x in ch.text.split()[:2]]; d["lat"], d["lon"] = la, lo
+                except Exception: pass
+            elif cn == "lat" and ch.text:
+                try: d["lat"] = float(ch.text)
+                except Exception: pass
+            elif cn in ("long", "lon") and ch.text:
+                try: d["lon"] = float(ch.text)
+                except Exception: pass
+            elif cn == "alertlevel" and ch.text: d["alertlevel"] = ch.text.strip()
+            elif cn == "eventtype" and ch.text: d["eventtype"] = ch.text.strip()
+            elif cn == "country" and ch.text: d["country"] = ch.text.strip()
+        if d.get("title"):
+            out.append(d)
+    return out
+
+# ------------------------------------------------------------------ filters, categories, rank
+HUBJUNK = re.compile(
+    r"(\b(stocks?|shares|share price|dow jones|nasdaq|s&p 500|ftse|dax|nikkei|hang seng|sensex|nifty|earnings|quarterly|profits?|revenue|ipo|"
+    r"investors?|bitcoin|crypto\w*|interest rates?|mortgage|inflation|gdp|tariffs?|trade deal|oil prices?|gold prices?|bond yields?|wall street|"
+    r"nfl|nba|mlb|nhl|mls|premier league|champions league|la liga|serie a|bundesliga|football|soccer|cricket|rugby|tennis|golf|formula ?1|f1|"
+    r"grand prix|olympics?|world cup|super bowl|playoffs?|quarterback|touchdown|coach(es|ing)?|transfer window|striker|midfielder|wicket|innings|"
+    r"movie|film|box office|album|singer|rapper|actor|actress|celebrity|hollywood|netflix|disney|oscars?|grammys?|emmys?|red carpet|"
+    r"royal family|prince harry|meghan|kardashian|taylor swift|tv show|reality show|series finale|"
+    r"recipe|diet|weight loss|dating|horoscope|travel tips|holiday shopping|gift guide|black friday|cyber monday|giving tuesday|deals?|sale|"
+    r"quiz|crossword|wordle|puzzle|lottery|powerball|mega millions|jackpot|softball|baseball|basketball|hockey|ponzi|land battle|custody battle|legal battle|"
+    r"opinion|analysis|explainer|podcast|newsletter|photos of the|in pictures|live blog|what we know|"
+    r"poll shows|approval rating|campaign trail|primary race|fundraising)\b)", re.I)
+HARD_EV = re.compile(
+    r"(\bkill(s|ed|ing)?\b|\bdead\b|\bdeaths?\b|death toll|\bdie[sd]\b|injur|wounded|shooting|shot dead|\bshot\b|gunman|gunmen|gunfire|stabb|murder|homicide|"
+    r"manslaughter|assault|rape|kidnap|abduct|hostage|robber|carjack|arson|explosi|\bbomb|missile|airstrike|air strike|drone strike|shelling|"
+    r"rocket (attack|fire|strike)|rockets? (hit|fired|struck|launched at)|attack|terror|militant|insurgen|\bwar\b|invasion|troops|clashes|ceasefire|riot|unrest|coup|martial law|curfew|"
+    r"\barrest(ed|s)?\b|charged with|indicted|sentenced|convicted|manhunt|fugitive|\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|"
+    r"wildfire|bushfire|\bfires?\b|blaze|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|mudslide|earthquake|quake|tsunami|"
+    r"eruption|volcan|heatwave|drought|evacuat|outbreak|epidemic|pandemic|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|overdose|poison|contaminat|"
+    r"spill|blackout|power cut|cyber|hack|ransomware|breach|malware|vulnerabilit|exploit|zero-day|ddos|famine|casualt)", re.I)
+WEAK_EV = re.compile(
+    r"\b(victims?|warning|alert|threats?|police|cops|missing|cases|recalls?|leak|emergency|sanctions?|nuclear|humanitarian|protest(s|ers)?|survivors?|"
+    r"rescue[ds]?|refugees?|displaced|virus|disease|toxic|chemical|outages?|collapse[ds]?|scam|fraud|investigation|suspect|court|trial|jail(ed)?|prison)\b", re.I)
+OBIT = re.compile(r"\b(cause of death|dies from|died from|died of|incalculable loss|legend|dies aged|dies at \d+|died aged|has died|passes away|passed away|obituary|remembered|tributes? (paid|pour)|funeral)\b", re.I)
+VIOLENT = re.compile(r"\b(killed|shot|stabbed|murder\w*|attack\w*|explosion|crash\w*|fire|flood\w*|storm|quake|evacuat\w*|arrest\w*|bomb\w*|missile|strike)\b", re.I)
+FORECAST = re.compile(r"\b(forecast|chance of|are possible|is possible|quiet weather|drying out|what to expect|first alert|weather (update|outlook|tonight|today)|"
+                      r"anniversary|reflects?|one-on-one|interview|exclusive:|podcast|watch live|livestream|photos:|video:|timeline:|years? (ago|later|on|into)|shock twist|"
+                      r"best kind of|rare look|scientists|study (finds|shows|says)|researchers|impact alert|possible (today|tonight|this|on|in)|"
+                      r"\w+day and \w+day night|looks to relocate|did you (see|hear|notice))\b|^(why|how|what|who|where|when|should|could|can|is|are|do|does)\b.*\?\s*$|^(I|I'm|I've|My|We)\b|^[A-Z][\w ]{2,30} (18|19)\d\d:|\b(18|19)\d\d:", re.I)
+POLICY = re.compile(r"\b(insurance|policy|policies|proposal|unveils? (a |bold )?plan|plans? to overhaul|bill\b|legislation|lawmakers|budget|funding|grants?|tax|regulation|ruling|new (law|rules?)|age verification|appeal|lawsuit|sues|hearing|council|committee|deportations?)\b", re.I)
+SPORTJ = re.compile(r"\b\d+-\d+ (win|victory|defeat|loss|draw|lead)\b|\bvictory over\b|\b(wickets?|batting|batsman|bowlers?|t20|odi|test match|innings|runs? chase|fixture|kick-?off|half-?time|goalkeeper|line-?up|hat-?trick|semi-?final|quarter-?final|title race|race weekend|week \d+|injury update|offseason|draft pick|roster)\b", re.I)
+
+SOFT = re.compile(r"\b(reopens?|reopened|elimination game|playoff|through the years|polite|midterms?|carmakers?|model launch(es)?|neurosurgeons|"
+                  r"budget cuts?|fear (the )?cost|honou?rs? (the )?first responders|free (flood )?clean-?up|clean-?up assistance|reporting rules|bombshell|"
+                  r"what it means|here'?s what|raises concerns?|not a precursor|neighbou?r dispute|obstructions|ai tool news|marks \d+\w* birthday|"
+                  # Nov 30 9:40 PM ET (live): local-feed soft news seen on the preview
+                  r"names? (a |its )?(new |next |interim )?(police |fire )?chief|(new|next|interim) (police |fire )?chief|sworn in|permits?|"
+                  r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)[- ]years? (after|since|later|ago|on)|years after|marks \w+ years|vigil|"
+                  r"honou?r(s|ed|ing)?|awards?|awarded|recogni[sz]ed|medal|ceremony|pays? off|mortgages?|foundation|donat(es|ed|ion|ions)|fundrais\w*|charity|gofundme|"
+                  r"stormy stretch|looms?|quiet start|week ahead|weekend outlook|rain chances|cool(s|ing)? down|warm(s|ing)? up|"
+                  r"remainder of (the )?season|rest of (the )?season|season-ending|knee injury|hamstring|acl|injured reserve|\bqb\b|day-to-day)\b", re.I)
+
+def _strong(t):
+    t = re.sub(r"cardiac arrest|heart attack", " ", t, flags=re.I)
+    return bool(HARD_EV.search(t)) or len({m.group(0).lower() for m in WEAK_EV.finditer(t)}) >= 2
+
+def _cat_for(title, base):
+    t = title
+    if base: return base
+    if re.search(r"cyber|hack|ransomware|malware|data breach|phishing|vulnerabilit|zero-day|ddos|data leak", t, re.I): return "cyber"
+    if re.search(r"outbreak|epidemic|pandemic|virus|disease|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|infection|\bcases\b", t, re.I): return "disease"
+    if re.search(r"earthquake|quake|tsunami|eruption|volcan|wildfire|bushfire|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|heatwave|drought", t, re.I):
+        return "natural disaster"
+    if re.search(r"missile|airstrike|air strike|drone strike|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b", t, re.I):
+        return "war/conflict"
+    if re.search(r"\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|plane|helicopter|pile-?up|wreck|\bbus\b.*\b(killed|dead|injur)", t, re.I) and not re.search(r"shooting|gunman|murder|stabb", t, re.I):
+        return "wreck"
+    if re.search(r"shooting|shot|gunman|murder|homicide|stabb|robber|carjack|arrest|charged|indicted|sentenced|convicted|police|cops|assault|kidnap|rape|manhunt|fugitive|arson|execution|jail|prison|court|killing|\bkill", t, re.I):
+        return "crime"
+    if re.search(r"\bfires?\b|blaze|explosi|gas leak|chemical|spill|collapse", t, re.I): return "wreck" if re.search(r"explosi|collapse|spill|gas leak", t, re.I) else "natural disaster"
+    return ""
+
+def _news_rank(t):
+    m = re.search(r"\b(\d{2,5})\s+(?:people\s+)?(?:killed|dead|die|died|deaths)\b", t, re.I)
+    if m and int(m.group(1)) >= 10: return 5
+    if re.search(r"\b(dozens|scores|hundreds|thousands) (?:of people )?(?:killed|dead|feared dead)\b|massacre|mass shooting|terror attack", t, re.I): return 5
+    if re.search(r"\b(killed|dead|deaths?|died)\b", t, re.I): return 4
+    return 3
+
+def _reject(title, cat, rank, hosts, official):
+    """None when the item may be published, else the reason."""
+    try:
+        import wire_relevance as WR
+        why = WR.offtopic(title, cat, rank, hosts)
+        if why: return why
+    except Exception:
+        pass
+    try:
+        import wire_timeline as WT
+        if rank < 5 and WT._alert_minor(title): return "routine alert"
+        row = {"title": title, "rank": rank, "n_items": 1, "category": cat, "links": json.dumps([{"url": "https://" + h + "/"} for h in hosts])}
+        if WT._page_junk(row): return "page junk"
+    except Exception:
+        pass
+    if not official:
+        if HUBJUNK.search(title) and not re.search(r"\b(killed|dead|shooting|attack|explosion|crash|fire|flood|storm|earthquake|arrested)\b", title, re.I):
+            return "finance/sports/entertainment/lifestyle"
+        if SPORTJ.search(title): return "sports"
+        if OBIT.search(title) and not VIOLENT.search(title): return "obituary"
+        if POLICY.search(title) and not VIOLENT.search(title): return "policy/legal process"
+        if FORECAST.search(title): return "forecast/feature/first-person"
+        if SOFT.search(title): return "soft news (sport/politics/business/aftermath)"
+        if not _strong(title): return "no threat in headline"
+        if len(title) < 25 or len(title.split()) < 5: return "thin headline"
+    return None
+
+# ------------------------------------------------------------------ per-kind item builders -> candidate dicts
+def _host(u):
+    m = re.match(r"^https?://([^/]+)", u or "")
+    h = (m.group(1) if m else "").lower()
+    return h[4:] if h.startswith("www.") else h
+
+NWS_KEEP_ADV = re.compile(r"Warning|Watch|Emergency|Statement", re.I)
+def _c_nws(src, b):
+    d = json.loads(b)
+    out = []
+    for f in d.get("features") or []:
+        p = f.get("properties") or {}
+        ev = p.get("event") or ""
+        if not NWS_KEEP_ADV.search(ev) or re.search(r"^(Special Weather Statement|Marine Weather Statement|Hydrologic Outlook|Beach Hazards Statement|Rip Current Statement|Hurricane Local Statement|Tropical Cyclone Local Statement)$", ev):
+            continue
+        if re.search(r"^Test|Administrative|Child Abduction", ev):
+            continue
+        hl = p.get("headline") or ""
+        if not hl: continue
+        sev = (p.get("severity") or "").lower()
+        rank = {"extreme": 7, "severe": 5, "moderate": 4, "minor": 2}.get(sev, 3)
+        lat = lon = None
+        g = f.get("geometry") or {}
+        try:
+            if g.get("type") == "Polygon":
+                pts = g["coordinates"][0]; lon = sum(x[0] for x in pts) / len(pts); lat = sum(x[1] for x in pts) / len(pts)
+        except Exception: pass
+        area = p.get("areaDesc") or ""
+        office = p.get("senderName") or ""
+        out.append({"key": "nws:" + (p.get("id") or f.get("id") or hl), "title": hl, "link": f.get("id") or p.get("@id") or "https://alerts.weather.gov/",
+                    "pub": _when(p.get("sent") or p.get("effective")), "summary": _txt((p.get("description") or ""), 600),
+                    "loc": area[:200], "lat": lat, "lon": lon, "rank": rank, "grp": "nws:%s|%s" % (ev, office)})
+    return out
+
+def _c_usgs(src, b):
+    d = json.loads(b); out = []
+    for f in d.get("features") or []:
+        p = f.get("properties") or {}
+        if (p.get("type") or "earthquake") not in ("earthquake", "volcanic eruption"): continue
+        m = p.get("mag")
+        if m is None or m < 2.5: continue
+        c = (f.get("geometry") or {}).get("coordinates") or [None, None]
+        rank = 8 if m >= 7.5 else 7 if m >= 6.5 else 6 if m >= 6 else 5 if m >= 5 else 3 if m >= 4 else 2
+        title = p.get("title") or ("M %.1f - %s" % (m, p.get("place") or ""))
+        summ = "Magnitude %.1f earthquake, %s. Depth %s km. Source: USGS." % (m, p.get("place") or "location pending", round(c[2]) if len(c) > 2 and c[2] is not None else "n/a")
+        if p.get("tsunami"): summ += " The USGS feed flags this event for tsunami evaluation."
+        out.append({"key": "usgs:" + str(f.get("id")), "title": title, "link": p.get("url") or "https://earthquake.usgs.gov/",
+                    "pub": (p.get("time") or 0) / 1000.0 or None, "summary": summ, "loc": p.get("place") or "",
+                    "lat": c[1], "lon": c[0], "rank": rank, "grp": None})
+    return out
+
+def _c_gdacs(src, b):
+    out = []
+    for it in _rss_items(b):
+        lvl = (it.get("alertlevel") or "").lower(); et = (it.get("eventtype") or "").upper()
+        if et == "EQ" and lvl not in ("orange", "red"): continue     # USGS covers routine quakes
+        if et == "WF" and lvl == "green": continue
+        rank = {"red": 8, "orange": 6}.get(lvl, 3)
+        out.append({"key": "gdacs:" + (it.get("guid") or it.get("link") or it["title"]), "title": _txt(it["title"], 240), "link": it.get("link") or "https://www.gdacs.org/",
+                    "pub": _when(it.get("pub")), "summary": _txt(it.get("desc"), 600), "loc": it.get("country") or "",
+                    "lat": it.get("lat"), "lon": it.get("lon"), "rank": rank, "grp": None})
+    return out
+
+def _c_ukflood(src, b):
+    d = json.loads(b); out = []
+    for it in d.get("items") or []:
+        sev = it.get("severityLevel")
+        if sev not in (1, 2): continue
+        area = it.get("description") or (it.get("floodArea") or {}).get("label") or ""
+        kind = "Severe flood warning" if sev == 1 else "Flood warning"
+        out.append({"key": "ukflood:%s|%s" % (it.get("floodAreaID"), it.get("timeRaised")), "title": "%s: %s (England)" % (kind, area),
+                    "link": "https://check-for-flooding.service.gov.uk/target-area/%s" % it.get("floodAreaID"),
+                    "pub": _when(it.get("timeRaised")), "summary": _txt(it.get("message") or "", 600) or ("%s in force for %s. Source: Environment Agency." % (kind, area)),
+                    "loc": (area + ", England")[:200], "lat": None, "lon": None, "rank": 5 if sev == 1 else 4, "grp": "ukflood:%s" % it.get("floodAreaID")})
+    return out
+
+SEA_KEEP = re.compile(r"fire(?! alarm)|mvi|motor vehicle|rescue|hazmat|hazardous|gas leak|natural gas|explosion|collapse|shooting|stabbing|\bmci\b|multiple casualty", re.I)
+SEA_DROP = re.compile(r"alarm|service response|elevator|rubbish|dumpster|bark|food on stove|trans to amr|aid response|medic response|standby|assist|investigate out of service|nurseline|single medic|low acuity|crisis|car fire w/exp|brush fire - minor", re.I)
+def _c_seattle(src, b):
+    from zoneinfo import ZoneInfo
+    out = []
+    for r in json.loads(b):
+        ty = (r.get("type") or "").strip()
+        if not ty or not SEA_KEEP.search(ty) or SEA_DROP.search(ty): continue
+        addr = re.sub(r"^\d+\s+", "", (r.get("address") or "").strip())
+        addr = re.sub(r"\s+", " ", addr).title()
+        try:
+            t = datetime.fromisoformat((r.get("datetime") or "")[:19]).replace(tzinfo=ZoneInfo("America/Los_Angeles")).timestamp()
+        except Exception:
+            t = None
+        tyc = re.sub(r"^MVI - ", "", ty)
+        title = "Seattle Fire Department responds to %s on %s, Seattle" % (tyc.lower() if tyc.isupper() else tyc[0].lower() + tyc[1:], addr or "a city street")
+        try: lat, lon = float(r.get("latitude")), float(r.get("longitude"))
+        except Exception: lat = lon = None
+        out.append({"key": "seafire:" + str(r.get("incident_number") or (ty + str(r.get("datetime")))), "title": title,
+                    "link": "https://web.seattle.gov/sfd/realtime911/", "pub": t,
+                    "summary": "Seattle Fire Department real-time 911 dispatch: %s, %s. Incident %s." % (ty, addr or "Seattle", r.get("incident_number") or "n/a"),
+                    "loc": (addr + ", Seattle, Washington") if addr else "Seattle, Washington", "lat": lat, "lon": lon, "rank": 3 if re.search(r"fire in|building|commercial|residential|hazmat|explosion|collapse|mci|multiple", ty, re.I) else 2, "grp": None})
+    return out
+
+def _c_rss(src, b):
+    out = []
+    for it in _rss_items(b):
+        t = _txt(it["title"], 260)
+        if not t: continue
+        link = it.get("link") or ""
+        out.append({"key": "rss:" + (link.split("?")[0] if link and "nhc.noaa" not in link and "gdacs" not in link else (it.get("guid") or t)),
+                    "title": t, "link": link, "pub": _when(it.get("pub")), "summary": _txt(it.get("desc"), 500),
+                    "loc": "", "lat": it.get("lat"), "lon": it.get("lon"), "rank": None, "grp": None})
+    return out
+
+def _c_emsc(src, b):
+    d = json.loads(b); out = []
+    for f in d.get("features") or []:
+        p = f.get("properties") or {}
+        m = p.get("mag"); reg = (p.get("flynn_region") or "").title()
+        if m is None or m < 3.5: continue
+        c = (f.get("geometry") or {}).get("coordinates") or [None, None]
+        lat, lon = p.get("lat", c[1]), p.get("lon", c[0])
+        if lat is not None and lon is not None and -170 < lon < -50 and 15 < lat < 72:
+            continue                                   # North America: USGS reports these
+        rank = 7 if m >= 6.5 else 6 if m >= 6 else 5 if m >= 5 else 3 if m >= 4 else 2
+        uid = p.get("unid") or f.get("id")
+        out.append({"key": "emsc:" + str(uid), "title": "M %.1f - %s" % (m, reg or "location pending"),
+                    "link": "https://www.seismicportal.eu/eventdetails.html?unid=%s" % uid, "pub": _when(p.get("time")),
+                    "summary": "Magnitude %.1f earthquake, %s, depth %s km. Source: EMSC (European-Mediterranean Seismological Centre)." % (m, reg or "location pending", p.get("depth")),
+                    "loc": reg, "lat": lat, "lon": lon, "rank": rank, "grp": None})
+    return out
+
+_KIND = {"emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood, "seattle": _c_seattle, "rss": _c_rss}
+
+# ------------------------------------------------------------------ dedupe tokens
+_STOP = set("that this with from have after over were their about into than they them been said says will would could amid more most".split())
+_GENERIC = set(("killed dead death deaths dies died shot shooting shootings police officer officers suspect suspects arrested arrest charged charges "
+                "court crash crashes fire fires injured injuries woman women man men people person child children teen teens family county city "
+                "state home house year years told report reports news update live video watch local near north south east west road highway "
+                "authorities sheriff deputies investigation investigating found missing storm weather sentenced sentence prison jail years convicted guilty "
+                "pleads plead player players cases case attack attacks attacked brutal vehicle vehicles causes caused large major chief former "
+                "allegedly alleged accused victim victims officials official department community crews firefighters hospital hospitalized "
+                "arrests charges teenager teenagers student students school identified identify fatal fatally deadly killing murder murders "
+                "trial judge jury lawsuit business owner driver drivers motorcycle multiple several dozens hundreds thousands").split())
+def _toks(t):
+    return sorted({w for w in re.findall(r"[a-z0-9]+", (t or "").lower()) if len(w) >= 4 and w not in _STOP})
+
+def _similar(a, b, near=False):
+    """Same story from another outlet. near: both seen within 6 h, where two shared distinctive words are enough
+    ("naked ... yelled ... GTA VI" from two stations)."""
+    a, b = set(a), set(b)
+    if not a or not b: return False
+    s = len(a & b)
+    if s >= 3 and s >= 0.6 * min(len(a), len(b)):
+        return True
+    ra, rb = a - _GENERIC, b - _GENERIC
+    if not ra or not rb: return False
+    r = len(ra & rb)
+    if r >= 3 and r >= 0.4 * min(len(ra), len(rb)):
+        return True
+    return near and r >= 2 and r >= 0.4 * min(len(ra), len(rb)) and all(len(w) >= 5 for w in (ra & rb))
+
+# ------------------------------------------------------------------ ingest one source
+_BODY = {}
+_SEEN = {"set": None}
+def _seen_set(c):
+    if _SEEN["set"] is None:
+        _SEEN["set"] = {r[0] for r in c.execute("SELECT k FROM hub_seen")}
+    return _SEEN["set"]
+
+def _ingest_source(src, c, now, recent, res):
+    """Parse + filter one fetched source. Returns (n_parsed, n_accepted, n_merged). Writes hub_seen/hub_queue/hub_src rows on c."""
+    row = c.execute("SELECT first_done FROM hub_src WHERE id=?", (src["id"],)).fetchone()
+    first_done = row[0] if row else 0
+    code, b, etag2, lm2 = res
+    if code == 304:
+        c.execute("UPDATE hub_src SET ok_at=? WHERE id=?", (now, src["id"]))
+        return 0, 0, 0
+    hsh = hashlib.sha1(b).hexdigest()
+    if _BODY.get(src["id"]) == hsh:                    # unchanged body (feeds without ETag): nothing new, skip the parse
+        c.execute("UPDATE hub_src SET ok_at=? WHERE id=?", (now, src["id"]))
+        return 0, 0, 0
+    _BODY[src["id"]] = hsh
+    cands = _KIND[src["kind"]](src, b)
+    acc = mer = 0
+    empty_hub = ST.get("empty_hub")
+    seen = _seen_set(c)
+    for it in cands:
+        k = it["key"][:400]
+        if k in seen:
+            continue
+        seen.add(k)
+        c.execute("INSERT OR IGNORE INTO hub_seen(k, at) VALUES (?,?)", (k, now))
+        pub = it.get("pub")
+        if not first_done and pub is None:
+            continue                                   # first poll of an undated feed: baseline only
+        age = now - pub if pub else 0
+        if pub and (age > (FIRST_AGE_S if empty_hub else MAX_AGE_S) or age < -3600):
+            _rej("too old"); continue
+        title = it["title"].strip()
+        official = bool(src["official"])
+        rank = it["rank"] if it.get("rank") is not None else _news_rank(title)
+        cat = _cat_for(title, src["cat"]) if not official or not src["cat"] else src["cat"]
+        if src["kind"] == "seattle": cat = "crime" if re.search(r"shooting|stabbing", title, re.I) else ("wreck" if re.search(r"motor vehicle|mvi", title, re.I) else "natural disaster" if re.search(r"fire", title, re.I) else "")
+        host = _host(it.get("link")) or _host(src["url"])
+        why = _reject(title, cat, rank, [host, _host(src["url"])], official)
+        if why:
+            _rej(why); continue
+        toks = _toks(title)
+        # repeats: same NWS event+office (3 h) or same story from another outlet (12 h) -> extra source on the first story
+        hit = None
+        for r in recent:
+            if it.get("grp") and r["grp"] == it["grp"] and now - r["at"] < 3 * 3600:
+                hit = r; break
+            if not it.get("grp") and not r["grp"] and now - r["at"] < 12 * 3600 and _similar(toks, r["toks"], now - r["at"] < 6 * 3600):
+                hit = r; break
+        if hit and hit.get("mac"):
+            _rej("already on the Wire (Mac row)"); continue   # the Mac pipeline already has this story: never a duplicate
+        if hit:
+            _merge(c, hit, src, it, host); mer += 1; continue
+        cid = "h-" + hashlib.sha1(k.encode()).hexdigest()[:14]
+        row = {"cluster_id": cid, "title": title[:300], "category": cat, "location": (it.get("loc") or "")[:200] or None,
+               "lat": it.get("lat"), "lon": it.get("lon"), "event_time": _iso(pub) if pub else None,
+               "links": [{"source": src["name"], "url": it.get("link") or src["url"]}], "families": [host or src["name"]],
+               "brief": ("WHAT: " + it["summary"]) if it.get("summary") and len(it["summary"]) > 30 else None,
+               "rank": int(rank), "confidence": "High" if official else "Low", "src": src["id"]}
+        c.execute("INSERT OR IGNORE INTO hub_queue(cid, at, rank, row) VALUES (?,?,?,?)", (cid, now, int(rank), json.dumps(row)))
+        rr = {"cid": cid, "at": now, "toks": toks, "hosts": [host], "grp": it.get("grp")}
+        recent.append(rr)
+        c.execute("INSERT OR REPLACE INTO hub_recent(cid, at, toks, hosts, grp) VALUES (?,?,?,?,?)", (cid, now, json.dumps(toks), json.dumps([host]), it.get("grp")))
+        acc += 1
+    c.execute("INSERT OR REPLACE INTO hub_src(id, etag, lm, ok_at, first_done) VALUES (?,?,?,?,1)", (src["id"], etag2, lm2, now))
+    return len(cands), acc, mer
+
+def _rej(why):
+    ST["rejected"][why] = ST["rejected"].get(why, 0) + 1
+
+def _merge(c, hit, src, it, host):
+    """Add a second outlet as a source link of the story it repeats (queued or already published). Never a new story."""
+    if host in hit["hosts"]:
+        return
+    hit["hosts"].append(host)
+    link = {"source": src["name"], "url": it.get("link") or src["url"]}
+    q = c.execute("SELECT row FROM hub_queue WHERE cid=?", (hit["cid"],)).fetchone()
+    if q:
+        row = json.loads(q[0]); row["links"].append(link); row["families"].append(host)
+        if row.get("confidence") == "Low": row["confidence"] = "Medium"
+        c.execute("UPDATE hub_queue SET row=? WHERE cid=?", (json.dumps(row), hit["cid"]))
+    else:
+        r = c.execute("SELECT links, families, n_items, confidence FROM clusters WHERE cluster_id=?", (hit["cid"],)).fetchone()
+        if r:
+            links = json.loads(r[0] or "[]")[:9] + [link]; fams = json.loads(r[1] or "[]") + [host]
+            conf = "Medium" if (r[3] or "") == "Low" else r[3]
+            c.execute("UPDATE clusters SET links=?, families=?, n_items=?, n_families=?, eff_families=?, confidence=? WHERE cluster_id=?",
+                      (json.dumps(links), json.dumps(fams), int(r[2] or 1) + 1, len(set(fams)), len(set(fams)), conf, hit["cid"]))
+    c.execute("UPDATE hub_recent SET hosts=? WHERE cid=?", (json.dumps(hit["hosts"]), hit["cid"]))
+    ST["merged"] += 1
+
+# ------------------------------------------------------------------ Mac rows (read-only) for cross-pipeline dedupe
+_MAC = {"at": 0.0, "rows": []}
+def _mac_recent(now):
+    """Recent Mac-pipeline Wire rows from blackout.db (read-only), refreshed every 5 min: a hub item that repeats one is skipped."""
+    if os.environ.get("BN_WIRE_HUB_MACDEDUPE", "1") == "0" or os.path.abspath(MAC_DB) == os.path.abspath(DB):
+        return []
+    if now - _MAC["at"] < 300:
+        return _MAC["rows"]
+    rows = []
+    try:
+        if os.path.exists(MAC_DB):
+            k = sqlite3.connect(f"file:{MAC_DB}?mode=ro", uri=True, timeout=5)
+            try:
+                for cid, title, fs in k.execute("SELECT cluster_id, title, first_seen FROM clusters WHERE watchlist IN (0,1) AND first_seen >= ? "
+                                                "ORDER BY first_seen DESC LIMIT 5000", (_iso(now - 12 * 3600),)):
+                    try: at = datetime.fromisoformat(str(fs).replace("Z", "+00:00")).timestamp()
+                    except Exception: at = now
+                    rows.append({"cid": cid, "at": at, "toks": _toks(title), "hosts": [], "grp": None, "mac": True})
+            finally:
+                k.close()
+    except sqlite3.Error:
+        return _MAC["rows"]
+    _MAC["at"], _MAC["rows"] = now, rows
+    return rows
+
+# ------------------------------------------------------------------ cycle + publisher
+_NEXT = {}
+def ingest_cycle(now=None, sources=None):
+    import wire_hub_sources as WS
+    now = now or time.time()
+    if not _NEXT:                                      # first cycle after a boot: spread the sources over 2 minutes (0.1-CPU instance)
+        import random
+        for s in (sources or WS.S):
+            _NEXT[s["id"]] = now if s["official"] else now + random.uniform(0, min(120, s["every"]))
+    srcs = [s for s in (sources or WS.S) if _NEXT.get(s["id"], 0) <= now]
+    if not srcs:
+        return None
+    for s in srcs:
+        _NEXT[s["id"]] = now + s["every"]
+    # fetch in parallel (network), parse + write serially (one sqlite writer)
+    fetched = {}
+    def fetch_only(s):
+        c = sqlite3.connect(DB, timeout=15)
+        try:
+            row = c.execute("SELECT etag, lm FROM hub_src WHERE id=?", (s["id"],)).fetchone()
+        finally:
+            c.close()
+        try:
+            return s, _fetch(s, *(row or (None, None))), None
+        except Exception as ex:
+            return s, None, ex
+    t_f = time.time()
+    with ThreadPoolExecutor(8) as ex:
+        for s, res, err in ex.map(fetch_only, srcs):
+            fetched[s["id"]] = (s, res, err)
+    ST["fetch_s"] = round(time.time() - t_f, 1)
+    c = _db()
+    ok = bad = parsed = accepted = 0
+    try:
+        ST["empty_hub"] = (len(_SEEN["set"]) if _SEEN["set"] is not None else c.execute("SELECT COUNT(*) FROM hub_seen").fetchone()[0]) == 0
+        recent = []
+        for cid, at, toks, hosts, grp in c.execute("SELECT cid, at, toks, hosts, grp FROM hub_recent WHERE at > ?", (now - 12 * 3600,)):
+            recent.append({"cid": cid, "at": at, "toks": json.loads(toks or "[]"), "hosts": json.loads(hosts or "[]"), "grp": grp})
+        recent += _mac_recent(now)
+        t_parse = time.time()
+        for sid, (s, res, err) in fetched.items():
+            st = ST["src"].setdefault(sid, {"ok": 0, "err": 0, "acc": 0, "last_err": None, "last_ok": None, "name": s["name"]})
+            if err is not None:
+                bad += 1; st["err"] += 1; st["last_err"] = ("%s: %s" % (type(err).__name__, err))[:140]; continue
+            try:
+                with c:                                 # one short write transaction per source: the release thread never waits long
+                    n, a, m = _ingest_source(s, c, now, recent, res)
+                ok += 1; st["ok"] += 1; st["acc"] += a; st["last_ok"] = now; st["last_err"] = None; parsed += n; accepted += a
+            except Exception as ex2:
+                _SEEN["set"] = None                     # keys added in memory by the rolled-back source are re-read next time
+                bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
+            time.sleep(0.01)                            # let the web threads breathe on the 0.15-CPU instance
+        ST["parse_s"] = round(time.time() - t_parse, 1)
+        with c:
+            c.execute("INSERT INTO scans(started, finished, trigger, fetched, new_items, ok_sources, failed_sources, error) VALUES (?,?,?,?,?,?,?,?)",
+                      (_iso(now), _iso(time.time()), "hub", parsed, accepted, ok, bad, None))
+            c.execute("DELETE FROM hub_seen WHERE at < ?", (now - 4 * 86400,))
+            c.execute("DELETE FROM hub_recent WHERE at < ?", (now - 24 * 3600,))
+            c.execute("DELETE FROM scans WHERE trigger='hub' AND id < (SELECT MAX(id) - 3000 FROM scans)")
+    finally:
+        c.close()
+    if ok:
+        ST["last_ingest"] = time.time()
+    ST["accepted"] += accepted
+    return {"sources": len(srcs), "ok": ok, "bad": bad, "parsed": parsed, "accepted": accepted}
+
+def _interval(q):
+    return 29 if q <= 2 else 25 if q <= 8 else 20 if q <= 25 else 14 if q <= 60 else 8      # Nov 30 8:50 PM ET: ~2/min target (Matt)
+
+def release_due(now=None):
+    """Publish the next queued story when its turn has come. Returns the released cluster ids."""
+    now = now or time.time()
+    c = _db()
+    out = []
+    try:
+        q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
+        if not q:
+            return []
+        with c:                                         # held far too long: drop rather than flood the Wire with stale items
+            nd = c.execute("DELETE FROM hub_queue WHERE at < ?", (now - DROP_HOLD_S,)).rowcount
+        if nd:
+            ST["dropped_held"] = ST.get("dropped_held", 0) + nd
+            q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
+            if not q: return []
+        stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
+        pick = []
+        if now - ST["last_release"] >= (min(_interval(q), 8) if stale else _interval(q)):   # one at a time, never a burst
+            r = c.execute("SELECT cid FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
+            pick = [r[0]] if r else []
+        for cid in pick:
+            r = c.execute("SELECT at, row FROM hub_queue WHERE cid=?", (cid,)).fetchone()
+            if not r: continue
+            row = json.loads(r[1]); ts = _iso(now)
+            with c:
+                c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
+                             confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)
+                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,0,?,?,?,NULL)""",
+                          (cid, row["title"], row["category"], row["location"], row["lat"], row["lon"], row["event_time"], ts, ts,
+                           row["rank"] * 10, row["confidence"], len(row["links"]), len(set(row["families"])), json.dumps(row["families"]),
+                           json.dumps(row["links"][:10]), row["brief"], ts if row["rank"] >= 7 else None, len(row["links"]),
+                           len(set(row["families"])), row["rank"]))
+                c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+            ST["hold_s"] = (ST["hold_s"] + [now - r[0]])[-500:]
+            out.append(cid)
+        if out:
+            ST["last_release"] = now; ST["released"] += len(out)
+            ST["rel_times"] = [t for t in ST["rel_times"] if now - t < 3600] + [now] * len(out)
+    finally:
+        c.close()
+    if out:
+        try:
+            import wire_timeline as WT
+            WT._release(out)
+        except Exception as ex:
+            ST["err"] = "release hook: " + str(ex)[:120]
+    return out
+
+def _hub_run():
+    ensure_db()
+    ST["started"] = time.time()
+    nxt = 0.0
+    while True:
+        try:
+            if on():
+                now = time.time()
+                if now >= nxt:
+                    nxt = now + CYCLE_S
+                    ingest_cycle(now)
+                    ST["cycles"] += 1
+        except Exception as ex:
+            ST["err"] = ("%s: %s" % (type(ex).__name__, ex))[:200]
+        time.sleep(2)
+
+def sweep(now=None):
+    """After a deploy that tightens the filters: take down already-published hub stories (last 24 h) the current filters reject.
+    Official-agency rows are left alone. Returns the removed cluster ids."""
+    import wire_hub_sources as WS
+    now = now or time.time()
+    off = {x["name"] for x in WS.S if x["official"]}
+    gone = []
+    c = _db()
+    try:
+        rows = c.execute("SELECT cluster_id, title, category, rank, links FROM clusters WHERE cluster_id LIKE 'h-%' AND first_seen >= ?",
+                         (_iso(now - 24 * 3600),)).fetchall()
+        for cid, title, cat, rank, links in rows:
+            try: ls = json.loads(links or "[]")
+            except Exception: ls = []
+            if any(l.get("source") in off for l in ls):
+                continue
+            hosts = [h for h in (_host(l.get("url")) for l in ls) if h][:3] or ["example.com"]
+            why = _reject(title or "", cat or "", rank or 3, hosts, False)
+            if why:
+                gone.append(cid); _rej("swept: " + why)
+        if gone:
+            with c:
+                c.executemany("DELETE FROM clusters WHERE cluster_id=?", [(g,) for g in gone])
+    finally:
+        c.close()
+    if gone:
+        ST["swept"] = ST.get("swept", 0) + len(gone)
+        try:
+            import wire_timeline as WT
+            WT._release([])
+        except Exception:
+            pass
+    return gone
+
+def _rel_run():
+    """Separate publisher thread: a slow ingest pass (0.15 CPU) never holds back the steady release."""
+    try:   # live site: off by default (published stories are never removed); BN_WIRE_HUB_SWEEP=1 turns the boot clean-up on
+        if on() and os.environ.get("BN_WIRE_HUB_SWEEP", "0") == "1":
+            sweep()
+    except Exception as ex:
+        ST["err"] = ("sweep %s: %s" % (type(ex).__name__, ex))[:200]
+    while True:
+        try:
+            if on():
+                release_due()
+        except Exception as ex:
+            ST["err"] = ("release %s: %s" % (type(ex).__name__, ex))[:200]
+        time.sleep(2)
+
+def start():
+    """Start (or restart, if one died) the ingest and publisher threads. Safe to call repeatedly."""
+    if not on():
+        return
+    with _LK:
+        ensure_db()
+        t = ST["thread"]
+        if not (t and t.is_alive()):
+            t = threading.Thread(target=_hub_run, name="bn-wire-hub", daemon=True)
+            ST["thread"] = t
+            t.start()
+        r = ST.get("rel_thread")
+        if not (r and r.is_alive()):
+            r = threading.Thread(target=_rel_run, name="bn-wire-hub-pub", daemon=True)
+            ST["rel_thread"] = r
+            r.start()
+
+def status():
+    q = None
+    try:
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+        try: q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
+        finally: c.close()
+    except Exception:
+        pass
+    hs = sorted(ST["hold_s"])
+    now = time.time()
+    srcs = {k: {"name": v["name"], "ok": v["ok"], "err": v["err"], "accepted": v["acc"], "last_err": v["last_err"],
+                "last_ok_age_s": int(now - v["last_ok"]) if v["last_ok"] else None} for k, v in ST["src"].items()}
+    return {"on": on(), "alive": bool(ST["thread"] and ST["thread"].is_alive()), "started": ST["started"], "cycles": ST["cycles"],
+            "pub_alive": bool(ST.get("rel_thread") and ST["rel_thread"].is_alive()), "dropped_held": ST.get("dropped_held", 0), "swept": ST.get("swept", 0),
+            "last_ingest_age_s": int(now - ST["last_ingest"]) if ST["last_ingest"] else None, "queue": q,
+            "accepted": ST["accepted"], "merged": ST["merged"], "released": ST["released"],
+            "released_last_hour": len([t for t in ST["rel_times"] if now - t < 3600]),
+            "hold_median_s": int(hs[len(hs) // 2]) if hs else None, "hold_max_s": int(hs[-1]) if hs else None,
+            "rejected": ST["rejected"], "err": ST["err"], "parse_s": ST.get("parse_s"), "fetch_s": ST.get("fetch_s"), "sources_ok": sum(1 for v in srcs.values() if v["last_ok_age_s"] is not None and v["last_ok_age_s"] < 1800),
+            "sources_total": len(srcs), "sources": srcs}
