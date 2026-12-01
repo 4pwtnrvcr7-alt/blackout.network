@@ -15,7 +15,7 @@
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
   var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
-  var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "", sev: "", heat: true, pins: true, lights: true };
+  var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "", sev: "", heat: true, pins: true, lights: false, follow: false };
   var ripples = [], rafOn = false, counts = null, rtMode = "off";
   function W0() { return innerWidth; }
   function small() { return W0() < 700; }
@@ -48,6 +48,7 @@
   }
   function add(o, isNew) {
     if (!o || !o.id || !okLL(o.lat, o.lon) || !o.loc || GENERIC.test(o.loc)) return null;
+    if (/^country$/i.test(o.prec || "") && o.loc.indexOf(",") >= 0) return null;   /* a country-centre pin labeled with a county or city ("Marion County, United States") is never drawn */
     var old = byId[o.id];
     if (old) { for (var k in o) if (o[k] !== undefined && o[k] !== "" && o[k] !== null) old[k] = o[k]; return null; }
     o.r = Math.max(0, Math.min(10, +o.r || 0)); o.k = TL[o.k] ? o.k : "other"; o.g = RL[o.g] && o.g !== "gl" ? o.g : regLL(o.lat, o.lon);
@@ -86,7 +87,7 @@
     $("m3_dn").textContent = shown.length.toLocaleString();
     $("m3_pn").textContent = n ? n + " active" : "";
     countLine();
-    if (ready) { map.getSource("pts").setData(fc(shown)); map.getSource("heat").setData(fc(shown)); }
+    if (ready) { setPts(); map.getSource("heat").setData(fc(shown)); }
   }
   function countLine() {
     var n = shown.length, tot = rows.length;
@@ -95,11 +96,15 @@
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
     $("m3_stat").title = counts ? (counts.mapped + " mapped · " + counts.excluded_no_location + " Wire stories have no specific location and are not mapped") : "";
   }
+  /* a pin dropped in the last 90 s lives in its own unclustered source, so a new story is always seen as itself, never inside a "12" bubble */
+  function isFresh(o) { return !!(o.nw && Date.now() - o.nw < 90000); }
+  function setPts() { if (!ready) return; var f = [], c = []; shown.forEach(function (o) { (isFresh(o) ? f : c).push(o); });
+    map.getSource("pts").setData(fc(c)); map.getSource("fresh").setData(fc(f)); }
   function fc(list) {
     var now = Date.now();
     return { type: "FeatureCollection", features: list.map(function (o) {
       return { type: "Feature", geometry: { type: "Point", coordinates: [o.lon, o.lat] },
-        properties: { id: o.id, r: o.r, c: TC[o.k] || "#73787F", b: bandC(o.r), a: o.approx, w: Math.max(0.12, Math.pow((o.r + 1) / 11, 1.5)), nw: o.nw && now - o.nw < 90000 ? 1 : 0 } }; }) };
+        properties: { id: o.id, r: o.r, c: TC[o.k] || "#73787F", b: bandC(o.r), a: o.approx, w: Math.max(0.12, Math.pow((o.r + 1) / 11, 1.5)) * (now - o.ts > 30 * 86400000 ? 0.4 : 1), nw: o.nw && now - o.nw < 90000 ? 1 : 0 } }; }) };
   }
 
   /* ---------- base style ---------- */
@@ -114,13 +119,9 @@
              "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] },
       sources: {
         omt: { type: "vector", url: "https://tiles.openfreemap.org/planet", attribution: "" },
-        bm: { type: "image", url: "/api/signal/" + ((touch || small()) ? "bm2048.webp" : "bm4096.webp") + "?v=1",
-              coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] }
       },
       layers: [
         { id: "bg", type: "background", paint: { "background-color": "#151a27" } },
-        { id: "lights", type: "raster", source: "bm", maxzoom: 7.5, paint: { "raster-saturation": -1, "raster-contrast": 0.35, "raster-brightness-max": 0.92,
-            "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 3.5, 0.85, 5.5, 0.35, 7.5, 0], "raster-fade-duration": 0, "raster-resampling": "linear" } },
         { id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": "#04060b", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.82, 5, 0.95, 8, 1] } },
         { id: "ice", type: "fill", source: "omt", "source-layer": "landcover", filter: ["==", ["get", "subclass"], "glacier"], paint: { "fill-color": "#1a1f2b", "fill-opacity": 0.55 } },
         { id: "park", type: "fill", source: "omt", "source-layer": "park", minzoom: 8, paint: { "fill-color": "#121722", "fill-opacity": 0.7 } },
@@ -164,31 +165,33 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; } };   /* QA hook */
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
     map.on("load", function () {
       map.addSource("heat", { type: "geojson", data: fc(shown), buffer: 64 });
-      map.addSource("pts", { type: "geojson", data: fc(shown), cluster: true, clusterRadius: 38, clusterMaxZoom: 9, clusterProperties: { mx: ["max", ["get", "r"]] } });
+      map.addSource("fresh", { type: "geojson", data: fc([]) });
+      map.addSource("pts", { type: "geojson", data: fc(shown), cluster: true, clusterRadius: 38, clusterMaxZoom: 9, clusterProperties: { mx: ["max", ["get", "r"]], hi: ["+", ["case", [">=", ["get", "r"], 7], 1, 0]] } });
       map.addSource("rip", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addSource("rad", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       var before = "lbl-country";
       map.addLayer({ id: "heat", type: "heatmap", source: "heat", maxzoom: 11, paint: {
         "heatmap-weight": ["get", "w"],
         "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 1.6, 3, 1.6, 6, 2.2, 10, 3],
-        "heatmap-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 0, 14, 2, 24, 4, 34, 7, 52, 10, 72],
-        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.9, 6, 0.75, 9, 0.25, 11, 0],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.28, 3, 0.45, 6, 0.8, 9, 1],
+        "heatmap-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 0, 9, 2, 16, 4, 28, 7, 50, 10, 72],
+        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 6, 0.72, 9, 0.25, 11, 0],
         "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.08, "rgba(80,8,18,0.28)", 0.25, "rgba(140,16,28,0.5)",
           0.45, "rgba(205,32,40,0.68)", 0.65, "rgba(255,77,79,0.8)", 0.85, "rgba(255,150,130,0.9)", 1, "rgba(255,238,232,0.96)"] } }, before);
       map.addLayer({ id: "rad-f", type: "fill", source: "rad", paint: { "fill-color": "rgba(240,240,250,0.04)" } }, before);
       map.addLayer({ id: "rad-l", type: "line", source: "rad", paint: { "line-color": "rgba(240,240,250,0.55)", "line-width": 1.4, "line-dasharray": [2, 2] } }, before);
       /* clusters */
       map.addLayer({ id: "cl-h", type: "circle", source: "pts", filter: ["has", "point_count"], paint: {
-        "circle-color": ["step", ["get", "mx"], CALM, 4, ELEV, 7, RED], "circle-opacity": 0.14, "circle-blur": 0.6,
+        "circle-color": ["case", [">=", ["get", "hi"], 3], RED, [">=", ["get", "mx"], 4], ELEV, CALM], "circle-opacity": 0.14, "circle-blur": 0.6,
         "circle-radius": ["interpolate", ["linear"], ["get", "point_count"], 2, 18, 20, 26, 200, 38] } });
       map.addLayer({ id: "cl", type: "circle", source: "pts", filter: ["has", "point_count"], paint: {
-        "circle-color": "rgba(8,10,16,0.88)", "circle-stroke-color": ["step", ["get", "mx"], CALM, 4, ELEV, 7, RED], "circle-stroke-width": 1.6,
+        "circle-color": "rgba(8,10,16,0.88)", "circle-stroke-color": ["case", [">=", ["get", "hi"], 3], RED, [">=", ["get", "mx"], 4], ELEV, CALM], "circle-stroke-width": 1.6,
         "circle-radius": ["interpolate", ["linear"], ["get", "point_count"], 2, 12, 20, 16, 200, 23], "circle-pitch-alignment": "map" } });
       map.addLayer({ id: "cl-n", type: "symbol", source: "pts", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": FB, "text-size": 11.5, "text-allow-overlap": true },
         paint: { "text-color": "#F0F0FA" } });
@@ -201,6 +204,12 @@
         "circle-color": ["case", ["==", ["get", "a"], 1], "rgba(5,6,10,0.35)", ["get", "c"]],
         "circle-stroke-color": ["case", [">=", ["get", "r"], 7], RED, "rgba(240,240,250,0.85)"], "circle-stroke-width": ["case", ["==", ["get", "a"], 1], 2, 1.5],
         "circle-radius": R, "circle-pitch-alignment": "map" } });
+      map.addLayer({ id: "pin2-h", type: "circle", source: "fresh", paint: {
+        "circle-color": ["case", [">=", ["get", "r"], 7], RED, ["get", "c"]], "circle-blur": 1, "circle-opacity": 0.8,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, ["+", 9, ["*", 0.8, ["get", "r"]]], 6, ["+", 14, ["*", 1.1, ["get", "r"]]], 12, ["+", 18, ["*", 1.4, ["get", "r"]]]] } });
+      map.addLayer({ id: "pin2", type: "circle", source: "fresh", paint: {
+        "circle-color": ["get", "c"], "circle-stroke-color": ["case", [">=", ["get", "r"], 7], RED, "#FFFFFF"], "circle-stroke-width": 2,
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, ["+", 4, ["*", 0.32, ["get", "r"]]], 6, ["+", 6, ["*", 0.45, ["get", "r"]]], 12, ["+", 8, ["*", 0.55, ["get", "r"]]]], "circle-pitch-alignment": "map" } });
       /* ripples: native circle layer, radius/opacity from each feature's own progress (p 0..1) */
       map.addLayer({ id: "rip", type: "circle", source: "rip", paint: {
         "circle-radius": ["+", 6, ["*", 42, ["get", "p"]]], "circle-color": "rgba(0,0,0,0)", "circle-pitch-alignment": "map",
@@ -214,8 +223,17 @@
     map.once("idle", go); setTimeout(go, 6000); }
   function layerVis() { if (!ready) return;
     map.setLayoutProperty("heat", "visibility", st.heat ? "visible" : "none");
-    ["cl-h", "cl", "cl-n", "pin-h", "pin"].forEach(function (l) { map.setLayoutProperty(l, "visibility", st.pins ? "visible" : "none"); });
-    map.setLayoutProperty("lights", "visibility", st.lights ? "visible" : "none"); }
+    ["cl-h", "cl", "cl-n", "pin-h", "pin", "pin2-h", "pin2"].forEach(function (l) { map.setLayoutProperty(l, "visibility", st.pins ? "visible" : "none"); });
+    lightsVis(); }
+  /* City lights are OFF at first load (the clean dark globe). The Black Marble image is only requested when the user turns them on. */
+  function lightsVis() { if (!ready) return;
+    if (st.lights && !map.getLayer("lights")) {
+      map.addSource("bm", { type: "image", url: "/api/signal/" + ((touch || small()) ? "bm2048.webp" : "bm4096.webp") + "?v=1",
+        coordinates: [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]] });
+      map.addLayer({ id: "lights", type: "raster", source: "bm", maxzoom: 7.5, paint: { "raster-saturation": -1, "raster-contrast": 0.35, "raster-brightness-max": 0.92,
+        "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 3.5, 0.85, 5.5, 0.35, 7.5, 0], "raster-fade-duration": 0, "raster-resampling": "linear" } }, "water");
+    }
+    if (map.getLayer("lights")) map.setLayoutProperty("lights", "visibility", st.lights ? "visible" : "none"); }
 
   /* auto-spin on the globe until the user touches it */
   function spinTick() {
@@ -249,29 +267,55 @@
     el.hidden = false; requestAnimationFrame(function () { el.classList.add("on"); });
     clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; toastN = 0; }, 400); }, 5200);
   }
+  var landedLog = [], lastFollowed = null;
   function landed(list) {
     var added = list.filter(Boolean); if (!added.length) return;
+    added.forEach(function (o) { landedLog.push({ id: o.id, loc: o.loc, lat: o.lat, lon: o.lon, t: o.t, fs: o.fs, at: Date.now() }); }); if (landedLog.length > 60) landedLog.splice(0, landedLog.length - 60);
     apply();
     var cut = timeCut();
-    added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450); });
-    setTimeout(function () { if (ready) { map.getSource("pts").setData(fc(shown)); } }, 95000);   /* new-pin glow fades */
+    var tgt = null;
+    if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
+    if (tgt) followTo(tgt);
+    added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
+    setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
+  }
+  /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
+  function followTo(o) {
+    if (!ready || !map || !st.follow) return;
+    lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
+    var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
+    map.flyTo({ center: [o.lon, o.lat], zoom: z, pitch: 0, bearing: 0, speed: 0.9, curve: 1.35, duration: reduce ? 0 : 2200, essential: true });
   }
   function injectNew(o) { var x = add(Object.assign({ t: new Date().toISOString(), fs: new Date().toISOString(), r: 5, k: "other", src: "QA", prec: "city" }, o), true); landed([x]); return !!x; }
 
   /* ---------- data ---------- */
-  var pending = {}, loadedOnce = false;
+  var pending = {}, loadedOnce = false, curV = "", histOn = false, histV = "", histDone = false;
+  /* older stories (the Wire archive, backfilled on the preview): one extra read after the first paint, then again until the server says it is complete. No ripple, no toast. */
+  function loadHist() {
+    fetch("/api/signal/map3?hist=1&v=" + encodeURIComponent(histV), { cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+      histDone = !!j.done;
+      if (!j.same) {
+        histV = j.v || histV; var n = 0;
+        fromCols(j.cols, j.rows).forEach(function (o) { o.hist = 1; if (add(o, false)) n++; });
+        if (j.counts) counts = Object.assign({}, counts || {}, j.counts);
+        if (n) apply();
+      }
+    }).catch(function () {}).then(function () { if (!histDone) setTimeout(loadHist, 25000); else setTimeout(loadHist, 20 * 60000); });
+  }
   function load(first) {
     first = first || !loadedOnce;   /* until one read succeeds, a re-read is the first read (no ripple storm) */
-    return fetch("/api/signal/map3" + (first ? "" : "?_=" + Math.floor(Date.now() / 15000)), { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
-      counts = j.counts || counts; loadedOnce = true;
+    return fetch("/api/signal/map3" + (first ? "" : "?v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000)), { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+      if (j.same) { counts = j.counts || counts; return; }       /* nothing changed since the last read: a few bytes, no redraw */
+      counts = j.counts || counts; loadedOnce = true; curV = j.v || "";
       var list = fromCols(j.cols, j.rows), fresh = [];
       var seen = {}; list.forEach(function (o) { seen[o.id] = 1; });
-      if (!first) { rows = rows.filter(function (o) { return seen[o.id] || (o.nw && Date.now() - o.nw < 600000); }); var m = {}; rows.forEach(function (o) { m[o.id] = o; }); byId = m; }
+      if (!first) { rows = rows.filter(function (o) { return seen[o.id] || o.hist || Date.now() - o.ts > 6 * 86400000 || (o.nw && Date.now() - o.nw < 600000); }); var m = {}; rows.forEach(function (o) { m[o.id] = o; }); byId = m; }
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;
         var x = add(o, isNew); if (x && isNew) fresh.push(x);
       });
       if (first || !fresh.length) { if (first) firstLoad = Date.now(); apply(); } else landed(fresh);
+      if (!histOn) { histOn = true; setTimeout(loadHist, first ? 300 : 0); }
     }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; });
   }
   function askIds(ids, delay) {
@@ -331,7 +375,7 @@
     if (x + w > innerWidth - 12) x = pt.x - w - 16; if (y < 70) y = pt.y + 18; t.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)"; }
   function hideTip() { $("m3_tip").hidden = true; tipFor = null; }
   function near(pt) {
-    var pad = touch ? 18 : 10, fs = map.queryRenderedFeatures([[pt.x - pad, pt.y - pad], [pt.x + pad, pt.y + pad]], { layers: ["pin"] });
+    var pad = touch ? 18 : 10, fs = map.queryRenderedFeatures([[pt.x - pad, pt.y - pad], [pt.x + pad, pt.y + pad]], { layers: ["pin", "pin2"] });
     var out = [], s = {}; fs.forEach(function (f) { var o = byId[f.properties.id]; if (o && !s[o.id]) { s[o.id] = 1; out.push(o); } });
     out.sort(function (a, b) { return (b.r - a.r) || (b.ts - a.ts); }); return out;
   }
@@ -416,6 +460,8 @@
       d.querySelectorAll("#m3_types button,#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
       [["m3_time", ""], ["m3_sev", ""]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
       drawRad(false); apply(); };
+    $("m3_follow").onclick = function () { st.follow = !st.follow; this.setAttribute("aria-checked", String(st.follow));
+      $("m3_follow_s").textContent = st.follow ? "On · the map glides to each new pin" : "Off · the map stays where you put it"; };
     $("m3_zin").onclick = function () { userTouched(); map && map.zoomIn({ duration: 400 }); };
     $("m3_zout").onclick = function () { userTouched(); map && map.zoomOut({ duration: 400 }); };
     $("m3_reset").onclick = function () { if (!map) return; var h = HOME(); lastInt = 0; map.flyTo({ center: h.center, zoom: h.zoom, pitch: 0, bearing: 0, duration: reduce ? 0 : 1800, essential: true }); };
