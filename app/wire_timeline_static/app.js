@@ -1160,12 +1160,20 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     box.style.setProperty("--ptr-ch",CH+"px");box.style.setProperty("--ptr-safe",SAFE+"px");
   }
   measure();W.addEventListener("resize",measure);W.addEventListener("orientationchange",function(){setTimeout(measure,250)});
-  /* ----- sound: four stems (#3 Deep Tactile Radar), each decoded into a Web Audio AudioBuffer so playback starts with no delay.
+  /* ----- sound: four stems (#3 Deep Tactile Radar). EVERY stem always exists as a Web Audio AudioBuffer the moment the AudioContext does:
+     the exact #3 tones are synthesised in JS (sine + 2nd/3rd harmonic, pitch glide, exponential decay, ~2ms) so a pull never waits on a
+     network fetch or decodeAudioData; the real MP3 stems are fetched and decoded in the background and swapped in when ready.
      womp-1 / womp-2 / womp-3 fire as the pull crosses 30% / 65% / 100% of the lock threshold; womp-down fires when the refresh completes.
-     A step re-arms only after the pull falls 15% of the threshold below it. Steps skipped by a fast flick are staggered ~95ms apart. */
+     A step re-arms only after the pull falls 15% of the threshold below it. Steps skipped by a fast flick are staggered ~95ms apart.
+     Reliability (Matt pt177u/t178u): the AudioContext is woken synchronously inside every gesture (touchstart/touchend/pointerdown/mousedown/
+     click/keydown/wheel) while it is not "running", a silent 1-sample kick starts with it, "interrupted"/"closed"/stuck contexts are recreated,
+     a sound requested while the context is waking is queued and played the instant it runs, a silent keep-alive runs during a refresh so
+     womp-down is heard when it ends, and navigator.audioSession is set to "playback" for the length of a pull so the iPhone ringer switch
+     does not mute Web Audio. Nothing blocks a new pull: pulling again while the banner is open starts a fresh 1-2-3 + down. */
   var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
-  var STEP_AT=[.30,.65,1],STEP_BACK=.15,STAGGER=.095;
-  var AU={ac:null,buf:{},ab:{},loading:{},voices:[],unlocked:0,silent:0,lastRise:0};
+  var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]}; /* from Hz, to Hz, seconds, peak */
+  var STEP_AT=[.30,.65,1],STEP_BACK=.15,STAGGER=.095,MAX_VOICES=24,FRESH_RISE=6000,FRESH_DN=15000;
+  var AU={ac:null,buf:{},src:{},ab:{},loading:{},voices:[],lastRise:0,stuck:0,lastTry:0,lastRec:0,recreated:0,q:[],keep:null,keepT:0,resuming:0,sessT:0,plays:0,missed:0};
   var fired=[0,0,0];
   function stemUrl(k){return "/audio/"+STEMS[k]+".mp3?v="+PTR_AUDIO_V}
   function muted(){
@@ -1176,63 +1184,122 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     }catch(e){}
     return false;
   }
-  function ctx(){try{if(AU.ac)return AU.ac;var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;AU.ac=new AC();return AU.ac}catch(e){return null}}
+  function synth(c,k){
+    var p=SYN[k],sr=c.sampleRate||44100,n=Math.round(p[2]*sr),b=c.createBuffer(1,n,sr),o=b.getChannelData(0);
+    var dn=k==="dn",tau=dn?.075:.032,pk=dn?.09:.045,dec=dn?.123:.08,ph=0,m=0,i,t,f,a,s;
+    for(i=0;i<n;i++){
+      t=i/sr;f=p[1]+(p[0]-p[1])*Math.exp(-t/tau);ph+=6.283185307*f/sr;
+      a=(1-Math.exp(-t/.008))*(t<pk?1:Math.exp(-(t-pk)/dec))*Math.min(1,(p[2]-t)/.025);
+      s=a*(Math.sin(ph)+.3*Math.sin(2*ph)+.1*Math.sin(3*ph));o[i]=s;if(s>m)m=s;else if(-s>m)m=-s;
+    }
+    if(m>0){var g=p[3]/m;for(i=0;i<n;i++)o[i]*=g}
+    return b;
+  }
+  function synthAll(c){Object.keys(STEMS).forEach(function(k){if(!AU.buf[k]){try{AU.buf[k]=synth(c,k);AU.src[k]="synth"}catch(e){}}})}
   function decode(k){
-    var c=ctx();if(!c||!AU.ab[k]||AU.buf[k])return;
-    function ok(b){if(b)AU.buf[k]=b}
+    var c=AU.ac;if(!c||!AU.ab[k]||AU.src[k]==="mp3")return;
+    function ok(b){if(b&&AU.ac===c&&AU.src[k]!=="mp3"){AU.buf[k]=b;AU.src[k]="mp3"}}
     try{var p=c.decodeAudioData(AU.ab[k].slice(0),ok,function(){});if(p&&p.then)p.then(ok).catch(function(){})}catch(e){}
   }
   function prefetch(){
     Object.keys(STEMS).forEach(function(k){
-      if(AU.ab[k]||AU.buf[k]||AU.loading[k])return;AU.loading[k]=1;
-      try{fetch(stemUrl(k)).then(function(r){if(!r||!r.ok)throw 0;return r.arrayBuffer()}).then(function(ab){AU.ab[k]=ab;AU.loading[k]=0;if(AU.unlocked)decode(k)}).catch(function(){AU.loading[k]=0})}catch(e){AU.loading[k]=0}
+      if(AU.ab[k]||AU.loading[k])return;AU.loading[k]=1;
+      try{fetch(stemUrl(k)).then(function(r){if(!r||!r.ok)throw 0;return r.arrayBuffer()}).then(function(ab){AU.ab[k]=ab;AU.loading[k]=0;decode(k)}).catch(function(){AU.loading[k]=0})}catch(e){AU.loading[k]=0}
     });
   }
-  function unlock(){
-    /* iPhone/iPad Safari: a touch plays only a silent 1-sample buffer. The stems are decoded in memory and play only from a real pull or refresh. */
+  function ctx(){
     try{
-      var c=ctx();
-      if(c){
-        if(c.state==="suspended")c.resume();
-        if(!AU.silent){var z=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=z;s.connect(c.destination);s.start(0);AU.silent=1}
-      }
-    }catch(e){}
-    AU.unlocked=1;Object.keys(STEMS).forEach(function(k){if(AU.ab[k])decode(k)});prefetch();
+      if(AU.ac&&AU.ac.state!=="closed")return AU.ac;
+      var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;
+      var c=AU.ac=new AC();AU.buf={};AU.src={};AU.voices=[];AU.lastRise=0;AU.stuck=0;
+      synthAll(c);Object.keys(STEMS).forEach(decode);
+      try{c.onstatechange=function(){if(AU.ac===c&&c.state==="running")flush()}}catch(e){}
+      return c;
+    }catch(e){return null}
   }
-  ["touchstart","touchend","pointerdown","click","keydown"].forEach(function(ev){d.addEventListener(ev,unlock,{passive:true,capture:true})});
-  setTimeout(prefetch,1500);
-  function log(k,when){var L=W.BN_PTR_SOUNDLOG;if(L&&L.push)L.push({stem:k,t:Math.round(performance.now()),y:Math.round(y),thr:THR,at:when||0})}
+  function recOk(now){AU.recT=(AU.recT||[]).filter(function(t){return now-t<60000});return AU.recT.length<6} /* iOS caps live AudioContexts: at most 6 rebuilds a minute */
+  function recreate(){AU.recT=(AU.recT||[]);AU.recT.push(Date.now());
+    var o=AU.ac;AU.ac=null;AU.recreated++;AU.q=[];
+    try{if(o&&o.state!=="closed"&&o.close)o.close().catch(function(){})}catch(e){}
+    return ctx();
+  }
+  function kick(c){try{var z=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=z;s.connect(c.destination);s.start(0)}catch(e){}}
+  function resume(c){try{var p=c.resume();if(p&&p.then)p.then(flush,function(){})}catch(e){}}
+  /* called synchronously inside user gestures (and, best effort, before every sound): wake / re-unlock / recreate the context */
+  function wake(){
+    var c=ctx();if(!c)return null;
+    if(c.state==="running"){AU.stuck=0;AU.lastTry=0;return c}
+    var now=Date.now();
+    if(AU.lastTry&&now-AU.lastTry>=700){AU.stuck++;AU.lastTry=now}else if(!AU.lastTry)AU.lastTry=now;
+    /* Safari "interrupted", or resume() did not bring it back over several separate gestures: build a new context inside this gesture */
+    if(recOk(now)&&((c.state==="interrupted"&&now-AU.lastRec>1500)||AU.stuck>=3)){AU.lastRec=now;AU.stuck=0;AU.lastTry=now;c=recreate();if(!c)return null}
+    resume(c);kick(c);session(1);
+    return c;
+  }
+  ["touchstart","touchend","pointerdown","pointerup","mousedown","click","keydown"].forEach(function(ev){d.addEventListener(ev,wake,{passive:true,capture:true})});
+  W.addEventListener("wheel",wake,{passive:true,capture:true});
+  function revive(){if(d.visibilityState==="hidden")return;var c=AU.ac;if(!c)return;if(c.state==="closed")ctx();else if(c.state!=="running")resume(c)}
+  d.addEventListener("visibilitychange",revive);W.addEventListener("pageshow",revive);W.addEventListener("focus",revive);
+  setTimeout(function(){ctx();prefetch()},0); /* synth buffers exist from first paint; the context stays suspended until the first gesture */
+  /* iPhone ringer switch: Web Audio is muted by it unless the page is in a "playback" audio session (Safari 16.4+) */
+  function session(on){
+    try{
+      if(!navigator.audioSession)return;
+      clearTimeout(AU.sessT);
+      if(on){if(navigator.audioSession.type!=="playback")navigator.audioSession.type="playback";AU.sessT=setTimeout(function(){session(0)},12000)}
+      else if(!busy&&!pulling&&!wOn)navigator.audioSession.type="auto";
+    }catch(e){}
+  }
+  function keepAlive(on){
+    clearInterval(AU.keepT);
+    if(!on){if(AU.keep){var k=AU.keep;AU.keep=null;try{k.g.gain.value=0;k.o.stop(0)}catch(e){}}return}
+    var c=AU.ac;
+    if(c&&!AU.keep){try{var o=c.createOscillator(),g=c.createGain();o.frequency.value=30;g.gain.value=.0002;o.connect(g);g.connect(c.destination);o.start(0);AU.keep={o:o,g:g}}catch(e){}}
+    AU.keepT=setInterval(function(){var c=AU.ac;if(!c)return;if(c.state==="closed")ctx();else if(c.state!=="running")resume(c);
+      if(AU.keep&&AU.ac!==c)AU.keep=null;if(!AU.keep&&AU.ac&&AU.ac.state==="running")keepAlive(1)},400);
+  }
+  function log(k,when,c){var L=W.BN_PTR_SOUNDLOG;if(L&&L.push)L.push({stem:k,t:Math.round(performance.now()),y:Math.round(y),thr:THR,at:when||0,src:AU.src[k]||"",st:c?c.state:"",n:AU.recreated})}
   function start(k,c,when){
     try{
-      var s=c.createBufferSource(),g=c.createGain();s.buffer=AU.buf[k];s.connect(g);g.connect(c.destination);
+      var b=AU.buf[k];if(!b){synthAll(c);b=AU.buf[k]}
+      var s=c.createBufferSource(),g=c.createGain();s.buffer=b;s.connect(g);g.connect(c.destination);
       var v={s:s,g:g,k:k};AU.voices.push(v);
-      s.onended=function(){var i=AU.voices.indexOf(v);if(i>=0)AU.voices.splice(i,1)};
-      s.start(when);log(k,when);return true;
+      s.onended=function(){var i=AU.voices.indexOf(v);if(i>=0)AU.voices.splice(i,1);try{s.disconnect();g.disconnect()}catch(e){}};
+      while(AU.voices.length>MAX_VOICES){var o=AU.voices.shift();try{o.s.stop(0)}catch(e){}}
+      s.start(when);AU.plays++;log(k,when,c);return true;
     }catch(e){return false}
   }
+  function emit(k,rise,c){
+    var t=c.currentTime;
+    if(rise){t=Math.max(t,AU.lastRise+STAGGER);AU.lastRise=t}
+    return start(k,c,t);
+  }
+  function flush(){ /* the context just became "running" (the first touchend of a page is what unlocks it): play what was requested while it woke up, rising stems staggered */
+    var c=AU.ac;if(!c||c.state!=="running"||!AU.q.length)return;
+    var q=AU.q;AU.q=[];var now=Date.now();
+    q.forEach(function(e){if(now-e.t0<=(e.k==="dn"?FRESH_DN:FRESH_RISE)&&!muted())emit(e.k,e.rise,c);else AU.missed++});
+  }
   function play(k,rise){
-    if(muted())return;
-    var c=ctx();if(!c)return;
-    function go(){
-      if(muted())return;
-      var t=c.currentTime;
-      if(rise){t=Math.max(t,AU.lastRise+STAGGER);AU.lastRise=t}
-      if(AU.buf[k]){start(k,c,t);return}
-      if(AU.ab[k]){try{
-        var once=0,ok=function(b){if(b&&!once){once=1;AU.buf[k]=b;if(!muted())start(k,c,Math.max(c.currentTime,t))}};
-        var p=c.decodeAudioData(AU.ab[k].slice(0),ok,function(){});if(p&&p.then)p.then(ok).catch(function(){})}catch(e){}}
+    if(muted())return false;
+    var c=ctx();if(!c)return false;
+    if(c.state!=="running"){
+      try{var p=c.resume();if(p&&p.then)p.then(flush,function(){})}catch(e){}
+      if(c.state!=="running"){ /* still waking (async resume): queue it, it is played the instant the context runs */
+        AU.q.push({k:k,rise:!!rise,t0:Date.now()});if(AU.q.length>12)AU.q.shift();
+        return false;
+      }
     }
-    if(c.state==="suspended"){try{var rp=c.resume();if(rp&&rp.then){rp.then(go).catch(go);return}}catch(e){}}
-    go();
+    return emit(k,rise,c);
   }
   function fadeVoices(rise){ /* a cancelled pull: ease out any rising stem still ringing, never play the completion sound */
     var c=AU.ac;if(!c)return;
+    AU.q=AU.q.filter(function(e){return e.k==="dn"});
     AU.voices.slice().forEach(function(v){
       if(rise&&v.k==="dn")return;
       try{v.g.gain.cancelScheduledValues(c.currentTime);v.g.gain.setValueAtTime(v.g.gain.value,c.currentTime);v.g.gain.linearRampToValueAtTime(0,c.currentTime+.08);v.s.stop(c.currentTime+.09)}catch(e){}
     });
   }
-  /* gesture sync: called with the live (rubber-banded) pull distance on every touch/wheel move */
+  /* gesture sync: called with the live pull distance (past the grab point) on every touch/wheel move */
   function steps(py){
     var any=[];
     for(var i=0;i<3;i++){
@@ -1243,9 +1310,11 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     any.forEach(function(i){play(["w1","w2","w3"][i],true)});
   }
   function resetSteps(){fired=[0,0,0]}
-  W.BN_PTR_PLAY=function(k){play(STEMS[k]?k:"dn",false)}; /* swap/test hook: BN_PTR_PLAY("w1"|"w2"|"w3"|"dn") */
+  W.BN_PTR_PLAY=function(k){wake();play(STEMS[k]?k:"dn",false)}; /* swap/test hook: BN_PTR_PLAY("w1"|"w2"|"w3"|"dn") */
+  W.BN_PTR_CTX=function(){return AU.ac}; /* QA hook */
+  W.BN_PTR_AU=function(){return {state:AU.ac&&AU.ac.state,src:AU.src,recreated:AU.recreated,plays:AU.plays,missed:AU.missed,queued:AU.q.length,voices:AU.voices.length,keep:!!AU.keep}};
   /* ----- state, springs, placement */
-  var y=0,v=0,tgt=0,K=190,C=15,FL=0,raf=0,last=0,live=0,busy=0,pulling=0,armed=0,nat=0,state="idle",fingerV=0;
+  var y=0,v=0,tgt=0,K=190,C=15,FL=0,raf=0,last=0,live=0,busy=0,pulling=0,armed=0,nat=0,state="idle",fingerV=0,sess=0,off=0,rp=null,pend=0;
   function say(t){sr.textContent="";setTimeout(function(){sr.textContent=t},30)}
   function setState(s){
     if(s===state)return;state=s;box.setAttribute("data-state",s);
@@ -1296,67 +1365,87 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   }
   function stopSpring(){if(raf){cancelAnimationFrame(raf);raf=0}}
   function rubber(raw){return raw<=0?0:RUBBER*(1-1/(raw*SLOPE/RUBBER+1))}
+  function unrubber(py){py=Math.min(py,RUBBER*.97);return py<=0?0:py*RUBBER/(SLOPE*(RUBBER-py))}
+  function home(){return busy?LOCK:0} /* where a released, un-armed pull springs back to: the open banner while a refresh runs, else closed */
   function atTop(){return (W.scrollY||root.scrollTop||0)<=1}
   /* ----- refresh sequence */
   function wait(ms){return new Promise(function(res){setTimeout(res,ms)})}
+  function gate(){ /* never close or restyle the banner under a finger that has grabbed it again */
+    return new Promise(function(res){(function chk(){if(!pulling&&!wOn)res();else setTimeout(chk,50)})()});
+  }
   function trigger(v0){
-    if(busy)return Promise.resolve();
-    busy=1;pulling=0;armed=0;
+    /* A new pull always starts a fresh cycle (sess): it shares a refresh already in flight, and supersedes the previous cycle's close,
+       so rapid repeated pulls never lock out and never leave a stale "done" behind. womp-down belongs to the cycle that finishes. */
+    var my=++sess;wake();
+    busy=1;pulling=0;armed=0;off=0;
     setState("busy");say("Refreshing live stream");box.style.setProperty("--ptr-p","1");
     springTo(LOCK,Math.min(Math.max(v0||0,0),500)+360,190,14,0);
-    var t0=Date.now(),p;
-    try{p=refresh()}catch(e){p=null}
-    return Promise.race([Promise.resolve(p).catch(function(){}),wait(MAX_BUSY)]).then(function(){
+    keepAlive(1);session(1);
+    var t0=Date.now();
+    if(!rp){
+      var p;try{p=refresh()}catch(e){p=null}
+      var mine=rp=Promise.race([Promise.resolve(p).catch(function(){}),wait(MAX_BUSY)]).then(function(){if(rp===mine)rp=null});
+    }
+    return rp.then(function(){
       return wait(RM?0:Math.max(0,MIN_BUSY-(Date.now()-t0)));
-    }).then(function(){
-      setState("done");say("Live stream updated");play("dn",false);return wait(RM?250:DONE_MS);
-    }).then(function(){
-      busy=0;springTo(0,-260,210,15,1);
-      if(RM)settled();
+    }).then(gate).then(function(){
+      if(my!==sess)return;
+      setState("done");say("Live stream updated");play("dn",false);return wait(RM?250:DONE_MS).then(gate).then(function(){
+        if(my!==sess)return;
+        busy=0;keepAlive(0);springTo(0,-260,210,15,1);
+        setTimeout(function(){session(0)},1500);
+        if(RM)settled();
+      });
     });
   }
   W.bnPullRefreshTrigger=function(){
-    unlock();if(busy)return Promise.resolve();
+    wake();if(busy)return Promise.resolve();
     if(!atTop()){try{return refresh()}catch(e){return Promise.resolve()}}
     stopSpring();setState("armed");return trigger(0);
   };
   /* ----- touch */
-  var sY=0,sX=0,sOK=0,lastY=0,lastT=0;
+  var sY=0,sX=0,sOK=0,lastY=0,lastT=0,raw0=0,wd=0;
+  /* If the browser stops delivering the touch sequence (a long main-thread stall makes Chrome/Safari drop the rest of it, no touchend),
+     treat 1.2s of silence as a release, so the banner never stays stuck half-pulled and the next pull starts clean. */
+  function watch(){clearTimeout(wd);wd=setTimeout(function(){if(pulling&&sOK)onEnd()},1200)}
   function skip(t){return !!(t&&t.closest&&t.closest("input,textarea,select,[contenteditable=true],.w2-menu,.tl-sheet,.tl-jump,.tl-chips"))||d.body.classList.contains("w2-lock")}
   function pt(e,k){var t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);return t?t[k]:e[k]}
   function onStart(e){
-    unlock();sOK=0;
-    if(busy||(e.touches&&e.touches.length!==1))return;
+    wake();sOK=0;
+    if(e.touches&&e.touches.length!==1)return;
     if(!atTop()||skip(e.target))return;
-    stopSpring();nat=0;
+    stopSpring();nat=0;resetSteps();AU.lastRise=0;
     sY=pt(e,"clientY");sX=pt(e,"clientX");lastY=y;lastT=Date.now();sOK=1;pulling=0;
+    /* grabbed again while the banner is open or still closing: keep pulling from where it is */
+    if(busy){off=y;raw0=0}else{off=0;raw0=unrubber(y)}
   }
   function onMove(e){
-    if(!sOK||busy)return;
+    if(!sOK)return;
     if(e.touches&&e.touches.length!==1){cancelPull();return}
     var dy=pt(e,"clientY")-sY,dx=pt(e,"clientX")-sX;
     if(!pulling){
       if(!atTop()){sOK=0;return}
       if(dy<8||Math.abs(dx)>Math.abs(dy)){if(Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy))sOK=0;return}
-      pulling=1;armed=0;setState("pull");
+      pulling=1;armed=0;if(!busy)setState("pull");session(1);
     }
     if(e.cancelable)try{e.preventDefault()}catch(err){}
-    var ny=rubber(dy-8),now=Date.now(),dt=Math.max(8,now-lastT);
+    var ny=off+rubber(raw0+dy-8),now=Date.now(),dt=Math.max(8,now-lastT);
     fingerV=(ny-lastY)/dt*1000;lastY=ny;lastT=now;
-    y=ny;v=0;steps(ny);
-    var a=ny>=THR;
-    if(a!==!!armed){armed=a?1:0;setState(a?"armed":"pull");if(a)try{if(navigator.vibrate)navigator.vibrate(10)}catch(err){}}
+    y=ny;v=0;steps(ny-off);watch();
+    var a=ny-off>=THR;
+    if(a!==!!armed){armed=a?1:0;if(!busy)setState(a?"armed":"pull");if(a)try{if(navigator.vibrate)navigator.vibrate(10)}catch(err){}}
     place(y);
   }
   function onEnd(){
+    clearTimeout(wd);wake();
     if(!sOK&&!pulling)return;
     var was=pulling;sOK=0;
     if(!was)return;
     pulling=0;
-    if(armed&&y>=THR){resetSteps();trigger(fingerV)}
-    else{armed=0;resetSteps();fadeVoices(true);springTo(0,Math.min(0,fingerV*.5),210,17,1)}
+    if(armed){resetSteps();trigger(fingerV)}
+    else{armed=0;resetSteps();fadeVoices(true);springTo(home(),Math.min(0,fingerV*.5),210,17,!busy);if(!busy)setTimeout(function(){session(0)},1500)}
   }
-  function cancelPull(){sOK=0;if(pulling){pulling=0;armed=0;resetSteps();fadeVoices(true);springTo(0,0,210,17,1)}}
+  function cancelPull(){sOK=0;if(pulling){pulling=0;armed=0;resetSteps();fadeVoices(true);springTo(home(),0,210,17,!busy)}}
   d.addEventListener("touchstart",onStart,{passive:true,capture:true});
   d.addEventListener("touchmove",onMove,{passive:false,capture:true});
   d.addEventListener("touchend",onEnd,{passive:true,capture:true});
@@ -1372,26 +1461,27 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
       box.style.setProperty("--ptr-p","0.6");box.style.transform="translate3d(0,"+(-s+OVER-HB).toFixed(2)+"px,0)";
     }else if(nat){nat=0;state="idle";box.setAttribute("data-state","idle");box.style.transform=""}
   },{passive:true});
-  function wheelEnd(){wT=0;if(!wOn)return;wOn=0;pulling=0;if(armed&&y>=THR){resetSteps();trigger(0)}else{armed=0;resetSteps();fadeVoices(true);springTo(0,0,210,17,1)}}
+  function wheelEnd(){wT=0;if(!wOn)return;wOn=0;pulling=0;if(armed){resetSteps();trigger(0)}else{armed=0;resetSteps();fadeVoices(true);springTo(home(),0,210,17,!busy)}}
   W.addEventListener("wheel",function(e){
-    if(busy||e.ctrlKey||e.deltaMode!==0||skip(e.target))return;
+    if(e.ctrlKey||e.deltaMode!==0||skip(e.target))return;
     if(!wOn){
       if(e.deltaY>=0||e.deltaY<=-60||!atTop()||Date.now()-away<450||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
-      stopSpring();nat=0;wOn=1;pulling=1;armed=0;wy=0;setState("pull");
+      stopSpring();nat=0;wOn=1;pulling=1;armed=0;resetSteps();AU.lastRise=0;session(1);
+      if(busy){off=y;wy=0}else{off=0;wy=unrubber(y);setState("pull")}
     }
     wy=Math.max(0,wy-e.deltaY*.9);
     if(e.cancelable)try{e.preventDefault()}catch(err){}
-    if(wy<=0){wOn=0;pulling=0;armed=0;clearTimeout(wT);y=0;resetSteps();fadeVoices(true);place(0);settled();return}
-    y=rubber(wy);v=0;steps(y);
-    var a=y>=THR;
-    if(a!==!!armed){armed=a?1:0;setState(a?"armed":"pull")}
+    if(wy<=0){wOn=0;pulling=0;armed=0;clearTimeout(wT);y=off;resetSteps();fadeVoices(true);place(y);if(!busy)settled();return}
+    y=off+rubber(wy);v=0;steps(y-off);
+    var a=y-off>=THR;
+    if(a!==!!armed){armed=a?1:0;if(!busy)setState(a?"armed":"pull")}
     place(y);
     clearTimeout(wT);wT=setTimeout(wheelEnd,160);
   },{passive:false});
   /* REFRESH button (no pull): silent while it runs, womp-down when it finishes (no 1-2-3 rise without a pull) */
   if(bRef){
     var bWait=0,bSaw=0,bT=0;
-    bRef.addEventListener("click",function(){unlock();if(busy)return;bWait=1;bSaw=0;clearTimeout(bT);bT=setTimeout(function(){bWait=0},15000)});
+    bRef.addEventListener("click",function(){wake();if(busy)return;bWait=1;bSaw=0;clearTimeout(bT);bT=setTimeout(function(){bWait=0},15000)});
     if(W.MutationObserver)new MutationObserver(function(){
       if(!bWait)return;var on=bRef.classList.contains("busy");
       if(on)bSaw=1;else if(bSaw){bWait=0;bSaw=0;clearTimeout(bT);if(!busy)play("dn",false)}
