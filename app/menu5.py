@@ -13,6 +13,8 @@
   in a looping cycle. Lazy-loaded on the first menu open; pointer-events:none, paused when the menu is closed or
   the tab is hidden, static frame under prefers-reduced-motion.
   Kill switch: BN_MENU_CITY=0 brings back the SVG radar. Soft runtime switch: window.BN_MENU_3D_OFF=true.
+- Dec 1 2026 (Matt t152u): drop Privacy/Terms and the empty legal footer strip from every menu5 drawer
+  so the radio-wave canvas/skyline runs to the bottom edge. Page footers on /privacy and /tos are unchanged.
 - "Install App" and "Alerts" are regular menu items (same type as Intro / The Wire) and open /setup#install and
   /setup#notifications. The setup page has the per-OS steps and the working Install / Notifications buttons
   (static/pwa/install-guide.js: BN.installApp / BN.enableAlerts / BN.showNotifyGuide).
@@ -100,6 +102,8 @@ CSS = ('<style id="bn_m5">'
  '#h_menu.h-menu4:has(.m5)>.h-wm{display:none!important}'
  '#bn-menu.bn-m4:has(.m5) .bn-panel{overflow:hidden!important}'
  '#bn-menu:has(.m5) .m3-foot,#bn-menu:has(.m5) .m3-grid,#bn-menu:has(.m5) .m4-lead{display:none!important}'
+'#w2_menu:has(.m5) .w2-mfoot,#h_menu:has(.m5) .m3-foot,#h_menu:has(.m5) .h-mfoot{display:none!important}'
+'#w2_menu:has(.m5){padding:0!important}'
  '#bn-menu:has(.m5) .m5{flex:1 1 0%!important;min-height:0;height:auto}'
  '#bn-menu:has(.m5) .bn-ph,#bn-menu:has(.m5) .m3-alerts,#bn-menu:has(.m5) .m3-tools,#bn-menu:has(.m5) .bn-dsearch{display:none!important}'
  '#bn-menu:has(.m5) .bn-mhead{border-bottom:0!important;padding-bottom:8px!important}'
