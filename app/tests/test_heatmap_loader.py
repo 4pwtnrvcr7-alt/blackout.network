@@ -1,5 +1,6 @@
 """Heat map "Signal acquisition" loader (Nov 20 2026, pt1675u). Run: cd app && python3 -m unittest tests.test_heatmap_loader -v"""
 import os, re, sys, unittest
+os.environ.setdefault("BN_MAP3", "0")   # Dec 1 2026: these test the Nov 17 page (/map v2, the BN_MAP3=0 fallback); v3 is tests/test_heat3.py
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import signal_map
 
