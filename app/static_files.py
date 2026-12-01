@@ -1,9 +1,16 @@
-"""Static add-on routes: /guides/<file> (guide content fragments), /maps/<file> (downloadable PDFs) and /img/<file> (small UI images).
-Serves only plain files from static/guides and static/maps; no directory listing, no path traversal."""
+"""Static add-on routes: /guides/<file>, /maps/<file>, /img/<file> and /audio/<file>.
+Serves only plain files from those static/ subfolders; no directory listing, no path traversal."""
 import os, re
 BASE = os.path.dirname(os.path.abspath(__file__))
-DIRS = {"/guides": os.path.join(BASE, "static", "guides"), "/maps": os.path.join(BASE, "static", "maps"), "/img": os.path.join(BASE, "static", "img")}
-TYPES = {".html": "text/html", ".pdf": "application/pdf", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".js": "application/javascript", ".css": "text/css", ".ico": "image/x-icon"}
+DIRS = {
+    "/guides": os.path.join(BASE, "static", "guides"),
+    "/maps": os.path.join(BASE, "static", "maps"),
+    "/img": os.path.join(BASE, "static", "img"),
+    "/audio": os.path.join(BASE, "static", "audio"),
+}
+TYPES = {".html": "text/html", ".pdf": "application/pdf", ".json": "application/json", ".svg": "image/svg+xml",
+         ".png": "image/png", ".jpg": "image/jpeg", ".js": "application/javascript", ".css": "text/css",
+         ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg"}
 ROOT_ALIASES = {"/favicon.svg": ("img", "favicon.svg", "image/svg+xml"), "/safari-pinned-tab.svg": ("img", "safari-pinned-tab.svg", "image/svg+xml"),
                 "/browserconfig.xml": ("img", "browserconfig.xml", "application/xml"), "/bimi/logo.svg": ("bimi", "logo.svg", "image/svg+xml")}
 def handle_get(path, qs):
@@ -21,6 +28,14 @@ def handle_get(path, qs):
             name = path[len(pre) + 1:]
             if not re.fullmatch(r"[A-Za-z0-9_\-]+(\.[A-Za-z0-9]+)", name): return 404, {"error": "not found"}
             f = os.path.join(d, name); ext = os.path.splitext(name)[1].lower()
-            if ext not in TYPES or not os.path.isfile(f): return 404, {"error": "not found"}
-            with open(f, "rb") as fh: return 200, fh.read(), TYPES[ext]
+            if ext not in TYPES: return 404, {"error": "not found"}
+            if os.path.isfile(f):
+                with open(f, "rb") as fh: return 200, fh.read(), TYPES[ext]
+            # Text-safe sibling master (binary files cannot be pushed as raw blobs via the GitHub file API)
+            b64p = f + ".b64"
+            if os.path.isfile(b64p):
+                import base64
+                with open(b64p, "r", encoding="ascii") as fh:
+                    return 200, base64.b64decode(fh.read()), TYPES[ext]
+            return 404, {"error": "not found"}
     return 404, {"error": "not found"}

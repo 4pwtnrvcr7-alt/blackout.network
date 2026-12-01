@@ -541,9 +541,129 @@ function critStamp(it){
   return isFinite(t)?t:0;
 }
 function critLive(it){return critStamp(it)>=(CRIT_BOOT-CRIT_SKEW)}
+/* War Room DEFCON Pulse (tone #14, Matt t145u): play the approved stereo MP3 on a genuine
+   Rank 7-10 red screen. Unlock AudioContext on the first touch/click for iPhone/iPad Safari,
+   decode the MP3 into an AudioBuffer, fall back to a hidden <audio> element, then to a
+   lightweight Web Audio synth of the same brass-fifth + telemetry motif if decode fails.
+   Kill switches: BN_CRIT_OFF (overlay + audio), BN_CRIT_MUTE (audio only). Never plays on
+   boot, pool preload, filter changes, or Rank <= 6 — only from showCrit / critFlash. */
+var CRIT_AUDIO_URL="/audio/crit-alert-defcon.mp3?v=1";
+var CRIT_AUD={ac:null,buf:null,ab:null,src:null,el:null,unlocked:0,loading:0};
+function critMuted(){return !!(W.BN_CRIT_OFF||W.BN_CRIT_MUTE)}
+function critCtx(){
+  try{
+    if(CRIT_AUD.ac)return CRIT_AUD.ac;
+    var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;
+    CRIT_AUD.ac=new AC();return CRIT_AUD.ac;
+  }catch(e){return null}
+}
+function critDecode(){
+  var c=critCtx(),ab=CRIT_AUD.ab;
+  if(!c||!ab||CRIT_AUD.buf)return;
+  function ok(buf){if(buf)CRIT_AUD.buf=buf}
+  try{
+    var p=c.decodeAudioData(ab.slice(0),ok,function(){});
+    if(p&&p.then)p.then(ok).catch(function(){});
+  }catch(e){}
+}
+function critPrefetch(){
+  if(CRIT_AUD.ab||CRIT_AUD.buf||CRIT_AUD.loading)return;
+  CRIT_AUD.loading=1;
+  try{
+    fetch(CRIT_AUDIO_URL).then(function(r){if(!r||!r.ok)throw new Error("tone");return r.arrayBuffer()}).then(function(ab){
+      CRIT_AUD.ab=ab;CRIT_AUD.loading=0;
+      if(CRIT_AUD.unlocked)critDecode();
+    }).catch(function(){CRIT_AUD.loading=0});
+  }catch(e){CRIT_AUD.loading=0}
+}
+function critUnlock(){
+  try{
+    var c=critCtx();
+    if(c&&c.state==="suspended")c.resume();
+    if(c&&!CRIT_AUD.unlocked){
+      var o=c.createOscillator(),g=c.createGain();
+      g.gain.value=0.00001;o.connect(g);g.connect(c.destination);
+      o.start();o.stop(c.currentTime+0.01);
+    }
+  }catch(e){}
+  try{
+    if(!CRIT_AUD.el){
+      var el=d.createElement("audio");
+      el.preload="auto";el.src=CRIT_AUDIO_URL;el.setAttribute("playsinline","");
+      el.setAttribute("webkit-playsinline","");el.setAttribute("aria-hidden","true");
+      el.style.cssText="position:absolute;width:0;height:0;opacity:0;pointer-events:none";
+      (d.body||d.documentElement).appendChild(el);
+      CRIT_AUD.el=el;
+      var p=el.play();
+      if(p&&p.then)p.then(function(){try{el.pause();el.currentTime=0}catch(e){}}).catch(function(){});
+    }
+  }catch(e){}
+  CRIT_AUD.unlocked=1;
+  if(CRIT_AUD.ab)critDecode();else critPrefetch();
+}
+function critSynthPlay(){
+  /* Fallback motif of tone #14: deep analog brass fifth stabs + crisp high telemetry ticks. */
+  try{
+    var c=critCtx();if(!c)return;
+    if(c.state==="suspended")c.resume();
+    var t=c.currentTime;
+    [[0,0.22],[0.34,0.18],[0.68,0.16]].forEach(function(st){
+      var t0=t+st[0],dur=st[1];
+      [73.42,110].forEach(function(f,j){
+        [-7,0,9].forEach(function(cents){
+          var o=c.createOscillator();o.type="sawtooth";
+          o.frequency.value=f*Math.pow(2,cents/1200);
+          var ftr=c.createBiquadFilter();ftr.type="lowpass";
+          ftr.frequency.setValueAtTime(420,t0);ftr.frequency.exponentialRampToValueAtTime(180,t0+dur);ftr.Q.value=4;
+          var g=c.createGain(),amp=(j?0.10:0.15)*0.5;
+          g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(amp,t0+0.018);
+          g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+          o.connect(ftr);ftr.connect(g);g.connect(c.destination);o.start(t0);o.stop(t0+dur+0.02);
+        });
+      });
+    });
+    [0.08,0.16,0.24,0.42,0.50,0.58,0.76,0.84].forEach(function(off,i){
+      var t0=t+off,o=c.createOscillator();o.type="square";o.frequency.value=i%2?3350:2680;
+      var g=c.createGain();g.gain.setValueAtTime(0.045,t0);g.gain.exponentialRampToValueAtTime(0.0001,t0+0.035);
+      o.connect(g);g.connect(c.destination);o.start(t0);o.stop(t0+0.04);
+    });
+  }catch(e){}
+}
+function critStopTone(){
+  try{if(CRIT_AUD.src){CRIT_AUD.src.onended=null;CRIT_AUD.src.stop(0)}}catch(e){}
+  CRIT_AUD.src=null;
+  try{if(CRIT_AUD.el){CRIT_AUD.el.pause();CRIT_AUD.el.currentTime=0}}catch(e){}
+}
+function critPlayTone(){
+  if(critMuted())return;
+  critUnlock();
+  critStopTone();
+  var c=critCtx();
+  try{if(c&&c.state==="suspended")c.resume()}catch(e){}
+  if(c&&CRIT_AUD.buf){
+    try{
+      var src=c.createBufferSource();src.buffer=CRIT_AUD.buf;src.connect(c.destination);
+      src.start(0);CRIT_AUD.src=src;return;
+    }catch(e){}
+  }
+  if(CRIT_AUD.el){
+    try{
+      CRIT_AUD.el.currentTime=0;
+      var p=CRIT_AUD.el.play();
+      if(p&&p.catch)p.catch(function(){critSynthPlay()});
+      return;
+    }catch(e){}
+  }
+  critSynthPlay();
+}
+["touchstart","pointerdown","click"].forEach(function(ev){
+  d.addEventListener(ev,critUnlock,{passive:true,capture:true});
+});
+critPrefetch();
 function hideCrit(){
   clearTimeout(CRIT.t);CRIT.t=0;
   var el=$("tl_crit");if(el)el.remove();
+  critStopTone();
 }
 function showCrit(){
   if(W.BN_CRIT_OFF)return;
@@ -553,6 +673,7 @@ function showCrit(){
   el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
   (d.body||d.documentElement).appendChild(el);
   CRIT.t=setTimeout(hideCrit,CRIT_MS);
+  if(!W.BN_CRIT_MUTE)critPlayTone();
 }
 function critFlash(it){
   var rk=rkDisp(it&&it.r);
@@ -562,6 +683,8 @@ function critFlash(it){
 }
 W.bnCritAlert=showCrit;
 W.bnCritHide=hideCrit;
+W.bnCritPlay=critPlayTone;
+W.bnCritAudioState=function(){var el=CRIT_AUD.el,src=CRIT_AUD.src;return{unlocked:!!CRIT_AUD.unlocked,hasBuf:!!CRIT_AUD.buf,hasEl:!!el,playing:!!(src||(el&&!el.paused&&!el.ended)),t:el?el.currentTime:0,muted:critMuted(),url:CRIT_AUDIO_URL,ac:!!CRIT_AUD.ac}};
 W.bnCritTest=function(rk,id,extra){var it={id:id||("crit-test-"+Date.now()),r:rk,fs:new Date().toISOString()};if(extra){for(var k in extra)if(Object.prototype.hasOwnProperty.call(extra,k))it[k]=extra[k]}critFlash(it);return!!document.getElementById("tl_crit")};
 
 
@@ -1126,7 +1249,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   startPoll();
   frame();
 }
-W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
+W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,critAudio:W.bnCritAudioState,state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
 /* Nov 27 2026 (Matt 11:30 PM ET: the Wire loads slowly): never wait on web fonts for the first request; heal() fixes heights once they land */
 var booted=0;function boot1(){if(booted)return;booted=1;boot()}
 if(d.fonts&&d.fonts.ready){d.fonts.ready.then(function(){boot1();heal()});setTimeout(boot1,600)}else boot1();

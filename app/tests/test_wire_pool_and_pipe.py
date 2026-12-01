@@ -187,5 +187,53 @@ class ClientAndHtml(unittest.TestCase):
         self.assertIn("pointer-events:none", css)
         self.assertIn("prefers-reduced-motion", css)
 
+    def test_critical_alert_war_room_defcon_pulse(self):
+        js = self._js()
+        self.assertIn('CRIT_AUDIO_URL="/audio/crit-alert-defcon.mp3?v=1"', js)
+        self.assertIn("W.BN_CRIT_MUTE", js)
+        self.assertIn("function critUnlock()", js)
+        self.assertIn("W.bnCritAudioState", js)
+        self.assertIn("function critPlayTone()", js)
+        self.assertIn("function critSynthPlay()", js)
+        self.assertIn("function critStopTone()", js)
+        self.assertIn("decodeAudioData", js)
+        self.assertIn("AudioContext", js)
+        self.assertIn('d.createElement("audio")', js)
+        self.assertIn('d.addEventListener(ev,critUnlock', js)
+        self.assertIn('"touchstart"', js)
+        self.assertIn('"pointerdown"', js)
+        self.assertIn('"click"', js)
+        self.assertIn("if(!W.BN_CRIT_MUTE)critPlayTone()", js)
+        self.assertIn("src.start(0)", js)
+        self.assertIn("el.currentTime=0", js)
+        self.assertIn("critMuted", js)
+        # playback is only kicked off from showCrit (gated by critFlash for Rank 7-10)
+        self.assertIn("if(!W.BN_CRIT_MUTE)critPlayTone();", js)
+        self.assertNotIn("critPlayTone();critPrefetch", js)
+
+class CritAlertAudio(unittest.TestCase):
+    def test_defcon_mp3_served(self):
+        import addons, static_files
+        self.assertEqual(addons.ROUTES.get("/audio"), "static_files")
+        code, body, ctype = static_files.handle_get("/audio/crit-alert-defcon.mp3", {})
+        self.assertEqual(code, 200)
+        self.assertEqual(ctype, "audio/mpeg")
+        self.assertEqual(len(body), 71514)
+        self.assertTrue(body[:3] == b"ID3" or body[0] == 0xFF)
+        import base64
+        b64p = os.path.join(os.path.dirname(static_files.__file__), "static", "audio", "crit-alert-defcon.mp3.b64")
+        self.assertTrue(os.path.isfile(b64p))
+        self.assertEqual(len(base64.b64decode(open(b64p, encoding="ascii").read())), 71514)
+        self.assertEqual(static_files.handle_get("/audio/../theme.css", {})[0], 404)
+        self.assertEqual(static_files.handle_get("/audio/missing.mp3", {})[0], 404)
+
+    def test_server_sends_audio_range_and_no_charset(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "server.py"), encoding="utf-8").read()
+        self.assertIn('raw_type.startswith("audio/")', src)
+        self.assertIn('self.send_header("Accept-Ranges", "bytes")', src)
+        self.assertIn("binary_type", src)
+        self.assertIn('raw_type.startswith("audio/")', src)
+        self.assertIn("code = 206", src)
+
 if __name__ == "__main__":
     unittest.main()

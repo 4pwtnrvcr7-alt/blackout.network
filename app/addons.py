@@ -51,6 +51,7 @@ ROUTES = {
     "/guides": "static_files",
     "/maps": "static_files",
     "/img": "static_files",
+    "/audio": "static_files",          # War Room DEFCON Pulse critical-alert tone (Matt t145u)
     "/favicon.ico": "static_files",
     "/favicon.svg": "static_files",          # root aliases of the BN tile icon set + BIMI mail logo (t382)
     "/safari-pinned-tab.svg": "static_files",
