@@ -32,7 +32,19 @@ FILES = {
     "map2.js": "application/javascript",
     "map2.css": "text/css",
     "map2_loader.js": "application/javascript",   # Nov 20 2026 "Signal acquisition" loader (pt1675u)
+    "map3.js": "application/javascript",          # Dec 1 2026 Heat Map v3: 3D globe + live pin drops (heat3.py, Matt t161u)
+    "map3.css": "text/css",
 }
+# Dec 1 2026: NASA VIIRS Black Marble city lights (public domain, GIBS), greyscale Web Mercator mosaics for the v3 globe.
+# Stored base64 (bm*.webp.b64) and decoded once; served as image/webp. GIBS's own empty tiles carry no CORS header, so the map
+# cannot read them live without console errors.
+B64_FILES = {"bm2048.webp": "image/webp", "bm4096.webp": "image/webp", "crit-alert-defcon.mp3": "audio/mpeg"}
+_B64 = {}
+def _b64_file(name):
+    if name not in _B64:
+        import base64
+        with open(os.path.join(STATIC, name + ".b64"), "rb") as fh: _B64[name] = base64.b64decode(fh.read())
+    return _B64[name]
 E = lambda s: _html.escape(str(s if s is not None else ""), quote=True)
 LEGEND = ('<p class="bn-sig-leg"><i class="lo"></i>Low<i class="md"></i>Elevated<i class="hi"></i>High</p>'
           '<p class="bn-sig-sr">Low is rank 0 to 3, elevated is rank 4 to 6, and high is rank 7 to 10. Red is only rank 7 and above.</p>')
@@ -677,6 +689,12 @@ def _heat_build():
 
 def handle_get(path, qs):
     if path in ("/map", "/map/"):
+        try:   # Dec 1 2026 (Matt t161u / t179u): Heat Map v3, 3D globe. BN_MAP3=0 or ?v2=1 serves the Nov 17 page below unchanged.
+            import heat3
+            if heat3.on() and (qs or {}).get("v2", [""])[0] != "1" and (qs or {}).get("classic", [""])[0] != "1":
+                return 200, heat3.page(qs or {}), "text/html"
+        except Exception as ex:
+            print("heat3 page failed, serving map2:", str(ex)[:160], flush=True)
         if new_map_on() and (qs or {}).get("classic", [""])[0] != "1":
             return 200, page2(qs or {}), "text/html"
         return 200, page(qs or {}), "text/html"
@@ -685,6 +703,12 @@ def handle_get(path, qs):
         return 200, heat_payload(force=force)
     if path == "/api/signal/points":
         return 200, points_payload()
+    if path == "/api/signal/map3":
+        import heat3
+        return 200, heat3.payload(qs or {})
+    if path == "/api/signal/map3/item":
+        import heat3
+        return heat3.item(qs or {})
     if path == "/api/signal/places-status":
         import story_places
         return 200, story_places.status()
@@ -693,10 +717,19 @@ def handle_get(path, qs):
         return 200, location_guard.latest_report()
     if path.startswith("/api/signal/"):
         name = path[len("/api/signal/"):]
+        if name in B64_FILES:
+            try: return 200, _b64_file(name), B64_FILES[name]
+            except OSError: return 404, {"error": "not found"}
         if name not in FILES: return 404, {"error": "not found"}
         with open(os.path.join(STATIC, name), "rb") as fh:
             return 200, fh.read(), FILES[name]
     return 404, {"error": "not found"}
+
+try:
+    import heat3_hist as _heat3_hist
+    _heat3_hist.start()      # preview-only HTTP backfill; on live main this is a no-op (no self-request loop)
+except Exception as _h3_ex:
+    print("heat3_hist start:", _h3_ex, flush=True)
 
 try:
     import location_guard as _location_guard

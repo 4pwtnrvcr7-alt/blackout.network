@@ -1,0 +1,344 @@
+"""Heat Map v3 (preview, Dec 1 2026, Matt t161u): a 3D globe + flat map of every Wire story that names a real place.
+
+GET /map                    the page (kill switch BN_MAP3=0 serves the Nov 17 page, signal_map.page2, unchanged)
+GET /api/signal/map3        located Wire stories, compact rows (cols below), plus mapped / excluded counts
+GET /api/signal/map3?ids=   the same rows for just these story ids (the page asks when the realtime stream announces new stories)
+GET /api/signal/map3/item?id=  one story's short summary and source links, for the tap card
+
+Rows come from the heat map's own feed (signal_map.heat_payload: heat_all + map_pins, the same verified, read-only positions).
+STRICT location rule: a story is sent only with finite coordinates that are not (0, 0), a tier of exact or approx (never "region"
+or "global"), and a named place that is not a generic word ("Global", "Worldwide", "International", "Earth" ...). Everything else
+stays on the Wire only and is counted as excluded. Never geocodes online, never writes a database, never touches scoring."""
+import json, math, os, re, sqlite3, threading, time
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(BASE, "blackout.db")
+COLS = ["id", "lat", "lon", "r", "k", "g", "t", "h", "loc", "src", "u", "prec", "fs", "s"]
+GENERIC = re.compile(r"^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n/?a|none|online|"
+                     r"internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$", re.I)
+_LK = threading.Lock()
+_C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None}
+
+def on():
+    return os.environ.get("BN_MAP3", "1") != "0"
+
+def _ok(lat, lon):
+    try: la, lo = float(lat), float(lon)
+    except (TypeError, ValueError): return False
+    if not (math.isfinite(la) and math.isfinite(lo)): return False
+    if abs(la) > 90 or abs(lo) > 180: return False
+    if abs(la) < 0.01 and abs(lo) < 0.01: return False      # (0, 0) "Null Island" fallback
+    return True
+
+_COMPASS = re.compile(r"\b(?:NE|NW|SE|SW)\s+[A-Z][a-z]")      # "NE Portland" is northeast Portland, not Nebraska
+
+def located(lat, lon, tier, prec, place, title=""):
+    if not _ok(lat, lon): return False
+    if (tier or "") not in ("exact", "approx"): return False
+    if (prec or "").lower() in ("region", "global", ""): return False
+    p = (place or "").strip()
+    if not p or GENERIC.match(p): return False
+    if (prec or "").lower() == "country" and "," in p:
+        return False        # a country-centre pin labeled with a county/parish/city it does not sit on ("Caddo Parish, United States")
+    if (prec or "").lower() == "state" and title and _COMPASS.search(title):
+        st = p.split(",")[0].strip().lower()
+        if st and st not in title.lower(): return False        # a state read only from a compass abbreviation: not a verified place
+    return True
+
+def honest(lat, lon, tier, prec, place, title="", cc=""):
+    """located() plus the location-guard contradiction check. A pin is only served when both pass."""
+    if not located(lat, lon, tier, prec, place, title): return False
+    try:
+        import location_guard as LG
+        if LG.pin_contradicts_headline(title or "", place or "", cc=cc or "", precision=prec or ""):
+            return False
+    except Exception:
+        pass
+    return True
+
+
+def _wt():
+    try:
+        import wire_timeline as WT
+        return WT
+    except Exception:
+        return None
+
+def _briefs(ids):
+    """Short source summary per live story id (the Wire's own 's' text), read-only."""
+    out = {}
+    ids = [i for i in ids if i][:3000]
+    if not ids or not os.path.exists(DB): return out
+    WT = _wt()
+    try:
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+        try:
+            for k in range(0, len(ids), 500):
+                q = ids[k:k + 500]
+                for cid, brief, cat in c.execute(f"SELECT cluster_id, brief, category FROM clusters WHERE cluster_id IN ({','.join('?' * len(q))})", q):
+                    s = ""
+                    if WT and brief:
+                        try: s = WT._sent((WT._brief(brief).get("what") or ""), 240)
+                        except Exception: s = ""
+                    out[cid] = (s, cat or "")
+        finally: c.close()
+    except sqlite3.Error:
+        pass
+    return out
+
+def convert(body):
+    """heat rows (heat_all.COLS) -> map3 rows (COLS) + counts. Pure function of the heat body."""
+    cols = (body or {}).get("cols") or []
+    ix = {c: i for i, c in enumerate(cols)}
+    def gv(r, k, d=None):
+        i = ix.get(k)
+        return r[i] if i is not None and i < len(r) else d
+    WT = _wt()
+    src_rows = (body or {}).get("rows") or []
+    keep, excl = [], 0
+    for r in src_rows:
+        if honest(gv(r, "lat"), gv(r, "lon"), gv(r, "tier", "exact"), gv(r, "prec"), gv(r, "place"), gv(r, "title") or "", gv(r, "cc") or ""): keep.append(r)
+        else: excl += 1
+    br = _briefs([gv(r, "id") for r in keep if not gv(r, "arch")])
+    rows = []
+    for r in keep:
+        rid, title, place = gv(r, "id"), gv(r, "title") or "", gv(r, "place") or ""
+        lat, lon = round(float(gv(r, "lat")), 4), round(float(gv(r, "lon")), 4)
+        s, raw_cat = br.get(rid, ("", ""))
+        arch = bool(gv(r, "arch"))
+        k = "other"; g = "gl"
+        if WT:
+            try: k = WT.cat_key(raw_cat or gv(r, "cat") or "", title, arch)
+            except Exception: pass
+            try: g = WT.region_key(place, title, lat, lon)
+            except Exception: pass
+            if g == "gl":
+                try: g = WT._reg_ll(lat, lon) or "gl"
+                except Exception: pass
+        try: rk = max(0, min(10, int(gv(r, "rank") or 0)))
+        except (TypeError, ValueError): rk = 0
+        rows.append([rid, lat, lon, rk, k, g, gv(r, "t") or "", title[:220], place[:120], (gv(r, "src") or "")[:60],
+                     (gv(r, "url") or "")[:500], gv(r, "prec") or "", gv(r, "fs") or gv(r, "t") or "", s])
+    cov = (body or {}).get("coverage") or {}
+    total = cov.get("total")
+    if not isinstance(total, int): total = len(src_rows)
+    return {"generated": (body or {}).get("generated"), "window_days": (body or {}).get("window_days") or 7, "cols": COLS, "rows": rows,
+            "counts": {"wire_total": total, "mapped": len(rows), "excluded_no_location": max(0, total - len(rows))},
+            "rule": "Only stories with a specific named place (city, county, state or country) are mapped. "
+                    "No-location, region-only, generic (Global / Worldwide / International) and (0, 0) items are excluded."}
+
+def _hist():
+    try:
+        import heat3_hist as H
+        if not H.on() or H.self_src(): return None   # live site: never HTTP-backfill from itself
+        return H
+    except Exception:
+        return None
+
+def _first(qs, k): return ((qs or {}).get(k) or [""])[0]
+
+
+WINS = {"1h": 1, "6h": 6, "24h": 24, "7d": 168, "30d": 720, "all": None}
+
+def _win(qs):
+    w = (_first(qs, "win") or "24h").lower()
+    return w if w in WINS else "24h"
+
+def _since(win):
+    hours = WINS.get(win, 24)
+    if hours is None: return ""
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def _rows_since(rows, cols, since):
+    if not since: return list(rows)
+    ix = {c: i for i, c in enumerate(cols)}.get("t", 6)
+    return [r for r in rows if (r[ix] or "") >= since]
+
+def payload(qs=None):
+    """GET /api/signal/map3
+         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
+         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
+         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
+         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
+    qs = qs or {}
+    ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
+    if ids:
+        try:
+            import heat_all, map_pins
+            rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
+            out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
+            out.pop("counts", None); out.pop("rule", None)
+            return out
+        except Exception as ex:
+            return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
+    import signal_map
+    body = signal_map.heat_payload()
+    H = _hist()
+    if H:
+        try: H.start()          # a Gunicorn worker may have inherited a dead thread from the master; restart it
+        except Exception as ex: print("heat3 hist start:", str(ex)[:160], flush=True)
+    hv = H.version() if H else 0
+    hour = int(time.time() // 600)
+    with _LK:
+        if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
+        else: v = None
+    if v is None:
+        v = convert(body); older = None
+        if H:
+            try: v, older = H.merge(v)
+            except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
+        v["window_days"] = 7
+        if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
+        tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
+        v["v"] = tok
+        with _LK:
+            _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"] = body, v, hv, hour, older
+    if _first(qs, "hist"):
+        st = H.status() if H else {}
+        ix = {c: i for i, c in enumerate(COLS)}
+        rows = []
+        for r in (older or []):
+            r = list(r); r[ix["s"]] = ""; r[ix["fs"]] = ""
+            rows.append(r)
+        done = (not H) or st.get("recent", 0) > 0 or st.get("err") is not None
+        if _first(qs, "v") == "h%x-%d" % (hv, len(rows)): return {"same": True, "v": "h%x-%d" % (hv, len(rows)), "done": done}
+        return {"generated": v.get("generated"), "cols": COLS, "rows": rows, "v": "h%x-%d" % (hv, len(rows)), "done": done,
+                "counts": {"older_mapped": len(rows)}}
+    win = _win(qs)
+    since = _since(win)
+    # 24h / 1h / 6h / 7d: only the matching slice (fast first paint defaults to 24h).
+    # 30d and All also include older archive rows (loaded on demand by the client).
+    ix = {c: i for i, c in enumerate(v["cols"])}
+    rows = _rows_since(v["rows"], v["cols"], since)
+    older = (_C.get("older") or []) if win in ("30d", "all") else []
+    if win == "30d":
+        older = _rows_since(older, v["cols"], since)
+    if older:
+        seen = {r[0] for r in rows}
+        for r in older:
+            if r[0] not in seen:
+                rows.append(list(r)); seen.add(r[0])
+    tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows))
+    if _first(qs, "v") and _first(qs, "v") == tok:
+        return {"same": True, "v": tok, "win": win, "counts": dict(v.get("counts") or {}, mapped=len(rows))}
+    out = dict(v); out["rows"] = rows; out["v"] = tok; out["win"] = win
+    out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win)
+    return out
+
+def item(qs):
+    cid = ((qs or {}).get("id") or [""])[0][:64]
+    if not re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", cid or ""): return 400, {"error": "bad id"}
+    WT = _wt()
+    try:
+        it = (WT.items_for([cid]) if WT else []) or []
+    except Exception as ex:
+        return 503, {"error": str(ex)[:160]}
+    if not it:
+        H = _hist(); r = H.lookup(cid) if H else None
+        if r:
+            ix = {c: i for i, c in enumerate(COLS)}
+            return 200, {"id": cid, "s": r[ix["s"]] or "", "d": "", "k": r[ix["k"]], "src": [r[ix["src"]]] if r[ix["src"]] else [],
+                         "l": [{"s": r[ix["src"]], "u": r[ix["u"]]}] if r[ix["u"]] else []}
+        return 404, {"error": "not found"}
+    x = it[0]
+    return 200, {"id": x.get("id"), "s": x.get("s") or "", "d": x.get("d") or "", "k": x.get("k"), "src": x.get("src") or [], "l": (x.get("l") or [])[:6]}
+
+def _types():
+    WT = _wt()
+    try: return [(k, lab, col) for k, lab, col in WT.CATS]
+    except Exception: return [("other", "Other", "#73787F")]
+
+def _regions():
+    WT = _wt()
+    try: return list(WT.REGIONS)
+    except Exception: return [("gl", "Global")]
+
+def page(qs):
+    import html as _h
+    E = lambda s: _h.escape(str(s if s is not None else ""), quote=True)
+    try:
+        import sitenav, sitenav_ui
+        top = sitenav.header_html("")
+        theme = sitenav_ui.THEME_SCRIPT
+        ref_btn = sitenav_ui.refresh_fill_btn("bnm_ref")
+    except Exception:
+        ref_btn = ""
+        top = '<header class="bn-top"><div class="bn-tbar"><a class="bn-logo" href="/"><span class="bnt-wm">blackout.network</span></a></div></header>'
+        theme = ""
+    import signal_map as SM
+    v = SM._v
+    title = "Heat Map | BLACKOUT.NETWORK"
+    desc = "Live 3D globe of Wire stories that name a real place: every new story drops a pin where it happened. Filter by type, region, location, time and severity."
+    types = _types(); regs = _regions()
+    tbtn = "".join(f'<button type="button" class="m3-c" data-k="{E(k)}" aria-pressed="false"><i style="background:{E(col)}"></i>{E(lab)}<em data-n="{E(k)}"></em></button>' for k, lab, col in types)
+    rbtn = "".join(f'<button type="button" class="m3-c" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}"></em></button>' for k, lab in regs)
+    cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs]}).replace("<", "\\u003c")
+    ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
+    return f'''<!doctype html><html lang="en" class="m3-root"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
+<title>{E(title)}</title><meta name="description" content="{E(desc)}">
+<link rel="canonical" href="https://blackout.network/map">
+<meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:url" content="https://blackout.network/map"><meta property="og:type" content="website">
+<meta property="og:image" content="https://blackout.network/img/share-logo-1200.png"><meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#05060a">
+<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}">
+<script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
+</head><body class="m3 bn-has-ref">
+<a class="skip" href="#m3_map">Skip to the map</a>
+<div class="m3-head" id="m3_head">{top}</div>
+<script>(function(){{var m=document.getElementById("bn-menu");if(m&&m.parentNode!==document.body)document.body.appendChild(m)}})()</script>
+<main id="m3_main">
+<h1 class="m3-vh">Heat Map</h1>
+<div id="m3_map" class="m3-map" role="region" aria-label="3D globe of located Wire stories. Drag to spin, pinch or scroll to zoom, tap a pin for the story."></div>
+<div class="m3-veil" id="m3_veil" aria-hidden="true"><div class="m3-orb"></div><p>Loading the globe</p></div>
+<div class="m3-bar" id="m3_bar">
+ <button type="button" class="m3-pill m3-fbtn" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<span>Filters</span><b id="m3_fn" hidden>0</b></button>
+ <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
+ {ref_btn}
+</div>
+<div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
+<div class="m3-ctl" id="m3_ctl">
+ <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span></button>
+ <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}</button>
+ <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}</button>
+ <button type="button" class="m3-b" id="m3_reset" aria-label="Reset the view" title="Reset view">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}</button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="North — tap to face north and lock">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b></button>
+ <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}</button>
+</div>
+<nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
+ <button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin Am.</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button><button type="button" data-j="world">Whole globe</button>
+</nav>
+<section class="m3-panel" id="m3_panel" hidden aria-label="Map filters">
+ <div class="m3-grab" aria-hidden="true"></div>
+ <div class="m3-ph"><p class="m3-eb">Filters</p><span class="m3-pn" id="m3_pn"></span><button type="button" class="m3-x" id="m3_pclose" aria-label="Close filters">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <div class="m3-scroll">
+ <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false"><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off · the map stays where you put it</em></span><i class="m3-knob" aria-hidden="true"></i></button>
+ <label class="m3-l" for="m3_q">Search</label>
+ <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Headline, summary, place or source" autocomplete="off" enterkeyhint="search"></div>
+ <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k">All types</button></p><div class="m3-chips" id="m3_types">{tbtn}</div>
+ <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g">All regions</button></p><div class="m3-chips" id="m3_regs">{rbtn}</div>
+ <p class="m3-l">Location</p>
+ <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">SET</button></form>
+ <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25" aria-pressed="true">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100">100 mi</button></div>
+ <p class="m3-msg" id="m3_locmsg" hidden></p>
+ <p class="m3-l">Time</p>
+ <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="1h">1 hour</button><button type="button" data-v="6h">6 hours</button><button type="button" data-v="24h" aria-pressed="true">24 hours</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="30d">30 days</button><button type="button" data-v="all">All</button></div>
+ <p class="m3-l">Severity</p>
+ <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
+ <p class="m3-l">Layers</p>
+ <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button></div>
+ <div class="m3-leg"><div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
+ <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Older pins come from the Wire archive. Red is reserved for severity 7–10.</p></div>
+ </div>
+ <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
+</section>
+<div class="m3-tip" id="m3_tip" hidden></div>
+<aside class="m3-card" id="m3_card" hidden aria-live="polite"></aside>
+<noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
+</main>
+<script>window.BNM3={cfg};</script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}" defer></script>
+</body></html>'''
