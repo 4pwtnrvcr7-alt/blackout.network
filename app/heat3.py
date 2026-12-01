@@ -38,6 +38,8 @@ def located(lat, lon, tier, prec, place, title=""):
     if (prec or "").lower() in ("region", "global", ""): return False
     p = (place or "").strip()
     if not p or GENERIC.match(p): return False
+    if (prec or "").lower() == "country" and "," in p:
+        return False        # a country-centre pin labeled with a county/parish/city it does not sit on ("Caddo Parish, United States")
     if (prec or "").lower() == "state" and title and _COMPASS.search(title):
         st = p.split(",")[0].strip().lower()
         if st and st not in title.lower(): return False        # a state read only from a compass abbreviation: not a verified place

@@ -20,6 +20,7 @@ class StrictLocation(unittest.TestCase):
             self.assertFalse(heat3.located(*args), args)
         self.assertFalse(heat3.located(41.5, -99.8, "exact", "state", "Nebraska, United States", "Man arrested in NE Portland park"))
         self.assertTrue(heat3.located(41.5, -99.8, "exact", "state", "Nebraska, United States", "Blizzard hits NE Nebraska"))
+        self.assertFalse(heat3.located(39.8, -98.6, "approx", "country", "Caddo Parish, United States"))
 
     def test_convert_counts_and_columns(self):
         body = {"generated": "2026-12-01T12:00:00Z", "cols": COLS, "coverage": {"total": 6},
