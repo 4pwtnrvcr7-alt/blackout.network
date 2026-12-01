@@ -12,8 +12,8 @@ from urllib.parse import quote
 SITE = "https://blackout.network"
 TCO = 23  # X counts a link as 23 characters
 MAX_TAGS = 5
-MIN_TAGS = 3          # prefer 3-5 good tags
-MIN_TAGS_FLOOR = 2    # two good tags beat a junk third
+MIN_TAGS = 5          # Matt t119u: 5 hashtags minimum on hub and Mac stories
+MIN_TAGS_FLOOR = 5    # never drop below 5; trim the headline instead
 GENERIC_TAGS = ["#News", "#WorldNews", "#Breaking"]
 
 # Combat wording only — "nuclear bomb test", "nuclear weapons testing", and a stored
@@ -2347,15 +2347,11 @@ def _clean_stored(tags):
 
 
 def resolve_tags(item, headline=None, tags=None):
-    """Prefer a caller-supplied (baked-in) set of 3-5 tags after dropping banned ones.
-
-    Does not run entity_fill padding on a valid stored set — that used to replace
-    checked tags with junk. Falls back to finalize or the generator when fewer than MIN_TAGS remain; two good tags may stand if a third would be junk.
+    """Prefer a caller-supplied set after dropping banned ones, then always
+    finalize to exactly 5 legal tags (Matt t119u: 5 minimum on hub and Mac stories).
     """
     if tags:
         cleaned = _clean_stored(tags)
-        if len(cleaned) >= MIN_TAGS:
-            return cleaned[:MAX_TAGS]
         if cleaned:
             return finalize_tags(cleaned, item, headline)
     return hashtags(item, headline=headline)
@@ -2397,8 +2393,8 @@ def compose_intent(item, url=None, headline=None, tags=None):
     """Build the X Web Intent: text (headline only), url, and hashtags (comma-separated, no #).
 
     Returns (href, headline, tags). Tags stay out of `text` so the composer does not
-    duplicate them when the hashtags param is present. A baked-in set of 3-5 tags
-    (after dropping #News / #BlackoutNetwork, other FILLER, and source-feed acronyms) is used as-is.
+    duplicate them when the hashtags param is present. A baked-in set
+    After dropping banned fluff, the set is finalized to 5 legal tags.
     """
     page = url if url is not None else story_url(item)
     h, tags = _fit_parts(_headline(item, headline), resolve_tags(item, headline, tags), page)
