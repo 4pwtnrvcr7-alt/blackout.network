@@ -91,7 +91,7 @@ def _iso(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 # ------------------------------------------------------------------ fetch
-def _fetch(src, etag=None, lm=None, timeout=20):
+def _fetch(src, etag=None, lm=None, timeout=12):
     h = {"User-Agent": UA, "Accept": "application/json, application/geo+json, application/rss+xml, application/xml, text/xml, */*",
          "Accept-Encoding": "gzip, deflate"}
     if etag: h["If-None-Match"] = etag
@@ -223,11 +223,38 @@ SOFT = re.compile(r"\b(reopens?|reopened|elimination game|playoff|through the ye
                   r"distribut(es|ing|ed)|appliances|calls (grow|mount)|not guilty|acquitt\w*|(posts?|posted|record(s|ed)?) zero crimes?|zero crimes?|declared [\w-]*-?free|insurgency-free|risk is not raised|not raised after|no (added|increased|raised) risk|rates relief|no rates|relief for (impacted |affected )?businesses|"
                   r"remainder of (the )?season|rest of (the )?season|season-ending|knee injury|hamstring|acl|injured reserve|\bqb\b|day-to-day)\b", re.I)
 
+
+# Dec 1 2026 (Matt t109u screenshot): "Open drought" / title drought in golf, tennis, NBA, NFL
+# must not classify as Weather & fire.
+_SPORT_WX = re.compile(
+    r"\b(Australian Open|U\.?S\.? Open|French Open|Wimbledon|PGA|LPGA|Masters Tournament|"
+    r"title drought|winless drought|scoring drought|championship drought|playoff drought|"
+    r"goal drought|batting drought|Open drought|"
+    r"\bNBA\b|\bNFL\b|\bMLB\b|\bNHL\b|\bMLS\b|Premier League|Champions League|"
+    r"\bgolf\b|\btennis\b|\bplayoffs?\b)\b", re.I)
+
+def _sports_drought(t):
+    """True when 'drought' is a sports metaphor, not a weather drought."""
+    if not t or not re.search(r"\bdrought\b", t, re.I):
+        return False
+    if re.search(r"\b(farm|crop|farmers?|reservoir|rainfall|water shortage|wildfire|"
+                 r"California drought|hydrolog|aquifer|irrigation|famine)\b", t, re.I):
+        return False
+    return bool(_SPORT_WX.search(t) or re.search(r"\b(title|winless|scoring|championship|playoff|goal|batting)?\s*drought\b", t, re.I) and _SPORT_WX.search(t) or re.search(r"\bOpen drought\b", t, re.I))
+
+def _wx_text(t):
+    """Strip sports-metaphor 'drought' so weather classifiers do not fire."""
+    if _sports_drought(t):
+        return re.sub(r"\bdrought\b", " ", t, flags=re.I)
+    return t
+
 def _strong(t):
     t = re.sub(r"cardiac arrest|heart attack", " ", t, flags=re.I)
+    t = _wx_text(t)
     return bool(HARD_EV.search(t)) or len({m.group(0).lower() for m in WEAK_EV.finditer(t)}) >= 2
 
-_WARW = re.compile(r"missile|airstrike|air strike|drone|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b|navy|naval|blockade|boat strike|insurgen|militant|rebel|jihad", re.I)
+import war_cue as _WAR
+_WARW = re.compile(r"missile|airstrike|air strike|drone|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b|navy|naval|blockade|boat strike|insurgen|militant|rebel|jihad|russian forces|ukrainian forces|forces attack|artillery|bombardment|warship|fighter jet", re.I)
 def _cat_for(title, base):
     """Nov 30 10:20 PM ET: title rules first (a feed's default tag no longer labels a bear attack or a choking death as conflict)."""
     hit = _cat_title(title)
@@ -238,6 +265,9 @@ def _cat_for(title, base):
 
 def _cat_title(title):
     t = title
+    if re.search(r"geomagnetic|solar flare|solar storm|coronal|radio blackout|space weather|\bCME\b|sunspot|solar wind", t, re.I):
+        return "space weather"
+    t = _wx_text(t)
     if re.search(r"\b(bear|shark|dog|cougar|mountain lion|alligator|crocodile|snake|bull|elephant|tiger|wolf|wolves)\b.{0,40}\b(attack\w*|maul\w*|bit(e|ten)|kill\w*)|\b(attack\w*|maul\w*|bitten|killed) by (a |an )?(bear|shark|dog|cougar|mountain lion|alligator|crocodile|snake)", t, re.I):
         return "natural disaster"
     if re.search(r"\b(pizza|food|sandwich|sweets?|candy|grapes?|sausage|hot dog|meal)\b.{0,30}\bkill(s|ed)?\b", t, re.I):
@@ -250,7 +280,9 @@ def _cat_title(title):
     if re.search(r"outbreak|epidemic|pandemic|virus|disease|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|infection|\bcases\b", t, re.I): return "disease"
     if re.search(r"earthquake|quake|tsunami|eruption|volcan|wildfire|bushfire|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|heatwave|drought", t, re.I):
         return "natural disaster"
-    if re.search(r"missile|airstrike|air strike|drone strike|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b", t, re.I):
+    # Matt t127u: War & conflict ALWAYS outranks Crime (e.g. "Russian forces attack
+    # residential building in Zaporizhzhia, killing man..." is not a crime story).
+    if _WAR.is_war(t) or re.search(r"missile|airstrike|air strike|drone strike|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b", t, re.I):
         return "war/conflict"
     if re.search(r"\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|plane|helicopter|pile-?up|wreck|\bbus\b.*\b(killed|dead|injur)", t, re.I) and not re.search(r"shooting|gunman|murder|stabb", t, re.I):
         return "wreck"
@@ -287,7 +319,18 @@ def _reject(title, cat, rank, hosts, official, source_name=""):
         if WT._page_junk(row): return "page junk"
     except Exception:
         pass
+    dedicated = (cat or "").lower() in ("obituary", "patent", "patents", "financial", "space weather",
+                                        "spiritual/religious", "people", "ufo/uap", "political")
+    if official or dedicated:
+        # Dedicated beat feeds (patents, obituaries, finance, space weather, religion, UAP)
+        # must be able to publish without a "threat word". Still drop obvious sports/celeb on finance.
+        if dedicated and not official and SPORTJ.search(title) and (cat or "").lower() == "financial":
+            if not re.search(r"\b(stock|share|bank|treasury|sanction|sec\b|fed\b|market|bond|inflation)\b", title, re.I):
+                return "sports"
+        return None
     if not official:
+        if _sports_drought(title):
+            return "sports"
         if HUBJUNK.search(title) and not re.search(r"\b(killed|dead|shooting|attack|explosion|crash|fire|flood|storm|earthquake|arrested)\b", title, re.I):
             return "finance/sports/entertainment/lifestyle"
         if SPORTJ.search(title): return "sports"
@@ -428,7 +471,72 @@ def _c_emsc(src, b):
                     "loc": reg, "lat": lat, "lon": lon, "rank": rank, "grp": None})
     return out
 
-_KIND = {"emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood, "seattle": _c_seattle, "rss": _c_rss}
+
+def _c_swpc(src, b):
+    """NOAA SWPC alerts/notifications JSON (list of product dicts)."""
+    d = json.loads(b)
+    items = d if isinstance(d, list) else (d.get("notifications") or d.get("alerts") or [])
+    now = time.time(); out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        msg = it.get("message") or it.get("message_body") or ""
+        title = (msg.splitlines()[0] if msg else "") or it.get("product_id") or "SWPC alert"
+        title = _txt(title, 240)
+        if not title:
+            continue
+        ts = _when(it.get("issue_datetime") or it.get("issued") or "")
+        if ts and now - ts > 5 * 86400:
+            continue
+        pid = it.get("product_id") or it.get("message_code") or title
+        out.append({"key": "swpc:%s:%s" % (pid, it.get("issue_datetime") or ""), "title": title,
+                    "link": "https://www.swpc.noaa.gov/", "pub": ts, "summary": _txt(msg, 600),
+                    "loc": "", "lat": None, "lon": None, "rank": 4, "grp": None})
+    return out[:20]
+
+def _c_eonet(src, b):
+    """NASA EONET v3 open events JSON."""
+    d = json.loads(b); out = []
+    for ev in d.get("events") or []:
+        title = ev.get("title") or ""
+        if not title:
+            continue
+        geos = ev.get("geometry") or []
+        geo0 = geos[-1] if geos else {}
+        coords = geo0.get("coordinates") or [None, None]
+        lon = coords[0] if len(coords) >= 2 else None
+        lat = coords[1] if len(coords) >= 2 else None
+        cats = ", ".join((c.get("title") or "") for c in (ev.get("categories") or []) if c)
+        srcs = ev.get("sources") or []
+        link = (srcs[0].get("url") if srcs and isinstance(srcs[0], dict) else None) or (
+            "https://eonet.gsfc.nasa.gov/api/v3/events/" + str(ev.get("id") or ""))
+        out.append({"key": "eonet:" + str(ev.get("id") or title), "title": _txt(title, 240), "link": link,
+                    "pub": _when(geo0.get("date")), "summary": _txt(cats or title, 500),
+                    "loc": "", "lat": lat, "lon": lon, "rank": 3, "grp": None})
+    return out
+
+def _c_kev(src, b):
+    """CISA Known Exploited Vulnerabilities JSON — newest entries only (avoids ingesting the whole catalog)."""
+    d = json.loads(b)
+    vulns = list(d.get("vulnerabilities") or [])
+    vulns.sort(key=lambda v: v.get("dateAdded") or "", reverse=True)
+    cutoff = time.time() - 21 * 86400
+    out = []
+    for v in vulns[:15]:
+        ts = _when(v.get("dateAdded"))
+        if ts and ts < cutoff and len(out) >= 5:
+            break
+        cve = v.get("cveID") or ""
+        name = v.get("vulnerabilityName") or v.get("product") or "Known exploited vulnerability"
+        title = "CISA flags %s: %s" % (cve, name) if cve else name
+        out.append({"key": "kev:" + (cve or title), "title": _txt(title, 240),
+                    "link": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+                    "pub": ts, "summary": _txt(v.get("shortDescription") or name, 500),
+                    "loc": "", "lat": None, "lon": None, "rank": 3, "grp": None})
+    return out
+
+_KIND = {"emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood,
+         "seattle": _c_seattle, "rss": _c_rss, "swpc": _c_swpc, "eonet": _c_eonet, "kev": _c_kev}
 
 # ------------------------------------------------------------------ dedupe tokens
 _STOP = set("that this with from have after over were their about into than they them been said says will would could amid more most".split())
@@ -600,11 +708,21 @@ def ingest_cycle(now=None, sources=None):
     now = now or time.time()
     if not _NEXT:                                      # first cycle after a boot: spread the sources over 2 minutes (0.1-CPU instance)
         import random
+        # Dec 1 2026: do not fire all official feeds at once on boot (750-source catalog).
+        _CRIT = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
         for s in (sources or WS.S):
-            _NEXT[s["id"]] = now if s["official"] else now + random.uniform(0, min(120, s["every"]))
-    srcs = [s for s in (sources or WS.S) if _NEXT.get(s["id"], 0) <= now]
-    if not srcs:
+            if s["id"] in _CRIT:
+                _NEXT[s["id"]] = now + random.uniform(0, 10)
+            elif s.get("official"):
+                _NEXT[s["id"]] = now + random.uniform(0, min(90, max(15, s["every"])))
+            else:
+                _NEXT[s["id"]] = now + random.uniform(0, min(180, s["every"]))
+    due = [s for s in (sources or WS.S) if _NEXT.get(s["id"], 0) <= now]
+    if not due:
         return None
+    _CRIT = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
+    due.sort(key=lambda s: (0 if s["id"] in _CRIT else 1 if s.get("official") else 2, s.get("every") or 999, s["id"]))
+    srcs = due[:36]   # cap concurrent work per tick so /wire stays snappy on 1c-2g
     for s in srcs:
         _NEXT[s["id"]] = now + s["every"]
     # fetch in parallel (network), parse + write serially (one sqlite writer)
@@ -627,7 +745,7 @@ def ingest_cycle(now=None, sources=None):
               text=_beat_text(_src_beat(srcs[0]) if srcs else "seismic", True),
               done=0, total=len(srcs), p=0.10)
     t_f = time.time()
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(10) as ex:
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
     ST["fetch_s"] = round(time.time() - t_f, 1)
@@ -712,13 +830,13 @@ def _src_beat(s):
     kind = (s.get("kind") or "") if s else ""
     cat = (s.get("cat") or "") if s else ""
     blob = " ".join([(s or {}).get("name") or "", (s or {}).get("id") or "", cat, kind]).lower()
-    if kind in ("usgs", "nws", "gdacs", "ukflood", "emsc") or cat in ("natural disaster", "weather") or any(
-        x in blob for x in ("weather", "earthquake", "tsunami", "nhc", "flood", "seismic", "rfs")
+    if kind in ("usgs", "nws", "gdacs", "ukflood", "emsc", "swpc", "eonet") or cat in ("natural disaster", "weather", "space weather") or any(
+        x in blob for x in ("weather", "earthquake", "tsunami", "nhc", "flood", "seismic", "rfs", "volcano")
     ):
         return "seismic"
     if kind == "seattle" or cat in ("crime",) or "fire" in blob or "police" in blob or "emergency" in blob:
         return "crime"
-    if cat == "cyber" or "cisa" in blob or "infra" in blob or "advisory" in blob:
+    if kind == "kev" or cat == "cyber" or "cisa" in blob or "infra" in blob or "advisory" in blob:
         return "cyber"
     if cat == "disease" or "who.int" in blob or "health" in blob:
         return "crime"

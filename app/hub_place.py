@@ -642,6 +642,71 @@ def _skip_source_home(title, summary, home):
     return False
 
 # ------------------------------------------------------------------ public
+
+def _city_alts(name):
+    """Gazetteer name plus known alternate spellings for one city (Zaporizhzhia / Zaporizhzhya)."""
+    if not name:
+        return []
+    G = geo.gaz()
+    recs = G.idx.get(geo.key_of(name)) or []
+    out = [name]
+    for kind, ref in recs:
+        if kind not in ("city", "cityalt"):
+            continue
+        try:
+            row = G.cities[ref]
+        except Exception:
+            continue
+        out.append(row[0])
+        if len(row) > 8 and row[8]:
+            out.extend(row[8])
+        break
+    # unique, keep order
+    seen, uniq = set(), []
+    for a in out:
+        k = (a or "").lower()
+        if a and k not in seen:
+            seen.add(k); uniq.append(a)
+    return uniq
+
+
+# Official modern spellings that should win over a dated gazetteer canonical
+# (Zaporizhzhya) or a dated headline form (Kiev). Keys are lowercased aliases.
+_PREF_SPELL = {
+    "kiev": "Kyiv", "kyiv": "Kyiv",
+    "zaporizhzhya": "Zaporizhzhia", "zaporizhia": "Zaporizhzhia", "zaporizhzhia": "Zaporizhzhia",
+    "odessa": "Odesa", "odesa": "Odesa",
+    "lvov": "Lviv", "lviv": "Lviv",
+    "kharkov": "Kharkiv", "kharkiv": "Kharkiv",
+    "chernobyl": "Chornobyl", "chornobyl": "Chornobyl",
+}
+
+def headline_spell(name, *texts):
+    """Prefer the official modern spelling of a place when the story names it.
+
+    Matt t127u: a headline that says Zaporizhzhia must not be retagged #Zaporizhzhya
+    (the gazetteer's canonical). Dated headline forms such as Kiev still normalize
+    to Kyiv, which is the official modern name.
+    """
+    if not name:
+        return name
+    text = " ".join(t for t in texts if t) or ""
+    aliases = _city_alts(name) or [name]
+    pref = None
+    for a in [name] + aliases:
+        hit = _PREF_SPELL.get((a or "").lower())
+        if hit:
+            pref = hit
+            break
+    if not pref:
+        # No official override: keep the gazetteer name (don't copy a dated alias
+        # from the headline over a modern canonical such as Kyiv).
+        return name
+    hay = text + " " + name
+    if any(re.search(r"\b" + re.escape(a) + r"\b", hay, re.I) for a in aliases + [name, pref] if a):
+        return pref
+    return name
+
 def locate(title, summary="", loc="", src="", lat=None, lon=None):
     """-> {'label': str|None, 'lat', 'lon', 'how'}. label None means no place found ("Not listed")."""
     home = source_home(src)
@@ -658,7 +723,7 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
             hit = h2
     if hit:
         if hit["level"] == "region": return {"label": hit["name"], "lat": None, "lon": None, "how": "region"}
-        if hit["level"] == "city": lab = label(hit["name"], hit.get("a1"), hit["cc"])
+        if hit["level"] == "city": lab = label(headline_spell(hit["name"], title, summary), hit.get("a1"), hit["cc"])
         elif hit["level"] == "county": lab = label(hit["name"], hit.get("a1"), "US")
         elif hit["level"] == "state": lab = label(None, hit.get("a1"), hit["cc"])
         else: lab = label(None, None, hit["cc"])
@@ -685,136 +750,174 @@ def display(loc, title=""):
     if loc: return loc
     return "Global" if _GLOBAL.search(title or "") else "Not listed"
 
-# ------------------------------------------------------------------ Post on X hashtags for hub stories (Matt t95u-t101u)
-# Deterministic, zero-cost: 5 tags = location (1-2) + topic/beat (1-2) + specifics from the story (1-2). No paid tag step.
+# ------------------------------------------------------------------ Post on X hashtags for hub stories (Matt t95u-t121u)
+# Deterministic, zero-cost: exactly 5 legal tags. Single words by default; two-word
+# CamelCase only when x_tag_guard.COMPOUND_ALLOW lists them. Never 3+ word joins, never >18 chars.
+import x_tag_guard as XG
+import war_cue as _WAR
+
 _SPECIFIC = [(re.compile(p, re.I), t) for p, t in (
-    (r"\broad[- ]rage\b", "RoadRage"), (r"\bmass shooting\b", "MassShooting"), (r"\bshoot(?:ing|ings|out)?\b|\bshot\b|\bgunfire\b|\bgunman\b", "Shooting"),
-    (r"\bdogs?\b|\bpit ?bulls?\b|\bpupp(?:y|ies)\b|\bchihuahua\b|\banimal", "Animals"), (r"\bstabb(?:ing|ed)\b", "Stabbing"), (r"\bhomicide\b", "Homicide"), (r"\bmurder", "Murder"), (r"\bhit[- ]and[- ]run\b", "HitAndRun"),
-    (r"\bpedestrian\b", "PedestrianSafety"), (r"\bamber alert\b", "AmberAlert"), (r"\bmissing\b", "MissingPerson"),
-    (r"\bkidnap", "Kidnapping"), (r"\bassault", "Assault"), (r"\brobber(?:y|ies)|\brobbed\b", "Robbery"), (r"\bburglar", "Burglary"),
+    (r"\broad[- ]rage\b", "Rage"), (r"\bmass shooting\b", "Shooting"), (r"\bshoot(?:ing|ings|out)?\b|\bshot\b|\bgunfire\b|\bgunman\b", "Shooting"),
+    (r"\bdogs?\b|\bpit ?bulls?\b|\bpupp(?:y|ies)\b|\bchihuahua\b|\banimal", "Animals"), (r"\bstabb(?:ing|ed)\b", "Stabbing"), (r"\bhomicide\b", "Homicide"), (r"\bmurder", "Murder"), (r"\bhit[- ]and[- ]run\b", "Crash"),
+    (r"\bpedestrian\b", "Pedestrian"), (r"\bamber alert\b", "Amber"), (r"\bmissing\b", "Missing"),
+    (r"\bkidnap", "Kidnap"), (r"\bassault", "Assault"), (r"\brobber(?:y|ies)|\brobbed\b", "Robbery"), (r"\bburglar", "Burglary"),
     (r"\bdrug|\bfentanyl|\boverdose", "Drugs"), (r"\bICE\b|\bimmigration\b", "Immigration"), (r"\bmanhunt\b|\bwanted\b", "Manhunt"),
     (r"\bcrash(?:es|ed)?\b|\bcollision\b|\bwreck\b", "Crash"), (r"\bDUI\b|\bdrunk(?:en)? driv", "DUI"),
     (r"\btsunami\b", "Tsunami"), (r"\bearthquake|\bquake\b|^M \d", "Earthquake"), (r"\baftershock", "Aftershock"), (r"\bvolcan", "Volcano"),
     (r"\bwildfire|\bbushfire|\bbrush fire\b", "Wildfire"), (r"\bhouse fire\b|\bhome fire\b|\bapartment fire\b|\bgarage fire\b|(?<!Ring of )\bfire\b", "Fire"),
-    (r"\bexplosion|\bexplode", "Explosion"), (r"\bflood", "Flooding"), (r"\bking tide\b", "KingTide"), (r"\btornado", "Tornado"),
-    (r"\bhurricane", "Hurricane"), (r"\btyphoon", "Typhoon"), (r"\bblizzard|\bsnow", "WinterStorm"), (r"\bstorm", "Storm"),
+    (r"\bexplosion|\bexplode", "Explosion"), (r"\bflood", "Flood"), (r"\btornado", "Tornado"),
+    (r"\bhurricane", "Hurricane"), (r"\btyphoon", "Typhoon"), (r"\bblizzard|\bsnow", "Storm"), (r"\bstorm", "Storm"),
     (r"\bheat ?wave|\bextreme heat\b", "Heatwave"), (r"\boutage|\bpower cut|\bblackout\b", "PowerOutage"), (r"\bransomware\b", "Ransomware"),
-    (r"\bdata breach\b|\bbreach\b", "DataBreach"), (r"\bzero[- ]day\b", "ZeroDay"), (r"\bCVE-\d{4}-\d+", "CVE"), (r"\bcyberattack|\bcyber attack|\bhack", "CyberAttack"),
-    (r"\bphishing\b", "Phishing"), (r"\bmalware\b", "Malware"), (r"\bmissile", "MissileStrike"), (r"\bdrone", "Drones"), (r"\bairstrike", "Airstrike"),
-    (r"\bmeasles\b", "Measles"), (r"\boutbreak\b", "Outbreak"), (r"\bbird flu\b|\bH5N1\b", "BirdFlu"), (r"\bevacuat", "Evacuation"),
-    (r"\barrest(?:ed|s)?\b", "Arrest"), (r"\bcharged\b|\bcharges\b", "CriminalCharges"), (r"\bpolice\b|\bdeputies\b|\btroopers?\b|\bsheriff", "Police"),
+    (r"\bdata breach\b|\bbreach\b", "DataBreach"), (r"\bzero[- ]day\b", "Exploit"), (r"\bCVE-\d{4}-\d+", "CVE"), (r"\bcyberattack|\bcyber attack|\bhack", "CyberAttack"),
+    (r"\bphishing\b", "Phishing"), (r"\bmalware\b", "Malware"), (r"\bexploit", "Exploit"), (r"\bflaws?\b", "Flaws"), (r"\bservers?\b", "Servers"),
+    (r"\bmissile", "Missile"), (r"\bdrone", "Drones"), (r"\bairstrike", "Airstrike"),
+    (r"\bmeasles\b", "Measles"), (r"\boutbreak\b", "Outbreak"), (r"\bbird flu\b|\bH5N1\b", "H5N1"), (r"\bevacuat", "Evacuation"),
+    (r"\barrest(?:ed|s)?\b", "Arrest"), (r"\bcharged\b|\bcharges\b", "Charges"), (r"\bpolice\b|\bdeputies\b|\btroopers?\b|\bsheriff", "Police"),
     (r"\bstole\b|\bstolen\b|\btheft\b|\bthieves\b", "Theft"),
-    (r"\battack(?:ed|ing)?\b(?=.*\b(?:man|woman|son|father|mother|teen|police|accused|charged|suspect|driver)\b)|\b(?:man|woman|son|father|teen|suspect|accused|driver)\b.*\battack", "Assault"),
     (r"\bcoroner\b", "Coroner"), (r"\bcourt\b|\btrial\b|\bguilty\b|\bsentenc", "Court"), (r"\bprotest", "Protest"), (r"\bHouthi", "Houthis"),
     (r"\bHamas\b", "Hamas"), (r"\bHezbollah\b", "Hezbollah"), (r"\bCISA\b", "CISA"), (r"\bFBI\b", "FBI"), (r"\bNWS\b|\bNational Weather Service\b", "NWS"),
-    (r"\bmetro\b|\btrain\b|\brail", "PublicTransit"), (r"\bstrait of hormuz\b", "Hormuz"))]
-_TOPIC = {"crime": ["Crime", "TrueCrime", "PublicSafety"], "wreck": ["TrafficAlert", "RoadSafety", "PublicSafety"],
-          "quake": ["Earthquake", "Seismology", "EarthquakeAlert"], "weather": ["SevereWeather", "WeatherAlert", "Weather"],
-          "hazard": ["Emergency", "PublicSafety", "EmergencyAlert"], "conflict": ["Geopolitics", "Conflict", "Security"],
-          "politics": ["Politics", "Policy", "Geopolitics"], "disease": ["PublicHealth", "Health", "Outbreak"],
-          "cyber": ["CyberSecurity", "InfoSec", "CyberAttack"], "infra": ["PowerOutage", "Infrastructure", "Emergency"],
-          "unrest": ["Protest", "CivilUnrest", "Politics"], "space": ["SpaceWeather", "SolarStorm", "Space"],
-          "deaths": ["Obituary", "RIP", "Community"], "other": ["PublicSafety", "LocalNews", "Community"]}
-_BEAT = {"Shooting": "crime", "MassShooting": "crime", "Stabbing": "crime", "Homicide": "crime", "Murder": "crime", "Assault": "crime",
-         "Robbery": "crime", "Theft": "crime", "Burglary": "crime", "Kidnapping": "crime", "Arrest": "crime", "Manhunt": "crime", "Drugs": "crime",
-         "AmberAlert": "crime", "Coroner": "crime", "CriminalCharges": "crime", "Crash": "wreck", "HitAndRun": "wreck", "DUI": "wreck",
-         "RoadRage": "crime", "PedestrianSafety": "wreck", "Fire": "hazard", "Explosion": "hazard", "Wildfire": "weather", "Flooding": "weather",
-         "Tornado": "weather", "Hurricane": "weather", "Storm": "weather", "WinterStorm": "weather", "Earthquake": "quake", "Tsunami": "quake",
-         "Ransomware": "cyber", "DataBreach": "cyber", "CyberAttack": "cyber", "MissileStrike": "conflict", "Airstrike": "conflict",
-         "Measles": "disease", "Outbreak": "disease", "PowerOutage": "infra"}
-_BAN = {"news", "worldnews", "breaking", "breakingnews", "blackoutnetwork", "alerts", "alert", "global", "world"}
-
-def _camel(s):
-    s = re.sub(r"[’']s\b", "", s or "")
-    words = re.findall(r"[A-Za-z0-9]+", geo.fold(s))
-    t = "".join(w if (w.isupper() and len(w) <= 4) else w[:1].upper() + w[1:] for w in words)
-    return t if 2 <= len(t) <= 24 and not t.isdigit() else ""
+    (r"\bmetro\b|\btrain\b|\brail", "Transit"), (r"\bstrait of hormuz\b", "Hormuz"),
+    (r"\bactive shooter\b", "ActiveShooter"), (r"\bflash flood\b", "FlashFlood"),
+    (r"\bRejetto\b", "Rejetto"), (r"\bHFS\b", "HFS"), (r"\bhackers\b", "Hackers"),
+    (r"\bcybersecurity\b|\bcyber security\b", "Cybersecurity"),
+)]
+_TOPIC = {"crime": ["Crime", "Police", "Safety"], "wreck": ["Crash", "Traffic", "Safety"],
+          "quake": ["Earthquake", "Seismic", "Quake"], "weather": ["Weather", "Storm", "SevereWeather"],
+          "hazard": ["Emergency", "Safety", "Hazard"], "conflict": ["Conflict", "Security", "War"],
+          "politics": ["Politics", "Policy", "Government"], "disease": ["Health", "Outbreak", "Disease"],
+          "cyber": ["Cybersecurity", "Security", "Cyber"], "infra": ["PowerOutage", "Power", "Outage"],
+          "unrest": ["Protest", "Unrest", "Politics"], "space": ["SpaceWeather", "Solar", "Space"],
+          "deaths": ["Obituary", "RIP", "Tribute"], "other": ["Safety", "News", "Community"],
+          "patents": ["Patent", "Innovation", "Technology"], "markets": ["Finance", "Markets", "Economy"],
+          "uap": ["UFO", "UAP", "Aviation"], "faith": ["Religion", "Faith", "Church"],
+          "scandal": ["Scandal", "Investigation", "Probe"], "people": ["People", "Profile", "News"]}
+_BEAT = {"Shooting": "crime", "Stabbing": "crime", "Homicide": "crime", "Murder": "crime", "Assault": "crime",
+         "Robbery": "crime", "Theft": "crime", "Burglary": "crime", "Kidnap": "crime", "Arrest": "crime", "Manhunt": "crime", "Drugs": "crime",
+         "Amber": "crime", "Coroner": "crime", "Charges": "crime", "Crash": "wreck", "DUI": "wreck",
+         "Rage": "crime", "Pedestrian": "wreck", "Fire": "hazard", "Explosion": "hazard", "Wildfire": "weather", "Flood": "weather",
+         "Tornado": "weather", "Hurricane": "weather", "Storm": "weather", "Earthquake": "quake", "Tsunami": "quake",
+         "Ransomware": "cyber", "DataBreach": "cyber", "CyberAttack": "cyber", "Missile": "conflict", "Airstrike": "conflict",
+         "Measles": "disease", "Outbreak": "disease", "PowerOutage": "infra", "Hackers": "cyber", "Exploit": "cyber",
+         "Rejetto": "cyber", "HFS": "cyber", "CISA": "cyber", "Malware": "cyber", "Cybersecurity": "cyber"}
+_BAN = {"blackoutnetwork", "worldnews", "global", "world"}
+_WEAK = {"check", "point", "target", "flags", "flag", "two", "with", "before", "after", "wows", "cuts", "person", "people", "officials", "official", "area", "side", "east", "west", "north", "south", "man", "woman", "men", "women", "someone", "anyone", "today", "tonight", "family"}
 
 def location_tags(label_text):
-    """'Indianapolis, IN, USA' -> ['Indianapolis', 'Indiana']; 'Delhi, India' -> ['Delhi', 'India']; quake strings -> the named place."""
+    """'Indianapolis, IN, USA' -> ['Indianapolis', 'Indiana']; 'Delhi, India' -> ['Delhi', 'India']."""
     lab = (label_text or "").strip()
     if not lab or lab in ("Not listed", "Global"): return []
     parts = [p.strip() for p in lab.split(",") if p.strip()]
     parts = [re.sub(r"^(?:\d+\s*km\s+[NSEW]{1,3}\s+of|Offshore|Near|Off the coast of)\s+", "", p, flags=re.I) for p in parts]
+    if len(parts) > 3: parts = parts[-2:]
     out = []
-    if len(parts) > 3: parts = parts[-2:]          # long feed area lists ("River X at Y, A, B, England, United Kingdom")
-    if len(parts) >= 2 and parts[-1] == "USA" and parts[-2] == "DC": return ["WashingtonDC", "DC"]
+    # Washington, DC, USA -> Washington + DC (WashingtonDC is not on the allowlist)
+    if len(parts) >= 2 and parts[-1] == "USA" and parts[-2] == "DC":
+        return ["Washington", "DC"]
     if parts and parts[-1] == "USA":
         parts = parts[:-1]
         if len(parts) >= 2 and re.fullmatch(r"[A-Z]{2}", parts[-1]):
             a = geo.gaz().admin1.get("US." + parts[-1]) or {}
-            parts[-1] = "WashingtonDC" if parts[-1] == "DC" else (a.get("name") or parts[-1])
-        if not parts: parts = ["USA"]
-    for p in [parts[0]] + ([parts[-1]] if len(parts) > 1 else []):
+            parts[-1] = "DC" if parts[-1] == "DC" else (a.get("name") or parts[-1])
+        if not parts:
+            parts = ["USA"]
+    raw_parts = [parts[0]] + ([parts[-1]] if len(parts) > 1 else [])
+    for p in raw_parts:
         if re.search(r"\d", p): continue
-        p = re.sub(r"^River\s+", "", p)
-        t = _camel(p.replace("Washington State", "Washington"))
-        if t and t.lower() not in _BAN and t not in out: out.append(t)
+        p = re.sub(r"^River\s+", "", p).replace("Washington State", "Washington")
+        for tag in XG.explode(p):
+            if tag.lower() not in _BAN and tag not in out:
+                out.append(tag)
+    # USA-only labels
+    if not out and lab.strip() in ("USA", "US", "United States"):
+        out = ["USA"]
     return out[:2]
 
 _KICKER = re.compile(r"^(?:EXCLUSIVE|BREAKING|WATCH|LIVE|UPDATE|OPINION|ANALYSIS|VIDEO|JUST IN)\s*:\s*", re.I)
-_ENT_STOP = {"the","a","an","in","on","at","to","for","of","and","or","with","from","after","before","during","as","by","over","under","into","onto","out","off","about","than","then","but","if","when","while","this","that","these","those","it","its","their","his","her","our","your"}
-# Last-resort pads only — never preferred over a named subject from the headline (Matt t108u).
-_GENERIC_FILL = {"PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents", "Infrastructure", "Emergency", "EmergencyAlert", "TrueCrime"}
+_ENT_STOP = {"the","a","an","in","on","at","to","for","of","and","or","with","from","after","before","during","as","by","over","under","into","onto","out","off","about","than","then","but","if","when","while","this","that","these","those","it","its","their","his","her","our","your","wows"}
 
 def _headline_entities(title):
-    """Proper-noun phrases and distinctive headline subjects (MelaniaTrump, ChristmasTree, Hologram)."""
+    """Proper nouns and distinctive subjects as legal single-word (or allowlisted) tags."""
     raw = _KICKER.sub("", title or "")
     raw = re.sub(r"https?://\S+", "", raw)
     raw = re.sub(r'[\"“”‘’]', "", raw)
     out = []
     def keep(tag):
-        if tag and tag.lower() not in _BAN and all(tag.lower() != x.lower() for x in out) and 2 <= len(tag) <= 24:
-            out.append(tag)
-    for m in re.finditer(r"\b([A-Z][a-zA-Z0-9]+(?:[’']s)?(?:\s+[A-Z][a-zA-Z0-9]+(?:[’']s)?){1,3})\b", raw):
-        phrase = m.group(1)
-        words = re.findall(r"[A-Za-z0-9]+", phrase)
-        if not words or all(w.lower() in _ENT_STOP for w in words):
-            continue
-        keep(_camel(phrase))
-    if re.search(r"\bChristmas trees?\b", raw, re.I):
-        keep("ChristmasTree")
+        for n in XG.explode(tag):
+            if n.lower() in _BAN or n.lower() in _WEAK or n.lower() in _ENT_STOP:
+                continue
+            if all(n.lower() != x.lower() for x in out):
+                out.append(n)
+    # Allowlisted two-word phrases first (White House, Los Angeles, Power Outage, …)
+    for tag in XG.phrases_in(raw):
+        keep(tag)
+    # Capitalized runs: never join 3+ words; 2-word only if allowlisted.
+    for m in re.finditer(r"\b([A-Z][a-zA-Z0-9]+(?:[’']s)?(?:\s+[A-Z][a-zA-Z0-9]+(?:[’']s)?){0,4})\b", raw):
+        keep(m.group(1))
     for m in re.finditer(r"\bwith\s+(?:a|an|the)\s+([A-Za-z][A-Za-z0-9]+)\b", raw, re.I):
         w = m.group(1)
         if w.lower() not in _ENT_STOP and len(w) >= 5:
-            keep(_camel(w))
+            keep(w)
+    # Acronyms in the headline (CISA, HFS, FBI)
+    for m in re.finditer(r"\b([A-Z]{2,5})\b", raw):
+        keep(m.group(1))
     return out
 
 def hashtags(title, summary="", cat_key="", loc_label=""):
-    """Exactly 5 distinct tags (no '#'): location, topic, specifics, in that order of priority."""
+    """Exactly 5 distinct legal tags (no '#'): location, topic, specifics. Never below 5."""
     title = title or ""; text = title + " " + re.sub(r"^WHAT:\s*", "", summary or "")
-    locs = location_tags(loc_label)
+    locs = [headline_spell(x, title, summary) for x in location_tags(loc_label)]
     loc_l = {x.lower() for x in locs}
+    # Matt t127u: military / war cues always win over a stored Crime category.
+    if _WAR.is_war(text):
+        cat_key = "conflict"
     ents = [e for e in _headline_entities(title) if e.lower() not in loc_l]
+    # Agencies/acronyms in the headline (CISA, HFS, FBI) outrank generic capitalized verbs.
+    acro = [e for e in ents if e.isupper() and 2 <= len(e) <= 5]
+    ents = acro + [e for e in ents if e not in acro]
     specs = []
     for src in (title, text):
-        for rx, t in _SPECIFIC:
-            if rx.search(src) and t not in specs: specs.append(t)
+        for rx, tg in _SPECIFIC:
+            if rx.search(src):
+                for n in XG.explode(tg):
+                    if n not in specs:
+                        specs.append(n)
     if cat_key == "wreck" and not re.search(r"crash|collision|wreck|accident|derail|struck|hit-and-run|pedestrian|vehicle|train|metro|plane|boat|ferry", text, re.I): cat_key = "other"
-    if cat_key == "conflict" and not re.search(r"\bwar\b|airstrike|air strike|missile|military|troops|missile|drone|Houthi|Hamas|Hezbollah|Gaza|Ukrain|Russia|Israel|Iran|ceasefire|fighting|army|rebel", text, re.I): cat_key = "other"
-    if "Animals" in specs: specs = [t for t in specs if t not in ("Murder", "Homicide", "Shooting")]
-    beat = next((_BEAT[t] for t in specs if t in _BEAT), None)
-    own = any(_BEAT.get(t) == cat_key for t in specs)
-    if beat and not own and cat_key not in ("quake", "cyber", "disease"):
+    if cat_key == "conflict" and not _WAR.is_war(text) and not re.search(r"\bwar\b|airstrike|air strike|missile|military|troops|drone|Houthi|Hamas|Hezbollah|Gaza|Ukrain|Russia|Israel|Iran|ceasefire|fighting|army|rebel", text, re.I):
+        cat_key = "other"
+    if "Animals" in specs: specs = [tg for tg in specs if tg not in ("Murder", "Homicide", "Shooting")]
+    beat = next((_BEAT[tg] for tg in specs if tg in _BEAT), None)
+    own = any(_BEAT.get(tg) == cat_key for tg in specs)
+    # Conflict is never overridden by a crime-beat word (killing, assault, ...).
+    if beat and not own and cat_key not in ("quake", "cyber", "disease", "conflict"):
         cat_key = beat
+    if _WAR.is_war(text):
+        cat_key = "conflict"
+        specs = _WAR.drop_crime_tags(specs)
     topic = list(_TOPIC.get(cat_key or "other") or _TOPIC["other"])
-    if cat_key == "weather" and re.search(r"wildfire|bushfire|fire", text, re.I): topic = ["Wildfire", "FireSafety", "SevereWeather"]
-    if cat_key == "quake" and re.search(r"volcan", text, re.I): topic = ["Volcano", "Earthquake", "Seismology"]
-    out = []
-    def add(t):
-        if t and t.lower() not in _BAN and all(t.lower() != x.lower() for x in out) and len(out) < 5: out.append(t)
-    # 1-2 location, 1 topic, headline subjects, event specifics, then remaining topic. Generic pads only if still short.
-    for t in locs[:2]: add(t)
-    add(topic[0])
-    for t in ents + specs:
-        add(t)
-    for t in topic[1:]:
-        if t not in _GENERIC_FILL or len(out) < 5:
-            add(t)
-    if len(out) < 5:
-        for t in ("PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents"):
-            add(t)
-    return out[:5]
+    if cat_key == "weather" and re.search(r"wildfire|bushfire|fire", text, re.I): topic = ["Wildfire", "Fire", "SevereWeather"]
+    if cat_key == "quake" and re.search(r"volcan", text, re.I): topic = ["Volcano", "Earthquake", "Seismic"]
+    other_ents = [e for e in ents if not (e.isupper() and 2 <= len(e) <= 5)]
+    acro = [e for e in ents if e.isupper() and 2 <= len(e) <= 5]
+    raw = []
+    raw.extend(locs[:2])
+    if topic:
+        raw.append(topic[0])
+    raw.extend(acro)
+    raw.extend(specs)
+    raw.extend(other_ents)
+    raw.extend(topic[1:])
+    if cat_key == "conflict" or _WAR.is_war(text):
+        raw = _WAR.drop_crime_tags(raw)
+        pad = ["War", "Conflict", "Security", "World", "News"]
+    elif cat_key == "crime":
+        pad = ["Crime", "Police", "Safety", "News", "Alert"]
+    else:
+        pad = ["News", "Alert", "Security", "Weather", "Safety", "World"]
+    tags = [t for t in XG.pad_five(raw, pad) if t.lower() not in _WAR.ALWAYS_BAN]
+    if len(tags) < 5:
+        tags = XG.pad_five(tags, [p for p in pad if p.lower() not in _WAR.ALWAYS_BAN])
+    return tags
+
 
 def x_intent(cid, headline, tags, site="https://blackout.network"):
     """x.com/intent/post with text + url + 5 hashtags; the headline is trimmed (never the tags) to stay inside 280."""
