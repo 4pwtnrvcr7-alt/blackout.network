@@ -125,5 +125,31 @@ class Tags(unittest.TestCase):
         self.assertLessEqual(len(q["text"][0]) + 24 + sum(len(x) + 2 for x in tg), 280)
         self.assertEqual(q["url"][0], "https://blackout.network/wire/h-0123456789abcd?s=x")
 
+    def test_melania_trump_hologram_tree_is_not_publisher_country(self):
+        """Matt t108u: h-1d7c0889641157 was tagged #NewZealand from NZ Herald/RNZ/Stuff and padded with
+        #Infrastructure #Emergency #PublicSafety. The headline is a White House / Melania Trump story."""
+        H = "Melania Trump wows with a hologram Christmas tree, before power cuts out"
+        for src in ("NZ Herald", "RNZ", "Stuff", "KIRO 7", "Al Jazeera"):
+            g = HP.locate(H, "", "", src)
+            self.assertEqual(g["label"], "Washington, DC, USA", src)
+            self.assertEqual(g["how"], "cue")
+        # a true local NZ story still inherits the outlet country when the text names no place
+        self.assertEqual(L("Stolen car leads to hidden electronics, bank cards and three arrests", "Stuff"), "New Zealand")
+        # a world-institution story from the same outlet is not New Zealand
+        self.assertIsNone(HP.locate("NATO ministers meet as tensions rise", "", "", "Stuff")["label"])
+        tg = HP.hashtags(H, "", "infra", "Washington, DC, USA")
+        self.assertEqual(len(tg), 5)
+        self.assertNotIn("NewZealand", tg)
+        for filler in ("Infrastructure", "Emergency", "PublicSafety", "EmergencyAlert", "Community", "LocalNews"):
+            self.assertNotIn(filler, tg, tg)
+        self.assertEqual(tg[:3], ["WashingtonDC", "DC", "PowerOutage"])
+        self.assertIn("MelaniaTrump", tg)
+        self.assertIn("ChristmasTree", tg)
+
+    def test_kremlin_and_downing_street_cues(self):
+        self.assertEqual(L("Kremlin issues a new statement after overnight strikes", "Stuff"), "Moscow, Russia")
+        self.assertEqual(L("Downing Street rejects the latest briefing", "NZ Herald"), "London, England, United Kingdom")
+
+
 if __name__ == "__main__":
     unittest.main()
