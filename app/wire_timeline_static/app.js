@@ -387,6 +387,33 @@ function startPipe(){
   if(!pipePoll)pipeLoop();
   if(!pipeTick)pipeTick=setInterval(stepPipeTick,4800);
 }
+/* Nov 30 2026 (Matt pt83u): single bar = the hub publisher's real stage for the next story (/api/wire_tl/pipe, polled every 1.2 s).
+   No timers invent progress: the fill and the text are exactly what the server reports. When the server reports a new release
+   (seq/last_id changed, stage "pushed" = 100%) the page pulls the top of the Wire right away so that story drops in. */
+var hbT=0,hbSeq=null,hbLast=null;W.BN_HB_LOG=[];
+function hbPaint(s){
+  var el=$("tl_hb");if(!el||!s||!s.text)return;
+  var p=Math.max(0,Math.min(1,Number(s.p)||0))*100;
+  el.style.setProperty("--p",p.toFixed(1)+"%");el.setAttribute("data-stage",s.stage||"");
+  var pc=Math.round(p)+"%";
+  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var t=x.querySelector(".tl-hb-t"),b=x.querySelector(".tl-hb-pc");if(t&&t.textContent!==s.text)t.textContent=s.text;if(b)b.textContent=pc});
+}
+function hbPoll(){
+  clearTimeout(hbT);
+  if(!$("tl_hb"))return;
+  if(d.hidden){hbT=setTimeout(hbPoll,4000);return}
+  fetch("/api/wire_tl/pipe?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){
+    if(s&&s.stage&&s.stage!=="off"){
+      hbPaint(s);
+      if(hbSeq!=null&&s.seq>hbSeq&&s.last_id&&s.last_id!==hbLast){
+        var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);
+        pollNewer(false).then(function(){ev.inserted=!!seen[id];ev.inserted_at=new Date().toISOString();
+          if(!seen[id])setTimeout(function(){pollNewer(false).then(function(){ev.inserted=!!seen[id];ev.inserted_at=new Date().toISOString()})},1500)});
+      }
+      hbSeq=s.seq;hbLast=s.last_id;
+    }
+  }).catch(function(){}).then(function(){hbT=setTimeout(hbPoll,1200)});
+}
 function scrollToKey(key){
   var r=null;for(var i=0;i<rows.length;i++)if(rows[i].key===key){r=rows[i];break}
   if(!r)return;var top=r.top+tlTop-Math.max(8,ctlH()+8);
@@ -756,7 +783,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
   if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
-  startPipe();
+  startPipe();hbPoll();
   startPoll();
   frame();
 }

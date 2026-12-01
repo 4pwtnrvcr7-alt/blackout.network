@@ -258,3 +258,20 @@ body.tl{background:#000}
   .tl-it.major::before{opacity:.8;filter:none}
   .tl-it.major::after{opacity:.55}
 }
+/* Nov 30 2026 (Matt pt83u): one bar for the hub publisher's real stage. Same outline, type and white as the Refresh button (idle);
+   the fill is the button's hover white with #0B0D10 text under it (two stacked labels clipped at --p, like the Refresh fill). */
+.tl-hb{position:relative;overflow:hidden;isolation:isolate;box-sizing:border-box;display:block;height:32px;margin:8px auto 2px;max-width:980px;
+  border:1px solid rgba(255,255,255,.55);border-radius:var(--bn-radius-pill,9999px);background:transparent;color:#fff;
+  font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%}
+.tl-hb-fill{position:absolute;inset:0 auto 0 0;width:var(--p);background:#fff;z-index:0;pointer-events:none;transition:width .9s cubic-bezier(.4,0,.2,1)}
+.tl-hb-a,.tl-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;
+  white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+.tl-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
+.tl-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+.tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tl-hb-pc{flex:none;font:inherit;font-variant-numeric:tabular-nums}
+.tl-hb[data-stage="pushed"]{border-color:#fff}
+.tl-hb.swap .tl-hb-t{opacity:.35}
+.tl-hb-t{transition:opacity .2s}
+@media (max-width:520px){.tl-hb{height:30px;font-size:10px;letter-spacing:.1em}.tl-hb-a,.tl-hb-b{padding:0 12px;gap:8px}}
+@media (prefers-reduced-motion:reduce){.tl-hb-fill,.tl-hb-a,.tl-hb-b,.tl-hb-t{transition:none}}

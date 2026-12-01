@@ -210,15 +210,32 @@ SOFT = re.compile(r"\b(reopens?|reopened|elimination game|playoff|through the ye
                   r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)[- ]years? (after|since|later|ago|on)|years after|marks \w+ years|vigil|"
                   r"honou?r(s|ed|ing)?|awards?|awarded|recogni[sz]ed|medal|ceremony|pays? off|mortgages?|foundation|donat(es|ed|ion|ions)|fundrais\w*|charity|gofundme|"
                   r"stormy stretch|looms?|quiet start|week ahead|weekend outlook|rain chances|cool(s|ing)? down|warm(s|ing)? up|"
+                  r"(posts?|posted|record(s|ed)?) zero crimes?|zero crimes?|declared [\w-]*-?free|insurgency-free|risk is not raised|not raised after|no (added|increased|raised) risk|rates relief|no rates|relief for (impacted |affected )?businesses|"
                   r"remainder of (the )?season|rest of (the )?season|season-ending|knee injury|hamstring|acl|injured reserve|\bqb\b|day-to-day)\b", re.I)
 
 def _strong(t):
     t = re.sub(r"cardiac arrest|heart attack", " ", t, flags=re.I)
     return bool(HARD_EV.search(t)) or len({m.group(0).lower() for m in WEAK_EV.finditer(t)}) >= 2
 
+_WARW = re.compile(r"missile|airstrike|air strike|drone|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b|navy|naval|blockade|boat strike|insurgen|militant|rebel|jihad", re.I)
 def _cat_for(title, base):
+    """Nov 30 10:20 PM ET: title rules first (a feed's default tag no longer labels a bear attack or a choking death as conflict)."""
+    hit = _cat_title(title)
+    if hit: return hit
+    if base == "war/conflict" and not _WARW.search(title or ""): return ""
+    if base == "political": return ""
+    return base or ""
+
+def _cat_title(title):
     t = title
-    if base: return base
+    if re.search(r"\b(bear|shark|dog|cougar|mountain lion|alligator|crocodile|snake|bull|elephant|tiger|wolf|wolves)\b.{0,40}\b(attack\w*|maul\w*|bit(e|ten)|kill\w*)|\b(attack\w*|maul\w*|bitten|killed) by (a |an )?(bear|shark|dog|cougar|mountain lion|alligator|crocodile|snake)", t, re.I):
+        return "natural disaster"
+    if re.search(r"\b(pizza|food|sandwich|sweets?|candy|grapes?|sausage|hot dog|meal)\b.{0,30}\bkill(s|ed)?\b", t, re.I):
+        return "natural disaster"
+    if re.search(r"\bchok(e|ed|es|ing)\b|choking|drown(s|ed|ing)?\b|electrocut\w*|carbon monoxide", t, re.I) and not re.search(r"shooting|gunman|murder|stabb|strangl", t, re.I):
+        return "natural disaster"
+    if re.search(r"\b(hit|struck|mowed down|run over|ran over|hit and killed|struck and killed)\b.{0,40}\b(by (a |an )?(car|van|truck|bus|driver|vehicle|train))|\b(van|car|truck|bus|lorry) driver\b.{0,60}\b(hit|struck|killed)|hit-and-run|hit and run", t, re.I):
+        return "wreck"
     if re.search(r"cyber|hack|ransomware|malware|data breach|phishing|vulnerabilit|zero-day|ddos|data leak", t, re.I): return "cyber"
     if re.search(r"outbreak|epidemic|pandemic|virus|disease|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|infection|\bcases\b", t, re.I): return "disease"
     if re.search(r"earthquake|quake|tsunami|eruption|volcan|wildfire|bushfire|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|heatwave|drought", t, re.I):
@@ -423,6 +440,8 @@ def _similar(a, b, near=False):
     r = len(ra & rb)
     if r >= 3 and r >= 0.4 * min(len(ra), len(rb)):
         return True
+    if near and r >= 3 and r >= 0.3 * min(len(ra), len(rb)):   # Nov 30 10:20 PM ET: "judge halts Fort Hood ... execution" x "judge pauses Hasan's execution ... Fort Hood"
+        return True
     return near and r >= 2 and r >= 0.4 * min(len(ra), len(rb)) and all(len(w) >= 5 for w in (ra & rb))
 
 # ------------------------------------------------------------------ ingest one source
@@ -572,11 +591,15 @@ def ingest_cycle(now=None, sources=None):
             return s, _fetch(s, *(row or (None, None))), None
         except Exception as ex:
             return s, None, ex
+        finally:
+            ST["ing"]["done"] = ST["ing"].get("done", 0) + 1
+    ST["ing"] = {"running": True, "done": 0, "total": len(srcs)}
     t_f = time.time()
     with ThreadPoolExecutor(8) as ex:
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
     ST["fetch_s"] = round(time.time() - t_f, 1)
+    ST["ing"]["running"] = False
     c = _db()
     ok = bad = parsed = accepted = 0
     try:
@@ -615,30 +638,94 @@ def ingest_cycle(now=None, sources=None):
 def _interval(q):
     return 29 if q <= 2 else 25 if q <= 8 else 20 if q <= 25 else 14 if q <= 60 else 8      # Nov 30 8:50 PM ET: ~2/min target (Matt)
 
+# Nov 30 2026 10:25 PM ET (Matt pt83u): the Wire's progress bar shows this publisher's REAL state for the next story. Each stage below is
+# the actual work running at that moment (pick from the queue, re-check the publish gate + duplicates, classify, insert); nothing is
+# simulated. The release pace (_interval) spaces the stages out; PIPE is what /api/wire_tl/pipe returns.
+PIPE = {"stage": "idle", "cid": None, "t0": 0.0, "due": 0.0, "cat": "", "n_src": 0, "src": "", "checked": 0, "note": "",
+        "seq": 0, "last_id": None, "last_at": 0.0, "last_cat": "", "dropped": 0}
+VERIFY_AT, STAGE_AT, MIN_CYCLE_S = 0.34, 0.68, 6.0
+_CATLAB = {"war/conflict": "Conflict", "natural disaster": "Hazard", "crime": "Crime", "wreck": "Crash", "cyber": "Cyber", "disease": "Health"}
+
+def _pipe_label(cat, title):
+    try:
+        import wire_timeline as WT
+        k = WT.cat_key(cat, title, False)
+        for kk, lab, _c in WT.CATS:
+            if kk == k: return lab
+    except Exception:
+        pass
+    return _CATLAB.get(cat, "Threat")
+
+def _published_recent(c, now, cid):
+    out = []
+    for pc, title in c.execute("SELECT cluster_id, title FROM clusters WHERE cluster_id LIKE 'h-%' AND first_seen >= ?", (_iso(now - 12 * 3600),)):
+        if pc != cid: out.append(_toks(title))
+    return out
+
+def _verify(c, now, cid, row):
+    """Release-time re-check (real): the publish gate with the current filters, then duplicates against published hub + Mac rows."""
+    hosts = [h for h in (_host(l.get("url")) for l in row.get("links") or []) if h][:3] or ["example.com"]
+    official = row.get("confidence") == "High"
+    why = None if official else _reject(row["title"], row.get("category") or "", int(row.get("rank") or 3), hosts, official)
+    toks = _toks(row["title"])
+    pub = _published_recent(c, now, cid); mac = _mac_recent(now)
+    if not why and not official:
+        if any(_similar(toks, t, True) for t in pub): why = "duplicate of a published story"
+        elif any(_similar(toks, m["toks"], now - m["at"] < 6 * 3600) for m in mac): why = "already on the Wire (Mac row)"
+    return why, len(pub) + len(mac), len(set(hosts))
+
 def release_due(now=None):
-    """Publish the next queued story when its turn has come. Returns the released cluster ids."""
+    """One step of the staged publisher (called every ~1 s). Returns the released cluster ids."""
     now = now or time.time()
     c = _db()
     out = []
     try:
         q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
-        if not q:
-            return []
         with c:                                         # held far too long: drop rather than flood the Wire with stale items
-            nd = c.execute("DELETE FROM hub_queue WHERE at < ?", (now - DROP_HOLD_S,)).rowcount
+            nd = c.execute("DELETE FROM hub_queue WHERE at < ?", (now - DROP_HOLD_S,)).rowcount if q else 0
         if nd:
             ST["dropped_held"] = ST.get("dropped_held", 0) + nd
             q = c.execute("SELECT COUNT(*) FROM hub_queue").fetchone()[0]
-            if not q: return []
-        stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
-        pick = []
-        if now - ST["last_release"] >= (min(_interval(q), 8) if stale else _interval(q)):   # one at a time, never a burst
-            r = c.execute("SELECT cid FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
-            pick = [r[0]] if r else []
-        for cid in pick:
-            r = c.execute("SELECT at, row FROM hub_queue WHERE cid=?", (cid,)).fetchone()
-            if not r: continue
-            row = json.loads(r[1]); ts = _iso(now)
+        PIPE["queue"] = q
+        cid = PIPE["cid"]
+        r = c.execute("SELECT at, row FROM hub_queue WHERE cid=?", (cid,)).fetchone() if cid else None
+        if cid and not r:                              # vanished (merged/dropped elsewhere): start over
+            PIPE.update(stage="idle", cid=None); cid = None
+        if not cid:
+            if not q:
+                if PIPE["stage"] not in ("pushed", "rejected") or now - PIPE["t0"] > 4: PIPE.update(stage="idle", cid=None)
+                return []
+            if PIPE["stage"] in ("pushed", "rejected") and now - PIPE["t0"] < 2.5:
+                return []                              # let the page show the 100% / rejected step
+            stale = c.execute("SELECT 1 FROM hub_queue WHERE at < ? LIMIT 1", (now - MAX_HOLD_S,)).fetchone()
+            gap = min(_interval(q), 8) if stale else _interval(q)
+            rr = c.execute("SELECT cid, at, row FROM hub_queue ORDER BY (rank >= 5) DESC, at ASC LIMIT 1").fetchone()
+            row = json.loads(rr[2])
+            PIPE.update(stage="identified", cid=rr[0], t0=now, due=max(ST["last_release"] + gap, now + MIN_CYCLE_S),
+                        cat=_pipe_label(row.get("category") or "", row["title"]), n_src=len(row.get("links") or []),
+                        src=((row.get("links") or [{}])[0].get("source") or "")[:40], checked=0, note="")
+            return []
+        at, row = r[0], json.loads(r[1])
+        span = max(1.0, PIPE["due"] - PIPE["t0"]); frac = (now - PIPE["t0"]) / span
+        if PIPE["stage"] == "identified" and frac >= VERIFY_AT:
+            why, checked, nsrc = _verify(c, now, cid, row)
+            PIPE.update(checked=checked, n_src=max(PIPE["n_src"], nsrc))
+            if why:
+                with c: c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+                _rej("release check: " + why); PIPE["dropped"] += 1
+                PIPE.update(stage="rejected", cid=None, t0=now, note=why)
+                return []
+            PIPE["stage"] = "verified"
+            return []
+        if PIPE["stage"] == "verified" and frac >= STAGE_AT:
+            cat = _cat_for(row["title"], "") if row.get("confidence") != "High" else (row.get("category") or "")
+            if row.get("confidence") != "High" and cat != (row.get("category") or ""):
+                row["category"] = cat
+                with c: c.execute("UPDATE hub_queue SET row=? WHERE cid=?", (json.dumps(row), cid))
+            PIPE.update(stage="staged", cat=_pipe_label(row.get("category") or "", row["title"]))
+            return []
+        if PIPE["stage"] == "staged" and now >= PIPE["due"]:
+            ts = _iso(now)
             with c:
                 c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
                              confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)
@@ -648,11 +735,10 @@ def release_due(now=None):
                            json.dumps(row["links"][:10]), row["brief"], ts if row["rank"] >= 7 else None, len(row["links"]),
                            len(set(row["families"])), row["rank"]))
                 c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
-            ST["hold_s"] = (ST["hold_s"] + [now - r[0]])[-500:]
+            ST["hold_s"] = (ST["hold_s"] + [now - at])[-500:]
             out.append(cid)
-        if out:
-            ST["last_release"] = now; ST["released"] += len(out)
-            ST["rel_times"] = [t for t in ST["rel_times"] if now - t < 3600] + [now] * len(out)
+            ST["last_release"] = now; ST["released"] += 1
+            ST["rel_times"] = [t for t in ST["rel_times"] if now - t < 3600] + [now]
     finally:
         c.close()
     if out:
@@ -661,7 +747,36 @@ def release_due(now=None):
             WT._release(out)
         except Exception as ex:
             ST["err"] = "release hook: " + str(ex)[:120]
+        PIPE.update(stage="pushed", cid=None, t0=now, last_id=out[0], last_at=time.time(), seq=PIPE["seq"] + 1, last_cat=PIPE["cat"])
     return out
+
+def pipe():
+    """The publisher's live state for the Wire's progress bar. p is the stage's position; the client eases inside the current stage only."""
+    now = time.time(); st = PIPE["stage"]
+    ing = ST.get("ing") or {}
+    d = {"stage": st, "seq": PIPE["seq"], "last_id": PIPE["last_id"], "last_age_s": round(now - PIPE["last_at"], 1) if PIPE["last_at"] else None,
+         "queue": PIPE.get("queue"), "sources": len(ST["src"]) or None, "scanning": bool(ing.get("running")),
+         "scan_done": ing.get("done"), "scan_total": ing.get("total"), "t": round(now, 2)}
+    span = max(1.0, PIPE["due"] - PIPE["t0"])
+    if st == "identified":
+        d.update(p=0.25, p_next=0.55, eta_s=round(max(0.0, PIPE["t0"] + VERIFY_AT * span - now), 1),
+                 text="New threat identified \u00b7 %s" % (PIPE["src"] or "source"))
+    elif st == "verified":
+        d.update(p=0.55, p_next=0.85, eta_s=round(max(0.0, PIPE["t0"] + STAGE_AT * span - now), 1),
+                 text="Verified \u00b7 %d source%s \u00b7 checked against %d recent stories" % (PIPE["n_src"], "" if PIPE["n_src"] == 1 else "s", PIPE["checked"]))
+    elif st == "staged":
+        d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Classified %s \u00b7 pushing to the Wire" % PIPE["cat"])
+    elif st == "pushed":
+        d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to the Wire \u00b7 %s" % (PIPE.get("last_cat") or "new story"))
+    elif st == "rejected":
+        d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back \u00b7 %s" % (PIPE["note"] or "failed the publish gate"))
+    else:
+        n = len(ST["src"]) or 0
+        if ing.get("running"):
+            d.update(p=0.1, p_next=0.25, eta_s=None, text="Scanning sources \u00b7 %d of %d read" % (ing.get("done") or 0, ing.get("total") or 0))
+        else:
+            d.update(p=0.05, p_next=0.25, eta_s=None, text="Watching %d sources \u00b7 no new threats queued" % n)
+    return d
 
 def _hub_run():
     ensure_db()
@@ -726,7 +841,7 @@ def _rel_run():
                 release_due()
         except Exception as ex:
             ST["err"] = ("release %s: %s" % (type(ex).__name__, ex))[:200]
-        time.sleep(2)
+        time.sleep(1.0)
 
 def start():
     """Start (or restart, if one died) the ingest and publisher threads. Safe to call repeatedly."""

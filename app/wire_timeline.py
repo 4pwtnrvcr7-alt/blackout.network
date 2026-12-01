@@ -2087,8 +2087,33 @@ def pipeline_stats(force=False):
         out["wdone"] = 0
     return out
 
+def _hub_bar_on():
+    try:
+        import wire_hub as _WH
+        return _WH.on() and os.environ.get("BN_WIRE_HUBBAR", "1") != "0"
+    except Exception:
+        return False
+
+def hub_bar_html():
+    """Nov 30 2026 (Matt pt83u): one bar, styled like the Refresh button, showing the hub publisher's real stage for the next story
+    (/api/wire_tl/pipe). At 100% the page pulls the story that was just inserted. Replaces the 5-box strip and its headline line."""
+    try:
+        import wire_hub as _WH
+        d = _WH.pipe()
+    except Exception:
+        d = {"p": 0.05, "text": "Connecting to the wire"}
+    p = max(0.0, min(1.0, float(d.get("p") or 0)))
+    t = E(d.get("text") or "")
+    return ('<div class="tl-hb" id="tl_hb" role="status" aria-live="polite" data-stage="%s" style="--p:%.1f%%">'
+            '<i class="tl-hb-fill" aria-hidden="true"></i>'
+            '<span class="tl-hb-a" id="tl_hb_a"><span class="tl-hb-t">%s</span><b class="tl-hb-pc">%d%%</b></span>'
+            '<span class="tl-hb-b" id="tl_hb_b" aria-hidden="true"><span class="tl-hb-t">%s</span><b class="tl-hb-pc">%d%%</b></span></div>'
+            ) % (E(d.get("stage") or ""), p * 100, t, round(p * 100), t, round(p * 100))
+
 def pipeline_html():
     """Slim live strip in the Wire chrome. Never replaces the story list. Hidden when BN_WIRE_PIPELINE=0."""
+    if _hub_bar_on():
+        return hub_bar_html()
     if not pipeline_on():
         return ""
     try:
@@ -2366,7 +2391,7 @@ def page_html():
                    '.then(function(r){if(!r.ok)throw r.status;return r.json()});</script>')
     pipe_html = pipeline_html()
     pipe_js = ""
-    if pipe_html:
+    if pipe_html and 'id="tl_pipe"' in pipe_html:
         try:
             raw = json.dumps(pipeline_stats(), ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c").replace(">", "\\u003e").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
             pipe_js = '<script>window.BN_TL_PIPE=%s;</script>' % raw
@@ -2501,6 +2526,12 @@ def handle_get(path, qs):
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
+        if n == "pipe":   # Nov 30 2026 (Matt pt83u): the hub publisher's real stage for the Wire's single progress bar
+            try:
+                import wire_hub as _WH
+                return 200, (_WH.pipe() if _WH.on() else {"stage": "off"})
+            except Exception as ex:
+                return 503, {"error": "pipe: " + str(ex)[:160]}
         if n == "hub":
             try:
                 import wire_hub as _WH
