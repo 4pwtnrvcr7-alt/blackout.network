@@ -38,8 +38,8 @@ def _v(n):
 # key: (menu label match, eyebrow, headline, lede, button label, media: (desktop still, mobile still, mp4, webm), credit row)
 PANELS = {
  "/wire": ("wire", "The Wire", "Global threat monitoring", "Every signal from official agencies, sensors and wires, ranked 0 to 10 the moment it lands.", "Open The Wire",
-           ("sxwire-d.jpg", "sxwire-m.jpg", "sxwire-d.mp4", None),
-           ("The Wire panel video and still", "NASA Johnson, \"Ocean Moon Glint and City Night Lights in 4K UHD\" (ISS Earth-from-orbit footage); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Ocean_Moon_Glint_and_City_Night_Lights_in_4K_UHD.webm); graded and looped", "Public domain")),
+           ("sxops-d.jpg", "sxops-m.jpg", "sxops-d.mp4", None),
+           ("The Wire panel video and still", "Pexels / Kiwi and Camera, \"High-Tech Control Room with Multiple CCTV Monitors\" (https://www.pexels.com/video/38779095/); Pexels License (free commercial use); graded and looped", "Pexels License")),
  "/map": ("map", "Heat Map", "Where it is happening", "Every story with a place, pinned live. Country and region pins when that is all that is known.", "Open the Heat Map",
           ("sxheat-d.jpg", "sxheat-m.jpg", "sxheat-d.mp4", None),
           ("Heat Map panel video and still", "NASA, \"Animation of Rotating Earth at Night\" (Suomi NPP / Black Marble city lights); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Animation_of_Rotating_Earth_at_Night.webm); graded and looped", "Public domain")),
@@ -47,17 +47,17 @@ PANELS = {
               ("sxwx-d.jpg", "sxwx-m.jpg", "sxwx-d.mp4", None),
               ("Weather panel video and still", "NOAA NESDIS, \"Category 5 Erin is the First Atlantic Hurricane of 2025\" (NO TEXT edition, 21 Aug 2025); public domain, via Wikimedia Commons; NOAA wordmark cropped, graded and looped", "Public domain")),
  "/grid": ("grid", "The Grid", "Power and internet, now", "Outages on the grid, the internet, cloud, cables and water, as they happen.", "Open The Grid",
-           ("sxgrid-d.jpg", "sxgrid-m.jpg", "sxgrid-d.mp4", None),
-           ("The Grid panel video and still", "NASA Earth Observatory, \"Black Marble - Africa, Europe, and the Middle East\" (2012 Suomi NPP composite); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Black_Marble_-_Africa,_Europe,_and_the_Middle_East_(8247962102).jpg); slow Ken Burns zoom, graded and looped", "Public domain")),
+           ("sxpylon-d.jpg", "sxpylon-m.jpg", "sxpylon-d.mp4", None),
+           ("The Grid panel video and still", "Pexels, \"Power Lines on Transmission Towers\" (https://www.pexels.com/video/9813696/); Pexels License (free commercial use); graded and looped", "Pexels License")),
  "/comms": ("comms", "Comms", "When the network goes dark", "Staying in touch when the usual ways fail.", "See Comms",
-            ("sxcomm-d.jpg", "sxcomm-m.jpg", "sxcomm-d.mp4", None),
-            ("Comms panel video and still", "NASA Scientific Visualization Studio, \"Aurora Australis as seen from ISS\" (SVS 31281, 17 Aug 2022); public domain, via Wikimedia Commons; timestamp and ISS structure cropped, graded and looped", "Public domain")),
+            ("sxcell-d.jpg", "sxcell-m.jpg", "sxcell-d.mp4", None),
+            ("Comms panel video and still", "Pexels, \"Aerial Shot of a Antenna Tower\" (https://www.pexels.com/video/6756503/); Pexels License (free commercial use); graded and looped", "Pexels License")),
  "/markets": ("markets", "Markets", "Money under stress", "Index moves, bank stress and the money stories behind them.", "Open Markets",
-              ("sxmkt-d.jpg", "sxmkt-m.jpg", "sxmkt-d.mp4", None),
-              ("Markets panel video and still", "NASA SDO / Scientific Visualization Studio, \"Largest Flare yet from Solar Cycle 25\" AIA 171 (SVS 14592, 14 May 2024); public domain, via Wikimedia Commons; fitted, graded and looped", "Public domain")),
+              ("sxtick-d.jpg", "sxtick-m.jpg", "sxtick-d.mp4", None),
+              ("Markets panel video and still", "Rafael Minguet Delgado / Pexels, \"Dynamic Stock Trading Desk Monitor Setup\" (https://www.pexels.com/video/38055932/); Pexels License (free commercial use); cropped to exclude third-party exchange UI, graded and looped", "Pexels License")),
  "/newsletter": ("brief", "Newsletter", "The brief", "The stories that matter, ranked and sourced. 7 AM and 7 PM ET. Free.", "Get the brief",
-                 ("sxbrief-d.jpg", "sxbrief-m.jpg", "sxbrief-d.mp4", None),
-                 ("Newsletter panel video and still", "NASA, \"Term iss 20130105HD\" (ISS terminator / orbital sunrise, 5 Jan 2013); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Term_iss_20130105HD.ogv); graded and looped", "Public domain")),
+                 ("sxdesk-d.jpg", "sxdesk-m.jpg", "sxdesk-d.mp4", None),
+                 ("Newsletter panel video and still", "Pexels, \"Professional at Work in Dark Office\" (https://www.pexels.com/video/36337716/); Pexels License (free commercial use); graded and looped", "Pexels License")),
 }
 ORDER = ("/wire", "/map", "/weather", "/grid", "/comms", "/markets", "/newsletter")
 ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'
