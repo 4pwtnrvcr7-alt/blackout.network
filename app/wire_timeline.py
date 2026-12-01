@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db"); HDB = os.path.join(BASE, "trends_history.db")
 STATIC = os.path.join(BASE, "wire_timeline_static"); FILES = {"app.js": "application/javascript", "app.css": "text/css"}
-MAXL = 200
+MAXL = 250
 _CUR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(\|[A-Za-z0-9_.:\-]{1,80})?$")
 E = lambda s: html.escape(str(s if s is not None else ""), quote=True)
 
@@ -659,6 +659,12 @@ def _public_row(r, archive, strict=True):
     strict=False is only for the warm thread, which prepares held rows (tags, card, verdict)."""
     if archive:
         return True
+    try:
+        import wire_block as WB
+        if WB.row_blocked(r):
+            return False
+    except Exception:
+        pass
     if _social_junk(r):       # Nov 27 2026 (Matt): Bluesky-only rows reach the Wire only when they clearly report a concrete event
         return False
     if _page_junk(r):         # Nov 28 2026 (COS-75): generic page titles, policy pages, rank-1 hotspot counts
@@ -879,6 +885,12 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     fams = _j(r["families"], [])[:6]
     srcs = [s for s in (_j(r["sources"], []) if archive else []) if isinstance(s, str)][:4] or [l["s"] for l in links if l["s"]][:4]
     srcs = list(dict.fromkeys(srcs))
+    try:
+        import wire_block as WB
+        srcs, links = WB.strip_sources(srcs, links)
+        srcs = list(dict.fromkeys(srcs))[:4]
+    except Exception:
+        pass
     bp = _brief(r["brief"]) if not archive else {}
     what = _sent(bp.get("what") or "", 420)
     # one-line summary that adds something beyond the headline
@@ -961,6 +973,8 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             except Exception:
                 pass
         go = _warming() if compute is None else compute
+        if getattr(_TL, "pool_build", False):
+            go = False          # pool build stays off the request-path tag budget; cached xu still attach
         if _hub_row(r):
             go = False          # hub rows: no paid X tags
         if _hub_row(r):   # Dec 1 2026 (Matt t95u-t101u): 5 free tags - location, topic, specifics - no paid tag step
@@ -1202,7 +1216,9 @@ def _page_build(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
     fetch_n = _POST_FETCH if post else min(MAXL, max((limit + 1) * 4, 80))
     # the warm thread builds pages nobody is waiting on; it shares the CPU with the photo worker and the validator, so a
     # 2 s budget cut its first page to ~20 items (Nov 25 10:50 PM). Give it 4x; a request still waits at most 2 s.
-    deadline = time.time() + _SCAN_BUDGET_S     # (#270's 4x warm budget held the GIL for 8 s and stalled requests: reverted)
+    # Request path stays at _SCAN_BUDGET_S (2 s) so a visitor is never held. The warm/pool thread may raise
+    # this via _TL.scan_budget (never on the request path) so a 250-row rank filter can actually fill.
+    deadline = time.time() + float(getattr(_TL, "scan_budget", None) or _SCAN_BUDGET_S)
     acc, seen, exhausted, cut = [], set(), False, False
     while True:
         fm = {}
@@ -1247,6 +1263,10 @@ def _reset_caches():
         _PC["v"].clear(); _PC["t"].clear()
     _PA.clear(); _XC.clear(); _SNAP.clear()
     _LG["out"] = None; _LG["at"] = 0.0; _LG["saved"] = 0.0; _LG["tried"] = 0.0
+    try:
+        _pool_clear()
+    except Exception:
+        pass
 
 def _warming():
     return bool(getattr(_TL, "warm", False))
@@ -1399,6 +1419,148 @@ def _pstore(key, out):
                 _PC["v"].pop(k, None); _PC["t"].pop(k, None); _PA.pop(k, None)
     return out
 
+
+# ---- preloaded filter pool (Dec 1 2026, Matt t103u)
+# A compact in-memory union of the latest 250+ public stories for each major filter (All,
+# Rank 7-10 / 4-6 / 0-3, and each category). Served by GET /api/wire_tl/pool and used by
+# page() so a filter click is milliseconds, not a 2-90 s SQLite scan. Kill switch: BN_WIRE_POOL=0.
+POOL_N = 250
+_POOL = {"items": [], "at": 0.0, "ready": False, "counts": {}, "err": "", "building": False}
+_POOL_LK = threading.Lock()
+
+def pool_on():
+    return os.environ.get("BN_WIRE_POOL", "1") != "0"
+
+def _pool_clear():
+    with _POOL_LK:
+        _POOL.update(items=[], at=0.0, ready=False, counts={}, err="", building=False)
+
+def _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi):
+    if not it:
+        return False
+    try:
+        import wire_block as WB
+        if WB.story_blocked(it.get("h"), it.get("src"), it.get("l")):
+            return False
+    except Exception:
+        pass
+    words = [w for w in re.split(r"\s+", (q or "").strip()) if w][:6]
+    if words:
+        blob = " ".join([
+            str(it.get("h") or ""), str(it.get("s") or ""), str(it.get("loc") or ""),
+            " ".join(it.get("src") or []),
+        ]).lower()
+        if any(w.lower() not in blob for w in words):
+            return False
+    sev = (sev or "").strip().lower()
+    if sev in _SEV:
+        lo, hi = _SEV[sev]
+        r = it.get("r")
+        r = -1 if r is None else int(r)
+        if not (lo <= r <= hi):
+            return False
+    cat_set = _keys(cats, _CAT_KEYS)
+    if cat_set and (it.get("k") or "") not in cat_set:
+        return False
+    reg_set = _keys(regs, _REG_KEYS)
+    if reg_set and (it.get("g") or "") not in reg_set:
+        return False
+    cut = _time_cut(time_win)
+    if cut:
+        tw = it.get("t") or ""
+        if tw < cut:
+            return False
+    if lat is not None and lon is not None and r_mi is not None:
+        if it.get("lat") is None or it.get("lon") is None:
+            return False
+        if not _near({"lat": it["lat"], "lon": it["lon"]}, lat, lon, r_mi):
+            return False
+    return True
+
+def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
+                    sev=None, cats=None, regs=None, time_win=None):
+    """Serve a first/nearby page from the warm pool. None = caller should hit the database."""
+    if not pool_on() or bg or not _POOL.get("ready"):
+        return None
+    items = list(_POOL.get("items") or [])
+    if not items:
+        return None
+    items = [it for it in items if _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
+    newer = bool(after)
+    cur = after if newer else before
+    if cur:
+        ct, _, cid = cur.partition("|")
+        cid = cid or ("" if newer else "~")
+        def _key(it):
+            return (it.get("t") or "", it.get("id") or "")
+        if newer:
+            items = [it for it in items if _key(it) > (ct, cid)]
+            items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""))
+        else:
+            items = [it for it in items if _key(it) < (ct, cid or "~")]
+            items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+    else:
+        items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+    limit = max(1, min(MAXL, int(limit)))
+    more = len(items) > limit
+    rows = items[:limit]
+    if newer:
+        rows.reverse()
+    edge = (rows[0] if newer else rows[-1]) if rows else None
+    nxt = f"{edge['t']}|{edge['id']}" if edge and more else None
+    # When the pool still has a next cursor, this really is the end of the *preloaded* window;
+    # the client may still load older archive rows from the database.
+    return {"items": rows, "next": nxt, "end": nxt is None, "dir": "newer" if newer else "older",
+            "limit": limit, "pool": True}
+
+def pool_payload():
+    """Compact union for the /wire client: one fetch, then every major filter is instant."""
+    start_warm()
+    items = list(_POOL.get("items") or [])
+    return {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
+            "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready")),
+            "err": _POOL.get("err") or "", "v": 1}
+
+def _pool_refresh():
+    """Background rebuild of the preloaded union. Never called on the request path."""
+    if not pool_on() or _POOL.get("building"):
+        return
+    _POOL["building"] = True
+    prev_budget = getattr(_TL, "scan_budget", None)
+    try:
+        _TL.scan_budget = 8.0
+        _TL.pool_build = True
+        facets = [
+            ("all", None, None),
+            ("hi", "hi", None),
+            ("mid", "mid", None),
+            ("lo", "lo", None),
+        ]
+        for key, _, _ in [(c[0], None, c[0]) for c in CATS]:
+            facets.append((key, None, key))
+        seen, counts = {}, {}
+        for name, sev, cat in facets:
+            try:
+                out = _page_build(None, None, POOL_N, "", False, None, None, None, sev, cat, None, None)
+            except Exception as ex:
+                _POOL["err"] = f"{type(ex).__name__}: {ex}"[:160]
+                continue
+            got = out.get("items") or []
+            counts[name] = len(got)
+            for it in got:
+                i = it.get("id")
+                if i and i not in seen:
+                    seen[i] = it
+            time.sleep(0.02)
+        items = sorted(seen.values(), key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+        with _POOL_LK:
+            _POOL.update(items=items, at=time.time(), ready=len(items) >= 20, counts=counts,
+                         err=_POOL.get("err") or "")
+    finally:
+        _TL.scan_budget = prev_budget
+        _TL.pool_build = False
+        _POOL["building"] = False
+
 def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
          sev=None, cats=None, regs=None, time_win=None):
     """Page matching public rows. Cached 3 s; a stale copy (up to 20 s) is served while the warm thread rebuilds
@@ -1419,11 +1581,15 @@ def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None,
         if age < _PC_HARD and _warm_alive():
             return hit      # Nov 27 2026: a rebuild under load took 8-22 s and blocked the visitor; the warm thread is already rebuilding it
     start_warm()
+    pooled = _page_from_pool(*args)
+    if pooled is not None:
+        return _pstore(key, pooled)
     out = _page_build(*args)
     return _pstore(key, out)
 
 # ---- the one warm thread (name has no "loop": render_app's thread guard counts those)
-_STD = [dict(limit=100), dict(limit=100, sev="hi"), dict(limit=100, sev="mid"), dict(limit=100, sev="lo")]
+_STD = [dict(limit=250), dict(limit=250, sev="hi"), dict(limit=250, sev="mid"), dict(limit=250, sev="lo"),
+        dict(limit=100), dict(limit=100, sev="hi"), dict(limit=100, sev="mid"), dict(limit=100, sev="lo")]
 _STD_KEYS = {}      # key -> args of the pages the warm thread always keeps fresh, even with no recent request
 
 def start_warm():
@@ -1467,6 +1633,12 @@ def _warm_cycle():
         except sqlite3.Error as ex:
             _WARM["err"] = "page: " + str(ex)[:120]
         time.sleep(0.01)
+    # 1b. keep the preloaded filter pool fresh (200+ per major filter, served in milliseconds)
+    if now - _POOL.get("at", 0) > 20 or not _POOL.get("ready"):
+        try:
+            _pool_refresh()
+        except Exception as ex:
+            _POOL["err"] = f"{type(ex).__name__}: {ex}"[:160]
     # 2. fill the per-row tag cache a slice at a time (newest public live rows, then every rank 7+ row)
     _warm_rows(25)
     # 3. once per boot, prime every category page (the first filtered page after a boot took 22 s cold); one per cycle
@@ -1479,7 +1651,7 @@ def _prime_cats():
         if key in _PRIMED:
             continue
         _PRIMED.add(key)
-        for lim in (100, 200):
+        for lim in (100, 250):
             args = (None, None, lim, "", False, None, None, None, None, key, None, None)
             try:
                 _pstore(_pkey(*args), _page_build(*args))
@@ -1775,6 +1947,7 @@ def _release(ids):
     with _PC_LK:
         for k in list(_PC["t"]):
             _PC["t"][k] = 0.0                          # next list read rebuilds, so the poll the event triggers sees the row
+    _POOL["at"] = 0.0                                  # rebuild the preloaded filter pool on the next warm cycle
     # Drop the cluster snapshot too so /api/wire_tl is current within seconds, not a 20–60 s warm-cache lag.
     s = _SNAP.get("s")
     if s is not None:
@@ -2143,14 +2316,15 @@ def hub_bar_html():
         import wire_hub as _WH
         d = _WH.pipe()
     except Exception:
-        d = {"p": 0.05, "text": "Connecting to the wire"}
+        d = {"p": 0.10, "text": "Connecting to the wire"}
     p = max(0.0, min(1.0, float(d.get("p") or 0)))
     t = E(d.get("text") or "")
+    label = '<i class="tl-hb-live" aria-hidden="true"></i>' + t
     return ('<div class="tl-hb" id="tl_hb" role="status" aria-live="polite" data-stage="%s" style="--p:%.1f%%">'
             '<i class="tl-hb-fill" aria-hidden="true"></i>'
             '<span class="tl-hb-a" id="tl_hb_a"><span class="tl-hb-t">%s</span><b class="tl-hb-pc">%d%%</b></span>'
             '<span class="tl-hb-b" id="tl_hb_b" aria-hidden="true"><span class="tl-hb-t">%s</span><b class="tl-hb-pc">%d%%</b></span></div>'
-            ) % (E(d.get("stage") or ""), p * 100, t, round(p * 100), t, round(p * 100))
+            ) % (E(d.get("stage") or ""), p * 100, label, round(p * 100), label, round(p * 100))
 
 def pipeline_html():
     """Slim live strip in the Wire chrome. Never replaces the story list. Hidden when BN_WIRE_PIPELINE=0."""
@@ -2418,7 +2592,7 @@ def page_html():
         # Nov 29 2026 (Matt 2:32 PM ET: the Wire must never show a status panel): no cached page and no last good page. Build the first page
         # right now (2 s scan budget, same public gate) rather than send an empty shell; the client fetch below still follows.
         try:
-            page(limit=100)
+            page(limit=250)
             ssr = ssr_first_page()
         except Exception:
             ssr = None
@@ -2428,7 +2602,7 @@ def page_html():
         boot_js = ""
     else:
         ssr_html = ssr_js = ""
-        boot_js = ('<script>window.BN_TL_FIRST=fetch("/api/wire_tl?limit=100&_="+Date.now(),'
+        boot_js = ('<script>window.BN_TL_FIRST=fetch("/api/wire_tl?limit=250&_="+Date.now(),'
                    '{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}})'
                    '.then(function(r){if(!r.ok)throw r.status;return r.json()});</script>')
     pipe_html = pipeline_html()
@@ -2443,7 +2617,8 @@ def page_html():
 <title>{E(title)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="https://blackout.network/wire">
 {ogmeta}<meta name="theme-color" content="#000">
 <!-- w2: own design system; server.pwa_head skips the shared theme layer when it sees /bnt/theme.css here -->
-<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"></head>
+<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}">
+<link rel="preload" href="/api/wire_tl/pool" as="fetch" crossorigin="anonymous"></head>
 <body class="w2 tl bn-has-ref">
 <header class="w2-bar" id="w2_bar"><a class="w2-wm" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
 <button type="button" class="w2-mbtn" id="w2_open" aria-label="Open menu" aria-controls="w2_menu" aria-expanded="false"><span class="bn-hx" aria-hidden="true"><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span></span></button></header>
@@ -2568,6 +2743,12 @@ def handle_get(path, qs):
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
+        if n == "pool":   # Dec 1 2026 (Matt t103u): compact preloaded union for instant client-side filters
+            try:
+                start_warm()
+                return 200, pool_payload()
+            except Exception as ex:
+                return 503, {"error": "pool: " + str(ex)[:160]}
         if n == "pipe":   # Nov 30 2026 (Matt pt83u): the hub publisher's real stage for the Wire's single progress bar
             try:
                 import wire_hub as _WH

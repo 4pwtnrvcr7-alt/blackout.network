@@ -271,10 +271,39 @@ body.tl{background:#000}
   white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #tl_hb .tl-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
-#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
 #tl_hb .tl-hb-pc{position:static;margin:0;color:inherit;letter-spacing:inherit;flex:none;font:inherit;font-variant-numeric:tabular-nums}
 #tl_hb[data-stage="pushed"]{border-color:#fff}
 #tl_hb.swap .tl-hb-t{opacity:.35}
 #tl_hb .tl-hb-t{transition:opacity .2s}
+/* Dec 1 2026 (Matt t105u): live pulse + a soft radar sweep on the orange fill so the bar
+   always reads as active background work. Width still eases via --p (JS interpolates toward p_next). */
+#tl_hb .tl-hb-live{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;
+  box-shadow:0 0 0 0 currentColor;animation:tl-hb-pulse 1.6s ease-out infinite;vertical-align:middle}
+#tl_hb .tl-hb-fill::after{content:"";position:absolute;inset:0 auto 0 0;width:42%;pointer-events:none;
+  background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.32) 48%,transparent 100%);
+  animation:tl-hb-sweep 2.4s linear infinite}
+@keyframes tl-hb-pulse{0%{box-shadow:0 0 0 0 currentColor;opacity:1}70%{box-shadow:0 0 0 6px transparent;opacity:.85}100%{box-shadow:0 0 0 0 transparent;opacity:1}}
+@keyframes tl-hb-sweep{0%{transform:translateX(-90%)}100%{transform:translateX(280%)}}
 @media (max-width:520px){#tl_hb{height:40px}#tl_hb .tl-hb-a,#tl_hb .tl-hb-b{padding:0 14px;gap:8px}}
-@media (prefers-reduced-motion:reduce){#tl_hb .tl-hb-fill,#tl_hb .tl-hb-a,#tl_hb .tl-hb-b,#tl_hb .tl-hb-t{transition:none}}
+@media (prefers-reduced-motion:reduce){
+  #tl_hb .tl-hb-fill,#tl_hb .tl-hb-a,#tl_hb .tl-hb-b,#tl_hb .tl-hb-t{transition:none}
+  #tl_hb .tl-hb-live,#tl_hb .tl-hb-fill::after{animation:none}
+}
+
+/* Dec 1 2026 (Matt t106u): full-screen bright red flash for a new rank 7+ story, 3 s, then gone.
+   Red is reserved for rank 7+ / live / failure. pointer-events none so the Wire stays usable. */
+#tl_crit{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;
+  margin:0;padding:6vw 5vw;box-sizing:border-box;background:#ff1414;pointer-events:none;
+  animation:tl-crit-flash 3s ease-in-out 1 both}
+#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#000;font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
+  letter-spacing:.01em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
+@keyframes tl-crit-flash{
+  0%,100%{background:#ff0000}
+  18%{background:#ff2a2a}
+  36%{background:#ff0000}
+  54%{background:#ff3a3a}
+  72%{background:#ff0000}
+  86%{background:#ff1414}
+}
+@media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#ff1414}}
