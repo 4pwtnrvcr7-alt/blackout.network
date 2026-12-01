@@ -45,16 +45,16 @@ function seenAt(it){return it.t}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 var qRx=null;
 function hl(s){s=esc(s);return qRx?s.replace(qRx,"<mark>$1</mark>"):s}
-function rkc(r){if(r==null)return"rn";return r>=7?"rh":"r"+Math.max(0,Math.min(6,r))}
+function rkc(r){var n=rkDisp(r);if(n==null)return"rn";return n>=7?"rh":"r"+n}
 var RN={0:"Noise",1:"Low",2:"Low",3:"Minor",4:"Elevated",5:"Notable",6:"Serious",7:"Major",8:"Severe",9:"Critical",10:"Catastrophic"};
-function ticks(r){var h="";for(var i=1;i<=10;i++)h+='<i class="'+(r!=null&&i<=r?(r>=7?"on hot":"on"):"")+'"></i>';return'<span class="tl-ticks" aria-hidden="true">'+h+"</span>"}
+function ticks(r){var n=rkDisp(r),h="";for(var i=1;i<=10;i++)h+='<i class="'+(n!=null&&i<=n?(n>=7?"on hot":"on"):"")+'"></i>';return'<span class="tl-ticks" aria-hidden="true">'+h+"</span>"}
 function nFilt(){return F.cats.size+F.regs.size+(F.time?1:0)+(F.sev?1:0)+(F.loc?1:0)}
 function active(){return nFilt()>0}
 function miles(a,b,c,d){var p=Math.PI/180,x=0.5-Math.cos((c-a)*p)/2+Math.cos(a*p)*Math.cos(c*p)*(1-Math.cos((d-b)*p))/2;return 3958.8*2*Math.asin(Math.sqrt(Math.max(0,x)))}
 function match(it){
   if(F.cats.size&&!F.cats.has(it.k))return false;
   if(F.regs.size&&!F.regs.has(it.g))return false;
-  if(F.sev){var r=it.r==null?-1:it.r;if(F.sev==="lo"&&!(r>=0&&r<=3))return false;if(F.sev==="mid"&&!(r>=4&&r<=6))return false;if(F.sev==="hi"&&!(r>=7&&r<=10))return false}
+  if(F.sev){var r=rkDisp(it.r);if(r==null)r=-1;if(F.sev==="lo"&&!(r>=0&&r<=3))return false;if(F.sev==="mid"&&!(r>=4&&r<=6))return false;if(F.sev==="hi"&&!(r>=7&&r<=10))return false}
   if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<Date.now()-Number(F.time)*864e5)return false}
   if(F.loc){if(it.crime)return true;if(it.lat==null||it.lon==null)return false;if(miles(F.loc.lat,F.loc.lon,it.lat,it.lon)>F.loc.r)return false}
   return true;
@@ -64,7 +64,7 @@ function itemHTML(it,open){
   var c=CAT[it.k]||CAT.other||{color:"#777",label:"Other"};
   var h='<button type="button" class="tl-hd" aria-expanded="'+(open?"true":"false")+'"><span class="tl-tm">'+(it["do"]?'<abbr title="Dated by day only">&mdash;</abbr>':esc(tm(seenAt(it))))+'</span><span class="tl-nd" aria-hidden="true"></span>'+
     '<span class="tl-tx"><span class="tl-h">'+hl(it.h)+'</span><span class="tl-s'+(it.a?" tl-sa":"")+'"><b class="tl-k">'+esc(c.label)+"</b>"+(it.a?'<b class="tl-ar">Archive</b>':"")+(it.s?hl(it.s):"")+"</span></span>"+
-    '<span class="tl-rk '+rkc(it.r)+'" title="Rank '+(it.r==null?"n/a":it.r)+'">'+(it.r==null?"&ndash;":it.r)+"</span></button>";
+    '<span class="tl-rk '+rkc(it.r)+'" title="Rank '+((rkDisp(it.r)==null)?"n/a":rkDisp(it.r))+'">'+((rkDisp(it.r)==null)?"&ndash;":rkDisp(it.r))+"</span></button>";
   if(open)h+=drawerHTML(it);
   return h;
 }
@@ -77,7 +77,7 @@ function lazyXu(it){
     if(!j||!j.xu)return;it.xu=j.xu;var a=document.querySelectorAll('a[data-xid="'+it.id+'"]');for(var i=0;i<a.length;i++)a[i].href=j.xu}).catch(function(){it._xp=0})}
   return""}
 function drawerHTML(it){
-  var r=it.r,cnt={},src=(it.l||[]).map(function(l){var nm=l.s||l.u.replace(/^https?:\/\/(www\.)?/,"").split("/")[0];cnt[nm]=(cnt[nm]||0)+1;if(cnt[nm]>1)nm+=" ("+cnt[nm]+")";return'<li><a href="'+esc(l.u)+'" target="_blank" rel="noopener nofollow">'+esc(nm)+'<span aria-hidden="true"> &#8599;</span></a></li>'}).join("");
+  var r=rkDisp(it.r),cnt={},src=(it.l||[]).map(function(l){var nm=l.s||l.u.replace(/^https?:\/\/(www\.)?/,"").split("/")[0];cnt[nm]=(cnt[nm]||0)+1;if(cnt[nm]>1)nm+=" ("+cnt[nm]+")";return'<li><a href="'+esc(l.u)+'" target="_blank" rel="noopener nofollow">'+esc(nm)+'<span aria-hidden="true"> &#8599;</span></a></li>'}).join("");
   var when=it["do"]?fU.format(dt(seenAt(it)))+" (date only)":fF.format(dt(seenAt(it)))+" ET";
   var go=!it.a?'<a class="w2-btn tl-go" href="/wire/'+esc(it.id)+'">Full story <span aria-hidden="true">&rarr;</span></a>':
         ((it.l&&it.l[0])?'<a class="w2-btn tl-go" href="'+esc(it.l[0].u)+'" target="_blank" rel="noopener nofollow">View source record <span aria-hidden="true">&#8599;</span></a>':"");
@@ -138,7 +138,7 @@ function nodeFor(r){
   n=d.createElement("div");
   if(r.scan){n.className="tl-scanline";n.setAttribute("role","status");n.innerHTML="<span>"+esc(r.label)+"</span>"}
   else if(r.day){n.className="tl-day";n.innerHTML='<span>'+esc(r.label)+"</span>"}
-  else{var c=CAT[r.it.k]||{color:"#777"};n.className="tl-it"+(exp.has(r.key)?" open":"")+(r.it.r>=7?" major":"");n.setAttribute("role","listitem");n.style.setProperty("--c",c.color);
+  else{var c=CAT[r.it.k]||{color:"#777"};n.className="tl-it"+(exp.has(r.key)?" open":"")+(rkDisp(r.it.r)>=7?" major":"");n.setAttribute("role","listitem");n.style.setProperty("--c",c.color);
     n.innerHTML=itemHTML(r.it,exp.has(r.key));n._r=r}
   n._k=r.key;list.appendChild(n);rendered.set(r.key,n);return n;
 }
@@ -146,7 +146,7 @@ function isNew(id){return !!(NEW[id]&&Date.now()-NEW[id]<90000)}
 function isUpdated(id){return !!(UPD[id]&&Date.now()-UPD[id]<90000)}
 function isGlow(id){return !!(GLOW[id]&&Date.now()-GLOW[id]<2600)}
 function paint(n,r){n.style.top=r.top+"px";n._r=r;if(r.scan)return;if(!r.day){var dim=!condensed&&!r.mt;if(n._dim!==dim){n._dim=dim;n.classList.toggle("dim",dim)}
-    var nw=isNew(r.it.id),up=!nw&&isUpdated(r.it.id),gl=isGlow(r.it.id),hi=r.it.r>=7;
+    var nw=isNew(r.it.id),up=!nw&&isUpdated(r.it.id),gl=isGlow(r.it.id),hi=rkDisp(r.it.r)>=7;
     if(n._new!==nw){n._new=nw;n.classList.toggle("fresh",nw)}
     if(n._upd!==up){n._upd=up;n.classList.toggle("updated",up)}
     if(n._glow!==gl){n._glow=gl;n.classList.toggle("glow",gl)}
@@ -246,7 +246,7 @@ list.addEventListener("click",function(e){if(e.target.closest("a,.tl-src,.tl-act
 /* ---------- data */
 function api(qs){return fetch("/api/wire_tl?"+qs+(qs?"&":"")+"_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
 function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("sev="+encodeURIComponent(F.sev));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
-function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}});measure(fresh,false);
+function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}if(typeof critRemember==="function")critRemember(it)});measure(fresh,false);
   if(where==="top"){items=fresh.concat(items);items.sort(function(a,b){return a.t<b.t?1:a.t>b.t?-1:a.id<b.id?1:a.id>b.id?-1:0})}else items=items.concat(fresh);return fresh.length}
 function lim(){return 250}
 function firstPayload(){
@@ -484,10 +484,45 @@ function dripNext(){dripT=0;
   if(drip.length)dripT=setTimeout(dripNext,gap());
 }
 
-/* Dec 1 2026 (Matt t106u): a new live rank 7+ story flashes the screen bright red for 3 s
-   with bold black "Critical Alert Identified". In-memory ids only; initial page load uses add()
-   (not arrive()), so boot/filter/preload never trip it. */
+/* Dec 1 2026 (Matt t106u, t138u, t139u): a genuinely new live rank 7-10 story flashes the
+   screen bright red for 5 s with bold white "Critical Alert Identified". Uses the same 0-10
+   displayed rank as the card badge (never a 0-100 raw score). Never fires on boot, pool
+   preload, filter/search/sort, or items older than page open. IDs persist in sessionStorage
+   so the same story cannot flash twice, including h- / bare id variants. Kill switch: BN_CRIT_OFF. */
+var CRIT_KEY="bn.wire.crit.v1",CRIT_SKEW=15000,CRIT_MS=5000,CRIT_BOOT=Date.now();
 var CRIT={ids:{},t:0};
+(function(){try{var a=JSON.parse(sessionStorage.getItem(CRIT_KEY)||"[]");if(Array.isArray(a))a.forEach(function(id){if(id)CRIT.ids[String(id)]=1})}catch(e){}})();
+function critId(it){return it&&it.id!=null&&String(it.id).trim()?String(it.id).trim():""}
+function critKeys(it){
+  var id=critId(it),out=[];
+  if(!id)return out;
+  out.push(id);
+  if(/^h-/i.test(id)){var alt=id.slice(2);if(alt)out.push(alt)}
+  else out.push("h-"+id);
+  return out;
+}
+function critKnown(it){return critKeys(it).some(function(k){return !!CRIT.ids[k]})}
+function critSave(){try{sessionStorage.setItem(CRIT_KEY,JSON.stringify(Object.keys(CRIT.ids)))}catch(e){}}
+function critRemember(it){
+  var keys=critKeys(it),i,ch=0;
+  if(!keys.length)return;
+  for(i=0;i<keys.length;i++)if(!CRIT.ids[keys[i]]){CRIT.ids[keys[i]]=1;ch=1}
+  if(ch)critSave();
+}
+/* Exact 0-10 rank the card badge renders. Values outside 0-10 (a 0-100 score, etc.) are not a display rank. */
+function rkDisp(r){
+  if(r==null||r==="")return null;
+  var n=Number(r);
+  if(!isFinite(n))return null;
+  n=Math.round(n);
+  if(n<0||n>10)return null;
+  return n;
+}
+function critStamp(it){
+  var raw=it&&(it.fs||it.t||it.et||it.u),t=raw?Date.parse(raw):NaN;
+  return isFinite(t)?t:0;
+}
+function critLive(it){return critStamp(it)>=(CRIT_BOOT-CRIT_SKEW)}
 function hideCrit(){
   clearTimeout(CRIT.t);CRIT.t=0;
   var el=$("tl_crit");if(el)el.remove();
@@ -499,15 +534,18 @@ function showCrit(){
   el.id="tl_crit";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
   el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
   (d.body||d.documentElement).appendChild(el);
-  CRIT.t=setTimeout(hideCrit,3000);
+  CRIT.t=setTimeout(hideCrit,CRIT_MS);
 }
 function critFlash(it){
-  if(!it||it.r==null||it.r<7||CRIT.ids[it.id])return;
-  CRIT.ids[it.id]=1;
+  var rk=rkDisp(it&&it.r);
+  if(!it||rk==null||rk<7||rk>10||critKnown(it)||!critLive(it))return;
+  critRemember(it);
   showCrit();
 }
 W.bnCritAlert=showCrit;
 W.bnCritHide=hideCrit;
+W.bnCritTest=function(rk,id,extra){var it={id:id||("crit-test-"+Date.now()),r:rk,fs:new Date().toISOString()};if(extra){for(var k in extra)if(Object.prototype.hasOwnProperty.call(extra,k))it[k]=extra[k]}critFlash(it);return!!document.getElementById("tl_crit")};
+
 
 function arrive(arr){
   if(!arr||!arr.length)return 0;
@@ -703,7 +741,13 @@ function qMatch(it){
 function loadPool(){
   if(poolLoad)return;poolLoad=1;
   fetch("/api/wire_tl/pool?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
-    if(j&&j.items&&j.items.length){POOL=j;if(active()||Q)applyPool()}
+    if(j&&j.items&&j.items.length){
+      POOL=j;
+      /* Seed flash-seen with the whole preloaded union so older rank 7+ rows in the pool
+         can never be treated as a brand-new critical alert (Matt t138u). */
+      (j.items||[]).forEach(critRemember);
+      if(active()||Q)applyPool();
+    }
   }).catch(function(){}).then(function(){poolLoad=0;if(!POOL)setTimeout(loadPool,4000)});
 }
 function applyPool(){
@@ -1062,7 +1106,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   startPoll();
   frame();
 }
-W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
+W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
 /* Nov 27 2026 (Matt 11:30 PM ET: the Wire loads slowly): never wait on web fonts for the first request; heal() fixes heights once they land */
 var booted=0;function boot1(){if(booted)return;booted=1;boot()}
 if(d.fonts&&d.fonts.ready){d.fonts.ready.then(function(){boot1();heal()});setTimeout(boot1,600)}else boot1();

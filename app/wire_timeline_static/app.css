@@ -291,12 +291,12 @@ body.tl{background:#000}
   #tl_hb .tl-hb-live,#tl_hb .tl-hb-fill::after{animation:none}
 }
 
-/* Dec 1 2026 (Matt t106u): full-screen bright red flash for a new rank 7+ story, 3 s, then gone.
-   Red is reserved for rank 7+ / live / failure. pointer-events none so the Wire stays usable. */
+/* Dec 1 2026 (Matt t106u, t139u): full-screen bright red flash for a new rank 7-10 story, 5 s, then gone.
+   Bold white text on bright red. Red is reserved for rank 7+ / live / failure. pointer-events none so the Wire stays usable. */
 #tl_crit{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;
   margin:0;padding:6vw 5vw;box-sizing:border-box;background:#ff1414;pointer-events:none;
-  animation:tl-crit-flash 3s ease-in-out 1 both}
-#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#000;font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
+  animation:tl-crit-flash 5s ease-in-out 1 both}
+#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#ffffff;font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
   letter-spacing:.01em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 @keyframes tl-crit-flash{
   0%,100%{background:#ff0000}
