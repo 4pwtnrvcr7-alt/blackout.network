@@ -339,6 +339,11 @@ def render(cid, since=""):
         loc = _geo.place_label(title or "", loc) or (loc if loc.count(";") < 2 else "")
     except Exception:
         loc = loc if loc.count(";") < 2 else ""
+    if not loc and r.get("hub"):   # Dec 1 2026 (Matt pt94u): an unknown place reads "Not listed" on hub story pages
+        try:
+            import hub_place as _HP; loc = _HP.display("", r.get("title") or "")
+        except Exception:
+            loc = "Not listed"
     elec = ""
     try:   # seo/midterms-phases: election-tagged stories (midterms_hub.is_election_story) link to the /midterms hub
         import midterms_hub as MH
@@ -374,7 +379,7 @@ def render(cid, since=""):
           "author": {"@type": "Organization", "name": S.BRAND, "url": S.SITE}, "mainEntityOfPage": f"{S.SITE}/wire/{cid}",
           "image": [g_img or f"{S.SITE}/og/home.png?v=5"], "articleSection": (r.get("category") or "News").title(),
           "isBasedOn": [a["source_url"] for a in rows[:10] if a.get("source_url")]}
-    if loc: ld["contentLocation"] = {"@type": "Place", "name": loc, **({"geo": {"@type": "GeoCoordinates", "latitude": r["lat"], "longitude": r["lon"]}} if r.get("lat") is not None and r.get("lon") is not None else {})}
+    if loc and loc not in ("Not listed", "Global"): ld["contentLocation"] = {"@type": "Place", "name": loc, **({"geo": {"@type": "GeoCoordinates", "latitude": r["lat"], "longitude": r["lon"]}} if r.get("lat") is not None and r.get("lon") is not None else {})}
     ld = {"@context": "https://schema.org", "@graph": [{k: v for k, v in ld.items() if k != "@context"},
           {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "The Wire", "item": f"{S.SITE}/wire"},
                                                           {"@type": "ListItem", "position": 2, "name": title, "item": f"{S.SITE}/wire/{cid}"}]}]}
@@ -387,6 +392,14 @@ def _story_intent(cid, title, loc, category, brief, rank, watch, hidden, alerts,
 
     The href already includes text, url and hashtags, so the button is one tap.
     """
+    if str(cid).startswith("h-"):   # Dec 1 2026 (Matt t95u-t101u): hub stories get 5 free tags (location, topic, specifics); no paid step
+        try:
+            import hub_place as HP, wire_timeline as WT
+            k = WT.cat_key(category or "", title or "", False)
+            what = re.sub(r"^WHAT:\s*", "", brief or "")
+            return HP.x_intent(cid, title or "", HP.hashtags(title or "", what, k, loc or ""))
+        except Exception:
+            pass
     import x_share
     body = x_share.with_body({
         "cluster_id": cid, "title": title, "headline": title,

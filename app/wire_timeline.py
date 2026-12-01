@@ -803,6 +803,15 @@ def _plain_xu(cid, headline_text):
     return ("https://x.com/intent/post?text=" + q((headline_text or "")[:240], safe="") +
             "&url=" + q("https://blackout.network/wire/" + str(cid) + "?s=x", safe=""))
 
+def _hub_xu(cid, headline_text, summary, cat_key, loc):
+    """Hub row Post on X: headline + story link + 5 deterministic tags (hub_place.hashtags), headline trimmed to fit 280."""
+    try:
+        import hub_place as HP
+        tags = HP.hashtags(headline_text or "", summary or "", cat_key or "", loc or "")
+        return HP.x_intent(cid, headline_text or "", tags)
+    except Exception:
+        return _plain_xu(cid, headline_text)
+
 def _vt_intent(x_share, body, vt):
     """X intent URL with exactly the validated tags (3-5). text + url + hashtags, one tap."""
     href, _h, tags = x_share.compose_intent(body, tags=list(vt)[:5])
@@ -954,11 +963,21 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         go = _warming() if compute is None else compute
         if _hub_row(r):
             go = False          # hub rows: no paid X tags
-        d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
+        if _hub_row(r):   # Dec 1 2026 (Matt t95u-t101u): 5 free tags - location, topic, specifics - no paid tag step
+            d["xu"] = _hub_xu(r["id"], h or title, what or dek, d["k"], d["loc"])
+        else:
+            d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
         if not d["xu"] and _hub_row(r):   # Nov 30 2026 (Matt pt93u): hub rows still get a real X compose link (headline + story URL, no tags)
             d["xu"] = _plain_xu(r["id"], h or title)
     except Exception:
         d["xu"] = ""
+    if not d.get("loc") and (_hub_row(r) or d.get("g") == "gl"):
+        # Dec 1 2026 (Matt pt94u): an unknown place reads "Not listed", never a fallback "Global" (a worldwide story still reads "Global")
+        try:
+            import hub_place as _HP
+            d["loc"] = _HP.display("", title)
+        except Exception:
+            d["loc"] = "Not listed"
     return d
 
 # Nov 25 2026 (Matt's 390px screenshot): the list was ordered by last activity (a mass-updated column) while the stamps and day

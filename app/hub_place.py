@@ -1,0 +1,743 @@
+"""Readable place for cloud-hub Wire stories (Dec 1 2026, Matt pt94u: "Regional data needs city state country. Or not listed.").
+
+Offline only: the bundled gazetteer geo.py already ships (GeoNames cities + admin1 + countries, Census places and counties,
+NWS zones). No network, no paid API, no new data files. Order:
+  1. a structured place from the feed itself (USGS / EMSC place string, NWS zones, Environment Agency area, Seattle 911 address);
+  2. the headline, then the source summary (City, ST; County; city names; states; countries);
+  3. the outlet's home (a local TV station's market, or a national outlet's country) when the text names no place;
+  4. nothing -> None. The Wire then shows "Not listed", never "Global" (only a story that is really worldwide reads "Global").
+Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Country" / "Country".
+"""
+import re, sqlite3, threading
+import geo
+
+VERSION = 1
+_LK = threading.RLock()
+
+# ------------------------------------------------------------------ outlet homes (wire_hub_sources names)
+# local: (city, admin, cc) - the station/paper's market; text places in the same state/country win.
+# country: the outlet's country (national outlet) - used to disambiguate text, and as a country-only fallback.
+# ctx: country used only to disambiguate text (mixed national/world feeds), never as a fallback.
+def _L(spec):
+    out = {}
+    for ln in spec.strip().splitlines():
+        n, rest = ln.split("=", 1)
+        p = [x.strip() for x in rest.split(",")]
+        out[n.strip()] = tuple(p)
+    return out
+LOCAL = _L("""
+11Alive=Atlanta,GA
+12News=Phoenix,AZ
+6abc Philadelphia=Philadelphia,PA|NJ|DE
+9NEWS Denver=Denver,CO
+ABC10=Sacramento,CA
+ABC11 Raleigh-Durham=Raleigh,NC
+ABC13 Houston=Houston,TX
+ABC15 Arizona=Phoenix,AZ
+ABC4 Utah=Salt Lake City,UT
+ABC7 San Francisco=San Francisco,CA
+Action News 5=Memphis,TN|MS|AR
+Boston 25 News=Boston,MA
+CBS17=Raleigh,NC
+Cleveland.com=Cleveland,OH
+FOX 10 Phoenix=Phoenix,AZ
+FOX 11 Los Angeles=Los Angeles,CA
+FOX 13 Seattle=Seattle,WA
+FOX 13 Tampa Bay=Tampa,FL
+FOX 2 Detroit=Detroit,MI
+FOX 26 Houston=Houston,TX
+FOX 29 Philadelphia=Philadelphia,PA|NJ|DE
+FOX 32 Chicago=Chicago,IL
+FOX 35 Orlando=Orlando,FL
+FOX 4 Dallas=Dallas,TX
+FOX 5 Atlanta=Atlanta,GA
+FOX 5 DC=Washington,DC|MD|VA
+FOX 5 New York=New York City,NY|NJ|CT
+FOX 8 Cleveland=Cleveland,OH
+FOX 9 Minneapolis=Minneapolis,MN
+FOX31 Denver=Denver,CO
+FOX59=Indianapolis,IN
+First Coast News=Jacksonville,FL
+KALB=Alexandria,LA
+KCBD=Lubbock,TX
+KCCI=Des Moines,IA
+KCRA=Sacramento,CA
+KENS 5=San Antonio,TX
+KETV=Omaha,NE
+KFOR=Oklahoma City,OK
+KGET=Bakersfield,CA
+KGW=Portland,OR|WA
+KHOU=Houston,TX
+KIII=Corpus Christi,TX
+KING 5=Seattle,WA
+KIRO 7=Seattle,WA
+KMBC=Kansas City,MO|KS
+KOAT=Albuquerque,NM
+KOLD=Tucson,AZ
+KPLCTV=Lake Charles,LA
+KPRC Houston=Houston,TX
+KPTV=Portland,OR|WA
+KREM=Spokane,WA
+KRON4=San Francisco,CA
+KSAT=San Antonio,TX
+KSDK=St. Louis,MO
+KSL=Salt Lake City,UT
+KSLA=Shreveport,LA|TX|AR
+KTLA=Los Angeles,CA
+KTVB=Boise,ID
+KTVU=Oakland,CA
+KVUE=Austin,TX
+KWTX=Waco,TX
+KXAN=Austin,TX
+Local 10 Miami=Miami,FL
+Los Angeles Times=Los Angeles,CA
+NBC Bay Area=San Jose,CA
+NBC Boston=Boston,MA
+NBC Chicago=Chicago,IL
+NBC DFW=Dallas,TX
+NBC Los Angeles=Los Angeles,CA
+NBC Miami=Miami,FL
+NBC New York=New York City,NY|NJ|CT
+NBC Philadelphia=Philadelphia,PA|NJ|DE
+NBC San Diego=San Diego,CA
+NBC Washington=Washington,DC|MD|VA
+NEWS CENTER Maine=Portland,ME
+NOLA.com=New Orleans,LA
+News4JAX=Jacksonville,FL
+PIX11=New York City,NY|NJ|CT
+Seattle Fire Department=Seattle,WA
+Star Tribune=Minneapolis,MN
+Syracuse.com=Syracuse,NY
+The Oregonian=Portland,OR|WA
+WAFB=Baton Rouge,LA
+WAPT=Jackson,MS
+WATE=Knoxville,TN
+WAVY=Norfolk,VA|NC
+WBAL-TV=Baltimore,MD
+WBIR=Knoxville,TN
+WBRC=Birmingham,AL
+WCNC=Charlotte,NC
+WCPO=Cincinnati,OH|KY
+WCVB=Boston,MA
+WDIV ClickOnDetroit=Detroit,MI
+WDSU=New Orleans,LA
+WESH=Orlando,FL
+WFAA=Dallas,TX
+WFLA=Tampa,FL
+WFTV=Orlando,FL
+WGAL=Lancaster,PA
+WGN-TV=Chicago,IL
+WGRZ=Buffalo,NY
+WHAS=Louisville,KY|IN
+WHIO=Dayton,OH
+WISN=Milwaukee,WI
+WISTV=Columbia,SC
+WJCL=Savannah,GA|SC
+WKBN=Youngstown,OH
+WKMG ClickOrlando=Orlando,FL
+WKRN=Nashville,TN
+WKYC=Cleveland,OH
+WLBT=Jackson,MS
+WLKY=Louisville,KY|IN
+WLTX=Columbia,SC
+WLWT=Cincinnati,OH|KY
+WMAZ=Macon,GA
+WMUR=Manchester,NH
+WNDU=South Bend,IN|MI
+WNEP=Scranton,PA
+WPBF=West Palm Beach,FL
+WPRI=Providence,RI
+WPXI=Pittsburgh,PA
+WQAD=Moline,IL|IA
+WRAL=Raleigh,NC
+WREG=Memphis,TN|MS|AR
+WRIC=Richmond,VA
+WSB-TV=Atlanta,GA
+WSFA=Montgomery,AL
+WSVN=Miami,FL
+WTAE=Pittsburgh,PA
+WTHR=Indianapolis,IN
+WTNH=New Haven,CT
+WTOC=Savannah,GA|SC
+WTSP=Tampa,FL
+WTVG=Toledo,OH|MI
+WUSA9=Washington,DC|MD|VA
+WVTM=Birmingham,AL
+WXII=Winston-Salem,NC
+WXYZ=Detroit,MI
+WYFF=Greenville,SC
+WZZM=Grand Rapids,MI
+azfamily=Phoenix,AZ
+Brisbane Times=Brisbane,AU.04
+The Sydney Morning Herald=Sydney,AU.02
+CityNews=Toronto,CA.08
+Toronto Sun=Toronto,CA.08
+Evening Standard=London,GB.ENG
+""")
+# State-wide US outlets (no single market city): state-only fallback.
+STATE = {"AL.com": "AL", "MLive": "MI", "MassLive": "MA", "NJ.com": "NJ", "PennLive": "PA", "rfs.nsw.gov.au": "AU.02"}
+COUNTRY = {"1News": "NZ", "ABC Australia": "AU", "SBS News": "AU", "NZ Herald": "NZ", "RNZ": "NZ", "Stuff": "NZ", "ANSA": "IT",
+           "Bangkok Post": "TH", "Dawn": "PK", "Geo News": "PK", "GMA News": "PH", "Inquirer": "PH", "Rappler": "PH", "The Manila Times": "PH",
+           "Hindustan Times": "IN", "India Today": "IN", "NDTV": "IN", "The Hindu": "IN", "Times of India": "IN",
+           "Mexico News Daily": "MX", "Nation Kenya": "KE", "The Standard Kenya": "KE", "Notes from Poland": "PL",
+           "Premium Times Nigeria": "NG", "Punch Nigeria": "NG", "Vanguard Nigeria": "NG", "RTE": "IE", "The Irish Times": "IE",
+           "TheJournal.ie": "IE", "The Daily Star": "BD", "The Japan Times": "JP", "The Jerusalem Post": "IL", "The Times of Israel": "IL",
+           "The Kathmandu Post": "NP", "The Kyiv Independent": "UA", "Ukrainska Pravda": "UA", "The Local France": "FR",
+           "The Local Germany": "DE", "Yonhap": "KR", "Global News": "CA", "environment.data.gov.uk": "GB"}
+CTX = {"ABC News": "US", "CBS News": "US", "NBC News": "US", "NPR": "US", "Fox News": "US", "The New York Times": "US",
+       "New York Post": "US", "UPI": "US", "weather.gov": "US", "nhc.noaa.gov": "US", "earthquake.usgs.gov": "US",
+       "BBC News": "GB", "Daily Mail": "GB", "Daily Express": "GB", "Metro": "GB", "Sky News": "GB", "The Sun": "GB",
+       "The Guardian": "GB", "The Straits Times": "SG", "CNA": "SG", "South China Morning Post": "HK"}
+
+def source_home(name):
+    """{'cc', 'a1', 'a1s', 'city', 'mode'} for a hub source name, or {}. a1 = the market's own state; a1s = every state it covers."""
+    n = (name or "").strip()
+    if n in LOCAL:
+        city, adm = LOCAL[n]
+        sts = adm.split("|")
+        if "." in sts[0]:
+            return {"cc": sts[0].split(".")[0], "a1": sts[0], "a1s": [sts[0]], "city": city, "mode": "local"}
+        return {"cc": "US", "a1": "US." + sts[0], "a1s": ["US." + x for x in sts], "city": city, "mode": "local"}
+    if n in STATE:
+        a = STATE[n]; a = a if "." in a else "US." + a
+        return {"cc": a.split(".")[0], "a1": a, "a1s": [a], "city": None, "mode": "state"}
+    if n in COUNTRY: return {"cc": COUNTRY[n], "a1": None, "a1s": [], "city": None, "mode": "country"}
+    if n in CTX: return {"cc": CTX[n], "a1": None, "a1s": [], "city": None, "mode": "ctx"}
+    return {}
+
+# ------------------------------------------------------------------ labels
+_ADM_CC = {"US", "CA", "AU", "IN", "GB", "MX", "BR", "NG", "ZA", "PH", "CN", "JP", "DE", "IT", "ES", "FR", "PK", "NZ"}
+_CNAME = {"US": "USA", "GB": "United Kingdom", "KR": "South Korea", "KP": "North Korea", "CD": "DR Congo", "RU": "Russia",
+          "IR": "Iran", "SY": "Syria", "VN": "Vietnam", "LA": "Laos", "TW": "Taiwan", "BO": "Bolivia", "VE": "Venezuela", "TZ": "Tanzania",
+          "MD": "Moldova", "PS": "Palestine", "CZ": "Czechia", "MK": "North Macedonia", "BN": "Brunei", "FM": "Micronesia"}
+
+def country_name(cc):
+    if not cc: return ""
+    if cc in _CNAME: return _CNAME[cc]
+    return ((geo.gaz().countries.get(cc) or {}).get("name") or cc)
+
+def admin_name(a1):
+    if not a1: return ""
+    a = geo.gaz().admin1.get(a1) or {}
+    return a.get("name") or ""
+
+def label(city=None, a1=None, cc=None):
+    cc = cc or (a1.split(".")[0] if a1 else None)
+    if not cc: return city or ""
+    parts = []
+    if city: parts.append(city)
+    if a1 and cc == "US":
+        st = a1.split(".")[1]
+        parts.append(st if city else ("Washington State" if st == "WA" else (admin_name(a1) or st)))
+    elif a1 and (cc in _ADM_CC or not city):
+        an = admin_name(a1)
+        if an and (not city or geo.key_of(an) != geo.key_of(city)) and not re.search(r"\d", an): parts.append(an)
+    cn = country_name(cc)
+    if not parts or geo.key_of(parts[-1]) != geo.key_of(cn): parts.append(cn)
+    if cc == "US" and city and geo.key_of(city) in ("washington", "washington d c") and a1 == "US.DC": parts = ["Washington", "DC", "USA"]
+    return ", ".join(parts)
+
+# ------------------------------------------------------------------ lookups
+_US_ST = {}
+def _us_states():
+    if not _US_ST:
+        G = geo.gaz()
+        for code, a in G.admin1.items():
+            if code.startswith("US.") and a.get("postal"):
+                _US_ST[geo.key_of(a["name"])] = code; _US_ST[a["postal"].lower()] = code
+        for k, v in geo._AP_ADMIN.items(): _US_ST.setdefault(k, "US." + v)
+        _US_ST["d c"] = _US_ST["dc"] = "US.DC"
+    return _US_ST
+
+def cities(name, cc=None, a1=None):
+    """Every gazetteer + Census/small-place town of that name (optionally in cc / admin1), biggest first."""
+    k = geo.key_of(re.sub(r"^(?:the)\s+", "", (name or "").strip(), flags=re.I))
+    k = re.sub(r"^saint ", "st ", k) if k.startswith("saint ") else k
+    keys = {k, re.sub(r"^st ", "saint ", k)}
+    if not k or len(k) < 3: return []
+    G = geo.gaz(); out = []; seen = set()
+    for kk in keys:
+        for kind, idx in (G.idx.get(kk) or []):
+            if kind not in ("city", "cityalt"): continue
+            c = G.city(idx)
+            if cc and c["cc"] != cc: continue
+            if a1 and c["a1"] != a1: continue
+            key = (round(c["lat"], 1), round(c["lon"], 1))
+            if key in seen: continue
+            seen.add(key); out.append({"name": c["name"], "lat": c["lat"], "lon": c["lon"], "cc": c["cc"], "a1": c["a1"], "pop": c.get("pop") or 0, "alt": kind == "cityalt"})
+    p = geo._small_db()
+    if p:
+        try:
+            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
+            try:
+                for kk in keys:
+                    for nm, la, lo, c2, a, pop in con.execute("SELECT name, lat, lon, cc, a1, pop FROM p WHERE k=?", (kk,)):
+                        if cc and c2 != cc: continue
+                        if a1 and a != a1: continue
+                        if geo.key_of(nm).endswith(" county"): continue
+                        key = (round(la, 1), round(lo, 1))
+                        if key in seen: continue
+                        seen.add(key); out.append({"name": nm, "lat": la, "lon": lo, "cc": c2, "a1": a, "pop": pop or 0, "alt": False})
+            finally: con.close()
+        except sqlite3.Error: pass
+    out.sort(key=lambda x: -int(x["pop"] or 0))
+    return out
+
+def _unique(L):
+    if not L: return None
+    if len(L) == 1: return L[0]
+    a, b = int(L[0]["pop"] or 0), int(L[1]["pop"] or 0)
+    if a > 0 and b * 3 <= a: return L[0]
+    if len({x["a1"] for x in L}) == 1 and a > 0: return L[0]     # same name twice in one state (Census + GeoNames copies)
+    return None
+
+def counties(name, a1=None):
+    N = geo.nws_data()
+    rows = {}
+    for z in (N.get("byname") or {}).get(("*", geo.key_of(re.sub(r"^Saint ", "St ", name))), []) or []:
+        if not z["code"].startswith("C"): continue
+        if a1 and "US." + z["st"] != a1: continue
+        rows[z["st"]] = z
+    return list(rows.values())
+
+# ------------------------------------------------------------------ text
+_STOPCAP = set("""the a an and or but of in on at to for from by with after before as is are was were be been has have had it its this that these those
+new old more most man woman men women boy girl child children teen teens family families people person police officer officers deputies deputy
+suspect suspects driver drivers crash fire shooting shot killed dead death dies died arrested arrest charged charges court judge jury
+man's woman's investigators investigation report reports update breaking exclusive watch video live photos says said dozens hundreds
+north south east west northeast northwest southeast southwest central downtown midtown uptown northern southern eastern western inner city
+monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december
+thanksgiving christmas holiday black friday cyber state county city town village street road highway avenue boulevard park mall school
+university college hospital church airport station metro bridge river lake beach island valley mountain bay port harbor harbour
+first second third one two three four five six seven eight nine ten us u.s. ice fbi cdc dea atf impd nypd lapd amber alert
+ferry service power water sewer bank home homes house car cars truck bus boat plane train storm storms flood floods snow rain wind
+crews crew firefighters rescue rescuers officials residents authorities governor mayor sheriff troopers trooper coroner jail prison
+special brother sister mother father son daughter wife husband grandmother couple neighbors friends victims victim survivors
+heavy fatal deadly serious major minor unexplained stolen brutal shocking urgent vigilant hope liberty union independence
+memorial justice pleasant plenty enterprise success commerce industry harmony friendship""".split())
+_CAPSPAN = re.compile(r"\b(?:St\.\s|Saint\s|Fort\s|Mount\s|Mt\.\s|Port\s|San\s|Santa\s|Los\s|Las\s|El\s|La\s|New\s|North\s|South\s|East\s|West\s|Lake\s|Glen\s|Cedar\s)?[A-Z][a-zA-Z'\-]+(?:\s[A-Z][a-zA-Z'\-]+){0,2}")
+_CITY_ST = re.compile(r"\b([A-Z][a-zA-Z.'\-]+(?:\s[A-Z][a-zA-Z.'\-]+){0,3}),\s*(Ala|Ariz|Ark|Calif|Colo|Conn|Del|Fla|Ga|Ill|Ind|Kan|Ky|La|Mass|Md|Mich|Minn|Miss|Mo|Mont|Neb|Nev|Okla|Ore|Pa|Tenn|Tex|Va|Vt|Wash|Wis|Wyo|[A-Z]{2}|[A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\b\.?")
+_GLOBAL = re.compile(r"\b(?:worldwide|global(?:ly)?|around the world|across the world|world's|international(?:ly)?|pandemic|across the globe)\b", re.I)
+_REGION = [(re.compile(p, re.I), lab) for p, lab in (
+    (r"\bStrait of Hormuz\b", "Strait of Hormuz"), (r"\bRed Sea\b", "Red Sea"), (r"\bSouth China Sea\b", "South China Sea"),
+    (r"\bGulf of Mexico\b", "Gulf of Mexico"), (r"\bBlack Sea\b", "Black Sea"), (r"\bTaiwan Strait\b", "Taiwan Strait"),
+    (r"\bGulf of Aden\b", "Gulf of Aden"), (r"\bPersian Gulf\b", "Persian Gulf"), (r"\bKorean Peninsula\b", "Korean Peninsula"),
+    (r"\bRing of Fire\b", "Pacific Ring of Fire"), (r"\bSouth Sandwich Islands\b", "South Sandwich Islands"),
+    (r"\bMid-Atlantic Ridge\b", "Mid-Atlantic Ridge"), (r"\bGaza\b", "Gaza, Palestine"), (r"\bWest Bank\b", "West Bank, Palestine"),
+    (r"\bClare Valley\b", "Clare Valley, South Australia, Australia|AU|AU.05"), (r"\bBarossa(?: Valley)?\b", "Barossa Valley, South Australia, Australia|AU|AU.05"),
+    (r"\bHunter Valley\b", "Hunter Valley, New South Wales, Australia|AU|AU.02"), (r"\bYarra Valley\b", "Yarra Valley, Victoria, Australia|AU|AU.07"),
+    (r"\bBlue Mountains\b", "Blue Mountains, New South Wales, Australia|AU|AU.02"), (r"\bGold Coast\b(?=.*(?:Queensland|Qld|Australia|Surfers))", "Gold Coast, Queensland, Australia|AU|AU.04"))]
+
+# Common misspellings / variants (Matt t102u) -> the gazetteer spelling. Whole words, case-insensitive.
+_MISSPELL = [(re.compile(r"\b%s\b" % a, re.I), b) for a, b in (
+    (r"Los\s+Ang(?:les|elas|eles|lees|elis)", "Los Angeles"), (r"Lou?isi?ann?a|Louisana|Loisiana|Lousiana", "Louisiana"),
+    (r"Pennsyl?vani?a|Pennslyvania|Pensylvania|Pennsylvannia", "Pennsylvania"), (r"Massach?uss?ett?s|Massachussetts|Massachusets", "Massachusetts"),
+    (r"Tennesse|Tennesee|Tenessee", "Tennessee"), (r"Missis?sipp?i", "Mississippi"), (r"Floridia|Flordia|Florda", "Florida"),
+    (r"Californina|Califronia|Califorina|Calfornia", "California"), (r"Kyev|Kiev|Kiyv", "Kyiv"), (r"Conneticut|Connecticutt", "Connecticut"),
+    (r"Cincinatti|Cincinnatti", "Cincinnati"), (r"Pittsburg(?=\s*,?\s*(?:PA|Pennsylvania)\b)", "Pittsburgh"), (r"Albuquerque|Albequerque|Alburquerque", "Albuquerque"),
+    (r"Philidelphia|Philadephia|Philadelpia", "Philadelphia"), (r"Phillipines|Philipines|Phillippines", "Philippines"),
+    (r"Columbia(?=\s+(?:president|government|cartel|Bogota))", "Colombia"), (r"Arizonia", "Arizona"), (r"Oklahome", "Oklahoma"),
+    (r"Wisconson", "Wisconsin"), (r"Minnesotta", "Minnesota"), (r"Missourri", "Missouri"), (r"Kentuckey", "Kentucky"),
+    (r"Bejing|Peking", "Beijing"), (r"Bombay", "Mumbai"), (r"Calcutta", "Kolkata"), (r"Madras", "Chennai"), (r"Odessa(?=.*Ukrain)", "Odesa"),
+    (r"New\s+Dehli", "New Delhi"), (r"Dehli", "Delhi"), (r"Tuscon", "Tucson"), (r"Pheonix", "Phoenix"), (r"Sacremento", "Sacramento"))]
+
+_CLUE = {
+    "losangeles": r"SoCal|Southern California|LAPD|LAFD|LASD|Hollywood|\bLAX\b|Orange County|Pasadena|Santa Monica|Beverly Hills|California|Calif\b|Lakers|Dodgers|Clippers|San Fernando|Long Beach|Inglewood|Malibu|Compton|Burbank|Glendale|Canoga Park|Van Nuys|Venice Beach|L\.A\.",
+    "louisiana": r"New Orleans|Baton Rouge|Shreveport|Lafayette|Lake Charles|Gulf Coast|\bparish\b|NOPD|Louisiana|Bossier|Metairie|Houma|Monroe|Alexandria|Bourbon Street|Saints\b",
+    "wa_state": r"Seattle|Tacoma|Spokane|Olympia|Puget Sound|Pacific Northwest|Yakima|Bellingham|Everett|Bellevue|Vancouver,? Wash|King County|Pierce County|Snohomish|Sea-Tac|Kitsap|Tri-Cities|Wenatchee|Washington State|Cascades",
+    "dc": r"White House|Capitol|Pentagon|Congress|federal|Potomac|\bD\.?C\.?\b|Senate|Supreme Court|National Mall|Beltway|Capitol Hill|Georgetown|Arlington",
+    "ga_state": r"Atlanta|Savannah|Fulton County|Augusta|\bGBI\b|Macon|Athens|Gwinnett|Cobb County|DeKalb|Columbus|Valdosta|Albany, Ga|, GA\b|Ga\.|Peach State|Kemp\b",
+    "ga_country": r"Tbilisi|Caucasus|Black Sea|Russia|South Ossetia|Abkhazia|Georgian Dream|Kobakhidze|Batumi|Kutaisi|\bEU\b|European Union|Kremlin|Moscow|Armenia|Azerbaijan",
+    "canada": r"Canada|Canadian|Ontario|Quebec|British Columbia|Alberta|Manitoba|Saskatchewan|Nova Scotia|Toronto|Montreal|Vancouver(?!,? Wash)|Calgary|Edmonton|Ottawa|Winnipeg|RCMP|\bB\.?C\.?\b|\bON\b|\bQC\b",
+}
+_CLUE = {k: re.compile(v, re.I if k not in ("canada",) else 0) for k, v in _CLUE.items()}
+
+def _score(k, text, home, a1=None):
+    n = len(_CLUE[k].findall(text or ""))
+    if a1 and a1 in ((home or {}).get("a1s") or []): n += 1.5         # the outlet's own state counts as a clue
+    return n
+
+def disambiguate(text, home=None):
+    """Context clues for names people mix up (Matt t102u): LA / L.A., Washington, Georgia, CA. Returns rewritten text."""
+    t = text or ""
+    for rx, rep in _MISSPELL: t = rx.sub(rep, t)
+    t = re.sub(r"\bL\.A\.(?=\s|$|[,;:)'\u2019])", "Los Angeles", t)
+    t = re.sub(r"\bL\.A\.'?s\b", "Los Angeles", t)
+    # bare "LA" (not ", LA" postal - _city_state reads that from the raw text): Los Angeles vs Louisiana by clues + the outlet's state
+    if re.search(r"(?<![,.])\s\bLA\b|^LA\b", t):
+        la = _score("losangeles", t, home, "US.CA"); lou = _score("louisiana", t, home, "US.LA")
+        rep = "Louisiana" if lou > la else "Los Angeles"
+        t = re.sub(r"(?<!,)(?<!, )\bLA\b(?!\.)", rep, t)
+    # "Washington" alone: the state when the story's clues are Seattle / Puget Sound / a Washington-state outlet, else geo's DC rule
+    if re.search(r"\bWashington\b(?!\s+(?:State|Post|Times|Examiner|Nationals|Commanders|Wizards|Capitals|Monument|Street|Avenue|Ave|Blvd|County|Township|Heights|Square|Park))(?!,\s*D\.?C)", t):
+        ws = _score("wa_state", t, home, "US.WA"); dc = _score("dc", t, home, "US.DC")
+        if ws > dc:
+            t = re.sub(r"\bWashington\b(?!\s+(?:State|Post|Times|County|Street|Avenue|Ave|Blvd))", "Washington State", t)
+    return t
+
+def _georgia(text, home):
+    """'Georgia' -> 'US' (the state) / 'GE' (the country) / None when the text has no Georgia or no clue either way."""
+    if not re.search(r"\bGeorgia(?:n)?\b", text or ""): return None
+    us = _score("ga_state", text, home, "US.GA"); ge = _score("ga_country", text, home)
+    if re.search(r"\bGeorgian\b", text or "") and not re.search(r"Georgian (?:Bay|Court|Terrace|style|era|architecture)", text or ""): ge += 1
+    if us > ge: return "US"
+    if ge > us: return "GE"
+    return "US" if (home or {}).get("cc") == "US" else None
+
+def _prep(text, home):
+    t = disambiguate(text or "", home)
+    au = (home or {}).get("cc") == "AU" or bool(re.search(r"Perth|Western Australia|Fremantle|Kimberley|Pilbara|Bunbury", t))
+    t = re.sub(r"\bWA's\b", "Western Australia's" if au else "Washington State's", t)
+    t = re.sub(r"\bWA\b(?!\s*\d)(?<!,\sWA)", "Western Australia" if au else "Washington State", t)
+    t = re.sub(r"\bNSW\b", "New South Wales", t)
+    t = re.sub(r"\bQld\b|\bQLD\b", "Queensland", t)
+    t = re.sub(r"\bNZ\b", "New Zealand", t)
+    return t
+
+def _city_state(text, home=None):
+    """'Tacoma, WA' / 'Las Vegas, Nevada' / 'Toronto, CA' (Canada clue). Two-letter codes count only in this comma form."""
+    t = disambiguate(text or "", home)
+    for m in _CITY_ST.finditer(t):
+        code = m.group(2)
+        st = _us_states().get(geo.key_of(code))
+        if not st: continue
+        if len(code) == 2 and not code.isupper(): continue
+        nm = re.sub(r"^(?:In|At|Near|From|Of|The)\s+", "", m.group(1))
+        words = nm.split()
+        canada = code == "CA" and _CLUE["canada"].search(t) and not re.search(r"California|Calif\b", t)
+        for i in range(len(words)):          # "Murder suspect Tucumcari, N.M." -> longest place tail
+            sub = " ".join(words[i:])
+            if geo.key_of(sub) in _STOPCAP: continue
+            hit = _unique(cities(sub, "CA")) if canada else _unique(cities(sub, "US", st))
+            if hit: return dict(hit, level="city", how="city_state")
+        if len(code) > 2 and not canada:        # a written-out state name ("..., Nevada") still names the state
+            return {"name": None, "cc": "US", "a1": st, "level": "state", "how": "city_state"}
+    return None
+
+def _county(text, home):
+    a1s = (home or {}).get("a1s") if (home or {}).get("cc") == "US" else None
+    for m in geo.COUNTY_RE.finditer(text or ""):
+        nm = m.group(1)
+        sts = re.findall(r"\b(?:%s)\b" % "|".join(sorted({k for k in _us_states() if len(k) > 3}, key=len, reverse=True)), (text or "")[m.end():m.end() + 30], re.I)
+        L = counties(nm)
+        if sts:
+            want = {_us_states().get(geo.key_of(s)) for s in sts}
+            L2 = [z for z in L if "US." + z["st"] in want]
+            if L2: L = L2
+        if a1s and len(L) > 1:
+            L2 = [z for z in L if "US." + z["st"] in a1s]
+            if len(L2) > 1: L2 = [z for z in L2 if "US." + z["st"] == a1s[0]] or L2
+            if L2: L = L2
+        if len(L) == 1:
+            z = L[0]
+            return {"name": f"{z['name']} {m.group(2)}", "lat": z["lat"], "lon": z["lon"], "cc": "US", "a1": "US." + z["st"], "level": "county", "how": "county"}
+    return None
+
+def _extract(text, home):
+    try:
+        ex = geo.extract(text, ctx_cc=(home or {}).get("cc"))
+        ch = geo.choose(ex)[0]
+    except Exception:
+        return None
+    if not ch: return None
+    lvl = ch.get("level")
+    if lvl not in ("city", "state", "country"): return None
+    out = {"cc": ch.get("cc"), "a1": ch.get("a1"), "level": lvl, "how": "text"}
+    if lvl == "city":
+        c = ch.get("city") or {}
+        out.update(name=c.get("name") or ch.get("text"), lat=c.get("lat"), lon=c.get("lon"))
+    return out
+
+def _named_ccs(text):
+    try: return {a["cc"] for a in geo.extract(text)["acc"] if a.get("level") in ("country", "state")}
+    except Exception: return set()
+
+def _scan(text, home, big_only=False):
+    """Capitalised spans that are a town in the outlet's state/country (or, big_only, a world city of 500k+ with no rival)."""
+    G = geo.gaz()
+    cc = (home or {}).get("cc"); a1s = (home or {}).get("a1s") if (home or {}).get("mode") in ("local", "state") else None
+    words = re.findall(r"[A-Za-z']+", text or "")
+    title_case = len(words) >= 5 and sum(w[0].isupper() for w in words) / len(words) > 0.7
+    best = None
+    for m in _CAPSPAN.finditer(text or ""):
+        span = m.group(0).strip()
+        span = re.sub(r"'s$", "", span)
+        if re.match(r"\s*(?:County|Parish|Township|Borough|Twp)\b", (text or "")[m.end():]): continue
+        if re.search(r"\s(?:County|Parish|Township|Borough)$", span): continue
+        toks = span.split()
+        # every sub-span, longest first ("Cedar Hill family" -> "Cedar Hill")
+        cands = [" ".join(toks[i:j]) for n in range(len(toks), 0, -1) for i in range(0, len(toks) - n + 1) for j in [i + n]]
+        for s in cands:
+            k = geo.key_of(s)
+            if not k or k in _STOPCAP or all(w in _STOPCAP for w in k.split()) or len(k) < 4: continue
+            common = (k in G.common or k in geo.GIVEN_NAMES) and " " not in k
+            refs = G.idx.get(k) or []
+            if cc and not big_only:
+                st = next((ref for kind, ref in refs if kind == "admin1" and str(ref).startswith(cc + ".")), None) or G.a1_by_name.get((cc, k))
+                if st and cc == "US" and a1s: st = None if k not in _us_states() else st
+                if st:          # "Victoria" from an Australian outlet is the state; "Florida" is never a town
+                    if not best: best = {"name": None, "cc": cc, "a1": st, "level": "state", "how": "text_in_country"}
+                    continue
+            if any(kind == "demonym" for kind, _ in refs): continue
+            if any(kind == "country" for kind, _ in refs) and not ((home or {}).get("mode") == "local" and a1s): continue
+            if title_case and " " not in k:
+                pre = (text or "")[max(0, m.start() - 6):m.start()].lower()
+                if not re.search(r"\b(in|at|near|of|from)\s+$", pre): continue
+            if big_only:
+                if common: continue
+                L = cities(s)
+                h = _unique([x for x in L if not x["alt"]])
+                if h and int(h["pop"] or 0) >= 500000: return dict(h, level="city", how="text_city")
+                continue
+            if common and not (a1s and any(int(x["pop"] or 0) >= 20000 for a in a1s for x in cities(s, cc, a))): continue
+            if a1s:
+                L = [x for a in a1s for x in cities(s, cc, a)]
+                L.sort(key=lambda x: (x["a1"] != a1s[0], -int(x["pop"] or 0)))
+                h = L[0] if len(L) == 1 else (_unique([x for x in L if x["a1"] == a1s[0]]) or _unique(sorted(L, key=lambda x: -int(x["pop"] or 0))))
+                if h: return dict(h, level="city", how="text_in_state")
+            elif cc:
+                L = cities(s, cc)
+                h = _unique(L)
+                if h and len({x["a1"] for x in L}) > 1 and int(h["pop"] or 0) < 100000: h = None   # Auburn NSW vs Auburn SA: not guessed
+                if h and (int(h["pop"] or 0) >= 1000 or len(cities(s)) == 1): return dict(h, level="city", how="text_in_country")
+            break
+    return best
+
+_RANK = {"city": 4, "county": 3, "state": 2, "country": 1}
+
+def _consistent(a, b):
+    """a (more specific) sits inside b."""
+    if not b: return True
+    if b.get("cc") and a.get("cc") != b.get("cc"): return False
+    if b.get("level") in ("state", "region") and b.get("a1") and a.get("a1") and a["a1"] != b["a1"]: return False
+    return True
+
+def from_text(text, home=None):
+    hit = _from_text(text, home)
+    side = _georgia(disambiguate(text or "", home), home)
+    if side == "GE" and (not hit or (hit.get("cc") == "US" and hit.get("a1") in ("US.GA", None)) or (hit["level"] == "country" and hit.get("cc") != "GE")):
+        return {"name": None, "cc": "GE", "a1": None, "level": "country", "how": "text_georgia"}
+    if side == "US" and hit and hit.get("cc") == "GE":
+        return {"name": None, "cc": "US", "a1": "US.GA", "level": "state", "how": "text_georgia"}
+    if side == "US" and not hit and re.search(r"\bGeorgia\b", text or ""):
+        return {"name": None, "cc": "US", "a1": "US.GA", "level": "state", "how": "text_georgia"}
+    return hit
+
+def _from_text(text, home=None):
+    if not (text or "").strip(): return None
+    cs = _city_state(text, home)
+    t = _prep(text, home)
+    if cs and cs["level"] == "city": return cs
+    ex = _extract(t, home)
+    # an outlet in one country, a far-away town of the same name (Warrenton, South Africa for a Virginia station): only if the text names that country
+    if ex and home and home.get("cc") and ex["cc"] != home["cc"] and ex["level"] == "city" and home.get("mode") in ("local", "state"):
+        if ex["cc"] not in _named_ccs(t): ex = None
+    if ex and ex["level"] == "city" and home and home.get("mode") in ("local", "state") and ex["cc"] == home.get("cc") and ex.get("a1") != home.get("a1"):
+        # "Woodstock" from a Georgia station resolved to another state's town: the in-state town wins unless the text names that state
+        named_st = {a.get("a1") for a in _states_named(t)}
+        if ex.get("a1") not in named_st and ex.get("a1") not in (home.get("a1s") or []):
+            alt = _scan(t, home)
+            if alt and alt["level"] == "city": ex = alt
+            elif int((cities(ex.get("name") or "", ex["cc"], ex.get("a1")) or [{"pop": 0}])[0]["pop"] or 0) < 100000: ex = None
+    if re.search(r"\bWashington State\b|\bstate of Washington\b", t) and (not ex or ex.get("a1") == "US.DC" or ex["level"] in ("country", "state")):
+        sc0 = _scan(t, {"cc": "US", "a1s": ["US.WA"], "mode": "state"})
+        ex = sc0 if sc0 and sc0["level"] == "city" else {"name": None, "cc": "US", "a1": "US.WA", "level": "state", "how": "text"}
+    if ex and ex["level"] == "city": return ex
+    co = _county(t, home)
+    if co and _consistent(co, cs or ex): return co
+    sc = _scan(t, home) if home and home.get("mode") in ("local", "state", "country") else None
+    big = _scan(t, None, big_only=True)
+    anchor = cs or ex
+    for c in (sc if sc and sc["level"] == "city" else None, big, co):
+        if c and _consistent(c, anchor):
+            if c is big and home and home.get("cc") and big["cc"] != home["cc"] and anchor is None and big["cc"] not in _named_ccs(t) and home.get("mode") == "local":
+                continue
+            return c
+    if anchor: return anchor
+    if sc: return sc
+    for rx, lab in _REGION:
+        if rx.search(t):
+            nm, cc, a1 = (lab.split("|") + [None, None])[:3]
+            return {"name": nm, "cc": cc, "a1": a1, "level": "region", "how": "region"}
+    return None
+
+def _states_named(t):
+    try: return [a for a in (geo.extract(t).get("acc") or []) if a.get("level") == "state"]
+    except Exception: return []
+
+# ------------------------------------------------------------------ structured feed places
+_US_TAIL = re.compile(r",\s*([A-Z]{2})$")
+def from_field(loc, title="", src=""):
+    loc = re.sub(r"\s+", " ", (loc or "")).strip(" ,;")
+    if not loc or re.match(r"^(?:location pending|global|unknown)$", loc, re.I): return None
+    if ";" in loc or src == "weather.gov":
+        try: lab = geo.place_label(title or "", loc)
+        except Exception: lab = ""
+        if lab:
+            return lab if re.search(r"\bUSA$", lab) else lab + ", USA"
+        return None
+    m = _US_TAIL.search(loc)
+    if m and m.group(1) in geo.US_POSTAL or m and m.group(1) == "DC":
+        return loc + ", USA"
+    sts = _us_states()
+    tail = loc.rsplit(",", 1)[-1].strip()
+    k = geo.key_of(tail)
+    if k in ("washington",) and "Seattle" in loc:
+        return re.sub(r",\s*Washington$", ", WA, USA", loc)
+    if k in sts and len(k) > 3 and k not in ("georgia",):
+        return loc + ", USA"
+    if k == "georgia" and re.search(r"\b(?:Atlanta|Savannah|Macon|Augusta|Athens|Columbus)\b", loc): return loc + ", USA"
+    if k in ("england", "scotland", "wales", "northern ireland"):
+        return loc + ", United Kingdom"
+    if k in ("alaska", "hawaii", "puerto rico") and "USA" not in loc:
+        return loc + ", USA"
+    return loc
+
+# ------------------------------------------------------------------ public
+def locate(title, summary="", loc="", src="", lat=None, lon=None):
+    """-> {'label': str|None, 'lat', 'lon', 'how'}. label None means no place found ("Not listed")."""
+    home = source_home(src)
+    fl = from_field(loc, title, src)
+    if fl:
+        return {"label": fl[:200], "lat": None, "lon": None, "how": "feed"}
+    hit = from_text(title, home)
+    if not hit or hit["level"] in ("state", "country", "region"):
+        s = re.sub(r"\s+", " ", re.sub(r"^WHAT:\s*", "", summary or "")).strip()[:600]
+        h2 = from_text(s, home) if s else None
+        if h2 and (not hit or (_RANK.get(h2["level"], 0) > _RANK.get(hit["level"], 0) and _consistent(h2, hit))):
+            hit = h2 if hit else h2
+        elif h2 and not hit:
+            hit = h2
+    if hit:
+        if hit["level"] == "region": return {"label": hit["name"], "lat": None, "lon": None, "how": "region"}
+        if hit["level"] == "city": lab = label(hit["name"], hit.get("a1"), hit["cc"])
+        elif hit["level"] == "county": lab = label(hit["name"], hit.get("a1"), "US")
+        elif hit["level"] == "state": lab = label(None, hit.get("a1"), hit["cc"])
+        else: lab = label(None, None, hit["cc"])
+        precise = hit["level"] in ("city", "county")
+        return {"label": lab, "lat": hit.get("lat") if precise else None, "lon": hit.get("lon") if precise else None, "how": hit.get("how")}
+    if home.get("mode") == "local":
+        return {"label": label(home["city"], home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
+    if home.get("mode") == "state":
+        return {"label": label(None, home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
+    if home.get("mode") == "country":
+        return {"label": label(None, None, home["cc"]), "lat": None, "lon": None, "how": "source"}
+    if _GLOBAL.search(title or ""):
+        return {"label": "Global", "lat": None, "lon": None, "how": "global"}
+    return {"label": None, "lat": None, "lon": None, "how": "none"}
+
+def display(loc, title=""):
+    """What the Wire shows for a row's place: the stored label, else "Global" for a worldwide story, else "Not listed"."""
+    loc = (loc or "").strip()
+    if loc: return loc
+    return "Global" if _GLOBAL.search(title or "") else "Not listed"
+
+# ------------------------------------------------------------------ Post on X hashtags for hub stories (Matt t95u-t101u)
+# Deterministic, zero-cost: 5 tags = location (1-2) + topic/beat (1-2) + specifics from the story (1-2). No paid tag step.
+_SPECIFIC = [(re.compile(p, re.I), t) for p, t in (
+    (r"\broad[- ]rage\b", "RoadRage"), (r"\bmass shooting\b", "MassShooting"), (r"\bshoot(?:ing|ings|out)?\b|\bshot\b|\bgunfire\b|\bgunman\b", "Shooting"),
+    (r"\bdogs?\b|\bpit ?bulls?\b|\bpupp(?:y|ies)\b|\bchihuahua\b|\banimal", "Animals"), (r"\bstabb(?:ing|ed)\b", "Stabbing"), (r"\bhomicide\b", "Homicide"), (r"\bmurder", "Murder"), (r"\bhit[- ]and[- ]run\b", "HitAndRun"),
+    (r"\bpedestrian\b", "PedestrianSafety"), (r"\bamber alert\b", "AmberAlert"), (r"\bmissing\b", "MissingPerson"),
+    (r"\bkidnap", "Kidnapping"), (r"\bassault", "Assault"), (r"\brobber(?:y|ies)|\brobbed\b", "Robbery"), (r"\bburglar", "Burglary"),
+    (r"\bdrug|\bfentanyl|\boverdose", "Drugs"), (r"\bICE\b|\bimmigration\b", "Immigration"), (r"\bmanhunt\b|\bwanted\b", "Manhunt"),
+    (r"\bcrash(?:es|ed)?\b|\bcollision\b|\bwreck\b", "Crash"), (r"\bDUI\b|\bdrunk(?:en)? driv", "DUI"),
+    (r"\btsunami\b", "Tsunami"), (r"\bearthquake|\bquake\b|^M \d", "Earthquake"), (r"\baftershock", "Aftershock"), (r"\bvolcan", "Volcano"),
+    (r"\bwildfire|\bbushfire|\bbrush fire\b", "Wildfire"), (r"\bhouse fire\b|\bhome fire\b|\bapartment fire\b|\bgarage fire\b|(?<!Ring of )\bfire\b", "Fire"),
+    (r"\bexplosion|\bexplode", "Explosion"), (r"\bflood", "Flooding"), (r"\bking tide\b", "KingTide"), (r"\btornado", "Tornado"),
+    (r"\bhurricane", "Hurricane"), (r"\btyphoon", "Typhoon"), (r"\bblizzard|\bsnow", "WinterStorm"), (r"\bstorm", "Storm"),
+    (r"\bheat ?wave|\bextreme heat\b", "Heatwave"), (r"\boutage|\bpower cut|\bblackout\b", "PowerOutage"), (r"\bransomware\b", "Ransomware"),
+    (r"\bdata breach\b|\bbreach\b", "DataBreach"), (r"\bzero[- ]day\b", "ZeroDay"), (r"\bCVE-\d{4}-\d+", "CVE"), (r"\bcyberattack|\bcyber attack|\bhack", "CyberAttack"),
+    (r"\bphishing\b", "Phishing"), (r"\bmalware\b", "Malware"), (r"\bmissile", "MissileStrike"), (r"\bdrone", "Drones"), (r"\bairstrike", "Airstrike"),
+    (r"\bmeasles\b", "Measles"), (r"\boutbreak\b", "Outbreak"), (r"\bbird flu\b|\bH5N1\b", "BirdFlu"), (r"\bevacuat", "Evacuation"),
+    (r"\barrest(?:ed|s)?\b", "Arrest"), (r"\bcharged\b|\bcharges\b", "CriminalCharges"), (r"\bpolice\b|\bdeputies\b|\btroopers?\b|\bsheriff", "Police"),
+    (r"\bstole\b|\bstolen\b|\btheft\b|\bthieves\b", "Theft"),
+    (r"\battack(?:ed|ing)?\b(?=.*\b(?:man|woman|son|father|mother|teen|police|accused|charged|suspect|driver)\b)|\b(?:man|woman|son|father|teen|suspect|accused|driver)\b.*\battack", "Assault"),
+    (r"\bcoroner\b", "Coroner"), (r"\bcourt\b|\btrial\b|\bguilty\b|\bsentenc", "Court"), (r"\bprotest", "Protest"), (r"\bHouthi", "Houthis"),
+    (r"\bHamas\b", "Hamas"), (r"\bHezbollah\b", "Hezbollah"), (r"\bCISA\b", "CISA"), (r"\bFBI\b", "FBI"), (r"\bNWS\b|\bNational Weather Service\b", "NWS"),
+    (r"\bmetro\b|\btrain\b|\brail", "PublicTransit"), (r"\bstrait of hormuz\b", "Hormuz"))]
+_TOPIC = {"crime": ["Crime", "TrueCrime", "PublicSafety"], "wreck": ["TrafficAlert", "RoadSafety", "PublicSafety"],
+          "quake": ["Earthquake", "Seismology", "EarthquakeAlert"], "weather": ["SevereWeather", "WeatherAlert", "Weather"],
+          "hazard": ["Emergency", "PublicSafety", "EmergencyAlert"], "conflict": ["Geopolitics", "Conflict", "Security"],
+          "politics": ["Politics", "Policy", "Geopolitics"], "disease": ["PublicHealth", "Health", "Outbreak"],
+          "cyber": ["CyberSecurity", "InfoSec", "CyberAttack"], "infra": ["PowerOutage", "Infrastructure", "Emergency"],
+          "unrest": ["Protest", "CivilUnrest", "Politics"], "space": ["SpaceWeather", "SolarStorm", "Space"],
+          "deaths": ["Obituary", "RIP", "Community"], "other": ["PublicSafety", "LocalNews", "Community"]}
+_BEAT = {"Shooting": "crime", "MassShooting": "crime", "Stabbing": "crime", "Homicide": "crime", "Murder": "crime", "Assault": "crime",
+         "Robbery": "crime", "Theft": "crime", "Burglary": "crime", "Kidnapping": "crime", "Arrest": "crime", "Manhunt": "crime", "Drugs": "crime",
+         "AmberAlert": "crime", "Coroner": "crime", "CriminalCharges": "crime", "Crash": "wreck", "HitAndRun": "wreck", "DUI": "wreck",
+         "RoadRage": "crime", "PedestrianSafety": "wreck", "Fire": "hazard", "Explosion": "hazard", "Wildfire": "weather", "Flooding": "weather",
+         "Tornado": "weather", "Hurricane": "weather", "Storm": "weather", "WinterStorm": "weather", "Earthquake": "quake", "Tsunami": "quake",
+         "Ransomware": "cyber", "DataBreach": "cyber", "CyberAttack": "cyber", "MissileStrike": "conflict", "Airstrike": "conflict",
+         "Measles": "disease", "Outbreak": "disease", "PowerOutage": "infra"}
+_BAN = {"news", "worldnews", "breaking", "breakingnews", "blackoutnetwork", "alerts", "alert", "global", "world", "usa"}
+
+def _camel(s):
+    s = re.sub(r"[’']s\b", "", s or "")
+    words = re.findall(r"[A-Za-z0-9]+", geo.fold(s))
+    t = "".join(w if (w.isupper() and len(w) <= 4) else w[:1].upper() + w[1:] for w in words)
+    return t if 2 <= len(t) <= 24 and not t.isdigit() else ""
+
+def location_tags(label_text):
+    """'Indianapolis, IN, USA' -> ['Indianapolis', 'Indiana']; 'Delhi, India' -> ['Delhi', 'India']; quake strings -> the named place."""
+    lab = (label_text or "").strip()
+    if not lab or lab in ("Not listed", "Global"): return []
+    parts = [p.strip() for p in lab.split(",") if p.strip()]
+    parts = [re.sub(r"^(?:\d+\s*km\s+[NSEW]{1,3}\s+of|Offshore|Near|Off the coast of)\s+", "", p, flags=re.I) for p in parts]
+    out = []
+    if len(parts) > 3: parts = parts[-2:]          # long feed area lists ("River X at Y, A, B, England, United Kingdom")
+    if len(parts) >= 2 and parts[-1] == "USA" and parts[-2] == "DC": return ["WashingtonDC", "DC"]
+    if parts and parts[-1] == "USA":
+        parts = parts[:-1]
+        if len(parts) >= 2 and re.fullmatch(r"[A-Z]{2}", parts[-1]):
+            a = geo.gaz().admin1.get("US." + parts[-1]) or {}
+            parts[-1] = "WashingtonDC" if parts[-1] == "DC" else (a.get("name") or parts[-1])
+        if not parts: parts = ["USA"]
+    for p in [parts[0]] + ([parts[-1]] if len(parts) > 1 else []):
+        if re.search(r"\d", p): continue
+        p = re.sub(r"^River\s+", "", p)
+        t = _camel(p.replace("Washington State", "Washington"))
+        if t and t.lower() not in _BAN and t not in out: out.append(t)
+    return out[:2]
+
+def hashtags(title, summary="", cat_key="", loc_label=""):
+    """Exactly 5 distinct tags (no '#'): location, topic, specifics, in that order of priority."""
+    title = title or ""; text = title + " " + re.sub(r"^WHAT:\s*", "", summary or "")
+    locs = location_tags(loc_label)
+    specs = []
+    for src in (title, text):
+        for rx, t in _SPECIFIC:
+            if rx.search(src) and t not in specs: specs.append(t)
+    if cat_key == "wreck" and not re.search(r"crash|collision|wreck|accident|derail|struck|hit-and-run|pedestrian|vehicle|train|metro|plane|boat|ferry", text, re.I): cat_key = "other"
+    if cat_key == "conflict" and not re.search(r"\bwar\b|airstrike|air strike|missile|military|troops|missile|drone|Houthi|Hamas|Hezbollah|Gaza|Ukrain|Russia|Israel|Iran|ceasefire|fighting|army|rebel", text, re.I): cat_key = "other"
+    if "Animals" in specs: specs = [t for t in specs if t not in ("Murder", "Homicide", "Shooting")]
+    beat = next((_BEAT[t] for t in specs if t in _BEAT), None)
+    own = any(_BEAT.get(t) == cat_key for t in specs)
+    if beat and not own and cat_key not in ("quake", "cyber", "disease"):
+        cat_key = beat
+    topic = list(_TOPIC.get(cat_key or "other") or _TOPIC["other"])
+    if cat_key == "weather" and re.search(r"wildfire|bushfire|fire", text, re.I): topic = ["Wildfire", "FireSafety", "SevereWeather"]
+    if cat_key == "quake" and re.search(r"volcan", text, re.I): topic = ["Volcano", "Earthquake", "Seismology"]
+    out = []
+    def add(t):
+        if t and t.lower() not in _BAN and all(t.lower() != x.lower() for x in out) and len(out) < 5: out.append(t)
+    # 1-2 location, 1 topic, 1-2 specifics, then fill: topic 2, specifics, topic 3
+    for t in locs[:2]: add(t)
+    add(topic[0])
+    for t in specs[:2]: add(t)
+    for t in topic[1:2] + specs[2:] + topic[2:] + ["PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents"]:
+        add(t)
+    return out[:5]
+
+def x_intent(cid, headline, tags, site="https://blackout.network"):
+    """x.com/intent/post with text + url + 5 hashtags; the headline is trimmed (never the tags) to stay inside 280."""
+    from urllib.parse import quote
+    url = f"{site}/wire/{cid}?s=x"
+    h = re.sub(r"\s+", " ", headline or "").strip()
+    tag_len = sum(len(t) + 2 for t in tags)          # " #Tag" each
+    budget = 280 - 24 - tag_len                       # t.co link (23) + space
+    if len(h) > budget:
+        cut = h[:max(8, budget - 1)]
+        h = (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip(",;:-—– ") + "…"
+    href = f"https://x.com/intent/post?text={quote(h, safe='')}&url={quote(url, safe='')}"
+    if tags: href += "&hashtags=" + quote(",".join(tags), safe=",")
+    return href
