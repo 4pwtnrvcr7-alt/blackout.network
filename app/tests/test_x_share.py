@@ -316,7 +316,7 @@ class Tags(unittest.TestCase):
         self.assertLessEqual(X.weighted_len(X._join(text, ["#" + t for t in hs]), url), 280)
 
     def test_intent_uses_baked_in_tags_and_drops_banned(self):
-        """Story pages pass ready.tags; banned fluff is dropped; 3-5 remain in the hashtags param."""
+        """Story pages pass ready.tags; banned fluff is dropped; exactly 5 legal tags remain."""
         it = _mk("Hackers breach FinCEN, prompting systems shutdown",
                  location="Washington", category="cyber", rank=5, brief="FinCEN systems were taken offline after a breach.")
         href = X.intent_url(it, tags=["#FinCEN", "#Cybersecurity", "#Breach", "#News", "#BlackoutNetwork", "#Breaking"])
@@ -324,7 +324,7 @@ class Tags(unittest.TestCase):
         self.assertIn("text", q)
         self.assertIn("url", q)
         hs = [t for t in q["hashtags"][0].split(",") if t]
-        self.assertTrue(3 <= len(hs) <= 5, hs)
+        self.assertEqual(len(hs), 5, hs)
         self.assertIn("FinCEN", hs)
         self.assertIn("Cybersecurity", hs)
         self.assertIn("Breach", hs)
@@ -334,7 +334,13 @@ class Tags(unittest.TestCase):
         # one-tap button: complete href, no follow-up fetch
         html = X.button_html(it, tags=["#FinCEN", "#Cybersecurity", "#Breach"])
         self.assertIn('href="https://x.com/intent/post?', html)
-        self.assertIn("hashtags=FinCEN,Cybersecurity,Breach", html)
+        self.assertIn("hashtags=", html)
+        self.assertIn("FinCEN", html)
+        self.assertIn("Cybersecurity", html)
+        self.assertIn("Breach", html)
+        href = html.split('href="', 1)[1].split('"', 1)[0].replace("&amp;", "&")
+        qh = [t for t in parse_qs(urlparse(href).query).get("hashtags", [""])[0].split(",") if t]
+        self.assertEqual(len(qh), 5, qh)
         self.assertIn('target="_blank"', html)
 
     def test_intent_drops_source_agency_acronyms(self):
@@ -373,7 +379,12 @@ class Tags(unittest.TestCase):
                  brief="Nvidia CEO Jensen Huang met with the president.")
         href = X.intent_url(it, tags=["#Nvidia", "#Pennsylvania", "#JensenHuang"])
         hs = parse_qs(urlparse(href).query)["hashtags"][0].split(",")
-        self.assertEqual(hs, ["Nvidia", "Pennsylvania", "JensenHuang"])
+        self.assertIn("Nvidia", hs)
+        self.assertIn("Pennsylvania", hs)
+        self.assertIn("Jensen", hs)
+        self.assertIn("Huang", hs)
+        self.assertEqual(len(hs), 5, hs)
+        self.assertNotIn("JensenHuang", hs)  # unlisted two-word name is split
         # generated tags from a JMA headline also drop the agency
         tags = X.hashtags(_mk(
             "JMA: M5.5 earthquake - Adjacent Sea of Chichijima Island, max seismic intensity 2",
@@ -442,6 +453,18 @@ class Tags(unittest.TestCase):
         hs = parse_qs(urlparse(href).query)["hashtags"][0].split(",")
         self.assertIn("WestBank", hs)
         self.assertIn("EastJerusalem", hs)
+
+
+    def test_rejetto_ready_three_tags_pad_to_five(self):
+        """Matt t119u / t127u follow-up: Mac story 224429cbb8286a14 had only 3 stored tags."""
+        title = "Hackers Exploit Rejetto HFS to Target Check Point Servers as CISA Flags Two Flaws"
+        it = _mk(title, category="cyber", rank=4)
+        href = X.intent_url(it, tags=["#Cybersecurity", "#CISA", "#Hackers"])
+        hs = parse_qs(urlparse(href).query)["hashtags"][0].split(",")
+        self.assertEqual(len(hs), 5, hs)
+        self.assertIn("Cybersecurity", hs)
+        self.assertIn("CISA", hs)
+        self.assertIn("Hackers", hs)
 
 
 class ShareTextReport(unittest.TestCase):

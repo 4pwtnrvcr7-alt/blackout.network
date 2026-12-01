@@ -14,7 +14,7 @@ MAX_LEN = 18
 COMPOUND_ALLOW = {
     "BreakingNews", "PowerOutage", "NewYork", "LosAngeles", "SanFrancisco", "LasVegas",
     "WhiteHouse", "MiddleEast", "NorthKorea", "SouthKorea", "NewZealand", "SpaceWeather",
-    "WallStreet", "RedSea", "SouthChina", "WestBank", "GazaStrip", "WorldNews",
+    "WallStreet", "RedSea", "SouthChina", "WestBank", "EastJerusalem", "GazaStrip", "WorldNews",
     "CyberAttack", "DataBreach", "ActiveShooter", "FlashFlood", "SevereWeather",
     "EarthquakeAlert",
     # same-spirit standard place compounds (2 words, widely searched on X)
@@ -32,7 +32,7 @@ _PHRASE_TO_COMPOUND = {
     "las vegas": "LasVegas", "white house": "WhiteHouse", "middle east": "MiddleEast",
     "north korea": "NorthKorea", "south korea": "SouthKorea", "new zealand": "NewZealand",
     "space weather": "SpaceWeather", "wall street": "WallStreet", "red sea": "RedSea",
-    "south china": "SouthChina", "west bank": "WestBank", "gaza strip": "GazaStrip",
+    "south china": "SouthChina", "west bank": "WestBank", "east jerusalem": "EastJerusalem", "gaza strip": "GazaStrip",
     "world news": "WorldNews", "cyber attack": "CyberAttack", "cyberattack": "CyberAttack",
     "data breach": "DataBreach", "active shooter": "ActiveShooter", "flash flood": "FlashFlood",
     "severe weather": "SevereWeather", "hong kong": "HongKong", "puerto rico": "PuertoRico",
@@ -59,7 +59,7 @@ _ACRO_OK = {
     "NOAA", "NWS", "FEMA", "WHO", "UN", "CDC", "FDA", "SEC", "OFAC", "FDIC", "EPA",
     "FAA", "NTSB", "USGS", "EMSC", "UFO", "UAP", "HFS", "CVE", "ICE", "DUI", "NYC",
     "DC", "LA", "SF", "EU", "ISIS", "Hamas", "IDF", "UNICEF", "INTERPOL", "OPEC",
-    "COVID", "H5N1", "MPOX", "CNN", "BBC", "NPR", "AP",
+    "COVID", "H5N1", "MPOX", "CNN", "BBC", "NPR", "AP", "FinCEN",
 }
 
 ALWAYS_BAN = {
@@ -107,6 +107,8 @@ def ok_tag(tag: str) -> bool:
     words = camel_words(s)
     if len(words) >= 3:
         return False
+    if s.lower() in {a.lower() for a in _ACRO_OK}:
+        return s.lower() not in ALWAYS_BAN
     if len(words) == 2 and s.lower() not in COMPOUND_ALLOW_L:
         return False
     if s.lower() in ALWAYS_BAN:
