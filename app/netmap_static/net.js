@@ -278,6 +278,7 @@
   var MAP_ORDER = ["internet", "grid", "sea", "dc", "towers", "hydro", "cloud"];   /* pt1833u: Map layers in one at a time, ~400 ms apart */
   function mapOn(k) {
     if (k === "power" || k === "ops") k = "grid";
+    if (k === "sea" && window.BN_CABLES_OFF === true) return false;
     return !!ON[k] && !!MAPR.show[k];
   }
   function mapLayerIn() {
@@ -437,7 +438,10 @@
         if (f && f.properties.cluster) { var cid = f.properties.cluster_id, cc0 = f.geometry.coordinates; hideCard(true);
           map.getSource("tw").getClusterExpansionZoom(cid).then(function (z) { map.easeTo({ center: cc0, zoom: Math.min(z, 12), duration: reduce ? 0 : 600 }); }, function () {}); return; }
       }
-      if (!f && ON.sea && (map.getLayer("sea-line") || map.getLayer("sea-line-approx"))) f = map.queryRenderedFeatures([[e.point.x - T, e.point.y - T], [e.point.x + T, e.point.y + T]], { layers: ["sea-ls", "sea-line", "sea-line-approx"].filter(function (l) { return map.getLayer(l); }) })[0];
+      if (!f && ON.sea && (map.getLayer("sea-line") || map.getLayer("sea-glow"))) {
+        var TS = innerWidth < 768 ? 22 : 16;
+        f = map.queryRenderedFeatures([[e.point.x - TS, e.point.y - TS], [e.point.x + TS, e.point.y + TS]], { layers: ["sea-ls", "sea-line", "sea-glow"].filter(function (l) { return map.getLayer(l); }) })[0];
+      }
       if (!f) f = inetHit;
       if (f) showCard(f, e.point, true); else hideCard(true);
     });
@@ -676,21 +680,38 @@
   addEventListener("keydown", function (e) { if (e.key === "Escape") { if (SKY.on && SKY.sel != null) clearSat(); else hideCard(true); more(false); } });
 
 
-  /* ---------- undersea cables (pt1812u): OSM + NOAA routes, coloured green / yellow / red by inferred status. No chokepoint notes. ---------- */
-  var SEA = { geo: null, st: null, busy: false }, SEA_L = ["sea-line", "sea-line-approx", "sea-ls"];
+  /* ---------- undersea cables: worldwide OSM + NOAA curved marine routes, static luminous glow, cut-impact cards (t146u: no canvas-overlay pulses) ---------- */
+  var SEA = { geo: null, st: null, busy: false, hot: null }, SEA_L = ["sea-glow", "sea-line", "sea-ls"];
   var CCOL = { 0: "#2FD67B", 1: "#F5D547", 2: "#FF3B3B" };
-  function seaCol(lv) { return CCOL[lv] || CCOL[0]; }
+  var CKCOL = { redsea: "#5EE0C0", malacca: "#7EC8FF", luzon: "#9AA7FF", suez: "#7BE0D4", hormuz: "#8FD4C4", taiwan: "#86B7FF", guam: "#74C7F0", scs: "#6EC8E8", natl: "#6EE4FF", npac: "#83B6FF", npac2: "#83B6FF", satl: "#6BC4D8", waf: "#6ED0B8", eaf: "#6EC8B0", carib: "#7CB8FF", med: "#8AB4FF", tasman: "#79C0E8", baltic: "#8EC6FF", channel: "#7AA8E8" };
+  var CKDEF = "#5AD0C6";
+  function seaCol(lv, ckid) { return lv === 2 ? CCOL[2] : lv === 1 ? CCOL[1] : (CKCOL[ckid] || CKDEF); }
+  function seaColorExpr() {
+    var ck = ["match", ["coalesce", ["get", "ckid"], ""], "redsea", CKCOL.redsea, "malacca", CKCOL.malacca, "luzon", CKCOL.luzon, "suez", CKCOL.suez, "hormuz", CKCOL.hormuz, "taiwan", CKCOL.taiwan, "guam", CKCOL.guam, "scs", CKCOL.scs, "natl", CKCOL.natl, "npac", CKCOL.npac, "npac2", CKCOL.npac2, "satl", CKCOL.satl, "waf", CKCOL.waf, "eaf", CKCOL.eaf, "carib", CKCOL.carib, "med", CKCOL.med, "tasman", CKCOL.tasman, "baltic", CKCOL.baltic, "channel", CKCOL.channel, CKDEF];
+    return ["case", ["boolean", ["feature-state", "hot"], false], "#F4F7FF", ["match", ["get", "lv"], 2, CCOL[2], 1, CCOL[1], ck]];
+  }
   function seaLayers() {
-    map.addSource("sea", { type: "geojson", data: EMPTY, tolerance: 0.6 });
+    /* tolerance 0: do not let MapLibre simplify marine paths across capes or peninsulas */
+    map.addSource("sea", { type: "geojson", data: EMPTY, tolerance: 0, promoteId: "id" });
     var vz = "none";   /* pt1833u: mapLayerIn reveals sea after internet and the grid */
-    var seaPaint = { "line-color": ["match", ["get", "lv"], 2, CCOL[2], 1, CCOL[1], CCOL[0]], "line-opacity": ["case", [">", ["get", "lv"], 0], 0.95, 0.75],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 1, ["case", [">", ["get", "lv"], 0], 1.6, 0.7], 6, ["case", [">", ["get", "lv"], 0], 3, 1.5], 10, 2.4] };
-    map.addLayer({ id: "sea-line", type: "line", source: "sea", filter: ["all", ["==", ["geometry-type"], "LineString"], ["!=", ["get", "s"], "approx"]], layout: { visibility: vz, "line-cap": "round", "line-join": "round" },
-      paint: seaPaint }, "glow");
-    map.addLayer({ id: "sea-line-approx", type: "line", source: "sea", filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "s"], "approx"]], layout: { visibility: vz, "line-cap": "round", "line-join": "round" },
-      paint: Object.assign({ "line-dasharray": [2.4, 1.4] }, seaPaint) }, "glow");
+    var color = seaColorExpr();
+    var glowW = ["interpolate", ["linear"], ["zoom"], 1, 3.2, 6, 7.2, 10, 9];
+    var lineW = ["interpolate", ["linear"], ["zoom"], 1, ["case", ["boolean", ["feature-state", "hot"], false], 2.4, [">", ["get", "lv"], 0], 1.8, 1.15], 6, ["case", ["boolean", ["feature-state", "hot"], false], 4.2, [">", ["get", "lv"], 0], 3.2, 2.1], 10, 3.4];
+    var glowOp = ["case", ["boolean", ["feature-state", "hot"], false], 0.58, [">", ["get", "lv"], 0], 0.5, 0.34];
+    var lineOp = ["case", ["boolean", ["feature-state", "hot"], false], 1, [">", ["get", "lv"], 0], 0.98, 0.92];
+    var lineFilt = ["==", ["geometry-type"], "LineString"];
+    map.addLayer({ id: "sea-glow", type: "line", source: "sea", filter: lineFilt, layout: { visibility: vz, "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-opacity": glowOp, "line-width": glowW, "line-blur": 1.35 } }, "glow");
+    map.addLayer({ id: "sea-line", type: "line", source: "sea", filter: lineFilt, layout: { visibility: vz, "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-opacity": lineOp, "line-width": lineW } }, "glow");
     map.addLayer({ id: "sea-ls", type: "circle", source: "sea", filter: ["==", ["geometry-type"], "Point"], minzoom: 2.5, layout: { visibility: vz },
       paint: { "circle-color": "#05060a", "circle-stroke-color": "#E8ECF5", "circle-stroke-width": 1.2, "circle-radius": ["interpolate", ["linear"], ["zoom"], 2.5, 2, 8, 4.5] } }, "glow");
+    ["sea-line", "sea-glow", "sea-ls"].forEach(function (id) {
+      map.on("mousemove", id, function (e) {
+        if (!e.features || !e.features[0]) return;
+        map.getCanvas().style.cursor = "pointer";
+        seaHover(e.features[0].properties && e.features[0].properties.id);
+      });
+      map.on("mouseleave", id, function () { map.getCanvas().style.cursor = ""; seaHover(null); });
+    });
   }
   function seaLoad() {
     if (SEA.geo || SEA.busy || !map) return; SEA.busy = true;
@@ -711,15 +732,23 @@
     }
     return best;
   }
+  function seaHover(id) {
+    if (!map.getSource("sea") || SEA.hot === id) return;
+    if (SEA.hot) try { map.setFeatureState({ source: "sea", id: SEA.hot }, { hot: false }); } catch (e) {}
+    SEA.hot = id || null;
+    if (SEA.hot) try { map.setFeatureState({ source: "sea", id: SEA.hot }, { hot: true }); } catch (e) {}
+  }
   function seaApply() {
     if (!map.getSource("sea") || !SEA.geo) return;
     SEA.geo.features.forEach(function (f, i) {
       var p = f.properties; p.kind = f.geometry.type === "Point" ? "ls" : "cable"; p.i = i;
+      if (!p.id) p.id = "c" + i;
       var inf = p.kind === "cable" ? seaInfo(p.n) : null; p.lv = inf ? inf.lv : 0;
     });
     map.getSource("sea").setData(SEA.geo);
   }
   function seaWhen(ts) { var d = new Date(ts); return isFinite(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : ""; }
+  function seaRow(dt, dd) { return dd ? "<dt>" + dt + "</dt><dd>" + dd + "</dd>" : ""; }
   function seaCard(p) {
     var f = SEA.geo.features[p.i].properties;
     if (p.kind === "ls") {
@@ -728,16 +757,27 @@
         '<dt>Source</dt><dd>' + (f.s === "noaa" ? "NOAA cable area, U.S. waters" : "OpenStreetMap") + '</dd></dl>' +
         '<p class="age">' + (f.s === "noaa" ? "General location of the cable area, from NOAA Office for Coastal Management." : "Landing station as mapped by OpenStreetMap contributors.") + '</p>';
     }
-    var inf = seaInfo(f.n), lv = inf ? inf.lv : 0, c = seaCol(lv), st = inf ? inf.status : "Working";
+    var inf = seaInfo(f.n), lv = inf ? inf.lv : 0, c = seaCol(lv, f.ckid), st = inf ? inf.status : "Working";
     var why = inf && inf.reason ? esc(inf.reason) : "No fault reports.";
     var src = "";
     if (inf && (inf.src || inf.url)) src = '<dt>Source</dt><dd>' + (inf.url ? linkA(inf.url, inf.src || "Source") : esc(inf.src || "")) + (inf.at ? ", " + esc(seaWhen(inf.at)) : "") + '</dd>';
+    var lp = (f.lp || []).map(esc).join("<br>");
+    var rg = (f.rg || []).map(esc).join(", ");
+    var ow = f.ow ? esc(f.ow) : (f.op ? esc(f.op) : "");
+    var km = f.km ? (Number(f.km).toLocaleString("en-US") + " km") : "";
+    var yr = f.yr ? String(f.yr) : "";
     return '<span class="st" style="color:' + c + '"><i style="background:' + c + '"></i>' + esc(st) + '</span>' +
-      '<h3>' + esc(f.n || "Unnamed cable") + '</h3><dl>' + (f.op ? '<dt>Operator</dt><dd>' + esc(f.op) + '</dd>' : "") +
+      '<h3>' + esc(f.n || "Mapped submarine route") + '</h3><dl>' +
+      seaRow("Owners", ow) +
+      seaRow("Length", km) +
+      seaRow("Ready for service", yr) +
+      seaRow("Landing points", lp) +
+      seaRow("Connected regions", rg) +
+      seaRow("Strategic corridor", f.ck ? esc(f.ck) : "") +
       '<dt>Status</dt><dd>' + esc(st) + '</dd><dt>Why</dt><dd>' + why + '</dd>' + src +
       (f.st ? '<dt>NOAA record</dt><dd>' + esc(f.st) + '</dd>' : "") +
-      (f.s === "approx" ? '<dt>Route</dt><dd>Approximate route</dd>' : "") +
-      '<dt>Route source</dt><dd>' + (f.s === "noaa" ? "NOAA cable area, U.S. waters" : f.s === "approx" ? "Official landing points, Wikidata coordinates (CC0). Not a surveyed cable path." : "OpenStreetMap") + '</dd></dl>' +
+      '<dt>Route source</dt><dd>' + (f.s === "noaa" ? "NOAA cable area, U.S. waters" : "OpenStreetMap") + '</dd></dl>' +
+      (f.im ? '<p class="nx-k">Cut-impact analysis</p><p class="impact">' + esc(f.im) + '</p>' : "") +
       '<p class="age">' + esc((SEA.st && SEA.st.basis) || "Status is inferred from public fault reports. Operators publish no live feed.") + '</p>';
   }
 
