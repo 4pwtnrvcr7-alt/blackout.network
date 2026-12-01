@@ -4,7 +4,7 @@
    Maybe we could do something similar with like the high ranking stuff we put in the newsletter ... Or outages for the grid."
 
 One full-screen panel per current menu item (read from the live menu, sitenav_ui.menu3_sections + menu5 when present), each with a
-big licensed video or photograph (see CREDITS rows below; all graded grey), an uppercase headline, one line of copy, a hairline pill
+big public-domain NASA/NOAA orbital or planetary video (see CREDITS rows below), an uppercase headline, one line of copy, a hairline pill
 button to the section, and one strip of real live numbers, like the SpaceX launch strip. Native scroll with CSS scroll-snap.
 
 Live strips come from /api/intro/live: a compact, read-only, 60 s stale-while-revalidate roll-up of numbers the site already serves:
@@ -38,26 +38,26 @@ def _v(n):
 # key: (menu label match, eyebrow, headline, lede, button label, media: (desktop still, mobile still, mp4, webm), credit row)
 PANELS = {
  "/wire": ("wire", "The Wire", "Global threat monitoring", "Every signal from official agencies, sensors and wires, ranked 0 to 10 the moment it lands.", "Open The Wire",
-           ("crvid-d.jpg", "crhero-m.jpg", "crvid-d.mp4", "crvid-d.webm"),
-           ("The Wire panel video and still", "\"Time Lapse 4K Midnight City\" (view from Blackpool Tower at night) by netLike, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Time_Lapse_4K_Midnight_City.webm); graded grey", "CC BY 3.0")),
+           ("sxwire-d.jpg", "sxwire-m.jpg", "sxwire-d.mp4", None),
+           ("The Wire panel video and still", "NASA Johnson, \"Ocean Moon Glint and City Night Lights in 4K UHD\" (ISS Earth-from-orbit footage); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Ocean_Moon_Glint_and_City_Night_Lights_in_4K_UHD.webm); graded and looped", "Public domain")),
  "/map": ("map", "Heat Map", "Where it is happening", "Every story with a place, pinned live. Country and region pins when that is all that is known.", "Open the Heat Map",
-          ("sxheat-d.jpg", "sxheat-m.jpg", None, None),
-          ("Heat Map panel photo", "\"FEMA - 33313 - Firefighters at the Poomacha fire in California\" by Andrea Booher, FEMA, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:FEMA_-_33313_-_Firefighters_at_the_Poomacha_fire_in_California.jpg); graded grey, cropped", "Public domain")),
+          ("sxheat-d.jpg", "sxheat-m.jpg", "sxheat-d.mp4", None),
+          ("Heat Map panel video and still", "NASA, \"Animation of Rotating Earth at Night\" (Suomi NPP / Black Marble city lights); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Animation_of_Rotating_Earth_at_Night.webm); graded and looped", "Public domain")),
  "/weather": ("weather", "Weather", "Storms, live", "Warnings, radar and storm paths on one map, for anywhere you search.", "Open Weather",
-              ("hero-d.jpg", "hero-m.jpg", "hero-d.mp4", None),
-              ("Weather panel video and still", "NASA, International Space Station imagery of Hurricane Erin, 2025; graded grey", "Public domain (NASA media guidelines)")),
+              ("sxwx-d.jpg", "sxwx-m.jpg", "sxwx-d.mp4", None),
+              ("Weather panel video and still", "NOAA NESDIS, \"Category 5 Erin is the First Atlantic Hurricane of 2025\" (NO TEXT edition, 21 Aug 2025); public domain, via Wikimedia Commons; NOAA wordmark cropped, graded and looped", "Public domain")),
  "/grid": ("grid", "The Grid", "Power and internet, now", "Outages on the grid, the internet, cloud, cables and water, as they happen.", "Open The Grid",
-           ("sxgrid-d.jpg", "sxgrid-m.jpg", None, None),
-           ("The Grid panel photo", "\"H-frame suspension pylon Wisconsin US 2017\" by Tony Webster, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:H-frame_suspension_pylon_Wisconsin_US_2017.jpg); graded grey and cropped; this adaptation is shared under the same licence", "CC BY-SA 2.0")),
+           ("sxgrid-d.jpg", "sxgrid-m.jpg", "sxgrid-d.mp4", None),
+           ("The Grid panel video and still", "NASA Earth Observatory, \"Black Marble - Africa, Europe, and the Middle East\" (2012 Suomi NPP composite); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Black_Marble_-_Africa,_Europe,_and_the_Middle_East_(8247962102).jpg); slow Ken Burns zoom, graded and looped", "Public domain")),
  "/comms": ("comms", "Comms", "When the network goes dark", "Staying in touch when the usual ways fail.", "See Comms",
-            ("tvvid-d.jpg", "tvhero-m.jpg", "tvvid-d.mp4", "tvvid-d.webm"),
-            ("Comms panel video and still", "NASA JSC, \"4K Earth Views Extended Cut for Earth Day 2021\" (jsc2021m000138), ISS solar array over Earth; graded grey", "Public domain")),
+            ("sxcomm-d.jpg", "sxcomm-m.jpg", "sxcomm-d.mp4", None),
+            ("Comms panel video and still", "NASA Scientific Visualization Studio, \"Aurora Australis as seen from ISS\" (SVS 31281, 17 Aug 2022); public domain, via Wikimedia Commons; timestamp and ISS structure cropped, graded and looped", "Public domain")),
  "/markets": ("markets", "Markets", "Money under stress", "Index moves, bank stress and the money stories behind them.", "Open Markets",
-              ("mkvid-d.jpg", "mkhero-m.jpg", "mkvid-d.mp4", "mkvid-d.webm"),
-              ("Markets panel video and still", "\"Aerial views of Downtown Manhattan, New York City, USA at night ...\" by the Dronalist, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Aerial_views_of_Downtown_Manhattan,_New_York_City,_USA_at_night_including_Battery_Park,_Freedom_Tower,_Wall_Street,_The_Oculus,_West_Side_Highway_and_Hudson_River.webm); graded grey", "CC BY 3.0")),
+              ("sxmkt-d.jpg", "sxmkt-m.jpg", "sxmkt-d.mp4", None),
+              ("Markets panel video and still", "NASA SDO / Scientific Visualization Studio, \"Largest Flare yet from Solar Cycle 25\" AIA 171 (SVS 14592, 14 May 2024); public domain, via Wikimedia Commons; fitted, graded and looped", "Public domain")),
  "/newsletter": ("brief", "Newsletter", "The brief", "The stories that matter, ranked and sourced. 7 AM and 7 PM ET. Free.", "Get the brief",
-                 ("sxbrief-d.jpg", "sxbrief-m.jpg", None, None),
-                 ("Newsletter panel photo", "\"US Capitol Building at night Jan 2006\" by Diliff, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:US_Capitol_Building_at_night_Jan_2006.jpg); graded grey, cropped", "Public domain")),
+                 ("sxbrief-d.jpg", "sxbrief-m.jpg", "sxbrief-d.mp4", None),
+                 ("Newsletter panel video and still", "NASA, \"Term iss 20130105HD\" (ISS terminator / orbital sunrise, 5 Jan 2013); public domain, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Term_iss_20130105HD.ogv); graded and looped", "Public domain")),
 }
 ORDER = ("/wire", "/map", "/weather", "/grid", "/comms", "/markets", "/newsletter")
 ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'
@@ -91,18 +91,43 @@ def _panel(i, href, label, mv):
     first = i == 0
     img = (f'<picture><source media="(max-width:700px)" srcset="/bnt/media/{m}?v={mv}">'
            f'<img src="/bnt/media/{d}?v={mv}" alt="" decoding="async"{" fetchpriority=\"high\"" if first else " loading=\"lazy\""}></picture>')
-    vid = (f'<video muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" aria-hidden="true"'
-           + (f' data-webm="/bnt/media/{webm}?v={mv}"' if webm else "") + f' data-mp4="/bnt/media/{mp4}?v={mv}"></video>') if mp4 else ""
+    # Section 01 preloads immediately (src + preload=auto). Later sections stay
+    # preload=none with data-mp4; intro.js loads them when they near the viewport.
+    vid = ""
+    if mp4:
+        pre = "auto" if first else "none"
+        src = f' src="/bnt/media/{mp4}?v={mv}"' if first else ""
+        web = (f' data-webm="/bnt/media/{webm}?v={mv}"' if webm else "")
+        vid = (f'<video muted loop playsinline preload="{pre}" disablepictureinpicture tabindex="-1" aria-hidden="true"'
+               f'{src}{web} data-mp4="/bnt/media/{mp4}?v={mv}"></video>')
     tag = "h1" if first else "h2"
+    bar = _wire_bar() if key == "wire" else ""
     return (f'<section class="sx{" sx-in" if first else ""}" id="s{i + 1}" data-k="{key}" aria-labelledby="sx_h{i + 1}">'
             f'<div class="sx-bg" aria-hidden="true">{img}{vid}</div>'
             f'<div class="sx-c">'
             f'<p class="sx-eb"><span class="sx-n">{i + 1:02d}</span><span>{E(label)}</span><span class="sx-live" data-live="{key}" hidden><i></i><b>Live</b></span></p>'
             f'<{tag} class="sx-h" id="sx_h{i + 1}">{E(head)}</{tag}>'
             f'<p class="sx-l">{E(lede)}</p>'
+            f'{bar}'
             f'<div class="sx-d" data-d="{key}" aria-live="polite" hidden></div>'
             f'<a class="sx-btn" href="{E(href)}">{E(cta)}{ARROW}</a>'
             f'</div></section>')
+
+def _wire_bar():
+    """Same live scan pill as /wire, wrapped so a tap opens /wire (Matt t107u). Never a story URL."""
+    if os.environ.get("BN_WIRE_HUBBAR", "1") == "0":
+        return ""
+    try:
+        import wire_timeline as WT
+        bar = WT.hub_bar_html()
+    except Exception:
+        bar = ('<div class="tl-hb" id="tl_hb" role="status" aria-live="polite" data-stage="" style="--p:10.0%">'
+               '<i class="tl-hb-fill" aria-hidden="true"></i>'
+               '<span class="tl-hb-a" id="tl_hb_a"><span class="tl-hb-t">'
+               '<i class="tl-hb-live" aria-hidden="true"></i>Connecting to the wire</span><b class="tl-hb-pc">10%</b></span>'
+               '<span class="tl-hb-b" id="tl_hb_b" aria-hidden="true"><span class="tl-hb-t">'
+               '<i class="tl-hb-live" aria-hidden="true"></i>Connecting to the wire</span><b class="tl-hb-pc">10%</b></span></div>')
+    return '<a class="sx-hb-link" href="/wire" aria-label="Open The Wire">' + bar + "</a>"
 
 def panels_html(items, mv):
     rail = "".join(f'<li><a href="#s{i + 1}" aria-label="{E(lab)}"><span>{E(lab)}</span></a></li>' for i, (_, lab) in enumerate(items))
@@ -217,8 +242,9 @@ def _b_feed():
         qs = {"time": ["1"], "limit": ["200"], "before": [str(nx)]}
     if not it: raise RuntimeError("no wire items")
     ok = [x for x in it if _readable(x.get("h") or x.get("d"))]
-    top = sorted(ok, key=lambda x: (-int(x.get("r") or 0), -_epoch(x["t"])))
-    wire = {"n": len(it), "more": more, "hi": sum(1 for x in it if int(x.get("r") or 0) >= 7), "top": [_row(x) for x in top[:3]]}
+    # Matt t107u: the three rows under the home scan bar are the last three chronological outputs, not the top-ranked three.
+    latest = sorted(ok, key=lambda x: -_epoch(x["t"]))
+    wire = {"n": len(it), "more": more, "hi": sum(1 for x in it if int(x.get("r") or 0) >= 7), "top": [_row(x) for x in latest[:3]]}
     pins = [x for x in it if x.get("lat") is not None and x.get("lon") is not None]
     regs = {}
     for x in pins: regs[x.get("g") or "gl"] = regs.get(x.get("g") or "gl", 0) + 1
