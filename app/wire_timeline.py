@@ -143,7 +143,10 @@ _PEOPLE = re.compile(r"\b(assassina\w*|assassination attempt)\b", re.I)
 _RW = re.compile(r"^[^:]{2,60}:\s*(.+?)\s+-\s+[A-Z][a-z]{2} \d{4}$")   # ReliefWeb "Country: Floods - Aug 2026"
 _STORED = {"war/conflict": "conflict", "disease": "disease", "space weather": "space", "cyber": "cyber",
            "financial": "markets", "political": "politics", "ufo/uap": "uap", "spiritual/religious": "faith",
-           "crime": "crime", "people": "people", "patent": "patents", "patents": "patents", "obituary": "deaths"}
+           "crime": "crime", "people": "people", "patent": "patents", "patents": "patents", "obituary": "deaths",
+           # Dec 1 2026: stored aliases for the depth store's beats
+           "infrastructure": "infra", "finance": "markets", "religion": "faith", "ufo": "uap", "uap": "uap", "wreck": "wreck",
+           "obituaries": "deaths"}
 
 
 # Dec 1 2026 (Matt): "Open drought" in golf/tennis/NBA/NFL is not Weather & fire.
@@ -1046,7 +1049,9 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             go = False          # pool build stays off the request-path tag budget; cached xu still attach
         if _hub_row(r):
             go = False          # hub rows: no paid X tags
-        if _hub_row(r):   # Dec 1 2026 (Matt t95u-t101u): 5 free tags - location, topic, specifics - no paid tag step
+        if _hub_row(r) and getattr(_TL, "fast_xu", False):
+            d["xu"] = _plain_xu(r["id"], h or title)      # wire_depth's first pass: tags are added by its enrich pass
+        elif _hub_row(r):   # Dec 1 2026 (Matt t95u-t101u): 5 free tags - location, topic, specifics - no paid tag step
             d["xu"] = _hub_xu(r["id"], h or title, what or dek, d["k"], d["loc"])
         else:
             d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
@@ -1271,6 +1276,9 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
 def _page_build(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
                 sev=None, cats=None, regs=None, time_win=None):
     """Page matching public rows. Loops past held/non-matching rows so `end` is the true end."""
+    dp = _depth_page(before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win)
+    if dp is not None:
+        return dp
     limit = max(1, min(MAXL, int(limit)))
     words = [w for w in re.split(r"\s+", (q or "").strip()) if w][:6]
     lists = (0, 1, 2) if bg else (0, 1)
@@ -1712,6 +1720,81 @@ def _page_from_cached_window(before=None, after=None, limit=100, q="", bg=False,
         return None
     return _filter_item_list(merged, before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win)
 
+def _depth_page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
+                sev=None, cats=None, regs=None, time_win=None):
+    """Dec 1 2026 (Matt pt156u/pt157u, "It's a ghost town"): a Type or Region filter is one indexed read of the depth store
+    (wire_depth.db: every public live row, the 2024-2026 archive and 60 days of every free feed, with k / g precomputed) merged
+    with the 2000-2024 archive's indexed k / g columns. None when it does not apply (search, background list, near-me) or the
+    store is not ready, so the previous path still runs."""
+    if q or bg or lat is not None:
+        return None
+    cats = _keys(cats, _CAT_KEYS); regs = _keys(regs, _REG_KEYS)
+    if not cats and not regs:
+        return None
+    try:
+        import wire_depth as WD
+        if not WD.ready():
+            return None
+    except Exception:
+        return None
+    limit = max(1, min(MAXL, int(limit)))
+    newer = bool(after)
+    cur = after if newer else before
+    ct = cid = None
+    if cur:
+        ct, _, cid = cur.partition("|"); cid = cid or ("" if newer else "~")
+    rng = _SEV.get((sev or "").strip().lower())
+    cut = _time_cut(time_win)
+    want = limit + 1
+    try:
+        got = WD.query(cats, regs, rng, cut, ct, cid, newer, want + 20)
+    except sqlite3.Error:
+        return None
+    d_full = len(got) >= want + 20
+    rows = [it for it in got if not _item_junk(it)]
+    a_full = False
+    a2 = _adb()
+    if a2 is not None:
+        try:
+            op, order = (">", "ASC") if newer else ("<", "DESC")
+            w, a = ["watchlist IN (0,1)"], []
+            if cats: w.append(f"k IN ({','.join('?' * len(cats))})"); a += sorted(cats)
+            if regs: w.append(f"g IN ({','.join('?' * len(regs))})"); a += sorted(regs)
+            if rng: w.append("rank IS NOT NULL AND rank BETWEEN ? AND ?"); a += [rng[0], rng[1]]
+            if cut: w.append(f"{_ATCOL} >= ?"); a.append(cut)
+            if ct: w.append(f"({_ATCOL}{op}? OR ({_ATCOL}=? AND id{op}?))"); a += [ct, ct, cid]
+            sql = (f"SELECT {_ARCH2_COLS} FROM stories WHERE {' AND '.join(w)} ORDER BY {_ATCOL} {order}, id {order} LIMIT ?")
+            ar = a2.execute(sql, [*a, want]).fetchall()
+            a_full = len(ar) >= want
+            for r in ar:
+                if not _public_row(r, True):
+                    continue
+                it = _item(r, True, warm_budget=[0])
+                if r["ak"]: it["k"] = r["ak"]
+                if r["ag"]: it["g"] = r["ag"]
+                rows.append(it)
+        except sqlite3.Error:
+            pass
+        finally:
+            a2.close()
+    seen, tk, out = set(), set(), []
+    rows.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=not newer)
+    for it in rows:
+        i = it.get("id")
+        if not i or i in seen:
+            continue
+        h = re.sub(r"[^a-z0-9]+", " ", (it.get("h") or "").lower()).strip()[:90]
+        if h and h in tk:
+            continue
+        seen.add(i); tk.add(h); out.append(it)
+    more = len(out) > limit or d_full or a_full
+    items = out[:limit]
+    if newer:
+        items.reverse()
+    edge = (items[0] if newer else items[-1]) if items else None
+    nxt = f"{edge['t']}|{edge['id']}" if edge and more else None
+    return {"items": items, "next": nxt, "end": nxt is None, "dir": "newer" if newer else "older", "limit": limit, "depth": True}
+
 def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
          sev=None, cats=None, regs=None, time_win=None):
     """Page matching public rows. Cached 3 s; a stale copy (up to 20 s) is served while the warm thread rebuilds
@@ -1737,6 +1820,9 @@ def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None,
             if age < _PC_HARD and _warm_alive():
                 return hit      # Nov 27 2026: a rebuild under load took 8-22 s and blocked the visitor; the warm thread is already rebuilding it
     start_warm()
+    dp = _depth_page(*args)
+    if dp is not None:
+        return _pstore(key, dp)
     pooled = _page_from_pool(*args)
     if pooled is not None:
         return _pstore(key, pooled)
@@ -2978,6 +3064,12 @@ def handle_get(path, qs):
                 return 200, (_WH.pipe() if _WH.on() else {"stage": "off"})
             except Exception as ex:
                 return 503, {"error": "pipe: " + str(ex)[:160]}
+        if n == "depth":   # Dec 1 2026 (Matt pt157u): filter depth store counts per Type / Region and feed stats (no secrets)
+            try:
+                import wire_depth as _WD
+                return 200, _WD.status()
+            except Exception as ex:
+                return 503, {"error": "depth: " + str(ex)[:160]}
         if n == "hub":
             try:
                 import wire_hub as _WH

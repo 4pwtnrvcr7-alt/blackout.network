@@ -973,6 +973,9 @@ function loadPool(){
   }).catch(function(){}).then(function(){poolLoad=0;if(!POOL)setTimeout(loadPool,4000);CRIT._pool=1;if(CRIT._page)critArm()});
 }
 function applyPool(){
+  /* Dec 1 2026 (Matt pt157u "It's a ghost town"): Type / Region filters page the server's indexed depth store
+     (thousands per filter); the preloaded pool only holds the newest ~300 stories, so slicing it showed 0-8 items and "End of results". */
+  if(F.cats.size||F.regs.size)return false;
   if(!POOL||!POOL.items||!POOL.items.length)return false;
   var arr=POOL.items.filter(function(it){return match(it)&&qMatch(it)});
   if(!arr.length&&!(active()||Q))return false;
