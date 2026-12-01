@@ -59,7 +59,13 @@ class IntroSx(unittest.TestCase):
                 self.assertTrue(f + ".b64" in names or any(n.startswith(f + ".b64.p") for n in names), f)
 
     def test_no_yellow_and_pills(self):
-        css = re.sub(r"/\*.*?\*/", "", _read("intro.css"), flags=re.S).lower()
+        raw = _read("intro.css")
+        # The mirrored /wire scan bar (Matt t107u) uses the Refresh orange fill; everything else stays white/grey,
+        # with red only as the rank 7+ dot.
+        self.assertIn("#FFE566", raw); self.assertIn("#tl_hb", raw)
+        css = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
+        css = re.sub(r"#tl_hb[^{]*\{.*?\n\}", "", css, flags=re.S)
+        css = re.sub(r"@keyframes tl-hb-[^{]+\{.*?\n\}", "", css, flags=re.S).lower()
         for bad in ("bnt-y", "#ffd", "#fc0", "#ffcc", "#f5c", "gold", "yellow", "#e8b", "#fb0"):
             self.assertNotIn(bad, css)
         self.assertRegex(css, r"\.sx-btn\{[^}]*border-radius:999px")
@@ -141,5 +147,42 @@ class IntroSx(unittest.TestCase):
 
     def test_clean_titles(self):
         self.assertEqual(intro_sx._clean("8/ Ukrainian forces struck https://t.co/x"), "Ukrainian forces struck")
+
+
+    def test_wire_panel_mirrors_scan_bar_and_rows_link_to_wire(self):
+        """Matt t107u: bar + last 3 outputs sit under the Wire lede; every click goes to /wire, not a story."""
+        h = theme.home_page()
+        self.assertIn('id="tl_hb"', h)
+        self.assertIn('class="sx-hb-link" href="/wire"', h)
+        self.assertRegex(h, r'<a class="sx-hb-link" href="/wire"[^>]*>[\s\S]*id="tl_hb"')
+        wire_sec = re.search(r'<section class="sx[^"]*" id="s1"[^>]*>.*?</section>', h, re.S).group(0)
+        self.assertLess(wire_sec.find("sx-l"), wire_sec.find("sx-hb-link"))
+        self.assertLess(wire_sec.find("sx-hb-link"), wire_sec.find('data-d="wire"'))
+        js = _read("intro.js")
+        self.assertIn('return row(x,"/wire")', js)
+        self.assertNotIn('return row(x,"/wire/"+x.id)', js)
+        self.assertIn("/api/wire_tl/pipe", js)
+        self.assertIn("/api/wire_tl?limit=3", js)
+        self.assertNotIn("verified", js.lower())
+
+    def test_feed_top_is_chronological_not_rank_sorted(self):
+        import datetime
+        now = datetime.datetime.now(datetime.timezone.utc)
+        def iso(hours):
+            return (now - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        def item(i, hours, rank):
+            return {"id": "%04x" % i, "h": "A long enough readable headline about event %d in the feed" % i,
+                    "r": rank, "t": iso(hours), "g": "eu"}
+        pages = [{"items": [item(1, 10, 9), item(2, 1, 3), item(3, 2, 8)], "end": True, "next": None}]
+        def fake(mod, path, qs=None):
+            return pages[0]
+        orig = intro_sx._call
+        try:
+            intro_sx._call = fake
+            out = intro_sx._b_feed()
+        finally:
+            intro_sx._call = orig
+        ids = [x["id"] for x in out["wire"]["top"]]
+        self.assertEqual(ids, ["0002", "0003", "0001"])   # newest first, not the rank-9 story first
 
 if __name__ == "__main__": unittest.main()

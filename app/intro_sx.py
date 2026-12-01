@@ -4,7 +4,7 @@
    Maybe we could do something similar with like the high ranking stuff we put in the newsletter ... Or outages for the grid."
 
 One full-screen panel per current menu item (read from the live menu, sitenav_ui.menu3_sections + menu5 when present), each with a
-custom 3D WebGL scene (one shared canvas; see CREDITS rows below), an uppercase headline, one line of copy, a hairline pill
+big licensed video or photograph (see CREDITS rows below; all graded grey), an uppercase headline, one line of copy, a hairline pill
 button to the section, and one strip of real live numbers, like the SpaceX launch strip. Native scroll with CSS scroll-snap.
 
 Live strips come from /api/intro/live: a compact, read-only, 60 s stale-while-revalidate roll-up of numbers the site already serves:
@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(BASE, "intro_sx_static")
 E = lambda s: html.escape(str(s if s is not None else ""), quote=True)
-FILES = {"intro.css": "text/css; charset=utf-8", "intro.js": "application/javascript; charset=utf-8", "intro_gl.js": "application/javascript; charset=utf-8"}
+FILES = {"intro.css": "text/css; charset=utf-8", "intro.js": "application/javascript; charset=utf-8"}
 MAX_AGE = 600
 
 def on(): return os.environ.get("BN_INTRO_SX", "1").strip() != "0"
@@ -38,26 +38,26 @@ def _v(n):
 # key: (menu label match, eyebrow, headline, lede, button label, media: (desktop still, mobile still, mp4, webm), credit row)
 PANELS = {
  "/wire": ("wire", "The Wire", "Global threat monitoring", "Every signal from official agencies, sensors and wires, ranked 0 to 10 the moment it lands.", "Open The Wire",
-           None,
-           ("The Wire panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: a dark perspective wireframe globe with amber signal arcs and pulse rings across global nodes. No third-party footage.", "Original work")),
+           ("crvid-d.jpg", "crhero-m.jpg", "crvid-d.mp4", "crvid-d.webm"),
+           ("The Wire panel video and still", "\"Time Lapse 4K Midnight City\" (view from Blackpool Tower at night) by netLike, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Time_Lapse_4K_Midnight_City.webm); graded grey", "CC BY 3.0")),
  "/map": ("map", "Heat Map", "Where it is happening", "Every story with a place, pinned live. Country and region pins when that is all that is known.", "Open the Heat Map",
-          None,
-          ("Heat Map panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: a rotating dark Earth with glowing thermal amber and red-orange hotspot blooms. No third-party footage.", "Original work")),
+          ("sxheat-d.jpg", "sxheat-m.jpg", None, None),
+          ("Heat Map panel photo", "\"FEMA - 33313 - Firefighters at the Poomacha fire in California\" by Andrea Booher, FEMA, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:FEMA_-_33313_-_Firefighters_at_the_Poomacha_fire_in_California.jpg); graded grey, cropped", "Public domain")),
  "/weather": ("weather", "Weather", "Storms, live", "Warnings, radar and storm paths on one map, for anywhere you search.", "Open Weather",
-              None,
-              ("Weather panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: a volumetric spiral cyclone with isobar rings and swirling wind-stream ribbons. No third-party footage.", "Original work")),
+              ("hero-d.jpg", "hero-m.jpg", "hero-d.mp4", None),
+              ("Weather panel video and still", "NASA, International Space Station imagery of Hurricane Erin, 2025; graded grey", "Public domain (NASA media guidelines)")),
  "/grid": ("grid", "The Grid", "Power and internet, now", "Outages on the grid, the internet, cloud, cables and water, as they happen.", "Open The Grid",
-           None,
-           ("The Grid panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: a perspective power-grid and transmission corridor with luminous current pulses. No third-party footage.", "Original work")),
+           ("sxgrid-d.jpg", "sxgrid-m.jpg", None, None),
+           ("The Grid panel photo", "\"H-frame suspension pylon Wisconsin US 2017\" by Tony Webster, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:H-frame_suspension_pylon_Wisconsin_US_2017.jpg); graded grey and cropped; this adaptation is shared under the same licence", "CC BY-SA 2.0")),
  "/comms": ("comms", "Comms", "When the network goes dark", "Staying in touch when the usual ways fail.", "See Comms",
-            None,
-            ("Comms panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: concentric RF and satellite signal wavefronts with orbital relay beams. No third-party footage.", "Original work")),
+            ("tvvid-d.jpg", "tvhero-m.jpg", "tvvid-d.mp4", "tvvid-d.webm"),
+            ("Comms panel video and still", "NASA JSC, \"4K Earth Views Extended Cut for Earth Day 2021\" (jsc2021m000138), ISS solar array over Earth; graded grey", "Public domain")),
  "/markets": ("markets", "Markets", "Money under stress", "Index moves, bank stress and the money stories behind them.", "Open Markets",
-              None,
-              ("Markets panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: an undulating financial liquidity surface and receding volume columns. No third-party footage.", "Original work")),
+              ("mkvid-d.jpg", "mkhero-m.jpg", "mkvid-d.mp4", "mkvid-d.webm"),
+              ("Markets panel video and still", "\"Aerial views of Downtown Manhattan, New York City, USA at night ...\" by the Dronalist, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:Aerial_views_of_Downtown_Manhattan,_New_York_City,_USA_at_night_including_Battery_Park,_Freedom_Tower,_Wall_Street,_The_Oculus,_West_Side_Highway_and_Hudson_River.webm); graded grey", "CC BY 3.0")),
  "/newsletter": ("brief", "Newsletter", "The brief", "The stories that matter, ranked and sourced. 7 AM and 7 PM ET. Free.", "Get the brief",
-                 None,
-                 ("Newsletter panel visual", "Original 3D WebGL scene by BLACKOUT.NETWORK: layered translucent tactical briefing planes with drifting telemetry scanlines. No third-party footage.", "Original work")),
+                 ("sxbrief-d.jpg", "sxbrief-m.jpg", None, None),
+                 ("Newsletter panel photo", "\"US Capitol Building at night Jan 2006\" by Diliff, via Wikimedia Commons (https://commons.wikimedia.org/wiki/File:US_Capitol_Building_at_night_Jan_2006.jpg); graded grey, cropped", "Public domain")),
 }
 ORDER = ("/wire", "/map", "/weather", "/grid", "/comms", "/markets", "/newsletter")
 ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'
@@ -86,12 +86,17 @@ def credit_rows(items=None):
     return [PANELS[k][6] for k, _ in (items or [(k, "") for k in ORDER]) if k in PANELS]
 
 def _panel(i, href, label, mv):
-    key, _eb, head, lede, cta, _media, _cr = PANELS[href]
+    key, _eb, head, lede, cta, media, _cr = PANELS[href]
+    d, m, mp4, webm = media
     first = i == 0
+    img = (f'<picture><source media="(max-width:700px)" srcset="/bnt/media/{m}?v={mv}">'
+           f'<img src="/bnt/media/{d}?v={mv}" alt="" decoding="async"{" fetchpriority=\"high\"" if first else " loading=\"lazy\""}></picture>')
+    vid = (f'<video muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" aria-hidden="true"'
+           + (f' data-webm="/bnt/media/{webm}?v={mv}"' if webm else "") + f' data-mp4="/bnt/media/{mp4}?v={mv}"></video>') if mp4 else ""
     tag = "h1" if first else "h2"
     bar = _wire_bar() if key == "wire" else ""
     return (f'<section class="sx{" sx-in" if first else ""}" id="s{i + 1}" data-k="{key}" aria-labelledby="sx_h{i + 1}">'
-            f'<div class="sx-bg" aria-hidden="true"></div>'
+            f'<div class="sx-bg" aria-hidden="true">{img}{vid}</div>'
             f'<div class="sx-c">'
             f'<p class="sx-eb"><span class="sx-n">{i + 1:02d}</span><span>{E(label)}</span><span class="sx-live" data-live="{key}" hidden><i></i><b>Live</b></span></p>'
             f'<{tag} class="sx-h" id="sx_h{i + 1}">{E(head)}</{tag}>'
@@ -135,19 +140,17 @@ def transform(h):
     items = menu_items(h)
     if len(items) < 2: raise ValueError("menu not readable")
     panels, rail = panels_html(items, mv)
-    canvas = '<canvas id="sx-gl" class="sx-gl" aria-hidden="true"></canvas>\n'
-    main = f'<main id="flow">\n{canvas}{panels}\n{foot.group(0)}\n</main>\n{rail}'
+    main = f'<main id="flow">\n{panels}\n{foot.group(0)}\n</main>\n{rail}'
     h = h[:m_main.start()] + main + h[m_main.end():]
-    h = re.sub(r'<link rel="preload" as="image" href="/bnt/media/hero-d\.jpg[^>]*>', "", h, 1)
-    h = re.sub(r'<link rel="preload" as="image" href="/bnt/media/hero-m\.jpg[^>]*>', "", h, 1)
+    d0, m0 = PANELS[items[0][0]][5][0], PANELS[items[0][0]][5][1]
+    h = re.sub(r'<link rel="preload" as="image" href="/bnt/media/hero-d\.jpg[^>]*>', f'<link rel="preload" as="image" href="/bnt/media/{d0}?v={mv}" media="(min-width:701px)">', h, 1)
+    h = re.sub(r'<link rel="preload" as="image" href="/bnt/media/hero-m\.jpg[^>]*>', f'<link rel="preload" as="image" href="/bnt/media/{m0}?v={mv}" media="(max-width:700px)">', h, 1)
     h = re.sub(r'<ol class="h-pager"[^>]*></ol>\n?', "", h)
     h = h.replace('href="#s6"', 'href="/newsletter"')
     h = h.replace('<body class="bnt-home"', '<body class="bnt-home sx-body"', 1).replace('<html lang="en" data-bnt-home', '<html lang="en" data-bnt-home data-sx', 1)
     h = re.sub(r'(<link rel="stylesheet" href="[^"]*home\.css[^"]*">)', r'\1<link rel="stylesheet" href="/api/intro/intro.css?v=' + _v("intro.css") + '">', h, 1)
-    h, n = re.subn(r'<script src="[^"]*home\.js[^"]*" defer></script>',
-                   '<script src="/api/intro/intro.js?v=' + _v("intro.js") + '" defer></script>'
-                   '<script src="/api/intro/intro_gl.js?v=' + _v("intro_gl.js") + '" defer></script>', h)
-    if n != 1 or "intro.css" not in h or "intro_gl.js" not in h: raise ValueError("previous intro scripts changed")
+    h, n = re.subn(r'<script src="[^"]*home\.js[^"]*" defer></script>', '<script src="/api/intro/intro.js?v=' + _v("intro.js") + '" defer></script>', h)
+    if n != 1 or "intro.css" not in h: raise ValueError("previous intro scripts changed")
     return h
 
 # ---------------------------------------------------------------- live data (read-only, 60 s stale-while-revalidate)
