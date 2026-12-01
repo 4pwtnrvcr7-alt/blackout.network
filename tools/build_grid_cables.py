@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
-"""Build app/netmap_static/cables.json for The Grid undersea layer (Matt t137u / CD-14).
+"""Build app/netmap_static/cables.json for The Grid undersea layer (Matt t137u / t146u).
 
 Sources (commercial-safe only; TeleGeography CC BY-NC-SA is NOT used):
   - OpenStreetMap contributors, ODbL 1.0, via the Watchtower worldwide undersea
-    extract (snapshot 2026-10-02): mapped seamark/communication submarine routes.
+    extract (snapshot 2026-10-02): mapped seamark/communication submarine routes
+    (submarine / location=underwater / seamark:type=cable_submarine).
   - NOAA Office for Coastal Management submarine cable areas (U.S. waters, public domain)
     already curated in the previous cables.json.
-  - Approximate routes for major systems OSM does not map end-to-end, connecting
-    official landing points with Wikidata coordinates (CC0); see approx_cables.py.
   - Cable metadata (length, RFS year, owners) matched from Wikidata (CC0) when a
     label aligns; landing towns snapped to a public gazetteer at build time.
 
+Synthetic / Wikidata-approx straight landing-to-landing chords are NEVER drawn.
+Every kept segment is audited against Natural Earth 10m land: the first/last ~20 km
+may sit on a beach landing, but any interior run more than ~3 km inland is split out.
+
 Usage (from repo root, inputs live on the build machine):
-  python3 tools/build_grid_cables.py \\
-    /workspace/grid_cables_data/wt_undersea.geojson \\
-    /workspace/grid_cables_data/wt_landings.geojson \\
-    /workspace/grid_cables_data/wd_cables_terms.json \\
-    app/heatmap_data/cities.json \\
-    app/netmap_static/cables.json \\
+  python3 tools/build_grid_cables.py \
+    /workspace/grid_cables_data/wt_undersea.geojson \
+    /workspace/grid_cables_data/wt_landings.geojson \
+    /workspace/grid_cables_data/wd_cables_terms.json \
+    app/heatmap_data/cities.json \
+    app/netmap_static/cables.json \
+    /workspace/grid_cables_data/ne_10m_land/ne_10m_land.shp \
     > app/netmap_static/cables.json.tmp && mv app/netmap_static/cables.json.tmp app/netmap_static/cables.json
 """
 from __future__ import annotations
-import json, math, re, sys
+import json, math, os, re, sys
 from collections import defaultdict
 import numpy as np
 from scipy.spatial import cKDTree
@@ -172,6 +176,9 @@ def rdp(pts, eps):
 def r3(p):
     return [round(float(p[0]), 3), round(float(p[1]), 3)]
 
+def r4(p):
+    return [round(float(p[0]), 4), round(float(p[1]), 4)]
+
 def haversine_km(a, b):
     r = 6371.0
     lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
@@ -185,18 +192,166 @@ def path_km(coords):
 def simplify(coords):
     if len(coords) < 2:
         return []
-    # Dedup exact consecutives, then RDP. Short routes keep more vertices.
+    # Dedup exact consecutives, then a tight RDP so curves stay on the marine path
+    # (coarse tolerances cut across peninsulas such as Malaya, the Horn, and Namibia).
     out = [coords[0]]
     for p in coords[1:]:
         if p != out[-1]:
             out.append(p)
-    km = path_km(out)
-    eps = 0.008 if km < 80 else (0.012 if km < 400 else 0.018)
-    out = [r3(p) for p in rdp(out, eps)]
+    eps = 0.002  # ~220 m at the equator
+    out = [r4(p) for p in rdp(out, eps)]
     if len(out) >= 2 and out[0] == out[-1] and len(out) == 2:
         return []
     return out if len(out) >= 2 else []
 
+# Natural Earth 10m land mask (build-time only).
+_LAND = None  # {"polys", "tree", "prepped"}
+
+def load_land(path):
+    """Load Natural Earth land polygons into an STRtree for inland tests."""
+    import shapefile
+    from shapely.geometry import shape
+    from shapely.prepared import prep
+    from shapely.strtree import STRtree
+    sf = shapefile.Reader(path)
+    polys = []
+    for sr in sf.shapes():
+        g = shape(sr.__geo_interface__)
+        if not g.is_valid:
+            g = g.buffer(0)
+        if g.is_empty:
+            continue
+        if g.geom_type == "Polygon":
+            polys.append(g)
+        else:
+            polys.extend(list(g.geoms))
+    return {"polys": polys, "tree": STRtree(polys), "prepped": [prep(p) for p in polys]}
+
+def _containing_land(lon, lat):
+    from shapely.geometry import Point
+    pt = Point(lon, lat)
+    idxs = _LAND["tree"].query(pt)
+    for i in np.asarray(idxs).ravel():
+        i = int(i)
+        if _LAND["prepped"][i].contains(pt):
+            return _LAND["polys"][i], pt
+    return None, pt
+
+def inland_km(lon, lat):
+    """Distance in km from (lon, lat) to the coast, or 0 if the point is in the water."""
+    poly, pt = _containing_land(lon, lat)
+    if poly is None:
+        return 0.0
+    ddeg = poly.exterior.distance(pt)
+    lat_km = ddeg * 111.32
+    lon_km = ddeg * 111.32 * max(0.2, abs(math.cos(math.radians(lat))))
+    return min(lat_km, lon_km) if lon_km else lat_km
+
+def densify(coords, step_km=5.0):
+    out = [list(coords[0])]
+    along = [0.0]
+    for i in range(len(coords) - 1):
+        a, b = coords[i], coords[i + 1]
+        d = haversine_km(a, b)
+        if d <= 1e-6:
+            continue
+        if d <= step_km:
+            out.append(list(b))
+            along.append(along[-1] + d)
+            continue
+        n = int(math.ceil(d / step_km))
+        for k in range(1, n + 1):
+            t = k / n
+            out.append([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+            along.append(along[-1] + d / n)
+    return out, along
+
+def interior_inland(coords, end_km=20.0, interior_max_km=3.0, sample_km=5.0):
+    """True if the line's interior (not the ~20 km beach-landing ends) crosses inland land."""
+    if not _LAND or len(coords) < 2:
+        return False
+    pts, along = densify(coords, sample_km)
+    total = along[-1] or 0
+    for p, s in zip(pts, along):
+        if s <= end_km or (total - s) <= end_km:
+            continue
+        if inland_km(p[0], p[1]) > interior_max_km:
+            return True
+    return False
+
+def _point_at(coords, along_orig, s):
+    """Interpolate a point at path-distance s along original vertices."""
+    if s <= 0:
+        return list(coords[0])
+    if s >= along_orig[-1]:
+        return list(coords[-1])
+    for i in range(len(coords) - 1):
+        a, b = along_orig[i], along_orig[i + 1]
+        if s <= b or i == len(coords) - 2:
+            span = b - a
+            t = 0 if span <= 1e-9 else (s - a) / span
+            p, q = coords[i], coords[i + 1]
+            return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]
+    return list(coords[-1])
+
+def mask_marine(coords, end_km=20.0, interior_max_km=3.0, sample_km=5.0, min_keep_km=8.0):
+    """Split a linestring into marine runs, keeping original vertices.
+
+    Beach-landing ends may sit on land; interior inland crossings are dropped.
+    Land-only leftover stubs (the ends of a rejected overland chord) are discarded.
+    """
+    if not _LAND or len(coords) < 2:
+        return [coords] if len(coords) >= 2 else []
+    # Along-path distances of the source vertices.
+    along_orig = [0.0]
+    for i in range(len(coords) - 1):
+        along_orig.append(along_orig[-1] + haversine_km(coords[i], coords[i + 1]))
+    total = along_orig[-1] or 0
+    pts, along = densify(coords, sample_km)
+    flags = []
+    for p, s in zip(pts, along):
+        ik = inland_km(p[0], p[1])
+        near_end = s <= end_km or (total - s) <= end_km
+        if ik <= interior_max_km:
+            flags.append("water")
+        elif near_end:
+            flags.append("end_land")
+        else:
+            flags.append("inland")
+    # Marine along-path intervals (inclusive).
+    intervals, start = [], None
+    for s, flag in zip(along, flags):
+        if flag == "inland":
+            if start is not None:
+                intervals.append((start, prev_s))
+                start = None
+        else:
+            if start is None:
+                start = s
+        prev_s = s
+    if start is not None:
+        intervals.append((start, prev_s))
+    kept = []
+    for s0, s1 in intervals:
+        if s1 - s0 < 1e-6:
+            continue
+        run = [_point_at(coords, along_orig, s0)]
+        for i, s in enumerate(along_orig):
+            if s0 < s < s1:
+                run.append(list(coords[i]))
+        end = _point_at(coords, along_orig, s1)
+        if end != run[-1]:
+            run.append(end)
+        # Drop leftover stubs that exist only because of the end-allowance.
+        samples, _al = densify(run, sample_km)
+        water = sum(1 for q in samples if inland_km(q[0], q[1]) <= interior_max_km)
+        if water == 0:
+            continue
+        if path_km(run) < min_keep_km and water < max(2, len(samples) * 0.4):
+            continue
+        if len(run) >= 2:
+            kept.append(run)
+    return kept
 def _norm(s):
     s = re.sub(r"\s*seg(?:ment)?\.?\s*[\w.\-]+", " ", s or "", flags=re.I)
     s = re.sub(r"\s*\(([^)]*)\)\s*", r" \1 ", s)
@@ -350,7 +505,16 @@ def feature_line(coords, props):
 def feature_point(xy, props):
     return {"type": "Feature", "geometry": {"type": "Point", "coordinates": r3(xy)}, "properties": props}
 
-def main(wt_path, land_path, wd_path, cities_path, prev_path):
+def main(wt_path, land_path, wd_path, cities_path, prev_path, ne_land_path=None):
+    global _LAND
+    if not ne_land_path:
+        ne_land_path = os.environ.get("NE_LAND") or "/workspace/grid_cables_data/ne_10m_land/ne_10m_land.shp"
+    if not os.path.isfile(ne_land_path):
+        raise SystemExit(f"Natural Earth land shapefile not found: {ne_land_path}")
+    print(f"# loading land mask {ne_land_path}", file=sys.stderr)
+    _LAND = load_land(ne_land_path)
+    print(f"# land polygons={len(_LAND['polys'])}", file=sys.stderr)
+
     tree, meta = load_cities(cities_path)
     wd = parse_wd(wd_path)
     prev = json.load(open(prev_path))
@@ -358,17 +522,31 @@ def main(wt_path, land_path, wd_path, cities_path, prev_path):
     used_ids = set()
     # Track systems already drawn from OSM so NOAA duplicates can be skipped.
     osm_keys = set()
+    dropped_inland = 0
 
     def add_line(coords, props):
-        coords = simplify(coords)
-        if len(coords) < 2:
+        nonlocal dropped_inland
+        # Mask first on the faithful source geometry, then lightly simplify,
+        # then mask again so a tight RDP step cannot chord across a cape.
+        pieces = mask_marine(coords)
+        if not pieces and len(coords) >= 2:
+            dropped_inland += 1
             return
-        fid = props.get("id") or f"c{len(lines)}"
-        if fid in used_ids:
-            fid = f"{fid}-{len(lines)}"
-        used_ids.add(fid)
-        props["id"] = fid
-        lines.append(feature_line(coords, props))
+        for piece in pieces:
+            piece = simplify(piece)
+            for marine in mask_marine(piece):
+                if len(marine) < 2:
+                    continue
+                if interior_inland(marine):
+                    dropped_inland += 1
+                    continue
+                pr = dict(props)
+                fid = pr.get("id") or f"c{len(lines)}"
+                if fid in used_ids:
+                    fid = f"{fid}-{len(lines)}"
+                used_ids.add(fid)
+                pr["id"] = fid
+                lines.append(feature_line(marine, pr))
 
     # Watchtower OSM undersea routes
     wt = json.load(open(wt_path))["features"]
@@ -403,8 +581,7 @@ def main(wt_path, land_path, wd_path, cities_path, prev_path):
         n = display_name(p.get("n") or "")
         key = _norm(n) if n else ""
         if src == "approx":
-            p["n"] = n or (p.get("n") or "")
-            add_line(g["coordinates"], p)
+            # t146u: never draw synthetic landing-to-landing chords.
             continue
         if src == "noaa":
             if key and key in osm_keys:
@@ -558,7 +735,7 @@ def main(wt_path, land_path, wd_path, cities_path, prev_path):
         b = _base(n)
         if b:
             names.add(b)
-        m = re.search(r"sea[\s\-]*me[\s\-]*we[\s\-]*(\d+)", n, re.I) or re.search(r"smw[\s\-]*(\d+)", n, re.I)
+        m = re.search(r"sea[\s\-]*me[\s\-]*we[\s\-]*(\d+)", n, re.I) or re.search(r"\bsmw[\s\-]*(\d+)", n, re.I)
         if m:
             names.add("SMW" + m.group(1))
             names.add("SEA-ME-WE " + m.group(1))
@@ -572,17 +749,20 @@ def main(wt_path, land_path, wd_path, cities_path, prev_path):
     names = sorted(names, key=lambda x: (x.lower(), x))
 
     named_systems = len({_norm(n) for n in drawn})
+    bad = sum(1 for f in lines if interior_inland(f["geometry"]["coordinates"]))
+    if bad:
+        raise SystemExit(f"land-mask audit failed: {bad} segments still cross inland land")
+
     credit = (
         "Routes and landing stations © OpenStreetMap contributors (ODbL); "
         "U.S. cable areas: NOAA Office for Coastal Management; "
-        "approximate routes for systems OSM does not map end-to-end connect official landing points "
-        "using Wikidata coordinates (CC0); ready-for-service years, stated lengths and owners are "
-        "matched from Wikidata (CC0) when a label aligns."
+        "ready-for-service years, stated lengths and owners are matched from Wikidata (CC0) when a label aligns. "
+        "Only mapped marine and undersea geometries are drawn; segments that cross inland land are rejected."
     )
     note = (
-        f"{named_systems} named systems and {len(lines)} curved route segments from mapped OpenStreetMap, "
-        "NOAA and official-landing approximations. Routes follow mapped or corridor-accurate geometry, not straight "
-        "point-to-point lines. Status is inferred from public fault reports. Operators publish no live feed. "
+        f"{named_systems} named systems and {len(lines)} curved route segments from mapped OpenStreetMap and NOAA "
+        "marine charts. Routes follow mapped undersea geometry only, not straight landing-to-landing chords. "
+        "Status is inferred from public fault reports. Operators publish no live feed. "
         "Cut-impact notes describe likely rerouting and latency effects; they are not official operator assessments."
     )
     out = {
@@ -596,9 +776,12 @@ def main(wt_path, land_path, wd_path, cities_path, prev_path):
     }
     json.dump(out, sys.stdout, separators=(",", ":"), ensure_ascii=False)
     print(
-        f"\n# systems={named_systems} segments={len(lines)} landings={len(points)} names={len(names)}",
+        f"\n# systems={named_systems} segments={len(lines)} landings={len(points)} names={len(names)} "
+        f"dropped_inland={dropped_inland} audit_fail={bad}",
         file=sys.stderr,
     )
 
 if __name__ == "__main__":
-    main(*sys.argv[1:6])
+    if len(sys.argv) < 6:
+        sys.exit("usage: build_grid_cables.py wt_undersea.geojson wt_landings.geojson wd_cables_terms.json cities.json prev_cables.json [ne_10m_land.shp]")
+    main(*sys.argv[1:7])

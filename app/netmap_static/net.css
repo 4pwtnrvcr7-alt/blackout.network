@@ -394,5 +394,4 @@ body.nx-sky .nx-sw,body.nx-sky .nx-ss,.nx-sw,.nx-ss{display:none!important}
 }
 @media (max-width:370px){.nx-top .nx-chip{display:none}}
 
-.sea-pulse-cv{position:absolute;inset:0;pointer-events:none;z-index:2}
 .nx-card .impact{margin:4px 0 0;color:rgba(240,240,250,.86);font-size:12.5px;line-height:1.45}

@@ -48,10 +48,10 @@ class Cables(unittest.TestCase):
         self.assertEqual(r["cables"].get("Saudi Arabia-Sudan-1 (SAS-1)", {}).get("lv"), 1)
         self.assertEqual(r["cables"]["Saudi Arabia-Sudan-1 (SAS-1)"]["status"], "In jeopardy")
         # Other routes that cross the Red Sea are also in jeopardy; Baltic cables stay working
-        for nm in ("SEA-ME-WE 5", "AAE-1", "PEACE Cable", "2Africa"):
+        for nm in ("FLAG Europe-Asia", "Saudi Arabia-Sudan-1 (SAS-1)"):
             self.assertEqual(r["cables"].get(nm, {}).get("lv"), 1, nm)
         self.assertNotIn("C-Lion 1", r["cables"])
-        self.assertGreaterEqual(r["counts"]["degraded"], 5)
+        self.assertGreaterEqual(r["counts"]["degraded"], 2)
         self.assertEqual(r["counts"]["out"], 0)
         # stale news does not colour
         old = C.status(nw([dict(t="Red Sea subsea cable cut disrupts internet in Asia", src="X", url="https://e.com/a", at=at(24 * 20))]))
@@ -74,47 +74,58 @@ class Cables(unittest.TestCase):
         self.assertNotIn("Chokepoint risk", js)
 
 
-    def test_major_cables_include_smw5_aae1_peace_2africa(self):
+    def test_routes_are_marine_only_no_approx_chords(self):
         p = os.path.join(os.path.dirname(C.__file__), "netmap_static", "cables.json")
         d = json.load(open(p))
         lines = [f for f in d["features"] if f["geometry"]["type"] == "LineString"]
-        by = {}
-        for f in lines:
-            by.setdefault(f["properties"]["n"], []).append(f)
-        for nm in ("SEA-ME-WE 5", "AAE-1", "PEACE Cable", "2Africa"):
-            self.assertTrue(any(f["properties"].get("s") == "approx" for f in by[nm]), nm)
-        # AAE-1 also keeps the OSM Hong Kong approach
-        self.assertTrue(any(f["properties"].get("s") == "osm" for f in by["AAE-1"]))
+        self.assertTrue(all((f["properties"].get("s") or "osm") in ("osm", "noaa") for f in lines))
+        self.assertFalse(any(f["properties"].get("s") == "approx" for f in lines))
+        self.assertNotIn("approximate routes", (d.get("credit") or "").lower())
+        self.assertIn("not straight landing-to-landing", (d.get("note") or "").lower())
+        # AAE-1 keeps the OSM Hong Kong approach (the only mapped marine stub for that system)
+        aae = [f for f in lines if f["properties"].get("n") == "AAE-1"]
+        self.assertTrue(aae)
+        self.assertTrue(all(f["properties"].get("s") == "osm" for f in aae))
+        # Mapped Red Sea systems used for zone-jeopardy colouring
+        names = {f["properties"].get("n") for f in lines}
+        self.assertIn("Saudi Arabia-Sudan-1 (SAS-1)", names)
+        self.assertIn("FLAG Europe-Asia", names)
 
-    def test_smw5_fault_is_yellow_and_cut_is_red(self):
-        r = C.status(nw([dict(t="SMW5 Cable Fault Threatened Pakistan's Internet Connectivity", src="Digital Pakistan", url="https://e.com/smw5", at=at(3))]))
-        c = r["cables"]["SEA-ME-WE 5"]
+    def test_named_flag_fault_is_yellow_and_cut_is_red(self):
+        r = C.status(nw([dict(t="FLAG Europe-Asia subsea cable fault threatened internet connectivity", src="X", url="https://e.com/flag", at=at(3))]))
+        c = r["cables"]["FLAG Europe-Asia"]
         self.assertEqual(c["lv"], 1)
         self.assertEqual(c["status"], "Service interruption")
-        r = C.status(nw([dict(t="SEA-ME-WE 5 subsea cable cut off Karachi, service out", src="X", url="https://e.com/cut", at=at(3))]))
-        self.assertEqual(r["cables"]["SEA-ME-WE 5"]["lv"], 2)
-        self.assertEqual(r["cables"]["SEA-ME-WE 5"]["status"], "Out of service")
-        # Unrelated Karachi-landing systems are not painted by an SMW5-only headline
-        self.assertNotIn("AAE-1", r["cables"])
-        self.assertNotIn("PEACE Cable", r["cables"])
+        r = C.status(nw([dict(t="FLAG Europe-Asia subsea cable cut, service out", src="X", url="https://e.com/cut", at=at(3))]))
+        self.assertEqual(r["cables"]["FLAG Europe-Asia"]["lv"], 2)
+        self.assertEqual(r["cables"]["FLAG Europe-Asia"]["status"], "Out of service")
+        # Unrelated systems are not painted by a FLAG-only headline
+        self.assertNotIn("Saudi Arabia-Sudan-1 (SAS-1)", r["cables"])
+        self.assertNotIn("SEA-ME-WE 3", r["cables"])
 
     def test_peace_cable_not_triggered_by_generic_peace(self):
         r = C.status(nw([dict(t="Peace talks continue after a power outage, no submarine cable involved", src="X", url="https://e.com/p", at=at(3))]))
         self.assertNotIn("PEACE Cable", r["cables"])
 
-    def test_approx_route_is_labelled_in_popup(self):
+    def test_approx_overlay_and_pulse_canvas_are_gone(self):
         js = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.js")).read()
-        self.assertIn("Approximate route", js)
-        self.assertIn("sea-line-approx", js)
+        self.assertNotIn("Approximate route", js)
+        self.assertNotIn("sea-line-approx", js)
+        self.assertNotIn("sea-glow-approx", js)
+        self.assertNotIn("seaPulseStart", js)
+        self.assertNotIn("sea-pulse-cv", js)
+        css = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.css")).read()
+        self.assertNotIn("sea-pulse-cv", css)
 
-    def test_grid_cables_have_pulses_cards_and_kill_switch(self):
+    def test_grid_cables_have_static_glow_cards_and_kill_switch(self):
         js = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.js")).read()
-        self.assertIn("seaPulseStart", js)
+        self.assertIn('"sea-glow"', js)
         self.assertIn("Cut-impact analysis", js)
         self.assertIn("BN_CABLES_OFF", js)
         self.assertIn("Strategic corridor", js)
         self.assertNotIn("chokepoints", js.lower())
+        self.assertIn("tolerance: 0", js)
         css = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.css")).read()
-        self.assertIn("sea-pulse-cv", css)
+        self.assertIn("nx-card .impact", css)
 
 if __name__ == "__main__": unittest.main()
