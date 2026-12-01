@@ -832,6 +832,8 @@ class PullToRefresh(unittest.TestCase):
             self.assertIn("1568", js)
             self.assertIn("navigator.vibrate", js)
             self.assertIn("tl-ptr-pulse", js)
+            self.assertIn("function cap(pr,ms)", js)
+            self.assertIn("1800", js)
             os.environ["BN_WIRE_PTR"] = "0"
             self.assertFalse(W.ptr_on())
             h0 = W.page_html()
