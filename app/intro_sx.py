@@ -94,15 +94,33 @@ def _panel(i, href, label, mv):
     vid = (f'<video muted loop playsinline preload="none" disablepictureinpicture tabindex="-1" aria-hidden="true"'
            + (f' data-webm="/bnt/media/{webm}?v={mv}"' if webm else "") + f' data-mp4="/bnt/media/{mp4}?v={mv}"></video>') if mp4 else ""
     tag = "h1" if first else "h2"
+    bar = _wire_bar() if key == "wire" else ""
     return (f'<section class="sx{" sx-in" if first else ""}" id="s{i + 1}" data-k="{key}" aria-labelledby="sx_h{i + 1}">'
             f'<div class="sx-bg" aria-hidden="true">{img}{vid}</div>'
             f'<div class="sx-c">'
             f'<p class="sx-eb"><span class="sx-n">{i + 1:02d}</span><span>{E(label)}</span><span class="sx-live" data-live="{key}" hidden><i></i><b>Live</b></span></p>'
             f'<{tag} class="sx-h" id="sx_h{i + 1}">{E(head)}</{tag}>'
             f'<p class="sx-l">{E(lede)}</p>'
+            f'{bar}'
             f'<div class="sx-d" data-d="{key}" aria-live="polite" hidden></div>'
             f'<a class="sx-btn" href="{E(href)}">{E(cta)}{ARROW}</a>'
             f'</div></section>')
+
+def _wire_bar():
+    """Same live scan pill as /wire, wrapped so a tap opens /wire (Matt t107u). Never a story URL."""
+    if os.environ.get("BN_WIRE_HUBBAR", "1") == "0":
+        return ""
+    try:
+        import wire_timeline as WT
+        bar = WT.hub_bar_html()
+    except Exception:
+        bar = ('<div class="tl-hb" id="tl_hb" role="status" aria-live="polite" data-stage="" style="--p:10.0%">'
+               '<i class="tl-hb-fill" aria-hidden="true"></i>'
+               '<span class="tl-hb-a" id="tl_hb_a"><span class="tl-hb-t">'
+               '<i class="tl-hb-live" aria-hidden="true"></i>Connecting to the wire</span><b class="tl-hb-pc">10%</b></span>'
+               '<span class="tl-hb-b" id="tl_hb_b" aria-hidden="true"><span class="tl-hb-t">'
+               '<i class="tl-hb-live" aria-hidden="true"></i>Connecting to the wire</span><b class="tl-hb-pc">10%</b></span></div>')
+    return '<a class="sx-hb-link" href="/wire" aria-label="Open The Wire">' + bar + "</a>"
 
 def panels_html(items, mv):
     rail = "".join(f'<li><a href="#s{i + 1}" aria-label="{E(lab)}"><span>{E(lab)}</span></a></li>' for i, (_, lab) in enumerate(items))
@@ -217,8 +235,9 @@ def _b_feed():
         qs = {"time": ["1"], "limit": ["200"], "before": [str(nx)]}
     if not it: raise RuntimeError("no wire items")
     ok = [x for x in it if _readable(x.get("h") or x.get("d"))]
-    top = sorted(ok, key=lambda x: (-int(x.get("r") or 0), -_epoch(x["t"])))
-    wire = {"n": len(it), "more": more, "hi": sum(1 for x in it if int(x.get("r") or 0) >= 7), "top": [_row(x) for x in top[:3]]}
+    # Matt t107u: the three rows under the home scan bar are the last three chronological outputs, not the top-ranked three.
+    latest = sorted(ok, key=lambda x: -_epoch(x["t"]))
+    wire = {"n": len(it), "more": more, "hi": sum(1 for x in it if int(x.get("r") or 0) >= 7), "top": [_row(x) for x in latest[:3]]}
     pins = [x for x in it if x.get("lat") is not None and x.get("lon") is not None]
     regs = {}
     for x in pins: regs[x.get("g") or "gl"] = regs.get(x.get("g") or "gl", 0) + 1

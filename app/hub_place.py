@@ -4,14 +4,15 @@ Offline only: the bundled gazetteer geo.py already ships (GeoNames cities + admi
 NWS zones). No network, no paid API, no new data files. Order:
   1. a structured place from the feed itself (USGS / EMSC place string, NWS zones, Environment Agency area, Seattle 911 address);
   2. the headline, then the source summary (City, ST; County; city names; states; countries);
-  3. the outlet's home (a local TV station's market, or a national outlet's country) when the text names no place;
-  4. nothing -> None. The Wire then shows "Not listed", never "Global" (only a story that is really worldwide reads "Global").
+  3. well-known national figures and institutions (White House, Melania Trump, Pentagon, Kremlin, Downing Street, …);
+  4. the outlet's home (a local TV station's market, or a national outlet's country) when the text names no place — never when the story is about another country's leaders or a world institution;
+  5. nothing -> None. The Wire then shows "Not listed", never "Global" (only a story that is really worldwide reads "Global").
 Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Country" / "Country".
 """
 import re, sqlite3, threading
 import geo
 
-VERSION = 1
+VERSION = 2
 _LK = threading.RLock()
 
 # ------------------------------------------------------------------ outlet homes (wire_hub_sources names)
@@ -593,6 +594,53 @@ def from_field(loc, title="", src=""):
         return loc + ", USA"
     return loc
 
+
+# ------------------------------------------------------------------ national figures / institutions (Matt t108u)
+# A named leader or seat of government locates the story even when the text names no city, and it blocks
+# a publisher-country fallback (NZ Herald carrying a White House story must not become "New Zealand").
+_US_FED = re.compile(
+    r"\bWhite House\b|\bOval Office\b|\bCapitol Hill\b|\bU\.?S\.?\s+Capitol\b|\bPentagon\b"
+    r"|\bCamp David\b|\bAir Force One\b|\bSecret Service\b|\bFBI\b|\bFEMA\b|\bCongress\b"
+    r"|\bKamala Harris\b|\bDepartment of (?:Defense|Justice|State|Homeland Security)\b"
+    r"|\bSupreme Court\b|\bSCOTUS\b",
+    re.I)
+# Proper names: capital T/B/O (or ALL CAPS), so a lowercase verb "trump" is not a place cue.
+_US_FED_NAME = re.compile(
+    r"(?<![A-Za-z])(?:Melania\s+)?(?:Donald\s+)?(?:President\s+)?Trump\b"
+    r"|(?<![A-Za-z])(?:Joe\s+)?Biden\b|(?<![A-Za-z])(?:Barack\s+)?Obama\b"
+    r"|(?<![A-Za-z])(?:MELANIA\s+)?(?:DONALD\s+)?TRUMP\b|(?<![A-Za-z])(?:JOE\s+)?BIDEN\b|(?<![A-Za-z])(?:BARACK\s+)?OBAMA\b")
+_NATION = [
+    (_US_FED, "US", "US.DC", "Washington"),
+    (re.compile(r"\bKremlin\b|\bVladimir\s+Putin\b|(?<![A-Za-z])Putin\b"), "RU", None, "Moscow"),
+    (re.compile(r"\bDowning Street\b|\b10\s+Downing\b|\bNo\.?\s*10\b|\bBuckingham Palace\b", re.I), "GB", "GB.ENG", "London"),
+    (re.compile(r"\b[EÉ]lys[eé]e\b|\bPresident\s+Macron\b|\bEmmanuel\s+Macron\b", re.I), "FR", None, "Paris"),
+]
+_WORLD_ORG = re.compile(r"\bNATO\b|\bUnited Nations\b|\bU\.N\.\b|\bthe WHO\b|\bWorld Health Organization\b|\bInternational Criminal Court\b|\bthe IMF\b|\bWorld Bank\b|\bG20\b|\bG7\b")
+
+def _nation_cue(title, summary=""):
+    """A locate-style country/city hit from a well-known figure or institution, or None."""
+    text = "%s %s" % (title or "", summary or "")
+    if _US_FED.search(text) or _US_FED_NAME.search(title or "") or _US_FED_NAME.search(summary or ""):
+        return {"cc": "US", "a1": "US.DC", "city": "Washington", "how": "cue", "level": "city"}
+    for rx, cc, a1, city in _NATION[1:]:
+        if rx.search(text):
+            return {"cc": cc, "a1": a1, "city": city, "how": "cue", "level": "city" if city else "country"}
+    return None
+
+def _skip_source_home(title, summary, home):
+    """Do not inherit the outlet's market/country when the story is clearly about somewhere else."""
+    if not home or home.get("mode") not in ("local", "state", "country"):
+        return False
+    cue = _nation_cue(title, summary)
+    if cue and cue.get("cc") and cue["cc"] != home.get("cc"):
+        return True
+    if cue and home.get("mode") in ("local", "state") and cue.get("cc") == "US" and cue.get("a1") == "US.DC":
+        return True   # a Seattle station carrying a White House story is not "Seattle"
+    text = "%s %s" % (title or "", summary or "")
+    if _WORLD_ORG.search(text):
+        return True
+    return False
+
 # ------------------------------------------------------------------ public
 def locate(title, summary="", loc="", src="", lat=None, lon=None):
     """-> {'label': str|None, 'lat', 'lon', 'how'}. label None means no place found ("Not listed")."""
@@ -616,12 +664,17 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
         else: lab = label(None, None, hit["cc"])
         precise = hit["level"] in ("city", "county")
         return {"label": lab, "lat": hit.get("lat") if precise else None, "lon": hit.get("lon") if precise else None, "how": hit.get("how")}
-    if home.get("mode") == "local":
-        return {"label": label(home["city"], home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
-    if home.get("mode") == "state":
-        return {"label": label(None, home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
-    if home.get("mode") == "country":
-        return {"label": label(None, None, home["cc"]), "lat": None, "lon": None, "how": "source"}
+    cue = _nation_cue(title, summary)
+    if cue:
+        lab = label(cue.get("city"), cue.get("a1"), cue["cc"])
+        return {"label": lab, "lat": None, "lon": None, "how": "cue"}
+    if not _skip_source_home(title, summary, home):
+        if home.get("mode") == "local":
+            return {"label": label(home["city"], home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
+        if home.get("mode") == "state":
+            return {"label": label(None, home["a1"], home["cc"]), "lat": None, "lon": None, "how": "source"}
+        if home.get("mode") == "country":
+            return {"label": label(None, None, home["cc"]), "lat": None, "lon": None, "how": "source"}
     if _GLOBAL.search(title or ""):
         return {"label": "Global", "lat": None, "lon": None, "how": "global"}
     return {"label": None, "lat": None, "lon": None, "how": "none"}
@@ -699,10 +752,40 @@ def location_tags(label_text):
         if t and t.lower() not in _BAN and t not in out: out.append(t)
     return out[:2]
 
+_KICKER = re.compile(r"^(?:EXCLUSIVE|BREAKING|WATCH|LIVE|UPDATE|OPINION|ANALYSIS|VIDEO|JUST IN)\s*:\s*", re.I)
+_ENT_STOP = {"the","a","an","in","on","at","to","for","of","and","or","with","from","after","before","during","as","by","over","under","into","onto","out","off","about","than","then","but","if","when","while","this","that","these","those","it","its","their","his","her","our","your"}
+# Last-resort pads only — never preferred over a named subject from the headline (Matt t108u).
+_GENERIC_FILL = {"PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents", "Infrastructure", "Emergency", "EmergencyAlert", "TrueCrime"}
+
+def _headline_entities(title):
+    """Proper-noun phrases and distinctive headline subjects (MelaniaTrump, ChristmasTree, Hologram)."""
+    raw = _KICKER.sub("", title or "")
+    raw = re.sub(r"https?://\S+", "", raw)
+    raw = re.sub(r'[\"“”‘’]', "", raw)
+    out = []
+    def keep(tag):
+        if tag and tag.lower() not in _BAN and all(tag.lower() != x.lower() for x in out) and 2 <= len(tag) <= 24:
+            out.append(tag)
+    for m in re.finditer(r"\b([A-Z][a-zA-Z0-9]+(?:[’']s)?(?:\s+[A-Z][a-zA-Z0-9]+(?:[’']s)?){1,3})\b", raw):
+        phrase = m.group(1)
+        words = re.findall(r"[A-Za-z0-9]+", phrase)
+        if not words or all(w.lower() in _ENT_STOP for w in words):
+            continue
+        keep(_camel(phrase))
+    if re.search(r"\bChristmas trees?\b", raw, re.I):
+        keep("ChristmasTree")
+    for m in re.finditer(r"\bwith\s+(?:a|an|the)\s+([A-Za-z][A-Za-z0-9]+)\b", raw, re.I):
+        w = m.group(1)
+        if w.lower() not in _ENT_STOP and len(w) >= 5:
+            keep(_camel(w))
+    return out
+
 def hashtags(title, summary="", cat_key="", loc_label=""):
     """Exactly 5 distinct tags (no '#'): location, topic, specifics, in that order of priority."""
     title = title or ""; text = title + " " + re.sub(r"^WHAT:\s*", "", summary or "")
     locs = location_tags(loc_label)
+    loc_l = {x.lower() for x in locs}
+    ents = [e for e in _headline_entities(title) if e.lower() not in loc_l]
     specs = []
     for src in (title, text):
         for rx, t in _SPECIFIC:
@@ -720,12 +803,17 @@ def hashtags(title, summary="", cat_key="", loc_label=""):
     out = []
     def add(t):
         if t and t.lower() not in _BAN and all(t.lower() != x.lower() for x in out) and len(out) < 5: out.append(t)
-    # 1-2 location, 1 topic, 1-2 specifics, then fill: topic 2, specifics, topic 3
+    # 1-2 location, 1 topic, headline subjects, event specifics, then remaining topic. Generic pads only if still short.
     for t in locs[:2]: add(t)
     add(topic[0])
-    for t in specs[:2]: add(t)
-    for t in topic[1:2] + specs[2:] + topic[2:] + ["PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents"]:
+    for t in ents + specs:
         add(t)
+    for t in topic[1:]:
+        if t not in _GENERIC_FILL or len(out) < 5:
+            add(t)
+    if len(out) < 5:
+        for t in ("PublicSafety", "Community", "LocalNews", "Investigation", "CurrentEvents"):
+            add(t)
     return out[:5]
 
 def x_intent(cid, headline, tags, site="https://blackout.network"):
