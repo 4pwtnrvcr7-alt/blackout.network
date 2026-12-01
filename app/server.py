@@ -752,11 +752,52 @@ class H(BaseHTTPRequestHandler):
             if ctype.startswith("text/html"):
                 try: b = _addon_mod("perf_load").rewrite(b)
                 except Exception: traceback.print_exc()
-        self.send_response(code); self.send_header("Content-Type", ctype if ctype.startswith("image/") else ctype + "; charset=utf-8")
+        raw_type = (ctype or "").split(";", 1)[0].strip().lower()
+        binary_type = raw_type.startswith(("image/", "audio/", "video/", "font/")) or raw_type in ("application/pdf", "application/octet-stream")
+        # Range: Safari <audio> probes Accept-Ranges / 206 on the critical-alert MP3 (Matt t145u)
+        if code == 200 and raw_type.startswith("audio/"):
+            rh = (self.headers.get("Range") or "").strip()
+            total = len(b)
+            if rh.startswith("bytes=") and "," not in rh:
+                spec = rh[6:].strip(); start = end = None
+                try:
+                    if spec.startswith("-"):
+                        n = int(spec)
+                        if n < 0 and total:
+                            start, end = max(total + n, 0), total - 1
+                    elif "-" in spec:
+                        a, c = spec.split("-", 1)
+                        start = int(a) if a else 0
+                        end = int(c) if c else total - 1
+                except ValueError:
+                    start = end = None
+                if start is not None and end is not None:
+                    if start >= total or end < start:
+                        self.send_response(416)
+                        self.send_header("Content-Type", raw_type)
+                        self.send_header("Content-Range", "bytes */" + str(total))
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("Content-Length", "0")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Referrer-Policy", "same-origin")
+                        self.end_headers()
+                        return
+                    end = min(end, total - 1)
+                    b = b[start:end + 1]
+                    code = 206
+                    if headers is None: headers = {}
+                    else: headers = dict(headers)
+                    headers["Content-Range"] = "bytes %d-%d/%d" % (start, end, total)
+                    headers["Accept-Ranges"] = "bytes"
+        self.send_response(code)
+        self.send_header("Content-Type", raw_type if binary_type else (ctype if "charset=" in ctype.lower() else ctype + "; charset=utf-8"))
+        if raw_type.startswith("audio/") and not (headers and "Accept-Ranges" in headers):
+            self.send_header("Accept-Ranges", "bytes")
         if headers:
             for k, v in headers.items(): self.send_header(k, v)
-        versioned = "v=" in (self.path.split("?", 1)[1] if "?" in self.path else "") and code == 200 and ctype in ("application/javascript", "text/css")
-        wimg = code == 200 and ctype == "image/webp" and self.path.startswith("/wire2/static/img/")   # Push F: Wire v2 hero images (renamed, never edited in place)
+        versioned = "v=" in (self.path.split("?", 1)[1] if "?" in self.path else "") and code in (200, 206) and (ctype in ("application/javascript", "text/css") or raw_type.startswith("audio/"))
+        wimg = code in (200, 206) and ctype == "image/webp" and self.path.startswith("/wire2/static/img/")   # Push F: Wire v2 hero images (renamed, never edited in place)
         self.send_header("Cache-Control", "public, max-age=2592000, immutable" if ctype.startswith("font/") or wimg else "public, max-age=31536000, immutable" if versioned else "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
         # hotfix/confirm-origin: was no-referrer, which makes Safari send "Origin: null" on same-site form POSTs (403 on /newsletter/confirm).
         # same-origin keeps the real Origin for our own POSTs and still sends no Referer (no token leak) to any other site.
