@@ -966,8 +966,10 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     chime();
     var t0=Date.now(),p;
     try{p=refresh()}catch(e){p=Promise.resolve()}
+    /* Cap the sweep so a slow / hanging fresh=1 fetch cannot leave SYNCING SIGNAL on screen. Refresh keeps running in the background. */
+    function cap(pr,ms){return new Promise(function(res){var d=0;function fin(){if(d)return;d=1;res()}Promise.resolve(pr).then(fin,fin);setTimeout(fin,ms)})}
     function waitMin(){var wait=RM?0:Math.max(0,450-(Date.now()-t0));return new Promise(function(res){setTimeout(res,wait)})}
-    return Promise.resolve(p).then(waitMin,waitMin).then(function(){
+    return cap(p,RM?0:1800).then(waitMin).then(function(){
       if(box){box.classList.remove("is-sync");box.classList.add("is-locked");box.setAttribute("data-state","locked")}
       if(lab)lab.textContent="SIGNAL LOCKED";
       return new Promise(function(res){setTimeout(res,RM?0:250)});
