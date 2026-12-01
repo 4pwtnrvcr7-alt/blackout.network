@@ -1,6 +1,8 @@
-"""Materialize white-B raster icons from the committed base64 master (text-safe in git).
+"""Materialize raster icons from the committed base64 master (text-safe in git).
 Run at Docker build (see Dockerfile). Pillow is already in requirements.txt.
-Matt, Nov 25 2026 5:24 PM ET: plain white serif B on black (no slash, no chrome).
+Matt, Dec 1 2026 (t134u/t135u/t136u): lowercase Montserrat 700 'b' (same glyph as the
+home-page wordmark), small, optically centered on the bottom-right rule-of-thirds
+intersection of a pitch-black 1:1 square, with generous padding.
 """
 from __future__ import annotations
 
@@ -33,13 +35,38 @@ def _resize(master: Image.Image, size: int, sharpen: bool = False) -> Image.Imag
     return out.convert("RGB")
 
 
-def _maskable(master: Image.Image, size: int = 512, frac: float = 0.72) -> Image.Image:
-    canvas = Image.new("RGB", (size, size), (0, 0, 0))
-    inner = int(round(size * frac))
-    mark = master.resize((inner, inner), Image.Resampling.LANCZOS)
-    off = (size - inner) // 2
-    canvas.paste(mark, (off, off))
-    return canvas
+def _maskable(master: Image.Image, size: int = 512, frac: float = 1.0) -> Image.Image:
+    # The mark is already composed with rule-of-thirds padding; do not shrink or
+    # re-center it (that would pull the corner 'b' toward the middle).
+    if master.size == (size, size):
+        return master.convert("RGB")
+    return master.resize((size, size), Image.Resampling.LANCZOS)
+
+
+
+def _write_ico(path: Path, images: list[Image.Image]) -> None:
+    """Write a multi-size ICO (PNG-compressed frames) so 16/32/48 all ship."""
+    from io import BytesIO
+    from struct import pack
+    frames = [im.convert("RGBA") for im in images]
+    entries, blobs = [], []
+    offset = 6 + 16 * len(frames)
+    for im in frames:
+        buf = BytesIO()
+        im.save(buf, "PNG", optimize=True)
+        blob = buf.getvalue()
+        w, h = im.size
+        entries.append((w % 256, h % 256, 0, 0, 1, 32, len(blob), offset))
+        blobs.append(blob)
+        offset += len(blob)
+    out = BytesIO()
+    out.write(pack("<HHH", 0, 1, len(frames)))
+    for e in entries:
+        out.write(pack("<BBBBHHII", *e))
+    for blob in blobs:
+        out.write(blob)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out.getvalue())
 
 
 def _save(im: Image.Image, path: Path) -> None:
@@ -65,7 +92,7 @@ SHARE_SEVERITY = {
 
 
 def share_letter_mask(share: Image.Image) -> Image.Image:
-    """Luminance mask of the serif B from the committed 1200x1200 white-on-black master."""
+    """Luminance mask of the lowercase b from the committed 1200x1200 white-on-black master."""
     gray = share.convert("L")
 
     def _x(v: int) -> int:
@@ -79,7 +106,7 @@ def share_letter_mask(share: Image.Image) -> Image.Image:
 
 
 def recolor_share_logo(share: Image.Image, bg: tuple[int, int, int], ink: tuple[int, int, int] = SHARE_INK) -> Image.Image:
-    """Same B shape and framing as share-logo-1200.png, on a solid background."""
+    """Same lowercase-b shape and framing as share-logo-1200.png, on a solid background."""
     canvas = Image.new("RGB", share.size, bg)
     letter = Image.new("RGB", share.size, ink)
     return Image.composite(letter, canvas, share_letter_mask(share))
@@ -108,7 +135,11 @@ def install() -> None:
     master = _master()
     _save(master, IMG / "white-b.png")
     _save(_resize(master, 32, True), IMG / "favicon-32.png")
-    _resize(master, 256, False).save(IMG / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)])
+    _write_ico(IMG / "favicon.ico", [
+        _resize(master, 16, True),
+        _resize(master, 32, True),
+        _resize(master, 48, True),
+    ])
     rasters = {
         PWA / "icon-16.png": (16, True),
         PWA / "icon-32.png": (32, True),
@@ -127,6 +158,26 @@ def install() -> None:
         _save(_resize(master, size, sharp), path)
     _save(_maskable(master), PWA / "icon-maskable-512.png")
     _save(_resize(master, 168, False), SOC / "white_b_168.png")
+    # Widescreen OG cards and notification tiles (same 1:1 mark, generated at image build).
+    wide = Image.new("RGB", (1200, 630), (0, 0, 0))
+    wide.paste(_resize(master, 630, False), ((1200 - 630) // 2, 0))
+    for dest in (
+        PWA / "icon-og-1200x630.png",
+        PWA / "icon-og-v2-1200x630.png",
+        PWA / "icon-og-newsletter-v2.png",
+        PWA / "icon-og-newsletter-bn3.png",
+    ):
+        _save(wide, dest)
+    alerts = BASE / "static" / "alerts"
+    if alerts.is_dir():
+        _save(_resize(master, 192, False), alerts / "icon.png")
+        _save(_resize(master, 96, False), alerts / "badge.png")
+    tile = _resize(master, 168, False)
+    for name in (
+        "brand_tile_dark_168.png", "brand_tile_light_168.png",
+        "brand_tile_v2_dark_168.png", "brand_tile_v2_light_168.png",
+    ):
+        _save(tile, SOC / name)
     if SHARE_B64.is_file():
         raw = base64.b64decode("".join(SHARE_B64.read_text().split()))
         share = Image.open(BytesIO(raw)).convert("RGB")

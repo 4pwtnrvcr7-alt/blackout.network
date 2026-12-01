@@ -126,7 +126,7 @@ class Water(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("text/html", ctype)
         self.assertIn("og:image", body)
-        self.assertIn("https://blackout.network/img/share-logo-1200-orange.png", body)  # boil advisory → mid band
+        self.assertIn("https://blackout.network/img/share-logo-1200-orange.png?v=b2", body)  # boil advisory → mid band
         self.assertNotIn("/og/share/water/akabc123defg.png", body)
         self.assertIn("twitter:card", body)
         self.assertIn('name="twitter:card" content="summary"', body)
@@ -140,7 +140,7 @@ class Water(unittest.TestCase):
         self.assertNotIn('id="nx_water"', body)
         code, home, _ = netmap.handle_get("/grid/water")
         self.assertEqual(code, 200)
-        self.assertIn("https://blackout.network/img/share-logo-1200.png", home)
+        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", home)
         self.assertNotIn("/og/share/water/page.png", home)
         self.assertIn('data-k="water"', home)
         self.assertIn("bnshare.js", home)

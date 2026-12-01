@@ -1,3 +1,5 @@
+> Dec 1 2026 (Matt t134u–t136u): site favicons, app icons, BIMI, marks and share logos now use the home-page lowercase Montserrat 700 **b**, small, on the bottom-right rule-of-thirds intersection of a pitch-black 1:1 square. Do not rebuild this folder with `tools/logo_v2_assets.py` (that script still emits the retired V2 'BN meter' mark).
+
 # V2 final: Meter in the letters (selected), with the new yellow
 
 Only one thing changed from `../v2-meter-in-letters/`, which is kept untouched as a backup: the elevated (yellow) cells.

@@ -1,4 +1,4 @@
-"""Story share logos: background behind the B follows rank (Matt, Nov 27 8:47 PM ET).
+"""Story share logos: background behind the lowercase b follows rank (Matt, Nov 27 8:47 PM ET; mark updated Dec 1 2026).
 
 Yellow / orange / red are the exact Refresh-button fill stops from PR #293.
 Unscored stories keep the existing black logo. og.VERSION is not bumped;
@@ -56,27 +56,27 @@ class ShareLogoSeverity(unittest.TestCase):
         self.assertEqual(og.story_share_image(None), og.STORY_SHARE_IMAGE)
         self.assertEqual(
             og.story_share_image(2),
-            "https://blackout.network/img/share-logo-1200-yellow.png",
+            "https://blackout.network/img/share-logo-1200-yellow.png?v=b2",
         )
         self.assertEqual(
             og.story_share_image(5),
-            "https://blackout.network/img/share-logo-1200-orange.png",
+            "https://blackout.network/img/share-logo-1200-orange.png?v=b2",
         )
         self.assertEqual(
             og.story_share_image(9),
-            "https://blackout.network/img/share-logo-1200-red.png",
+            "https://blackout.network/img/share-logo-1200-red.png?v=b2",
         )
-        # No ?v= query — the filename itself is the cache buster
+        # ?v=b2 busts caches after the lowercase-b mark swap (Matt t134u-t136u)
         for r in (None, 0, 4, 7):
-            self.assertNotIn("?v=", og.story_share_image(r))
+            self.assertIn("?v=b2", og.story_share_image(r))
 
     def test_tags_use_tier_url(self):
         cid = "e2ca47e325c5b8e1"
         cases = {
             None: og.STORY_SHARE_IMAGE,
-            1: "https://blackout.network/img/share-logo-1200-yellow.png",
-            6: "https://blackout.network/img/share-logo-1200-orange.png",
-            7: "https://blackout.network/img/share-logo-1200-red.png",
+            1: "https://blackout.network/img/share-logo-1200-yellow.png?v=b2",
+            6: "https://blackout.network/img/share-logo-1200-orange.png?v=b2",
+            7: "https://blackout.network/img/share-logo-1200-red.png?v=b2",
         }
         for rank, url in cases.items():
             html = og.tags(
@@ -96,10 +96,10 @@ class ShareLogoSeverity(unittest.TestCase):
             self.assertIn('property="og:image:height" content="1200"', html)
 
     def test_site_page_passes_rank(self):
-        black = "https://blackout.network/img/share-logo-1200.png"
+        black = "https://blackout.network/img/share-logo-1200.png?v=b2"
         html = site_page.page("A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1").decode()
         self.assertIn(f'property="og:image" content="{black}"', html)
-        orange = "https://blackout.network/img/share-logo-1200-orange.png"
+        orange = "https://blackout.network/img/share-logo-1200-orange.png?v=b2"
         html = site_page.page(
             "A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1", rank=4
         ).decode()
@@ -151,8 +151,21 @@ class ShareLogoSeverity(unittest.TestCase):
             rgb = im.convert("RGB")
             self.assertEqual(rgb.getpixel((0, 0)), bg, name)
             self.assertEqual(rgb.getpixel((1199, 1199)), bg, name)
-            # A known letter-body pixel (center of the existing mark is in the spine)
-            self.assertEqual(rgb.getpixel((600, 600)), inst.SHARE_INK, name)
+            # Letter sits on the bottom-right rule-of-thirds intersection, not at the center.
+            # Pick a known letter-body pixel from the master mask.
+            letter_px = None
+            mx0 = mask.load()
+            for y in range(0, 1200, 3):
+                for x in range(0, 1200, 3):
+                    if mx0[x, y] == 255:
+                        letter_px = (x, y)
+                        break
+                if letter_px:
+                    break
+            self.assertIsNotNone(letter_px, name)
+            self.assertEqual(rgb.getpixel(letter_px), inst.SHARE_INK, (name, letter_px))
+            # Canvas center must stay the field color (the new mark is corner-placed).
+            self.assertEqual(rgb.getpixel((600, 600)), bg, name)
             # Served at the public path
             code, body, ct = static_files.handle_get(f"/img/share-logo-1200-{name}.png", {})
             self.assertEqual(code, 200, name)

@@ -132,7 +132,7 @@ class OgImages(unittest.TestCase):
 
     def test_sitenav_and_theme_and_credits_use_new_images(self):
         import sitenav
-        logo = "https://blackout.network/img/share-logo-1200.png"
+        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
         crime = sitenav.head_html("crime")
         self.assertIn(logo, crime)
         self.assertIn('og:url" content="https://blackout.network/crime"', crime)
@@ -153,7 +153,7 @@ class OgImages(unittest.TestCase):
 
     def test_map_and_wire_shell_have_og_image(self):
         import signal_map, wire_v2
-        logo = "https://blackout.network/img/share-logo-1200.png"
+        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
         html = signal_map.page2({}) if hasattr(signal_map, "page2") else signal_map.page({})
         self.assertIn(logo, html)
         self.assertNotIn("/og/map.png", html)
@@ -163,7 +163,7 @@ class OgImages(unittest.TestCase):
         self.assertNotIn("/og/wire.png", shell)
         story = wire_v2.shell("A headline | BLACKOUT.NETWORK", "Dek.", "<p>x</p>", "/wire/6727e7f2ac056676", rank=8)
         self.assertNotIn("/og/wire/6727e7f2ac056676.png", story)
-        red = "https://blackout.network/img/share-logo-1200-red.png"
+        red = "https://blackout.network/img/share-logo-1200-red.png?v=b2"
         self.assertIn(f'property="og:image" content="{red}"', story)
         self.assertIn(f'name="twitter:image" content="{red}"', story)
         self.assertIn('name="twitter:card" content="summary"', story)
@@ -175,7 +175,7 @@ class OgImages(unittest.TestCase):
         self.assertTrue(og.is_crawler("facebookexternalhit/1.1"))
         self.assertFalse(og.is_crawler("Mozilla/5.0 (iPad; CPU OS 18_0)"))
         html = og.share_page("solar").decode()
-        self.assertIn("https://blackout.network/img/share-logo-1200.png", html)
+        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", html)
         self.assertNotIn("/og/solar.png", html)
         self.assertIn('og:url" content="https://blackout.network/solar"', html)
         self.assertIn("Solar &amp; Seismic", html)

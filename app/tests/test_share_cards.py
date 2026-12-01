@@ -31,7 +31,7 @@ class ShareCards(unittest.TestCase):
         h = S.page_html("planet", "jupiter", {}).decode()
         self.assertIn('name="twitter:card" content="summary"', h)
         self.assertNotIn("summary_large_image", h)
-        self.assertIn("https://blackout.network/img/share-logo-1200.png", h)
+        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", h)
         self.assertNotIn("/og/share/planet/jupiter.png", h)
         self.assertIn("location.replace", h)
 

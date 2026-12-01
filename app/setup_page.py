@@ -60,7 +60,7 @@ def _ring(cx, cy, r=15):
     return f'<circle class="ring" cx="{cx}" cy="{cy}" r="{r}"/><circle class="ring r2" cx="{cx}" cy="{cy}" r="{r}"/>'
 
 
-ICON = "/icons/icon-192.png?v=5"
+ICON = "/icons/icon-192.png?v=b2"
 
 
 def _phone(inner, android=False):
@@ -612,7 +612,7 @@ def page():
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
         + sitenav.head_html("setup", "/setup")
-        + "<link rel=\"stylesheet\" href=\"/theme.css\"><link rel=\"icon\" href=\"/favicon.ico?v=5\" sizes=\"any\">"
+        + "<link rel=\"stylesheet\" href=\"/theme.css\"><link rel=\"icon\" href=\"/favicon.ico?v=b2\" sizes=\"any\">"
         f"<style>{CSS}</style></head>"
         "<body><a class=\"skip\" href=\"#main\">Skip to content</a>"
         + sitenav.header_html(sitenav.PAGES["setup"][0])

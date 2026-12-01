@@ -8,7 +8,7 @@ WORKDIR /workspace/blackout
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY app/ /workspace/blackout/
-# White B mark (Matt, Nov 25 2026 5:24 PM ET): raster favicon/PWA icons from a text base64 master.
+# Lowercase-b mark (Matt, Dec 1 2026 t134u-t136u): raster favicon/PWA icons from a text base64 master.
 RUN cd /workspace/blackout && python3 install_white_b_icons.py
 # Global Sources directory: build the SQLite/FTS index from the committed gzipped NDJSON shards (no network needed at build time)
 RUN cd /workspace/blackout && python3 sources_directory.py --build

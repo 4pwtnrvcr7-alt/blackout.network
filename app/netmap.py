@@ -739,7 +739,7 @@ def page(qs=None, water_id=None):
         import og
         og_tags = og.tags(title=title, desc=desc, url=og_url, rank=og_rank, og_type="website")
     except Exception:
-        logo = "https://blackout.network/img/share-logo-1200.png"
+        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
         og_tags = (
             f'<meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}">'
             f'<meta property="og:url" content="{E(og_url)}"><meta property="og:type" content="website">'

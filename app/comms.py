@@ -59,7 +59,7 @@ def _page():
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         '<meta name="robots" content="index,follow">'
         + sitenav.head_html("comms")
-        + '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=5" sizes="any">'
+        + '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
         f'<style>{CSS}</style></head>'
         '<body class="comms-page"><a class="skip" href="#main">Skip to content</a>'
         + sitenav.header_html("")
