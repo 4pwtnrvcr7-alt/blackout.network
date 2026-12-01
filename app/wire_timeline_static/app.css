@@ -293,22 +293,27 @@ body.tl{background:#000}
   #tl_hb .tl-hb-live,#tl_hb .tl-hb-fill::after{animation:none}
 }
 
-/* Dec 1 2026 (Matt t106u, t139u): full-screen bright red flash for a new rank 7-10 story, 5 s, then gone.
-   Bold white text on bright red. Red is reserved for rank 7+ / live / failure. pointer-events none so the Wire stays usable. */
-#tl_crit{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;
-  margin:0;padding:6vw 5vw;box-sizing:border-box;background:#ff1414;pointer-events:none;
+/* Dec 1 2026 (Matt t106u, t139u, t148u): full-screen unmistakably bright emergency red for 5 s.
+   Root cause of "didn't show as red" on Safari/iPhone: the page forces html color-scheme:dark
+   (and a cached/unstyled #tl_crit would paint as a transparent div). Isolate the overlay from
+   dark color-scheme, use max z-index, background-color !important, and a pulse that never
+   drops to black/transparent (only #ff1e1e <-> #e01212). JS also sets these as inline styles. */
+#tl_crit{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;
+  margin:0;padding:6vw 5vw;box-sizing:border-box;width:100%;height:100%;min-height:100vh;min-height:100dvh;
+  background:#e01212;background-color:#e01212 !important;opacity:1 !important;
+  pointer-events:none;color-scheme:only light;forced-color-adjust:none;
+  -webkit-filter:none !important;filter:none !important;mix-blend-mode:normal;isolation:isolate;transform:none;
   animation:tl-crit-flash 5s ease-in-out 1 both}
-#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#ffffff;font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
+#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#ffffff !important;-webkit-text-fill-color:#ffffff;
+  font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
   letter-spacing:.01em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 @keyframes tl-crit-flash{
-  0%,100%{background:#ff0000}
-  18%{background:#ff2a2a}
-  36%{background:#ff0000}
-  54%{background:#ff3a3a}
-  72%{background:#ff0000}
-  86%{background:#ff1414}
+  0%,100%{background:#ff1e1e;background-color:#ff1e1e}
+  25%{background:#e01212;background-color:#e01212}
+  50%{background:#ff1e1e;background-color:#ff1e1e}
+  75%{background:#e01212;background-color:#e01212}
 }
-@media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#ff1414}}
+@media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#e01212;background-color:#e01212 !important}}
 
 
 /* Dec 1 2026 (Matt t113u): pull-to-refresh radar lock in the gap under the site bar.
