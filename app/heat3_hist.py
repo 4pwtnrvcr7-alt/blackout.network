@@ -67,7 +67,7 @@ def row_from_tl(it):
         lat, lon = it.get("lat"), it.get("lon")
         place = (it.get("loc") or "").strip()
         if lat is None or lon is None or not place or re.fullmatch(r"[A-Z]{2}", place): return None
-        if not heat3.located(lat, lon, "exact", "point", place, it.get("h") or ""): return None
+        if not heat3.honest(lat, lon, "exact", "point", place, it.get("h") or ""): return None
         lat, lon = round(float(lat), 4), round(float(lon), 4)
         if centre_mismatch(lat, lon, place): return None
         links = it.get("l") or []
@@ -86,9 +86,9 @@ def row_from_tl(it):
         return None
 
 # ---------------------------------------------------------------- fetching
-def _get(path, timeout=60):
+def _get(path, timeout=20):
     req = urllib.request.Request(SRC + path, headers={"User-Agent": UA, "Accept": "application/json", "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout or 20) as r:
         b = r.read()
         if r.headers.get("Content-Encoding") == "gzip": b = gzip.decompress(b)
     return json.loads(b.decode("utf-8", "replace"))
@@ -121,7 +121,7 @@ def _summaries(cut):
 def refresh_recent():
     import heat3
     now = _now(); cut = _iso(now - timedelta(days=RECENT_DAYS))
-    body = _get("/api/signal/heat", timeout=90)
+    body = _get("/api/signal/heat", timeout=20)
     conv = heat3.convert(body)                     # same strict location rules as local rows
     ix = {c: i for i, c in enumerate(conv["cols"])}
     cov = body.get("coverage") or {}
@@ -170,7 +170,7 @@ def load_seed():
         ix = {c: i for i, c in enumerate(d["cols"])}
         out = {}
         for r in d["rows"]:
-            if len(r) == len(heat3.COLS) and heat3.located(r[1], r[2], "exact", r[ix["prec"]] or "point", r[ix["loc"]], r[ix["h"]]) and not centre_mismatch(r[1], r[2], r[ix["loc"]]):
+            if len(r) == len(heat3.COLS) and heat3.honest(r[1], r[2], "exact", r[ix["prec"]] or "point", r[ix["loc"]], r[ix["h"]]) and not centre_mismatch(r[1], r[2], r[ix["loc"]]):
                 out[r[0]] = r
         with _LK:
             for i, r in out.items(): _S["old"].setdefault(i, r)
@@ -197,9 +197,9 @@ def _load_cache():
         pass
 
 def _loop():
-    time.sleep(1.5)
     last_old, bad = 0, 0
     while True:
+        with _LK: _S["beat"] = time.time(); _S["pid"] = os.getpid()
         try:
             refresh_recent(); bad = 0
         except Exception as ex:
@@ -216,15 +216,17 @@ def start():
     Safe after a prefork: Gunicorn may load the module (and this function) in the master, then fork; the copied thread is dead, so a worker
     calls start() again and gets a live thread of its own. The seed is already in memory and is not re-read."""
     if not on(): return False
+    pid = os.getpid()
     with _LK:
         th = _S.get("thread")
-        if th is not None and th.is_alive(): return True
+        if th is not None and th.is_alive() and _S.get("pid") == pid: return True
         first = not _S["started"]
         _S["started"] = True
+        _S["pid"] = pid
     if first:
         load_seed(); _load_cache()
     th = threading.Thread(target=_loop, name="heat3_hist", daemon=True)
-    with _LK: _S["thread"] = th
+    with _LK: _S["thread"] = th; _S["pid"] = pid
     th.start()
     return True
 

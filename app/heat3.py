@@ -45,6 +45,18 @@ def located(lat, lon, tier, prec, place, title=""):
         if st and st not in title.lower(): return False        # a state read only from a compass abbreviation: not a verified place
     return True
 
+def honest(lat, lon, tier, prec, place, title="", cc=""):
+    """located() plus the location-guard contradiction check. A pin is only served when both pass."""
+    if not located(lat, lon, tier, prec, place, title): return False
+    try:
+        import location_guard as LG
+        if LG.pin_contradicts_headline(title or "", place or "", cc=cc or "", precision=prec or ""):
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def _wt():
     try:
         import wire_timeline as WT
@@ -85,7 +97,7 @@ def convert(body):
     src_rows = (body or {}).get("rows") or []
     keep, excl = [], 0
     for r in src_rows:
-        if located(gv(r, "lat"), gv(r, "lon"), gv(r, "tier", "exact"), gv(r, "prec"), gv(r, "place"), gv(r, "title") or ""): keep.append(r)
+        if honest(gv(r, "lat"), gv(r, "lon"), gv(r, "tier", "exact"), gv(r, "prec"), gv(r, "place"), gv(r, "title") or "", gv(r, "cc") or ""): keep.append(r)
         else: excl += 1
     br = _briefs([gv(r, "id") for r in keep if not gv(r, "arch")])
     rows = []
@@ -123,6 +135,24 @@ def _hist():
         return None
 
 def _first(qs, k): return ((qs or {}).get(k) or [""])[0]
+
+
+WINS = {"1h": 1, "6h": 6, "24h": 24, "7d": 168, "30d": 720, "all": None}
+
+def _win(qs):
+    w = (_first(qs, "win") or "24h").lower()
+    return w if w in WINS else "24h"
+
+def _since(win):
+    hours = WINS.get(win, 24)
+    if hours is None: return ""
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def _rows_since(rows, cols, since):
+    if not since: return list(rows)
+    ix = {c: i for i, c in enumerate(cols)}.get("t", 6)
+    return [r for r in rows if (r[ix] or "") >= since]
 
 def payload(qs=None):
     """GET /api/signal/map3
@@ -174,9 +204,26 @@ def payload(qs=None):
         if _first(qs, "v") == "h%x-%d" % (hv, len(rows)): return {"same": True, "v": "h%x-%d" % (hv, len(rows)), "done": done}
         return {"generated": v.get("generated"), "cols": COLS, "rows": rows, "v": "h%x-%d" % (hv, len(rows)), "done": done,
                 "counts": {"older_mapped": len(rows)}}
-    if _first(qs, "v") and _first(qs, "v") == v.get("v"):
-        return {"same": True, "v": v["v"], "counts": v.get("counts")}
-    return v
+    win = _win(qs)
+    since = _since(win)
+    # 24h / 1h / 6h / 7d: only the matching slice (fast first paint defaults to 24h).
+    # 30d and All also include older archive rows (loaded on demand by the client).
+    ix = {c: i for i, c in enumerate(v["cols"])}
+    rows = _rows_since(v["rows"], v["cols"], since)
+    older = (_C.get("older") or []) if win in ("30d", "all") else []
+    if win == "30d":
+        older = _rows_since(older, v["cols"], since)
+    if older:
+        seen = {r[0] for r in rows}
+        for r in older:
+            if r[0] not in seen:
+                rows.append(list(r)); seen.add(r[0])
+    tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows))
+    if _first(qs, "v") and _first(qs, "v") == tok:
+        return {"same": True, "v": tok, "win": win, "counts": dict(v.get("counts") or {}, mapped=len(rows))}
+    out = dict(v); out["rows"] = rows; out["v"] = tok; out["win"] = win
+    out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win)
+    return out
 
 def item(qs):
     cid = ((qs or {}).get("id") or [""])[0][:64]
@@ -257,6 +304,7 @@ def page(qs):
  <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}</button>
  <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}</button>
  <button type="button" class="m3-b" id="m3_reset" aria-label="Reset the view" title="Reset view">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}</button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="North — tap to face north and lock">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b></button>
  <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}</button>
 </div>
 <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
@@ -276,11 +324,11 @@ def page(qs):
  <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25" aria-pressed="true">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100">100 mi</button></div>
  <p class="m3-msg" id="m3_locmsg" hidden></p>
  <p class="m3-l">Time</p>
- <div class="m3-seg" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="today">Today</button><button type="button" data-v="1">24 hours</button><button type="button" data-v="7">7 days</button><button type="button" data-v="30">30 days</button></div>
+ <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="1h">1 hour</button><button type="button" data-v="6h">6 hours</button><button type="button" data-v="24h" aria-pressed="true">24 hours</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="30d">30 days</button><button type="button" data-v="all">All</button></div>
  <p class="m3-l">Severity</p>
  <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
  <p class="m3-l">Layers</p>
- <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button></div>
+ <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button></div>
  <div class="m3-leg"><div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
  <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Older pins come from the Wire archive. Red is reserved for severity 7–10.</p></div>
  </div>

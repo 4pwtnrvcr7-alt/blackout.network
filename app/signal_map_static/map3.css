@@ -187,3 +187,75 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
 .m3-sw[aria-checked=true] .m3-knob:after{transform:translateX(18px);background:#05060a}
 .m3-sw[aria-checked=true] .m3-swt em{color:rgba(240,240,250,.8)}
 @media (prefers-reduced-motion:reduce){.m3-knob,.m3-knob:after,.m3-sw{transition:none}}
+
+/* Flex scroll fix: the panel is a column; without min-height:0 the body cannot shrink and iPad clips controls. */
+.m3-panel{min-height:0}
+.m3-ph,.m3-pf{flex:none}
+.m3-scroll{min-height:0;-webkit-overflow-scrolling:touch}
+
+/* Time chips wrap cleanly (1h 6h 24h / 7d 30d All) */
+.m3-seg.m3-time{flex-wrap:wrap;gap:4px}
+.m3-seg.m3-time button{flex:1 1 calc(33.33% - 4px);min-width:72px;height:32px;line-height:32px;font-size:12px}
+
+/* Layers now has four buttons: wrap on narrow panels */
+#m3_lyr{flex-wrap:wrap}
+#m3_lyr button{flex:1 1 calc(50% - 4px);min-width:88px}
+
+/* iPad / tablet (portrait 768 and landscape 1024): compact, fully scrollable, nothing clipped */
+@media (max-width:1100px) and (min-width:700px){
+  .m3-panel{width:min(340px, calc(100vw - 28px));top:calc(var(--m3-top) + 44px);bottom:calc(64px + env(safe-area-inset-bottom));
+    max-height:calc(100dvh - var(--m3-top) - 108px);border-radius:16px}
+  .m3-ph{padding:10px 12px 4px 14px}
+  .m3-eb{font-size:11px}
+  .m3-scroll{padding:2px 14px 10px}
+  .m3-l{margin:10px 0 6px}
+  .m3-search{height:36px}
+  .m3-search input,.m3-loc input{font-size:15px}
+  .m3-c{height:28px;padding:0 8px;font-size:11.5px;gap:5px}
+  .m3-seg button{height:30px;line-height:30px;font-size:11.5px}
+  .m3-sw{margin:4px 0;padding:10px 12px}
+  .m3-swt b{font-size:13px}
+  .m3-swt em{font-size:11px}
+  .m3-pf{padding:8px 12px 10px;gap:8px}
+  .m3-clear,.m3-done{height:38px;font-size:13px}
+  .m3-note{font-size:11px;line-height:1.35}
+}
+
+/* iPhone Refresh: exact same 38px HUD height as the Filters / count pills, icon only */
+@media (max-width:699px){
+  .m3-bar{align-items:center}
+  .m3-bar .bn-ref,.m3-bar .bn-ref.bn-ref-sm,.m3-bar button.bn-ref,#bnm_ref{
+    width:38px!important;min-width:38px!important;max-width:38px!important;height:38px!important;
+    min-height:38px!important;padding:0!important;margin:0!important;gap:0!important;
+    box-sizing:border-box!important;border-radius:99px!important;align-self:center!important;
+    flex:none!important;overflow:hidden}
+  .m3-bar .bn-ref svg,#bnm_ref svg{width:16px!important;height:16px!important}
+  .m3-bar .bn-ref .bn-ref-lab,.m3-bar .bn-ref .tl-ref-lab,#bnm_ref .bn-ref-lab,#bnm_ref .tl-ref-lab{display:none!important}
+}
+
+/* North compass */
+.m3-north{position:relative}
+.m3-north svg{position:relative;z-index:1}
+.m3-needle{position:absolute;inset:0;margin:auto;width:14px;height:14px;pointer-events:none;
+  background:conic-gradient(from 0deg, #F0F0FA 0 8deg, transparent 8deg 180deg, #8a9098 180deg 188deg, transparent 188deg);
+  clip-path:polygon(50% 0, 62% 50%, 50% 100%, 38% 50%);transform:rotate(0deg);transform-origin:50% 50%}
+.m3-north[aria-pressed=true]{border-color:rgba(240,240,250,.85);box-shadow:0 0 0 2px rgba(240,240,250,.35) inset}
+.m3-north[aria-pressed=true] .m3-needle{background:conic-gradient(from 0deg, #fff 0 10deg, transparent 10deg 180deg, #c4c8ce 180deg 190deg, transparent 190deg)}
+
+/* Critical alert (same as /wire): full-screen #e01212 for 5s, isolated from dark color-scheme */
+#tl_crit{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;
+  margin:0;padding:6vw 5vw;box-sizing:border-box;width:100%;height:100%;min-height:100vh;min-height:100dvh;
+  background:#e01212;background-color:#e01212 !important;opacity:1 !important;
+  pointer-events:none;color-scheme:only light;forced-color-adjust:none;
+  -webkit-filter:none !important;filter:none !important;mix-blend-mode:normal;isolation:isolate;transform:none;
+  animation:tl-crit-flash 5s ease-in-out 1 both}
+#tl_crit .tl-crit-msg{margin:0;max-width:92vw;color:#ffffff !important;-webkit-text-fill-color:#ffffff;
+  font:900 clamp(28px,8.4vw,96px)/1.08 Inter,system-ui,sans-serif;
+  letter-spacing:.01em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
+@keyframes tl-crit-flash{
+  0%,100%{background:#ff1e1e;background-color:#ff1e1e}
+  25%{background:#e01212;background-color:#e01212}
+  50%{background:#ff1e1e;background-color:#ff1e1e}
+  75%{background:#e01212;background-color:#e01212}
+}
+@media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#e01212;background-color:#e01212 !important}}
