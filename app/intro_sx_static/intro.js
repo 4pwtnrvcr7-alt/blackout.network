@@ -1,5 +1,5 @@
 /* Homepage intro (intro_sx.py). One full-screen panel per menu section; live strips from /api/intro/live (read-only), polled every 60 s while the tab is visible.
-   Strips stay hidden until real data arrives. 3D backgrounds are drawn by intro_gl.js (one shared WebGL canvas). Passive listeners only. */
+   Strips stay hidden until real data arrives. Footage plays on desktop only, near the viewport, never with reduced motion or Save-Data. Passive listeners only. */
 (function(){
 "use strict";
 var d=document,$=function(i){return d.getElementById(i)};
@@ -28,10 +28,16 @@ var mo=$("h_moreopt"),box=$("nl_app");if(mo&&box)mo.addEventListener("click",fun
 var inst=$("h_install");if(inst)inst.addEventListener("click",function(){if(window.BN&&BN.showInstallGuide)BN.showInstallGuide();else location.href="/live"});
 var brief=$("brief"),rail=d.querySelector(".sx-rail"),secs=[].slice.call(d.querySelectorAll("section.sx"));
 var rl={};if(rail)[].forEach.call(rail.querySelectorAll("a"),function(a){rl[a.getAttribute("href").slice(1)]=a});
+var conn=navigator.connection||{},wide=window.matchMedia&&matchMedia("(min-width: 901px)").matches;
+var vidOK=wide&&!reduce&&!conn.saveData&&!/(^|-)2g$/.test(conn.effectiveType||"");
+function vid(s,on){var v=s.querySelector(".sx-bg video");if(!v||!vidOK)return;
+ if(on){if(!v.src&&!v.querySelector("source")){var c=v.dataset.webm&&v.canPlayType("video/webm")?v.dataset.webm:v.dataset.mp4;if(!c)return;v.src=c;v.addEventListener("playing",function(){v.classList.add("on")},{once:true})}
+  var p=v.play();if(p&&p.catch)p.catch(function(){})}
+ else if(!v.paused)v.pause()}
 if("IntersectionObserver" in window){
  var io=new IntersectionObserver(function(es){es.forEach(function(e){var s=e.target;
-  if(e.isIntersecting&&e.intersectionRatio>=.25){s.classList.add("sx-in");for(var k in rl)rl[k].classList.toggle("on",k===s.id);if(rail)rail.classList.remove("off")}
- })},{threshold:[0,.15,.25,.5],rootMargin:"40% 0px"});
+  if(e.isIntersecting&&e.intersectionRatio>=.5){s.classList.add("sx-in");for(var k in rl)rl[k].classList.toggle("on",k===s.id);if(rail)rail.classList.remove("off");vid(s,true)}
+  else if(!e.isIntersecting||e.intersectionRatio<.2)vid(s,false)})},{threshold:[0,.2,.5]});
  secs.forEach(function(s){io.observe(s)});
  if(brief)new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");if(rail)rail.classList.add("off")}})},{threshold:.25}).observe(brief);
 }else{secs.forEach(function(s){s.classList.add("sx-in")});if(brief)brief.classList.add("in")}
