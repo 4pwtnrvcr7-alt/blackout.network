@@ -114,7 +114,7 @@ class Tags(unittest.TestCase):
 
     def test_country_only_us_story_still_gets_a_location_tag(self):
         tg = HP.hashtags("Suspected human remains found in wanted man's car after alleged drunken road rage crash: police", "", "wreck", "USA")
-        self.assertEqual(tg[0], "USA"); self.assertIn("RoadRage", tg); self.assertEqual(len(tg), 5)
+        self.assertEqual(tg[0], "USA"); self.assertTrue("Rage" in tg or "Crash" in tg, tg); self.assertEqual(len(tg), 5)
 
     def test_intent_fits_280_keeps_5_tags(self):
         from urllib.parse import urlparse, parse_qs
@@ -140,15 +140,78 @@ class Tags(unittest.TestCase):
         tg = HP.hashtags(H, "", "infra", "Washington, DC, USA")
         self.assertEqual(len(tg), 5)
         self.assertNotIn("NewZealand", tg)
-        for filler in ("Infrastructure", "Emergency", "PublicSafety", "EmergencyAlert", "Community", "LocalNews"):
+        for filler in ("Infrastructure", "Emergency", "PublicSafety", "EmergencyAlert", "Community", "LocalNews",
+                       "ChristmasTree", "MelaniaTrump", "WashingtonDC", "CriminalCharges", "HealthAlert"):
             self.assertNotIn(filler, tg, tg)
-        self.assertEqual(tg[:3], ["WashingtonDC", "DC", "PowerOutage"])
-        self.assertIn("MelaniaTrump", tg)
-        self.assertIn("ChristmasTree", tg)
+        self.assertIn("Washington", tg)
+        self.assertIn("DC", tg)
+        self.assertIn("PowerOutage", tg)
+        self.assertIn("Melania", tg)
+        self.assertIn("Trump", tg)
+
+    def test_five_legal_tags_no_sentence_mashups(self):
+        """Matt t119u-t121u: every story gets 5 tags; no 3+ word joins; two-word only if allowlisted."""
+        import x_tag_guard as XG
+        cases = [
+            ("Hackers Exploit Rejetto HFS to Target Check Point Servers as CISA Flags Two Flaws", "cyber", ""),
+            ("Melania Trump wows with a hologram Christmas tree, before power cuts out", "infra", "Washington, DC, USA"),
+            ("IMPD: Person critically injured in shooting on east side of Indianapolis", "crime", "Indianapolis, IN, USA"),
+            ("Ransomware attack hits hospital network", "cyber", ""),
+        ]
+        for title, k, loc in cases:
+            tg = HP.hashtags(title, "", k, loc)
+            self.assertEqual(len(tg), 5, (title, tg))
+            for tag in tg:
+                self.assertTrue(XG.ok_tag(tag), (title, tag, tg))
+                self.assertLessEqual(len(tag), 18)
+                words = XG.camel_words(tag)
+                self.assertLess(len(words), 3, tag)
+                if len(words) == 2:
+                    self.assertTrue(XG.allowed_compound(tag), tag)
+        tg = HP.hashtags("Hackers Exploit Rejetto HFS to Target Check Point Servers as CISA Flags Two Flaws", "", "cyber", "")
+        self.assertIn("CISA", tg)
+        self.assertNotIn("CheckPoint", tg)
+        self.assertTrue(any(x in tg for x in ("Hackers", "Exploit", "Rejetto", "HFS", "Cybersecurity")))
 
     def test_kremlin_and_downing_street_cues(self):
         self.assertEqual(L("Kremlin issues a new statement after overnight strikes", "Stuff"), "Moscow, Russia")
         self.assertEqual(L("Downing Street rejects the latest briefing", "NZ Herald"), "London, England, United Kingdom")
+
+    def test_war_outranks_crime_zaporizhzhia(self):
+        """Matt t127u: Russian forces attack in Zaporizhzhia is War & conflict, never Crime/Assault/TrueCrime."""
+        import wire_hub as WH, wire_timeline as WT, x_tag_guard as XG, war_cue as WC
+        t = "Russian forces attack residential building in Zaporizhzhia, killing man and injuring two women"
+        self.assertTrue(WC.is_war(t))
+        self.assertEqual(WH._cat_title(t), "war/conflict")
+        self.assertEqual(WH._cat_for(t, "crime"), "war/conflict")
+        self.assertEqual(WH._cat_for(t, ""), "war/conflict")
+        self.assertEqual(WT.cat_key("crime", t, False), "conflict")
+        self.assertEqual(WT.cat_key("", t, False), "conflict")
+        self.assertEqual(WT.cat_key("war/conflict", t, False), "conflict")
+        loc = HP.locate(t, "", "", "Al Jazeera")
+        self.assertIn("Zaporizhzhia", loc["label"], loc)
+        self.assertNotIn("Zaporizhzhya", loc["label"], loc)
+        # Even if the stored category and gazetteer spelling are wrong, tags must be clean.
+        for k, lab in (
+            (WT.cat_key(WH._cat_for(t, ""), t, False), loc["label"]),
+            ("crime", "Zaporizhzhya, Ukraine"),
+        ):
+            tg = HP.hashtags(t, "", k, lab)
+            self.assertEqual(len(tg), 5, tg)
+            low = {x.lower() for x in tg}
+            for bad in ("truecrime", "crime", "assault"):
+                self.assertNotIn(bad, low, tg)
+            self.assertIn("zaporizhzhia", low, tg)
+            self.assertNotIn("zaporizhzhya", low, tg)
+            self.assertTrue(low & {"ukraine"}, tg)
+            self.assertTrue(low & {"russia", "russian"}, tg)
+            self.assertTrue(low & {"war", "conflict"}, tg)
+            for tag in tg:
+                self.assertTrue(XG.ok_tag(tag), (tag, tg))
+        # Tone-deaf tags are rejected at the guard, not just this headline.
+        self.assertFalse(XG.ok_tag("TrueCrime"))
+        self.assertIsNone(XG.normalize_one("TrueCrime"))
+
 
 
 if __name__ == "__main__":
