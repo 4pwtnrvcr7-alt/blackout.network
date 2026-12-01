@@ -1088,6 +1088,24 @@ if __name__ == "__main__":
         wire_timeline.start_warm()
     except Exception:
         traceback.print_exc()
+    try:   # Nov 30 2026 (Matt): cloud wire hub (wire_hub.py) - own database wire_hub.db (Render-owned, carried by the deploy handoff);
+        # blackout.db and the Mac pushes are untouched. Off unless BN_WIRE_HUB=1. Starts after the handoff settles; this thread then
+        # stays as the hub's watchdog (restarts a dead ingest/publisher thread every 30 s).
+        def _hub_wait():
+            t0 = time.time()
+            while HANDOFF.get("state") == "pending" and time.time() - t0 < 600:
+                time.sleep(3)
+            import wire_hub
+            print(f"wire hub: on={wire_hub.on()} handoff={HANDOFF.get('state')} db={os.path.basename(wire_hub.DB)}", flush=True)
+            while True:
+                try:
+                    wire_hub.start()
+                except Exception:
+                    traceback.print_exc()
+                time.sleep(30)
+        threading.Thread(target=_hub_wait, name="bn-wire-hub-wait", daemon=True).start()
+    except Exception:
+        traceback.print_exc()
     try:   # Nov 25 2026: /tmp hit Render's 2 GB eviction limit 4x; one thread trims stale archives and rebuildable caches
         import tmp_janitor
         tmp_janitor.start()

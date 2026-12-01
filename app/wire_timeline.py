@@ -32,8 +32,40 @@ E = lambda s: html.escape(str(s if s is not None else ""), quote=True)
 
 def on(): return os.environ.get("BN_WIRE_TIMELINE", "1") != "0"
 
+# Nov 30 2026 (Matt): the cloud wire hub (wire_hub.py) keeps its own database. Every Wire read of blackout.db also sees the hub's
+# rows (cluster ids "h-...") through a TEMP view named clusters = blackout.db clusters UNION ALL wire_hub.db clusters. blackout.db is
+# never written here; Mac pushes keep replacing it as before and never touch hub rows. BN_WIRE_HUB_MERGE=0 turns the merge off.
+HUB_DB = os.environ.get("BN_WIRE_HUB_DB") or os.path.join(BASE, "wire_hub.db")
+def _hub_merge_on():
+    return os.environ.get("BN_WIRE_HUB_MERGE", "1") != "0" and os.path.exists(HUB_DB) and os.path.abspath(HUB_DB) != os.path.abspath(DB)
+def _attach_hub(c):
+    try:
+        c.execute("ATTACH DATABASE ? AS hub", (f"file:{HUB_DB}?mode=ro",))
+    except sqlite3.Error:
+        return
+    try:
+        mc = [r[1] for r in c.execute("PRAGMA main.table_info(clusters)")]
+        hc = {r[1] for r in c.execute("PRAGMA hub.table_info(clusters)")}
+        if mc and hc:
+            sel = ", ".join(('"%s"' % x) if x in hc else ('NULL AS "%s"' % x) for x in mc)
+            c.execute("CREATE TEMP VIEW clusters AS SELECT * FROM main.clusters UNION ALL SELECT " + sel + " FROM hub.clusters")
+    except sqlite3.Error:
+        try: c.execute("DETACH DATABASE hub")
+        except sqlite3.Error: pass
+
 def _ro(p):
-    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row; return c
+    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    if p == DB and _hub_merge_on():
+        _attach_hub(c)
+    return c
+
+def _hub_row(r):
+    """A cloud-hub story (own source summary + link): no paid write-up, tag, photo-card or validator gate; relevance/junk gates still apply."""
+    try:
+        cid = r["id"] if "id" in r.keys() else r["cluster_id"]
+        return str(cid).startswith("h-")
+    except Exception:
+        return False
 def _hdb():
     if not os.path.exists(HDB): return None
     try:
@@ -635,7 +667,7 @@ def _public_row(r, archive, strict=True):
         cid0 = r["id"] if "id" in r.keys() else r["cluster_id"]
         if cid0 in _QAH:          # held by the box's post-publish QA sweep (wire_qa.py)
             return False
-    if strict and _v_on() and not _V_STATS.get("degraded"):
+    if strict and _v_on() and not _V_STATS.get("degraded") and not _hub_row(r):
         cid = r["id"] if "id" in r.keys() else r["cluster_id"]
         e = _VR.get(cid)
         if e is None:
@@ -652,6 +684,8 @@ def _public_row(r, archive, strict=True):
             return False
     except Exception:
         pass
+    if _hub_row(r):
+        return True       # Nov 30 2026: cloud hub stories carry their own source summary and link; no paid write-up/photo gate
     try:
         return _gate_ok(r["id"] if "id" in r.keys() else r["cluster_id"])
     except Exception:
@@ -912,6 +946,8 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             except Exception:
                 pass
         go = _warming() if compute is None else compute
+        if _hub_row(r):
+            go = False          # hub rows: no paid X tags
         d["xu"] = _xu_for(r, rk, h, title, loc, links, what, dek, hid, go)
     except Exception:
         d["xu"] = ""
@@ -1427,8 +1463,8 @@ def _prime_cats():
 def _warm_rows(n):
     c = _ro(DB)
     try:
-        newest = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} ORDER BY {_TCOL} DESC, cluster_id DESC LIMIT 700"))
-        hi = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND rank>=7 ORDER BY {_TCOL} DESC LIMIT 400"))
+        newest = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND cluster_id NOT LIKE 'h-%' ORDER BY {_TCOL} DESC, cluster_id DESC LIMIT 700"))
+        hi = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND rank>=7 AND cluster_id NOT LIKE 'h-%' ORDER BY {_TCOL} DESC LIMIT 400"))
     finally:
         c.close()
     seen, rows = set(), []
@@ -1459,7 +1495,7 @@ def _warm_rows(n):
         try:
             c = _ro(DB)
             try:
-                win = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND first_seen >= ? "
+                win = list(c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE {_wl_sql()} AND first_seen >= ? AND cluster_id NOT LIKE 'h-%' "
                                      f"ORDER BY first_seen DESC LIMIT 3000", (_v_cutoff(),)))
             finally:
                 c.close()
@@ -2465,6 +2501,13 @@ def handle_get(path, qs):
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "vstatus":
             return 200, validator_status()
+        if n == "hub":
+            try:
+                import wire_hub as _WH
+                d = _WH.status(); d.pop("sources", None)      # summary only on the live site
+                return 200, d
+            except Exception as ex:
+                return 503, {"error": "hub: " + str(ex)[:160]}
         if n == "count":
             q = (g("q", "") or "")[:80]
             try: return 200, count(q, g("bg") == "1")
