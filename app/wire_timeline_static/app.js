@@ -244,11 +244,28 @@ function toggle(key){
 }
 list.addEventListener("click",function(e){if(e.target.closest("a,.tl-src,.tl-act,.tl-dr"))return;var hd=e.target.closest(".tl-hd");if(!hd)return;var n=hd.parentNode;if(n&&n._k)toggle(n._k)});
 /* ---------- data */
-function api(qs){return fetch("/api/wire_tl?"+qs+(qs?"&":"")+"_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
+/* Dec 1 2026 (Matt t140u): a hung /api/wire_tl left "LOADING OLDER SIGNALS" spinning forever.
+   Abort after 8 s and retry once; the footer then offers a Retry button instead of spinning. */
+var API_MS=8000,loadErr=0;
+function api(qs,tries){
+  tries=tries||0;
+  var ctl=typeof AbortController!=="undefined"?new AbortController():null;
+  var to=0;
+  if(ctl)to=setTimeout(function(){try{ctl.abort()}catch(e){}},API_MS);
+  return fetch("/api/wire_tl?"+qs+(qs?"&":"")+"_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"},signal:ctl?ctl.signal:undefined}).then(function(r){
+    if(to)clearTimeout(to);
+    if(!r.ok)throw new Error(r.status);
+    return r.json();
+  },function(err){
+    if(to)clearTimeout(to);
+    if(tries<1)return new Promise(function(ok,bad){setTimeout(function(){api(qs,tries+1).then(ok,bad)},800)});
+    throw err;
+  });
+}
 function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("sev="+encodeURIComponent(F.sev));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
 function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}if(typeof critRemember==="function")critRemember(it)});measure(fresh,false);
   if(where==="top"){items=fresh.concat(items);items.sort(function(a,b){return a.t<b.t?1:a.t>b.t?-1:a.id<b.id?1:a.id>b.id?-1:0})}else items=items.concat(fresh);return fresh.length}
-function lim(){return 250}
+function lim(){return botCur?40:80}
 function firstPayload(){
   var P=W.BN_TL_FIRST;W.BN_TL_FIRST=null;
   if(P&&!botCur&&!Q&&!active())return Promise.resolve(P).then(function(j){return (j&&j.items)?j:api("limit="+lim()+"&"+qp())});
@@ -266,8 +283,9 @@ function loadOlder(){
   return firstPayload().then(function(j){if(g!==gen)return;
     botCur=j.next;botEnd=!!j.end;if(!items.length&&j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}
     add(j.items,"bot");rebuild();layout();render();if(!loadSeen()||!loadSeen().top)saveSeen();
+    loadErr=0;
     if(items.length){if(first0)lgSave(j);dropBoot()}else{lgPaint();retryBoot()}
-  }).catch(function(){lgPaint();retryBoot()}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
+  }).catch(function(){lgPaint();retryBoot();if(items.length)loadErr=1}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
 }
 /* Nov 28 2026 (Matt 12:24 AM ET: "greeted with live data, no more loading time"): the server already painted the newest rows into #tl_ssr
    and embedded the same rows as BN_TL_BOOT. They become this list's first page with no request; the flow markup is swapped for the
@@ -700,9 +718,11 @@ function check(){if(chk)return;chk=requestAnimationFrame(function(){chk=0;if(ani
   if(!topEnd&&!loading.n&&sy-tlTop<vh*1.6&&sy+vh>tlTop-vh)loadNewer();})}
 function footState(){
   if(loading.o&&!botEnd){foot.className="tl-foot load";foot.innerHTML='<span class="tl-scan" aria-hidden="true"><i></i></span><span>'+(items.length?"Loading older signals":"Loading the timeline")+"</span>";return}
+  if(loadErr&&!botEnd){foot.className="tl-foot";foot.innerHTML='<p>Could not load older signals.</p><button type="button" class="tl-retry" id="tl_retry">Retry</button>';
+    var rb=$("tl_retry");if(rb)rb.addEventListener("click",function(){loadErr=0;loadOlder()});return}
   if(botEnd&&items.length&&!Q&&!active()){var e=items[items.length-1];foot.className="tl-foot end";
     foot.innerHTML='<svg class="tl-flat" viewBox="0 0 320 40" aria-hidden="true"><path d="M0 20H140l6-12 8 26 6-14H320" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>'+
-      "<p class=\"tl-zero\">Signal zero</p><p>"+esc((e["do"]?fUs:fL).format(dt(seenAt(e))).replace(/^\w+, /,""))+". The earliest entry on our record. Before this, silence.</p>";return}
+      "<p class=\"tl-zero\">END OF WIRE</p><p>"+esc((e["do"]?fUs:fL).format(dt(seenAt(e))).replace(/^\w+, /,""))+". The earliest entry on our record.</p>";return}
   if(botEnd&&(Q||active())){var label=Q?("&ldquo;"+esc(Q)+"&rdquo;"):esc(filtNames().join(" + "));foot.className="tl-foot end";foot.innerHTML="<p>"+(items.length?"End of results":"No signals match")+" for "+label+".</p>";return}
   foot.className="tl-foot";foot.innerHTML="";
 }
@@ -839,7 +859,7 @@ qX.addEventListener("click",function(){qIn.value="";setQ("")});
 d.addEventListener("keydown",function(e){if(e.key==="/"&&d.activeElement!==qIn&&!/input|textarea/i.test((d.activeElement||{}).tagName||"")){e.preventDefault();scrollToList();qIn.focus()}});
 /* ---------- jump to date */
 function reset(){gen++;FLOOR=null;dropSsr();dropBoot();items=[];seen={};rows=[];rendered.forEach(function(n){n.remove()});rendered.clear();exp.clear();
-  topCur=null;topEnd=true;botCur=null;botEnd=false;loading={o:0,n:0};padX=0;NEW={};pending=0;drip=[];queued={};clearTimeout(dripT);dripT=0;showPill();layout();footState()}
+  topCur=null;topEnd=true;botCur=null;botEnd=false;loading={o:0,n:0};loadErr=0;padX=0;NEW={};pending=0;drip=[];queued={};clearTimeout(dripT);dripT=0;showPill();layout();footState()}
 function scrollToList(){measureTop();var tgt=tlTop-(ctl.offsetHeight+barH())-4;if(W.scrollY<tgt-2||W.scrollY>tgt+2)W.scrollTo(0,tgt)}
 function barH(){return bar?bar.getBoundingClientRect().height:0}
 function endOfDayET(ymd){ /* ET day end in UTC: try both offsets, pick the one that maps back to the same ET day */

@@ -59,8 +59,10 @@ _SCHEMA = [
 ]
 
 def _db():
-    c = sqlite3.connect(DB, timeout=30)
+    c = sqlite3.connect(DB, timeout=8)
     try: c.execute("PRAGMA synchronous=NORMAL")       # WAL + NORMAL: a commit is cheap (one commit per source below)
+    except sqlite3.Error: pass
+    try: c.execute("PRAGMA busy_timeout=8000")
     except sqlite3.Error: pass
     return c
 
@@ -620,6 +622,8 @@ def _ingest_source(src, c, now, recent, res):
         why = _reject(title, cat, rank, [host, _host(src["url"])], official, src.get("name") or "")
         if why:
             _rej(why); continue
+        if _clerical_item(title, it.get("summary") or ""):
+            _rej("clerical junk"); continue
         toks = _toks(title)
         # repeats: same NWS event+office (3 h) or same story from another outlet (12 h) -> extra source on the first story
         hit = None
@@ -645,6 +649,22 @@ def _ingest_source(src, c, now, recent, res):
         acc += 1
     c.execute("INSERT OR REPLACE INTO hub_src(id, etag, lm, ok_at, first_done) VALUES (?,?,?,?,1)", (src["id"], etag2, lm2, now))
     return len(cands), acc, mer
+
+_GOVINFO_META = re.compile(
+    r"Content Files\s+PDF\s+XML\s+TEXT|Descriptive Metadata\s+\(MODS\)|Preservation Metadata\s+\(PREMIS\)",
+    re.I)
+_FR_CLERICAL = re.compile(
+    r"\bNotice of Meeting\b|\bNotice of Request Under Blanket Authorization\b",
+    re.I)
+
+def _clerical_item(title, summary=""):
+    """GovInfo bill metadata dumps and routine FR meeting/blanket-authorization notices (Matt t140u)."""
+    title = title or ""; summary = summary or ""
+    if _GOVINFO_META.search(title) or _GOVINFO_META.search(summary):
+        return True
+    if _FR_CLERICAL.search(title):
+        return True
+    return False
 
 def _rej(why):
     ST["rejected"][why] = ST["rejected"].get(why, 0) + 1
@@ -722,14 +742,16 @@ def ingest_cycle(now=None, sources=None):
         return None
     _CRIT = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
     due.sort(key=lambda s: (0 if s["id"] in _CRIT else 1 if s.get("official") else 2, s.get("every") or 999, s["id"]))
-    srcs = due[:36]   # cap concurrent work per tick so /wire stays snappy on 1c-2g
+    srcs = due[:12]   # Dec 1 2026 (Matt t140u): 36×10 threads starved /api/wire_tl on the 1c-2g plan
     for s in srcs:
         _NEXT[s["id"]] = now + s["every"]
     # fetch in parallel (network), parse + write serially (one sqlite writer)
     fetched = {}
     def fetch_only(s):
-        c = sqlite3.connect(DB, timeout=15)
+        c = sqlite3.connect(DB, timeout=2)
         try:
+            try: c.execute("PRAGMA busy_timeout=2000")
+            except sqlite3.Error: pass
             row = c.execute("SELECT etag, lm FROM hub_src WHERE id=?", (s["id"],)).fetchone()
         finally:
             c.close()
@@ -745,7 +767,7 @@ def ingest_cycle(now=None, sources=None):
               text=_beat_text(_src_beat(srcs[0]) if srcs else "seismic", True),
               done=0, total=len(srcs), p=0.10)
     t_f = time.time()
-    with ThreadPoolExecutor(10) as ex:
+    with ThreadPoolExecutor(3) as ex:
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
     ST["fetch_s"] = round(time.time() - t_f, 1)
@@ -788,7 +810,7 @@ def ingest_cycle(now=None, sources=None):
             except Exception as ex2:
                 _SEEN["set"] = None                     # keys added in memory by the rolled-back source are re-read next time
                 bad += 1; st["err"] += 1; st["last_err"] = ("parse %s: %s" % (type(ex2).__name__, ex2))[:140]
-            time.sleep(0.01)                            # let the web threads breathe on the 0.15-CPU instance
+            time.sleep(0.03)                            # let the web threads breathe on the 1c-2g instance
         ST["parse_s"] = round(time.time() - t_parse, 1)
         with c:
             c.execute("INSERT INTO scans(started, finished, trigger, fetched, new_items, ok_sources, failed_sources, error) VALUES (?,?,?,?,?,?,?,?)",

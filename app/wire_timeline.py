@@ -54,7 +54,18 @@ def _attach_hub(c):
         except sqlite3.Error: pass
 
 def _ro(p):
-    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    # Request path uses a short busy timeout (see page()) so a locked hub write cannot hold /api/wire_tl for 10 s.
+    try:
+        timeout = float(getattr(_TL, "db_timeout", None) or 10)
+    except NameError:
+        timeout = 10.0
+    if timeout < 0.15:
+        timeout = 0.15
+    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=timeout); c.row_factory = sqlite3.Row
+    try:
+        c.execute("PRAGMA busy_timeout=%d" % int(timeout * 1000))
+    except sqlite3.Error:
+        pass
     if p == DB and _hub_merge_on():
         _attach_hub(c)
     return c
@@ -641,6 +652,36 @@ def _alert_rewrite(title, location=""):
         return head, "MetService New Zealand", head + "."
     return None
 
+# Dec 1 2026 (Matt t140u): GovInfo bill RSS and routine Federal Register clerical notices
+# were flooding the top of /wire with metadata boilerplate, not news.
+_GOVINFO_META = re.compile(
+    r"Content Files\s+PDF\s+XML\s+TEXT|Descriptive Metadata\s+\(MODS\)|Preservation Metadata\s+\(PREMIS\)",
+    re.I)
+_FR_CLERICAL = re.compile(
+    r"\bNotice of Meeting\b|\bNotice of Request Under Blanket Authorization\b",
+    re.I)
+
+def clerical_junk(title, body=""):
+    """True for GovInfo metadata dumps and routine non-emergency FR meeting/blanket-authorization notices."""
+    title = title or ""
+    body = body or ""
+    if _GOVINFO_META.search(title) or _GOVINFO_META.search(body):
+        return True
+    if _FR_CLERICAL.search(title):
+        return True
+    return False
+
+def _row_brief(r):
+    try:
+        if hasattr(r, "keys") and "brief" in r.keys():
+            return r["brief"] or ""
+    except Exception:
+        pass
+    try:
+        return r.get("brief") or r.get("s") or r.get("d") or ""
+    except Exception:
+        return ""
+
 def _page_junk(r):
     try:
         title = (r["title"] or "").strip()
@@ -648,6 +689,8 @@ def _page_junk(r):
         n = int(r["n_items"] or 1) if "n_items" in r.keys() else 1
     except Exception:
         return False
+    if clerical_junk(title, _row_brief(r)):
+        return True
     if rank < 5 and title and _alert_minor(title):
         return True                      # routine alerts are demoted off the Wire at any source count (still stored, still on their story page)
     if rank < 5 and (title.startswith("RE: http") or re.match(r"^\s*#\w+\s+#\w+", title)):
@@ -1161,8 +1204,9 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
     geo, ga = _geo_clause(lat, lon, r_mi)
     sv, sa = _sev_clause(sev)
     rows = []
-    c = _ro(DB)
+    c = None
     try:
+        c = _ro(DB)
         qw, qa = _qwhere(words, ("title", "location"))
         tw, ta = _time_clause(time_win, True)
         std_wl = tuple(lists) == (0, 1)       # Nov 29 2026: the standard list also carries crime/obituary rows the scanner filed as background
@@ -1171,8 +1215,16 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
                f"AND {wl_sql}{qw}{geo}{sv}{tw} "
                f"ORDER BY {_TCOL} {order}, cluster_id {order} LIMIT ?")
         rows += [(r, False) for r in c.execute(sql, [ct, ct, cid, *([] if std_wl else lists), *qa, *ga, *sa, *ta, live_n])]
+    except sqlite3.Error:
+        # Request path uses a short busy timeout; fail the page so page() can serve a cached window instead of
+        # waiting on the archive DBs too (Matt t140u).
+        raise
     finally:
-        c.close()
+        if c is not None:
+            try:
+                c.close()
+            except Exception:
+                pass
     n_live = len(rows); last_live = rows[-1][0] if rows else None
     h = _hdb()
     if h is not None:
@@ -1378,8 +1430,10 @@ def _lg_save(out):
 def _item_junk(d):
     """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
     try:
+        if clerical_junk(d.get("h") or "", " ".join([str(d.get("s") or ""), str(d.get("d") or "")])):
+            return True
         links = json.dumps([{"url": (l or {}).get("u") or ""} for l in (d.get("l") or [])])
-        return bool(_page_junk({"title": d.get("h") or "", "rank": d.get("r"), "n_items": d.get("n") or 1, "links": links, "category": d.get("k") or ""}))
+        return bool(_page_junk({"title": d.get("h") or "", "rank": d.get("r"), "n_items": d.get("n") or 1, "links": links, "category": d.get("k") or "", "brief": d.get("s") or ""}))
     except Exception:
         return False
 
@@ -1413,7 +1467,9 @@ def _lg_fill(out):
     live = out.get("items") or []
     if len(live) >= _LG_FILL and live:
         return out
-    if live and time.time() - _T_BOOT > _LG_WARM_S:
+    # After warm-up, a genuinely complete quiet page (end=True) may replace last-good.
+    # A budget-cut thin page (end=False) is still topped up so /wire never greets with 5 rows (Matt t140u).
+    if live and time.time() - _T_BOOT > _LG_WARM_S and out.get("end"):
         return out
     have = {it["id"] for it in live}
     lim = int(out.get("limit") or 100)
@@ -1511,7 +1567,7 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     items = list(_POOL.get("items") or [])
     if not items:
         return None
-    items = [it for it in items if _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
+    items = [it for it in items if it and not _item_junk(it) and _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
     newer = bool(after)
     cur = after if newer else before
     if cur:
@@ -1532,19 +1588,29 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     rows = items[:limit]
     if newer:
         rows.reverse()
+    # Cursor past the preloaded window: let page() hit the database for older/newer archive rows.
+    # Never report end=True just because the pool ran out (that stalled "LOADING OLDER SIGNALS"
+    # or stopped paging after a short first page — Matt t140u).
+    if cur and not rows:
+        return None
     edge = (rows[0] if newer else rows[-1]) if rows else None
-    nxt = f"{edge['t']}|{edge['id']}" if edge and more else None
-    # When the pool still has a next cursor, this really is the end of the *preloaded* window;
-    # the client may still load older archive rows from the database.
-    return {"items": rows, "next": nxt, "end": nxt is None, "dir": "newer" if newer else "older",
+    if more and edge:
+        nxt = f"{edge['t']}|{edge['id']}"
+        ended = False
+    elif edge:
+        nxt = f"{edge['t']}|{edge['id']}"
+        ended = False          # pool edge is not the true end; the next request will fall through to SQLite
+    else:
+        nxt, ended = None, True
+    return {"items": rows, "next": nxt, "end": ended, "dir": "newer" if newer else "older",
             "limit": limit, "pool": True}
 
 def pool_payload():
     """Compact union for the /wire client: one fetch, then every major filter is instant."""
     start_warm()
-    items = list(_POOL.get("items") or [])
+    items = [it for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
     return {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
-            "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready")),
+            "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
             "err": _POOL.get("err") or "", "v": 1}
 
 def _pool_refresh():
@@ -1556,18 +1622,13 @@ def _pool_refresh():
     try:
         _TL.scan_budget = 8.0
         _TL.pool_build = True
-        facets = [
-            ("all", None, None),
-            ("hi", "hi", None),
-            ("mid", "mid", None),
-            ("lo", "lo", None),
-        ]
-        for key, _, _ in [(c[0], None, c[0]) for c in CATS]:
-            facets.append((key, None, key))
+        # One "all" scan plus a high-rank scan. Facet counts are computed in memory.
+        # The previous 24×8 s facet scan starved bn-wire-warm, so /api/wire_tl/pool stayed
+        # ready=false and request-path page builds blocked visitors for 5–12 s (Matt t140u).
         seen, counts = {}, {}
-        for name, sev, cat in facets:
+        for name, sev in (("all", None), ("hi", "hi")):
             try:
-                out = _page_build(None, None, POOL_N, "", False, None, None, None, sev, cat, None, None)
+                out = _page_build(None, None, POOL_N, "", False, None, None, None, sev, None, None, None)
             except Exception as ex:
                 _POOL["err"] = f"{type(ex).__name__}: {ex}"[:160]
                 continue
@@ -1579,6 +1640,11 @@ def _pool_refresh():
                     seen[i] = it
             time.sleep(0.02)
         items = sorted(seen.values(), key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+        items = [it for it in items if not _item_junk(it)]
+        counts["mid"] = sum(1 for it in items if 4 <= int(it.get("r") or -1) <= 6)
+        counts["lo"] = sum(1 for it in items if 0 <= int(it.get("r") or -1) <= 3)
+        for key, _, _ in CATS:
+            counts[key] = sum(1 for it in items if (it.get("k") or "") == key)
         with _POOL_LK:
             _POOL.update(items=items, at=time.time(), ready=len(items) >= 20, counts=counts,
                          err=_POOL.get("err") or "")
@@ -1586,6 +1652,65 @@ def _pool_refresh():
         _TL.scan_budget = prev_budget
         _TL.pool_build = False
         _POOL["building"] = False
+
+def _filter_item_list(items, before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
+                      sev=None, cats=None, regs=None, time_win=None):
+    """Slice an in-memory item list the same way _page_from_pool does. Empty-at-cursor returns None (caller hits DB)."""
+    if not items:
+        return None
+    items = [it for it in items if it and not _item_junk(it) and _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
+    newer = bool(after)
+    cur = after if newer else before
+    if cur:
+        ct, _, cid = cur.partition("|")
+        cid = cid or ("" if newer else "~")
+        def _key(it):
+            return (it.get("t") or "", it.get("id") or "")
+        if newer:
+            items = [it for it in items if _key(it) > (ct, cid)]
+            items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""))
+        else:
+            items = [it for it in items if _key(it) < (ct, cid or "~")]
+            items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+        if not items:
+            return None
+    else:
+        items.sort(key=lambda it: (it.get("t") or "", it.get("id") or ""), reverse=True)
+    limit = max(1, min(MAXL, int(limit)))
+    more = len(items) > limit
+    rows = items[:limit]
+    if newer:
+        rows.reverse()
+    edge = (rows[0] if newer else rows[-1]) if rows else None
+    nxt = f"{edge['t']}|{edge['id']}" if edge else None
+    # A window hit is never the true end (there may be older rows in SQLite past this cache).
+    return {"items": rows, "next": nxt if (more or edge) else None, "end": not (more or edge),
+            "dir": "newer" if newer else "older", "limit": limit, "warm": True}
+
+def _page_from_cached_window(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
+                             sev=None, cats=None, regs=None, time_win=None):
+    """Serve a first/nearby page from the pool or a warm cached first page without opening SQLite."""
+    if bg:
+        return None
+    windows = []
+    if _POOL.get("items"):
+        windows.append(list(_POOL["items"]))
+    for lim in (250, 100):
+        key = _pkey(None, None, lim, "", False, None, None, None, None, None, None, None)
+        hit = _PC["v"].get(key)
+        if hit and hit.get("items"):
+            windows.append(list(hit["items"]))
+    # Merge unique rows so a cursor near the edge of one window can still be served from another.
+    seen, merged = {}, []
+    for w in windows:
+        for it in w:
+            i = (it or {}).get("id")
+            if i and i not in seen and not _item_junk(it):
+                seen[i] = it
+                merged.append(it)
+    if len(merged) < 8:
+        return None
+    return _filter_item_list(merged, before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win)
 
 def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
          sev=None, cats=None, regs=None, time_win=None):
@@ -1600,16 +1725,43 @@ def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None,
         _PA.clear()
     _PA[key] = (args, now)
     if hit is not None:
-        if age < _PC_TTL:
-            return hit
-        if age < _PC_STALE and _warm_alive():
-            return hit
-        if age < _PC_HARD and _warm_alive():
-            return hit      # Nov 27 2026: a rebuild under load took 8-22 s and blocked the visitor; the warm thread is already rebuilding it
+        # Drop clerical junk that was cached before the new filter (Matt t140u).
+        items = [it for it in (hit.get("items") or []) if not _item_junk(it)]
+        if len(items) != len(hit.get("items") or []):
+            hit = dict(hit, items=items)
+        if hit.get("items") or hit.get("end"):
+            if age < _PC_TTL:
+                return hit
+            if age < _PC_STALE and _warm_alive():
+                return hit
+            if age < _PC_HARD and _warm_alive():
+                return hit      # Nov 27 2026: a rebuild under load took 8-22 s and blocked the visitor; the warm thread is already rebuilding it
     start_warm()
     pooled = _page_from_pool(*args)
     if pooled is not None:
         return _pstore(key, pooled)
+    # Uncached cursors (every "load older" request) and odd limits used to call _page_build
+    # on the request path, which blocked 5–12 s on a locked UNION view (Matt t140u).
+    if not _warming():
+        sliced = _page_from_cached_window(*args)
+        if sliced is not None and sliced.get("items"):
+            return _pstore(key, sliced)
+        prev_to = getattr(_TL, "db_timeout", None)
+        _TL.db_timeout = 0.25
+        try:
+            out = _page_build(*args)
+        except sqlite3.Error:
+            if sliced is not None:
+                return sliced
+            if hit is not None and hit.get("items"):
+                return hit
+            lg = _lg_page()
+            if lg and not (before or after or q or bg or cats or regs or sev or time_win or lat is not None):
+                return lg
+            out = {"items": [], "next": before or after, "end": False, "dir": "newer" if after else "older", "limit": limit, "busy": True}
+        finally:
+            _TL.db_timeout = prev_to
+        return _pstore(key, out)
     out = _page_build(*args)
     return _pstore(key, out)
 
@@ -2560,11 +2712,31 @@ def _ssr_render(out):
 
 def ssr_first_page():
     """(rows html, boot script, age in ms) from memory only, or None. Never builds a page, never waits on the warm thread."""
-    key = _pkey(None, None, 100, "", False, None, None, None, None, None, None, None)
-    out = _PC["v"].get(key); at = _PC["t"].get(key, 0.0)
-    if not out or not out.get("items") or time.time() - at > _SSR_MAX_AGE:
-        out, at = _lg_page(), _LG["at"]          # never a status panel while a last good page exists (COS-75)
-        if not out: return None
+    now = time.time()
+    cands = []
+    if pool_on() and (_POOL.get("ready") or len(_POOL.get("items") or []) >= 20):
+        raw = list(_POOL.get("items") or [])
+        items = [it for it in raw if not _item_junk(it)]
+        if items:
+            page = {"items": items[:100], "next": f"{items[min(99,len(items)-1)]['t']}|{items[min(99,len(items)-1)]['id']}" if items else None, "end": False, "dir": "older", "limit": 100, "pool": True}
+            cands.append((len(page["items"]), _POOL.get("at") or now, page))
+    for lim in (250, 100):
+        key = _pkey(None, None, lim, "", False, None, None, None, None, None, None, None)
+        hit = _PC["v"].get(key); at = _PC["t"].get(key, 0.0)
+        if hit and hit.get("items") and now - at <= _SSR_MAX_AGE:
+            items = [it for it in hit["items"] if not _item_junk(it)]
+            if items:
+                # Keep the same object when nothing was stripped so the SSR fragment can be reused.
+                cands.append((len(items), at, hit if len(items) == len(hit["items"]) else dict(hit, items=items)))
+    lg = _lg_page()
+    if lg and lg.get("items"):
+        items = [it for it in lg["items"] if not _item_junk(it)]
+        if items:
+            cands.append((len(items), _LG["at"], lg if len(items) == len(lg["items"]) else dict(lg, items=items)))
+    if not cands:
+        return None
+    cands.sort(key=lambda x: x[0], reverse=True)
+    out, at = cands[0][2], cands[0][1]
     age = time.time() - at
     with _SSR_LK:
         if _SSR["src"] is not out:
