@@ -669,7 +669,7 @@ _BEAT = {"Shooting": "crime", "MassShooting": "crime", "Stabbing": "crime", "Hom
          "Tornado": "weather", "Hurricane": "weather", "Storm": "weather", "WinterStorm": "weather", "Earthquake": "quake", "Tsunami": "quake",
          "Ransomware": "cyber", "DataBreach": "cyber", "CyberAttack": "cyber", "MissileStrike": "conflict", "Airstrike": "conflict",
          "Measles": "disease", "Outbreak": "disease", "PowerOutage": "infra"}
-_BAN = {"news", "worldnews", "breaking", "breakingnews", "blackoutnetwork", "alerts", "alert", "global", "world", "usa"}
+_BAN = {"news", "worldnews", "breaking", "breakingnews", "blackoutnetwork", "alerts", "alert", "global", "world"}
 
 def _camel(s):
     s = re.sub(r"[’']s\b", "", s or "")

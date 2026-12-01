@@ -112,6 +112,10 @@ class Tags(unittest.TestCase):
         tg = HP.hashtags("IMPD: Person critically injured in shooting on east side of Indianapolis", "", "crime", "Indianapolis, IN, USA")
         self.assertEqual(tg[:2], ["Indianapolis", "Indiana"]); self.assertIn("Shooting", tg); self.assertIn("Crime", tg)
 
+    def test_country_only_us_story_still_gets_a_location_tag(self):
+        tg = HP.hashtags("Suspected human remains found in wanted man's car after alleged drunken road rage crash: police", "", "wreck", "USA")
+        self.assertEqual(tg[0], "USA"); self.assertIn("RoadRage", tg); self.assertEqual(len(tg), 5)
+
     def test_intent_fits_280_keeps_5_tags(self):
         from urllib.parse import urlparse, parse_qs
         tg = HP.hashtags("Shooting in Indianapolis", "", "crime", "Indianapolis, IN, USA")
