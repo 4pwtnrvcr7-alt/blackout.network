@@ -1132,184 +1132,271 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 (function(){var v=d.querySelector(".tl-vid"),n=navigator.connection||{};if(!v||W.innerWidth<=700||RM||n.saveData)return;
   setTimeout(function(){[["webm","video/webm"],["mp4","video/mp4"]].forEach(function(a){var s=d.createElement("source");s.src=v.getAttribute("data-"+a[0]);s.type=a[1];v.appendChild(s)});
     v.muted=true;v.autoplay=true;v.preload="auto";v.addEventListener("playing",function(){v.classList.add("on")},{once:true});v.load();var p=v.play();if(p&&p.catch)p.catch(function(){})},300)})();
-/* ---------- pull-to-refresh (Matt t113u): 1:1 radar lock in the gap under the site bar, plus a short sonar chime */
+/* ---------- pull-to-refresh (Matt t164u, t165u, t167u): one gradient banner pushes the whole page down.
+   The banner is fixed at the very top (safe area included) and its bottom edge always rides 2px under the moving page edge,
+   so there is no black gap at any pull distance. Same yellow-orange-red stops as the REFRESH button (bn-refresh.css).
+   Rubber-band while pulling, spring overshoot into the lock height on release, spring bounce when it closes.
+   Motion is transform/opacity only. Kill switches: window.BN_PTR_OFF=true, BN_WIRE_PTR=0.
+   Sound: an MP3 decoded into a Web Audio buffer (same pattern as the critical-alert tone: the unlock plays one silent sample, never the
+   real file). To swap the sound: replace app/static/audio/ptr-refresh.mp3.b64 and bump PTR_AUDIO_V. Mute: BN_PTR_MUTE=true,
+   localStorage bn_wire_sound="0" or bn_wire_mute="1". */
 (function(){
-  var box=$("tl_ptr"),lab=$("tl_ptr_lab");
-  var arc=box?box.querySelector(".tl-ptr-arc"):null,xh=box?box.querySelector(".tl-ptr-xhair"):null;
-  var MAX=92,THR=68,C=2*Math.PI*14.5;
-  var pulling=0,armed=0,busy=0,sx=0,startY=0,h=0,tickOn=0,ac=null;
-  function enabled(){return !(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")}
-  function ctx(){
-    try{if(ac)return ac;var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;ac=new AC();return ac}catch(e){return null}
+  if(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")return;
+  var main=$("tl_main");if(!main||!bar||!d.body)return;
+  var PTR_AUDIO_V=1; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
+  var HB=460,OVER=2,RUBBER=340,SLOPE=.8,MIN_BUSY=1100,MAX_BUSY=7000,DONE_MS=+W.BN_PTR_DONE_MS||500; /* BN_PTR_DONE_MS: QA hook to hold the completion state */
+  var box=d.createElement("div");
+  box.id="tl_ptr";box.className="tl-ptr";box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle");
+  box.innerHTML='<i class="tl-ptr-glow"></i><i class="tl-ptr-sheen"></i>'
+    +'<div class="tl-ptr-in" id="tl_ptr_in"><span class="tl-ptr-k"><svg class="tl-ptr-ic" viewBox="0 0 24 24" aria-hidden="true"><path class="tl-ptr-ar" d="M12 5v13M6 12.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/><path class="tl-ptr-ok" d="M5 12.5l4.6 4.6L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg><span id="tl_ptr_k">PULL TO REFRESH</span></span>'
+    +'<strong class="tl-ptr-h" id="tl_ptr_h">REFRESHING LIVE STREAM</strong></div><i class="tl-ptr-rail"></i><span class="tl-ptr-probe" id="tl_ptr_probe" aria-hidden="true"></span>';
+  var sr=d.createElement("div");sr.className="tl-ptr-sr";sr.setAttribute("role","status");sr.setAttribute("aria-live","polite");
+  d.body.insertBefore(box,d.body.firstChild);d.body.appendChild(sr);
+  var kEl=$("tl_ptr_k"),hEl=$("tl_ptr_h"),inEl=$("tl_ptr_in"),probe=$("tl_ptr_probe");
+  var SAFE=0,CH=104,LOCK=104,THR=94;
+  function measure(){
+    try{SAFE=parseFloat(getComputedStyle(probe).paddingTop)||0}catch(e){SAFE=0}
+    CH=112;LOCK=CH+SAFE;THR=Math.round(CH*.9); /* the safe-area strip is extra gradient: it never makes the pull longer */
+    box.style.setProperty("--ptr-ch",CH+"px");box.style.setProperty("--ptr-safe",SAFE+"px");
+  }
+  measure();W.addEventListener("resize",measure);W.addEventListener("orientationchange",function(){setTimeout(measure,250)});
+  /* ----- sound: four stems (#3 Deep Tactile Radar), each decoded into a Web Audio AudioBuffer so playback starts with no delay.
+     womp-1 / womp-2 / womp-3 fire as the pull crosses 30% / 65% / 100% of the lock threshold; womp-down fires when the refresh completes.
+     A step re-arms only after the pull falls 15% of the threshold below it. Steps skipped by a fast flick are staggered ~95ms apart. */
+  var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
+  var STEP_AT=[.30,.65,1],STEP_BACK=.15,STAGGER=.095;
+  var AU={ac:null,buf:{},ab:{},loading:{},voices:[],unlocked:0,silent:0,lastRise:0};
+  var fired=[0,0,0];
+  function stemUrl(k){return "/audio/"+STEMS[k]+".mp3?v="+PTR_AUDIO_V}
+  function muted(){
+    try{
+      if(W.BN_PTR_OFF||W.BN_PTR_MUTE)return true;
+      var a=W.localStorage&&localStorage.getItem("bn_wire_sound");if(a==="0"||a==="off")return true;
+      if(W.localStorage&&localStorage.getItem("bn_wire_mute")==="1")return true;
+    }catch(e){}
+    return false;
+  }
+  function ctx(){try{if(AU.ac)return AU.ac;var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;AU.ac=new AC();return AU.ac}catch(e){return null}}
+  function decode(k){
+    var c=ctx();if(!c||!AU.ab[k]||AU.buf[k])return;
+    function ok(b){if(b)AU.buf[k]=b}
+    try{var p=c.decodeAudioData(AU.ab[k].slice(0),ok,function(){});if(p&&p.then)p.then(ok).catch(function(){})}catch(e){}
+  }
+  function prefetch(){
+    Object.keys(STEMS).forEach(function(k){
+      if(AU.ab[k]||AU.buf[k]||AU.loading[k])return;AU.loading[k]=1;
+      try{fetch(stemUrl(k)).then(function(r){if(!r||!r.ok)throw 0;return r.arrayBuffer()}).then(function(ab){AU.ab[k]=ab;AU.loading[k]=0;if(AU.unlocked)decode(k)}).catch(function(){AU.loading[k]=0})}catch(e){AU.loading[k]=0}
+    });
   }
   function unlock(){
+    /* iPhone/iPad Safari: a touch plays only a silent 1-sample buffer. The stems are decoded in memory and play only from a real pull or refresh. */
     try{
-      var c=ctx();if(!c)return;
-      if(c.state==="suspended")c.resume();
-      if(!unlock.ok){
-        var o=c.createOscillator(),g=c.createGain();
-        g.gain.value=0.00001;o.connect(g);g.connect(c.destination);
-        o.start();o.stop(c.currentTime+0.01);unlock.ok=1;
+      var c=ctx();
+      if(c){
+        if(c.state==="suspended")c.resume();
+        if(!AU.silent){var z=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=z;s.connect(c.destination);s.start(0);AU.silent=1}
       }
     }catch(e){}
+    AU.unlocked=1;Object.keys(STEMS).forEach(function(k){if(AU.ab[k])decode(k)});prefetch();
   }
-  function damp(dy){
-    if(dy<=0)return 0;
-    if(dy<=THR)return dy;
-    var extra=dy-THR,room=MAX-THR;
-    return THR+room*(1-Math.exp(-extra/room));
-  }
-  function setH(px,anim){
-    if(!box)return;
-    box.style.transition=anim&&!RM?"height .28s cubic-bezier(.22,.8,.24,1)":"none";
-    box.style.height=Math.max(0,px)+"px";
-    h=px;
-  }
-  function paint(px){
-    if(!box)return;
-    var p=Math.max(0,Math.min(1,px/THR));
-    box.style.setProperty("--ptr-p",String(p));
-    if(!busy)box.classList.toggle("is-lock",p>=1);
-    if(arc)arc.style.strokeDashoffset=String(C*(1-p));
-    if(xh)xh.style.transform="rotate("+(p*90)+"deg)";
-    if(!busy&&lab){
-      lab.textContent=p>=1?"RELEASE TO LOCK":"PULL TO SCAN";
-      box.setAttribute("data-state",p>=1?"lock":(px>0?"pull":"idle"));
-    }
-    if(p>=1&&!tickOn){tickOn=1;tick();try{if(navigator.vibrate)navigator.vibrate(12)}catch(e){}}
-    if(p<0.7)tickOn=0;
-  }
-  function tick(){
+  ["touchstart","touchend","pointerdown","click","keydown"].forEach(function(ev){d.addEventListener(ev,unlock,{passive:true,capture:true})});
+  setTimeout(prefetch,1500);
+  function log(k,when){var L=W.BN_PTR_SOUNDLOG;if(L&&L.push)L.push({stem:k,t:Math.round(performance.now()),y:Math.round(y),thr:THR,at:when||0})}
+  function start(k,c,when){
     try{
-      var c=ctx();if(!c)return;
-      var t=c.currentTime,n=Math.ceil(c.sampleRate*0.028);
-      var buf=c.createBuffer(1,n,c.sampleRate),data=buf.getChannelData(0);
-      for(var i=0;i<n;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/(n*0.25));
-      var src=c.createBufferSource();src.buffer=buf;
-      var bp=c.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1800;bp.Q.value=2.5;
-      var g=c.createGain();g.gain.setValueAtTime(0.11,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.028);
-      src.connect(bp);bp.connect(g);g.connect(c.destination);src.start(t);
-      var o=c.createOscillator();o.type="sine";o.frequency.value=880;
-      var g2=c.createGain();g2.gain.setValueAtTime(0.07,t);g2.gain.exponentialRampToValueAtTime(0.001,t+0.028);
-      o.connect(g2);g2.connect(c.destination);o.start(t);o.stop(t+0.03);
-    }catch(e){}
+      var s=c.createBufferSource(),g=c.createGain();s.buffer=AU.buf[k];s.connect(g);g.connect(c.destination);
+      var v={s:s,g:g,k:k};AU.voices.push(v);
+      s.onended=function(){var i=AU.voices.indexOf(v);if(i>=0)AU.voices.splice(i,1)};
+      s.start(when);log(k,when);return true;
+    }catch(e){return false}
   }
-  function chime(){
-    try{
-      var c=ctx();if(!c)return;
+  function play(k,rise){
+    if(muted())return;
+    var c=ctx();if(!c)return;
+    function go(){
+      if(muted())return;
       var t=c.currentTime;
-      var o1=c.createOscillator();o1.type="sine";
-      o1.frequency.setValueAtTime(140,t);o1.frequency.exponentialRampToValueAtTime(95,t+0.055);
-      var g1=c.createGain();g1.gain.setValueAtTime(0.2,t);g1.gain.exponentialRampToValueAtTime(0.001,t+0.055);
-      o1.connect(g1);g1.connect(c.destination);o1.start(t);o1.stop(t+0.06);
-      var t2=t+0.04;
-      [[1046,0.1],[1568,0.065]].forEach(function(pair){
-        var o=c.createOscillator();o.type="sine";o.frequency.value=pair[0];
-        var g=c.createGain();g.gain.setValueAtTime(pair[1],t2);g.gain.exponentialRampToValueAtTime(0.001,t2+0.14);
-        o.connect(g);g.connect(c.destination);o.start(t2);o.stop(t2+0.145);
-      });
-    }catch(e){}
-  }
-  function collapse(){
-    if(!box)return;
-    box.classList.remove("is-lock","is-sync","is-locked");
-    box.setAttribute("data-state","idle");
-    box.setAttribute("aria-hidden","true");
-    if(lab)lab.textContent="PULL TO SCAN";
-    tickOn=0;busy=0;
-    setH(0,1);
-    if(arc)arc.style.strokeDashoffset=String(C);
-    if(xh)xh.style.transform="rotate(0deg)";
-    box.style.setProperty("--ptr-p","0");
-  }
-  function runRefresh(){
-    if(busy)return Promise.resolve();
-    busy=1;
-    if(box){
-      box.setAttribute("aria-hidden","false");
-      box.setAttribute("data-state","sync");
-      box.classList.remove("is-lock");box.classList.add("is-sync");
+      if(rise){t=Math.max(t,AU.lastRise+STAGGER);AU.lastRise=t}
+      if(AU.buf[k]){start(k,c,t);return}
+      if(AU.ab[k]){try{
+        var once=0,ok=function(b){if(b&&!once){once=1;AU.buf[k]=b;if(!muted())start(k,c,Math.max(c.currentTime,t))}};
+        var p=c.decodeAudioData(AU.ab[k].slice(0),ok,function(){});if(p&&p.then)p.then(ok).catch(function(){})}catch(e){}}
     }
-    if(lab)lab.textContent="SYNCING SIGNAL";
-    setH(Math.max(h,THR),1);paint(THR);
-    chime();
-    var t0=Date.now(),p;
-    try{p=refresh()}catch(e){p=Promise.resolve()}
-    /* Cap the sweep so a slow / hanging fresh=1 fetch cannot leave SYNCING SIGNAL on screen. Refresh keeps running in the background. */
-    function cap(pr,ms){return new Promise(function(res){var d=0;function fin(){if(d)return;d=1;res()}Promise.resolve(pr).then(fin,fin);setTimeout(fin,ms)})}
-    function waitMin(){var wait=RM?0:Math.max(0,450-(Date.now()-t0));return new Promise(function(res){setTimeout(res,wait)})}
-    return cap(p,RM?0:1800).then(waitMin).then(function(){
-      if(box){box.classList.remove("is-sync");box.classList.add("is-locked");box.setAttribute("data-state","locked")}
-      if(lab)lab.textContent="SIGNAL LOCKED";
-      return new Promise(function(res){setTimeout(res,RM?0:250)});
-    }).then(function(){collapse()});
+    if(c.state==="suspended"){try{var rp=c.resume();if(rp&&rp.then){rp.then(go).catch(go);return}}catch(e){}}
+    go();
   }
-  function pulseBtn(){
-    if(!bRef)return;
-    bRef.classList.remove("tl-ptr-pulse");
-    void bRef.offsetWidth;
-    bRef.classList.add("tl-ptr-pulse");
-    setTimeout(function(){if(bRef)bRef.classList.remove("tl-ptr-pulse")},RM?0:480);
+  function fadeVoices(rise){ /* a cancelled pull: ease out any rising stem still ringing, never play the completion sound */
+    var c=AU.ac;if(!c)return;
+    AU.voices.slice().forEach(function(v){
+      if(rise&&v.k==="dn")return;
+      try{v.g.gain.cancelScheduledValues(c.currentTime);v.g.gain.setValueAtTime(v.g.gain.value,c.currentTime);v.g.gain.linearRampToValueAtTime(0,c.currentTime+.08);v.s.stop(c.currentTime+.09)}catch(e){}
+    });
+  }
+  /* gesture sync: called with the live (rubber-banded) pull distance on every touch/wheel move */
+  function steps(py){
+    var any=[];
+    for(var i=0;i<3;i++){
+      var at=STEP_AT[i]*THR;
+      if(!fired[i]&&py>=at){fired[i]=1;any.push(i)}
+      else if(fired[i]&&py<at-STEP_BACK*THR){fired[i]=0}
+    }
+    any.forEach(function(i){play(["w1","w2","w3"][i],true)});
+  }
+  function resetSteps(){fired=[0,0,0]}
+  W.BN_PTR_PLAY=function(k){play(STEMS[k]?k:"dn",false)}; /* swap/test hook: BN_PTR_PLAY("w1"|"w2"|"w3"|"dn") */
+  /* ----- state, springs, placement */
+  var y=0,v=0,tgt=0,K=190,C=15,FL=0,raf=0,last=0,live=0,busy=0,pulling=0,armed=0,nat=0,state="idle",fingerV=0;
+  function say(t){sr.textContent="";setTimeout(function(){sr.textContent=t},30)}
+  function setState(s){
+    if(s===state)return;state=s;box.setAttribute("data-state",s);
+    if(s==="pull"){kEl.textContent="PULL TO REFRESH";hEl.textContent="REFRESHING LIVE STREAM"}
+    else if(s==="armed"){kEl.textContent="RELEASE TO REFRESH";hEl.textContent="REFRESHING LIVE STREAM"}
+    else if(s==="busy"){kEl.textContent="SYNCING THE WIRE";hEl.textContent="REFRESHING LIVE STREAM"}
+    else if(s==="done"){kEl.textContent="COMPLETE";hEl.textContent="LIVE STREAM UPDATED"}
+    box.setAttribute("aria-hidden",s==="idle"?"true":"false");
+  }
+  function setLive(on){
+    live=on?1:0;
+    root.classList.toggle("ptr-live",!!on);
+    if(on){bar.style.transition="none";main.style.willChange="transform";bar.style.willChange="transform"}
+    else{main.style.transform="";bar.style.transform="";main.style.willChange="";bar.style.willChange="";box.style.transform="";
+      requestAnimationFrame(function(){if(!live)bar.style.transition=""})}
+  }
+  var root=d.documentElement;
+  function place(py){
+    var on=py>.01||busy||pulling;
+    if(on!==!!live)setLive(on);
+    if(!live){return}
+    var t="translate3d(0,"+py.toFixed(2)+"px,0)";
+    main.style.transform=t;bar.style.transform=t;
+    box.style.transform="translate3d(0,"+(py+OVER-HB).toFixed(2)+"px,0)";
+    if(state==="pull"||state==="armed"||state==="idle"){box.style.setProperty("--ptr-p",Math.max(0,Math.min(1,py/THR)).toFixed(3))}
+  }
+  function settled(){
+    if(busy||pulling)return;
+    setState("idle");box.style.setProperty("--ptr-p","0");place(0);
+  }
+  function tick(ts){
+    raf=0;if(!last)last=ts;
+    var dt=Math.min(.05,Math.max(0,(ts-last)/1000));last=ts;
+    var n=Math.max(1,Math.ceil(dt*240)),h=dt/n;
+    for(var i=0;i<n;i++){
+      v+=(-K*(y-tgt)-C*v)*h;y+=v*h;
+      if(FL&&y<0){y=0;v=-v*.42;if(v<30)v=0}
+    }
+    if(y>RUBBER+70){y=RUBBER+70;if(v>0)v=0}
+    place(y);
+    if(Math.abs(y-tgt)<.2&&Math.abs(v)<10){y=tgt;v=0;place(y);if(tgt===0)settled();return}
+    raf=requestAnimationFrame(tick);
+  }
+  function springTo(t,v0,k,c,floor){
+    tgt=t;K=k;C=c;FL=floor?1:0;if(v0!=null)v=v0;
+    if(RM){y=t;v=0;place(y);if(t===0)settled();return}
+    if(!raf){last=0;raf=requestAnimationFrame(tick)}
+  }
+  function stopSpring(){if(raf){cancelAnimationFrame(raf);raf=0}}
+  function rubber(raw){return raw<=0?0:RUBBER*(1-1/(raw*SLOPE/RUBBER+1))}
+  function atTop(){return (W.scrollY||root.scrollTop||0)<=1}
+  /* ----- refresh sequence */
+  function wait(ms){return new Promise(function(res){setTimeout(res,ms)})}
+  function trigger(v0){
+    if(busy)return Promise.resolve();
+    busy=1;pulling=0;armed=0;
+    setState("busy");say("Refreshing live stream");box.style.setProperty("--ptr-p","1");
+    springTo(LOCK,Math.min(Math.max(v0||0,0),500)+360,190,14,0);
+    var t0=Date.now(),p;
+    try{p=refresh()}catch(e){p=null}
+    return Promise.race([Promise.resolve(p).catch(function(){}),wait(MAX_BUSY)]).then(function(){
+      return wait(RM?0:Math.max(0,MIN_BUSY-(Date.now()-t0)));
+    }).then(function(){
+      setState("done");say("Live stream updated");play("dn",false);return wait(RM?250:DONE_MS);
+    }).then(function(){
+      busy=0;springTo(0,-260,210,15,1);
+      if(RM)settled();
+    });
   }
   W.bnPullRefreshTrigger=function(){
-    if(!enabled()||!box){try{return refresh()}catch(e){return Promise.resolve()}}
-    unlock();pulseBtn();setH(THR,1);paint(THR);return runRefresh();
+    unlock();if(busy)return Promise.resolve();
+    if(!atTop()){try{return refresh()}catch(e){return Promise.resolve()}}
+    stopSpring();setState("armed");return trigger(0);
   };
-  function atTop(){return (W.scrollY||d.documentElement.scrollTop||0)<=2}
-  function ignore(t){
-    if(!t||!t.closest)return false;
-    var tag=(t.tagName||"").toLowerCase();
-    return tag==="input"||tag==="textarea"||tag==="select"||!!t.isContentEditable;
-  }
-  function pt(e,xy){
-    var t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);
-    return t?t[xy]:e[xy];
-  }
+  /* ----- touch */
+  var sY=0,sX=0,sOK=0,lastY=0,lastT=0;
+  function skip(t){return !!(t&&t.closest&&t.closest("input,textarea,select,[contenteditable=true],.w2-menu,.tl-sheet,.tl-jump,.tl-chips"))||d.body.classList.contains("w2-lock")}
+  function pt(e,k){var t=(e.touches&&e.touches[0])||(e.changedTouches&&e.changedTouches[0]);return t?t[k]:e[k]}
   function onStart(e){
-    unlock();
-    if(!enabled()||busy||!box)return;
-    if(e.touches&&e.touches.length!==1)return;
-    if(!atTop())return;
-    if(ignore(e.target))return;
-    startY=pt(e,"clientY");sx=pt(e,"clientX");pulling=0;armed=1;tickOn=0;
+    unlock();sOK=0;
+    if(busy||(e.touches&&e.touches.length!==1))return;
+    if(!atTop()||skip(e.target))return;
+    stopSpring();nat=0;
+    sY=pt(e,"clientY");sX=pt(e,"clientX");lastY=y;lastT=Date.now();sOK=1;pulling=0;
   }
   function onMove(e){
-    if(!armed||busy||!enabled())return;
-    if(e.touches&&e.touches.length!==1){cancel();return}
-    var y=pt(e,"clientY"),x=pt(e,"clientX"),dy=y-startY,dx=x-sx;
+    if(!sOK||busy)return;
+    if(e.touches&&e.touches.length!==1){cancelPull();return}
+    var dy=pt(e,"clientY")-sY,dx=pt(e,"clientX")-sX;
     if(!pulling){
-      if(!atTop()){armed=0;return}
-      if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)){armed=0;return}
-      if(dy<8)return;
-      pulling=1;
-      box.setAttribute("aria-hidden","false");
-      box.setAttribute("data-state","pull");
+      if(!atTop()){sOK=0;return}
+      if(dy<8||Math.abs(dx)>Math.abs(dy)){if(Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy))sOK=0;return}
+      pulling=1;armed=0;setState("pull");
     }
-    if(pulling){
-      if(e.cancelable)try{e.preventDefault()}catch(err){}
-      var px=damp(dy);
-      setH(px,0);paint(px);
-    }
+    if(e.cancelable)try{e.preventDefault()}catch(err){}
+    var ny=rubber(dy-8),now=Date.now(),dt=Math.max(8,now-lastT);
+    fingerV=(ny-lastY)/dt*1000;lastY=ny;lastT=now;
+    y=ny;v=0;steps(ny);
+    var a=ny>=THR;
+    if(a!==!!armed){armed=a?1:0;setState(a?"armed":"pull");if(a)try{if(navigator.vibrate)navigator.vibrate(10)}catch(err){}}
+    place(y);
   }
   function onEnd(){
-    if(!armed&&!pulling)return;
-    var go=pulling&&h>=THR-0.5;
-    armed=0;pulling=0;
-    if(go)runRefresh();
-    else if(h>0){
-      tickOn=0;setH(0,1);paint(0);
-      setTimeout(function(){if(!busy&&!pulling&&box){box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle")}},RM?0:280);
-    }
+    if(!sOK&&!pulling)return;
+    var was=pulling;sOK=0;
+    if(!was)return;
+    pulling=0;
+    if(armed&&y>=THR){resetSteps();trigger(fingerV)}
+    else{armed=0;resetSteps();fadeVoices(true);springTo(0,Math.min(0,fingerV*.5),210,17,1)}
   }
-  function cancel(){
-    armed=0;pulling=0;tickOn=0;
-    if(!busy&&h>0){setH(0,1);paint(0)}
-  }
+  function cancelPull(){sOK=0;if(pulling){pulling=0;armed=0;resetSteps();fadeVoices(true);springTo(0,0,210,17,1)}}
   d.addEventListener("touchstart",onStart,{passive:true,capture:true});
   d.addEventListener("touchmove",onMove,{passive:false,capture:true});
   d.addEventListener("touchend",onEnd,{passive:true,capture:true});
   d.addEventListener("touchcancel",onEnd,{passive:true,capture:true});
-  if(bRef)bRef.addEventListener("click",function(){unlock();if(enabled()){chime();pulseBtn()}});
+  /* ----- trackpad (small wheel steps at the top of the page; a mouse-wheel notch never starts a pull) */
+  var wy=0,wT=0,wOn=0,away=0;
+  W.addEventListener("scroll",function(){
+    var s=W.scrollY||root.scrollTop||0;
+    if(s>1)away=Date.now();
+    if(busy||pulling||wOn||raf)return;
+    if(s<-.5){ /* native rubber-band (iOS momentum): paint the revealed strip with the same gradient so nothing black shows */
+      nat=1;if(state==="idle"){state="pull";box.setAttribute("data-state","pull");kEl.textContent="PULL TO REFRESH"}
+      box.style.setProperty("--ptr-p","0.6");box.style.transform="translate3d(0,"+(-s+OVER-HB).toFixed(2)+"px,0)";
+    }else if(nat){nat=0;state="idle";box.setAttribute("data-state","idle");box.style.transform=""}
+  },{passive:true});
+  function wheelEnd(){wT=0;if(!wOn)return;wOn=0;pulling=0;if(armed&&y>=THR){resetSteps();trigger(0)}else{armed=0;resetSteps();fadeVoices(true);springTo(0,0,210,17,1)}}
+  W.addEventListener("wheel",function(e){
+    if(busy||e.ctrlKey||e.deltaMode!==0||skip(e.target))return;
+    if(!wOn){
+      if(e.deltaY>=0||e.deltaY<=-60||!atTop()||Date.now()-away<450||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+      stopSpring();nat=0;wOn=1;pulling=1;armed=0;wy=0;setState("pull");
+    }
+    wy=Math.max(0,wy-e.deltaY*.9);
+    if(e.cancelable)try{e.preventDefault()}catch(err){}
+    if(wy<=0){wOn=0;pulling=0;armed=0;clearTimeout(wT);y=0;resetSteps();fadeVoices(true);place(0);settled();return}
+    y=rubber(wy);v=0;steps(y);
+    var a=y>=THR;
+    if(a!==!!armed){armed=a?1:0;setState(a?"armed":"pull")}
+    place(y);
+    clearTimeout(wT);wT=setTimeout(wheelEnd,160);
+  },{passive:false});
+  /* REFRESH button (no pull): silent while it runs, womp-down when it finishes (no 1-2-3 rise without a pull) */
+  if(bRef){
+    var bWait=0,bSaw=0,bT=0;
+    bRef.addEventListener("click",function(){unlock();if(busy)return;bWait=1;bSaw=0;clearTimeout(bT);bT=setTimeout(function(){bWait=0},15000)});
+    if(W.MutationObserver)new MutationObserver(function(){
+      if(!bWait)return;var on=bRef.classList.contains("busy");
+      if(on)bSaw=1;else if(bSaw){bWait=0;bSaw=0;clearTimeout(bT);if(!busy)play("dn",false)}
+    }).observe(bRef,{attributes:true,attributeFilter:["class"]});
+  }
 })();
 /* keep the controls under the site bar (the bar stays put on this page) */
 function syncBar(){d.documentElement.style.setProperty("--tl-bar",barH()+"px");d.documentElement.style.setProperty("--tl-ctl",ctl.offsetHeight+"px")}

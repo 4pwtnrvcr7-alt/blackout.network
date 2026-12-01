@@ -2857,28 +2857,8 @@ def _rt_ver():
     except OSError: return "0"
 
 def ptr_on():
-    """Matt t113u pull-to-refresh on /wire. BN_WIRE_PTR=0 hides the widget and disables the gesture."""
+    """Matt t113u/t164u pull-to-refresh on /wire (banner is built by app.js). BN_WIRE_PTR=0 disables the gesture and the banner."""
     return os.environ.get("BN_WIRE_PTR", "1") != "0"
-
-_PTR_HTML = (
-    '<div class="tl-ptr" id="tl_ptr" aria-hidden="true" data-state="idle">'
-    '<div class="tl-ptr-inner">'
-    '<span class="tl-ptr-waves tl-ptr-waves-l" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
-    '<svg class="tl-ptr-ring" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">'
-    '<circle class="tl-ptr-track" cx="17" cy="17" r="14.5" fill="none" stroke="currentColor" stroke-width="1"/>'
-    '<circle class="tl-ptr-arc" cx="17" cy="17" r="14.5" fill="none" stroke="currentColor" stroke-width="1.7" '
-    'stroke-linecap="round" stroke-dasharray="91.106" stroke-dashoffset="91.106" transform="rotate(-90 17 17)"/>'
-    '<circle class="tl-ptr-inner-ring" cx="17" cy="17" r="8" fill="none" stroke="currentColor" stroke-width="0.8"/>'
-    '<g class="tl-ptr-xhair">'
-    '<path d="M17 3.8v6.2M17 24v6.2M3.8 17h6.2M24 17h6.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>'
-    '<circle cx="17" cy="17" r="1.5" fill="currentColor"/>'
-    '</g>'
-    '<path class="tl-ptr-sweep" d="M17 17L17 3.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>'
-    '</svg>'
-    '<span class="tl-ptr-waves tl-ptr-waves-r" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>'
-    '<span class="tl-ptr-lab" id="tl_ptr_lab">PULL TO SCAN</span>'
-    '</div></div>'
-)
 
 def page_html():
     start_warm()
@@ -2934,7 +2914,6 @@ def page_html():
 <main id="tl_main">
 <p class="tl-stale" id="tl_stale" hidden aria-live="polite"></p>
 <div id="tl_start"></div>
-{_PTR_HTML if ptr_on() else ""}
 <div class="tl-ctl" id="tl_ctl">
  <div class="tl-row1">
   <label class="tl-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="1.4"/></svg>

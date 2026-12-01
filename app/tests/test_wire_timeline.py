@@ -790,55 +790,51 @@ class PipelineStrip(unittest.TestCase):
         self.assertEqual(W._ago_label(3660), "1h 1m ago")
 
 class PullToRefresh(unittest.TestCase):
-    """Matt t113u: gesture-tracked radar lock + short Web Audio chime in the gap under the site bar."""
+    """Matt t164u/t165u/t167u/t169u: full-bleed gradient pull-to-refresh banner (spring physics) + swappable Web Audio MP3."""
 
-    def test_markup_css_js_and_kill_switch(self):
+    def test_banner_css_js_audio_and_kill_switch(self):
+        import base64
         prev = os.environ.get("BN_WIRE_PTR")
         try:
             os.environ.pop("BN_WIRE_PTR", None)
             self.assertTrue(W.ptr_on())
             h = W.page_html()
-            self.assertIn('id="tl_ptr"', h)
-            self.assertIn('id="tl_ptr_lab"', h)
-            self.assertIn("PULL TO SCAN", h)
-            self.assertIn('class="tl-ptr-arc"', h)
-            self.assertIn('class="tl-ptr-xhair"', h)
-            self.assertIn('class="tl-ptr-sweep"', h)
             self.assertIn("window.BN_WIRE_PTR=1", h)
-            # sits between the start marker and the search/filters toolbar
-            self.assertLess(h.find('id="tl_start"'), h.find('id="tl_ptr"'))
-            self.assertLess(h.find('id="tl_ptr"'), h.find('id="tl_ctl"'))
-            self.assertNotIn("verified", h[h.find('id="tl_ptr"'):h.find('id="tl_ctl"')].lower())
+            self.assertNotIn("RELEASE TO LOCK", h)
             css = open(os.path.join(W.STATIC, "app.css"), encoding="utf-8").read()
             js = open(os.path.join(W.STATIC, "app.js"), encoding="utf-8").read()
-            self.assertIn(".tl-ptr{height:0;overflow:hidden", css)
+            ptr_css = css[css.index("pull-to-refresh banner"):]
+            # exact REFRESH button gradient (bn-refresh.css), no invented colours
+            ref = open(os.path.join(os.path.dirname(W.__file__), "static", "bn-refresh.css"), encoding="utf-8").read()
+            grad = "linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)"
+            self.assertIn(grad, ref)
+            self.assertIn(grad, ptr_css)
             self.assertIn("overscroll-behavior-y:contain", css)
-            self.assertIn("#ff8a1f", css)
-            self.assertIn("prefers-reduced-motion", css[css.find(".tl-ptr{"):] if ".tl-ptr{" in css else "")
-            self.assertIn("bnPullRefreshTrigger", js)
-            self.assertIn("AudioContext", js)
-            self.assertIn("webkitAudioContext", js)
-            self.assertIn("PULL TO SCAN", js)
-            self.assertIn("RELEASE TO LOCK", js)
-            self.assertIn("SYNCING SIGNAL", js)
-            self.assertIn("SIGNAL LOCKED", js)
-            self.assertIn("BN_PTR_OFF", js)
-            self.assertIn("preventDefault", js)
-            self.assertIn("{passive:false", js)
-            self.assertIn("function refresh", js)
-            self.assertIn(".resume()", js)
-            self.assertIn("c.state===\"suspended\"", js)
-            self.assertIn("1046", js)
-            self.assertIn("1568", js)
-            self.assertIn("navigator.vibrate", js)
-            self.assertIn("tl-ptr-pulse", js)
-            self.assertIn("function cap(pr,ms)", js)
-            self.assertIn("1800", js)
+            self.assertIn("prefers-reduced-motion", ptr_css)
+            self.assertIn("tlptrsweep", ptr_css)
+            self.assertNotIn("left:", ptr_css[ptr_css.index("@keyframes tlptrsweep"):ptr_css.index(".tl-ptr-sr")])  # keyframes move transform only
+            for s in ("PULL TO REFRESH", "RELEASE TO REFRESH", "REFRESHING LIVE STREAM", "LIVE STREAM UPDATED"):
+                self.assertIn(s, js)
+            for s in ("BN_PTR_OFF", "BN_PTR_MUTE", "ptr-womp-down", "/audio/\"+STEMS[k]+\".mp3?v=", "STEP_AT=[.30,.65,1]", "STEP_BACK=.15", "STAGGER=.095", "decodeAudioData", "createBufferSource",
+                      "webkitAudioContext", "c.state===\"suspended\"", "{passive:false", "preventDefault", "translate3d", "bnPullRefreshTrigger"):
+                self.assertIn(s, js)
+            self.assertNotIn("1046", js[js.index("pull-to-refresh (Matt t164u"):js.index("keep the controls under the site bar")])
+            # the unlock must never play the real file
+            blk = js[js.index("pull-to-refresh (Matt t164u"):js.index("keep the controls under the site bar")]
+            self.assertIn("createBuffer(1,1,22050)", blk)
+            self.assertNotIn(".play()", blk[blk.index("function unlock()"):blk.index("function log(")])
+            # the four #3 Deep Tactile Radar stems ship as text masters and are served as audio/mpeg
+            import static_files
+            for n in ("1", "2", "3", "down"):
+                b64 = os.path.join(os.path.dirname(W.__file__), "static", "audio", "ptr-womp-%s.mp3.b64" % n)
+                raw = base64.b64decode(open(b64, encoding="ascii").read())
+                self.assertTrue(raw[:3] == b"ID3" or raw[:1] == b"\xff", n)
+                code, body, ctype = static_files.handle_get("/audio/ptr-womp-%s.mp3" % n, {})
+                self.assertEqual((code, ctype), (200, "audio/mpeg"))
+                self.assertEqual(body, raw)
             os.environ["BN_WIRE_PTR"] = "0"
             self.assertFalse(W.ptr_on())
-            h0 = W.page_html()
-            self.assertNotIn('id="tl_ptr"', h0)
-            self.assertIn("window.BN_WIRE_PTR=0", h0)
+            self.assertIn("window.BN_WIRE_PTR=0", W.page_html())
         finally:
             if prev is None:
                 os.environ.pop("BN_WIRE_PTR", None)
