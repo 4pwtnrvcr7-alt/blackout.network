@@ -8,9 +8,10 @@
 - Items rise in (staggered) when the menu opens and fall out on close (the menus' existing open/closing classes drive it);
   a tap on an item zooms through to the page. prefers-reduced-motion: plain fades, no movement.
 - Nov 27 2026 (Matt pt1984u): original code-rendered canvas loop (static/pwa/bn-menu-city.js).
-- Dec 1 2026 (Matt t128u-t131u): the stiff city/mesh is replaced by a true 3D perspective field of propagating luminous
-  radio waves (camera projection, depth fog, slow orbital drift, pointer parallax). Lazy-loaded on the first menu open;
-  pointer-events:none, paused when the menu is closed or the tab is hidden, static frame under prefers-reduced-motion.
+- Dec 1 2026 (Matt t128u-t131u, t149u): a zoomed-out 3D perspective field of slow, silky radio waves over a
+  multi-layer city skyline. A rolling blackout sweeps the grid dark (emergency beacons only), then power restores,
+  in a looping cycle. Lazy-loaded on the first menu open; pointer-events:none, paused when the menu is closed or
+  the tab is hidden, static frame under prefers-reduced-motion.
   Kill switch: BN_MENU_CITY=0 brings back the SVG radar. Soft runtime switch: window.BN_MENU_3D_OFF=true.
 - "Install App" and "Alerts" are regular menu items (same type as Intro / The Wire) and open /setup#install and
   /setup#notifications. The setup page has the per-OS steps and the working Install / Notifications buttons
