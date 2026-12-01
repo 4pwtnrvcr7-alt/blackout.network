@@ -588,7 +588,8 @@ class MajorAlertGlow(unittest.TestCase):
         self.assertIn(".tl-it.glow{box-shadow:", self.css)
         major_rule = self.css.split(".tl-it.major{")[1].split("}")[0]
         self.assertNotIn("box-shadow", major_rule)
-        major_block = self.css.split("Major alerts, rank 7+")[1]
+        # Scope to the lamp/edge rules only; later sections (hub bar, PTR) reuse the shared orange fill.
+        major_block = self.css.split("Major alerts, rank 7+")[1].split("#tl_hb{")[0]
         self.assertNotIn("yellow", major_block.lower())
         self.assertNotIn("#ffc", major_block.lower())
         self.assertNotIn("#ffe", major_block.lower())
@@ -787,3 +788,57 @@ class PipelineStrip(unittest.TestCase):
         self.assertEqual(W._ago_label(10), "just now")
         self.assertEqual(W._ago_label(120), "2m ago")
         self.assertEqual(W._ago_label(3660), "1h 1m ago")
+
+class PullToRefresh(unittest.TestCase):
+    """Matt t113u: gesture-tracked radar lock + short Web Audio chime in the gap under the site bar."""
+
+    def test_markup_css_js_and_kill_switch(self):
+        prev = os.environ.get("BN_WIRE_PTR")
+        try:
+            os.environ.pop("BN_WIRE_PTR", None)
+            self.assertTrue(W.ptr_on())
+            h = W.page_html()
+            self.assertIn('id="tl_ptr"', h)
+            self.assertIn('id="tl_ptr_lab"', h)
+            self.assertIn("PULL TO SCAN", h)
+            self.assertIn('class="tl-ptr-arc"', h)
+            self.assertIn('class="tl-ptr-xhair"', h)
+            self.assertIn('class="tl-ptr-sweep"', h)
+            self.assertIn("window.BN_WIRE_PTR=1", h)
+            # sits between the start marker and the search/filters toolbar
+            self.assertLess(h.find('id="tl_start"'), h.find('id="tl_ptr"'))
+            self.assertLess(h.find('id="tl_ptr"'), h.find('id="tl_ctl"'))
+            self.assertNotIn("verified", h[h.find('id="tl_ptr"'):h.find('id="tl_ctl"')].lower())
+            css = open(os.path.join(W.STATIC, "app.css"), encoding="utf-8").read()
+            js = open(os.path.join(W.STATIC, "app.js"), encoding="utf-8").read()
+            self.assertIn(".tl-ptr{height:0;overflow:hidden", css)
+            self.assertIn("overscroll-behavior-y:contain", css)
+            self.assertIn("#ff8a1f", css)
+            self.assertIn("prefers-reduced-motion", css[css.find(".tl-ptr{"):] if ".tl-ptr{" in css else "")
+            self.assertIn("bnPullRefreshTrigger", js)
+            self.assertIn("AudioContext", js)
+            self.assertIn("webkitAudioContext", js)
+            self.assertIn("PULL TO SCAN", js)
+            self.assertIn("RELEASE TO LOCK", js)
+            self.assertIn("SYNCING SIGNAL", js)
+            self.assertIn("SIGNAL LOCKED", js)
+            self.assertIn("BN_PTR_OFF", js)
+            self.assertIn("preventDefault", js)
+            self.assertIn("{passive:false", js)
+            self.assertIn("function refresh", js)
+            self.assertIn(".resume()", js)
+            self.assertIn("c.state===\"suspended\"", js)
+            self.assertIn("1046", js)
+            self.assertIn("1568", js)
+            self.assertIn("navigator.vibrate", js)
+            self.assertIn("tl-ptr-pulse", js)
+            os.environ["BN_WIRE_PTR"] = "0"
+            self.assertFalse(W.ptr_on())
+            h0 = W.page_html()
+            self.assertNotIn('id="tl_ptr"', h0)
+            self.assertIn("window.BN_WIRE_PTR=0", h0)
+        finally:
+            if prev is None:
+                os.environ.pop("BN_WIRE_PTR", None)
+            else:
+                os.environ["BN_WIRE_PTR"] = prev

@@ -307,3 +307,52 @@ body.tl{background:#000}
   86%{background:#ff1414}
 }
 @media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#ff1414}}
+
+
+/* Dec 1 2026 (Matt t113u): pull-to-refresh radar lock in the gap under the site bar.
+   Height is 0 at rest so the layout is unchanged until the user pulls down at the top. */
+html[data-bn-tl]{overscroll-behavior-y:contain}
+.tl-ptr{height:0;overflow:hidden;background:#000;pointer-events:none;color:#8F959D;--ptr-p:0;
+  border:0;margin:0;padding:0;line-height:0}
+.tl-ptr-inner{box-sizing:border-box;height:92px;display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:0 var(--w2-gut);max-width:980px;margin:0 auto;line-height:1}
+.tl-ptr-ring{width:34px;height:34px;flex:none;display:block;color:inherit;overflow:visible;
+  transform-origin:50% 50%;transition:color .16s linear}
+.tl-ptr-track{opacity:.22}
+.tl-ptr-inner-ring{opacity:.34}
+.tl-ptr-sweep{opacity:0;transform-origin:17px 17px}
+.tl-ptr-xhair{transform-origin:17px 17px;transform-box:fill-box}
+.tl-ptr-waves{display:flex;align-items:center;gap:2px;height:22px;flex:none}
+.tl-ptr-waves i{display:block;width:2px;background:currentColor;transform-origin:center;
+  transform:scaleY(calc(0.16 + var(--ptr-p) * var(--b,.6)));opacity:calc(.28 + var(--ptr-p) * .72)}
+.tl-ptr-waves i:nth-child(1){height:36%;--b:.28}
+.tl-ptr-waves i:nth-child(2){height:64%;--b:.52}
+.tl-ptr-waves i:nth-child(3){height:100%;--b:.9}
+.tl-ptr-waves i:nth-child(4){height:56%;--b:.46}
+.tl-ptr-waves i:nth-child(5){height:30%;--b:.24}
+.tl-ptr-waves-r i:nth-child(1){height:30%;--b:.24}
+.tl-ptr-waves-r i:nth-child(2){height:56%;--b:.46}
+.tl-ptr-waves-r i:nth-child(3){height:100%;--b:.9}
+.tl-ptr-waves-r i:nth-child(4){height:64%;--b:.52}
+.tl-ptr-waves-r i:nth-child(5){height:36%;--b:.28}
+.tl-ptr-lab{flex:none;min-width:11.5em;margin:0 0 0 6px;color:inherit;
+  font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  letter-spacing:.14em;text-transform:uppercase;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tl-ptr.is-lock,.tl-ptr.is-sync,.tl-ptr.is-locked{color:#ff8a1f}
+.tl-ptr.is-lock .tl-ptr-ring{filter:drop-shadow(0 0 6px rgba(255,138,31,.7));animation:tl-ptr-pop .28s cubic-bezier(.2,1.4,.3,1) 1}
+.tl-ptr.is-sync .tl-ptr-sweep{opacity:.95;animation:tl-ptr-spin .45s linear infinite}
+.tl-ptr.is-locked .tl-ptr-ring{filter:drop-shadow(0 0 10px rgba(255,138,31,.85));animation:tl-ptr-flash .25s ease-out 1}
+@keyframes tl-ptr-pop{0%{transform:scale(.92)}60%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes tl-ptr-spin{to{transform:rotate(360deg)}}
+@keyframes tl-ptr-flash{0%{transform:scale(1);opacity:1}40%{transform:scale(1.14);opacity:1}100%{transform:scale(1);opacity:1}}
+#tl_ref.tl-ptr-pulse{animation:tl-ptr-btn .45s ease-out 1}
+@keyframes tl-ptr-btn{
+  0%{box-shadow:0 0 0 0 rgba(255,138,31,0)}
+  35%{box-shadow:0 0 0 6px rgba(255,138,31,.38)}
+  100%{box-shadow:0 0 0 0 rgba(255,138,31,0)}
+}
+@media (prefers-reduced-motion:reduce){
+  .tl-ptr-ring,.tl-ptr-lab,.tl-ptr-waves i{transition:none}
+  .tl-ptr.is-lock .tl-ptr-ring,.tl-ptr.is-sync .tl-ptr-sweep,.tl-ptr.is-locked .tl-ptr-ring,#tl_ref.tl-ptr-pulse{animation:none;filter:none}
+}
+@media (max-width:420px){.tl-ptr-lab{min-width:0;letter-spacing:.1em}}
