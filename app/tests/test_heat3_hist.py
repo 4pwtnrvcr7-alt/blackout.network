@@ -50,6 +50,27 @@ class Backfill(unittest.TestCase):
         try: self.assertFalse(H.on()); self.assertFalse(H.start())
         finally: os.environ["BN_MAP3_HIST"] = old
 
+class Honesty(unittest.TestCase):
+    def test_contradiction_checker_drops_off_target_pins(self):
+        # headline names one country/state, the pin sits in another
+        self.assertFalse(heat3.honest(4.71, -74.07, "exact", "city", "Bogotá, Colombia", "Paraguay's Senate impeaches President Santiago Peña", "CO"))
+        self.assertFalse(heat3.honest(55.75, 37.62, "exact", "city", "Moscow, Russia", "White House says Russia struck Kyiv", "RU"))
+        self.assertFalse(heat3.honest(-14.2, -51.9, "approx", "country", "Brazil", "Forest fire in Australia (green alert)", "BR"))
+        self.assertFalse(heat3.honest(32.4, -94.3, "exact", "county", "Ward County, Texas, United States", "Explosion in Ward, Ala.", "US"))
+        self.assertTrue(heat3.honest(50.45, 30.52, "exact", "city", "Kyiv, Ukraine", "White House says Russia struck Kyiv", "UA"))
+        self.assertTrue(heat3.honest(40.71, -74.0, "exact", "city", "New York, New York, United States", "Fire in New York City", "US"))
+        # convert() must also drop them
+        COLS = ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam", "tier", "how", "rid", "arch", "fs"]
+        def row(i, lat, lon, place, title, cc, tier="exact", prec="city"):
+            return [i, lat, lon, 5, "war/conflict", "2026-12-01T12:00:00Z", title, place, prec, 1, "Src", "https://e.x/a", cc, 1, tier, "geo", "", 1, "2026-12-01T12:00:00Z"]
+        body = {"cols": COLS, "coverage": {"total": 3}, "rows": [
+            row("ok", 50.45, 30.52, "Kyiv, Ukraine", "White House says Russia struck Kyiv", "UA"),
+            row("bad", 55.75, 37.62, "Moscow, Russia", "White House says Russia struck Kyiv", "RU"),
+            row("bad2", 4.71, -74.07, "Bogotá, Colombia", "Paraguay's Senate impeaches President Santiago Peña", "CO"),
+        ]}
+        out = heat3.convert(body)
+        self.assertEqual([r[0] for r in out["rows"]], ["ok"])
+
 class Page(unittest.TestCase):
     def test_follow_toggle_and_lights_default(self):
         import signal_map
@@ -58,8 +79,18 @@ class Page(unittest.TestCase):
         m = re.search(r'id="m3_follow"[^>]*>', html).group(0)
         self.assertIn('aria-checked="false"', m)
         self.assertRegex(html, r'data-v="lights" aria-pressed="false"')
+        self.assertRegex(html, r'data-v="sun" aria-pressed="false"')
+        self.assertRegex(html, r'data-v="24h" aria-pressed="true"')
+        self.assertIn('data-v="1h"', html)
+        self.assertIn('data-v="6h"', html)
+        self.assertIn('id="m3_north"', html)
         js = open(os.path.join(APP, "signal_map_static", "map3.js")).read()
         self.assertIn("lights: false, follow: false", js)
+        self.assertIn('time: "24h"', js)
+        self.assertIn("sun: false, northLock: false", js)
+        self.assertIn("openCard([o], 0)", js)
+        self.assertIn("bnCritTest", js)
+        self.assertIn("paintSun", js)
 
 if __name__ == "__main__":
     unittest.main()
