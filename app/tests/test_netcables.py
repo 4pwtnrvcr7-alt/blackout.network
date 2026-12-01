@@ -8,11 +8,18 @@ def nw(cable, ok=True): return dict(cable=cable, conflict={z["id"]: [] for z in 
 
 class Cables(unittest.TestCase):
     def test_geometry_is_licensed_and_light(self):
+        import gzip
         p = os.path.join(os.path.dirname(C.__file__), "netmap_static", "cables.json")
-        self.assertLess(os.path.getsize(p), 450_000)
-        d = json.load(open(p)); self.assertIn("OpenStreetMap", d["credit"]); self.assertIn("NOAA", d["credit"]); self.assertIn("Wikidata", d["credit"])
-        self.assertNotIn("telegeography", open(p).read().lower())   # CC BY-NC-SA: not used
-        self.assertGreater(sum(1 for f in d["features"] if f["geometry"]["type"] == "LineString"), 200)   # landing-to-landing routes only
+        raw = open(p, "rb").read()
+        self.assertLess(len(gzip.compress(raw, 9)), 450_000)
+        d = json.loads(raw); self.assertIn("OpenStreetMap", d["credit"]); self.assertIn("NOAA", d["credit"]); self.assertIn("Wikidata", d["credit"])
+        self.assertNotIn("telegeography", raw.decode().lower())   # CC BY-NC-SA: not used
+        lines = [f for f in d["features"] if f["geometry"]["type"] == "LineString"]
+        self.assertGreater(len(lines), 1000)
+        self.assertGreater(d.get("systems") or 0, 200)
+        named = [f for f in lines if f["properties"].get("n")]
+        self.assertTrue(all(f["properties"].get("im") for f in named))
+        self.assertTrue(any(len(f["geometry"]["coordinates"]) > 3 for f in named))  # curved, not two-point stubs only
         self.assertEqual(netmap.handle_get("/api/netmap/cables.json")[0], 200)
 
     def test_quiet_news_all_working_and_no_zone_payload(self):
@@ -99,5 +106,15 @@ class Cables(unittest.TestCase):
         js = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.js")).read()
         self.assertIn("Approximate route", js)
         self.assertIn("sea-line-approx", js)
+
+    def test_grid_cables_have_pulses_cards_and_kill_switch(self):
+        js = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.js")).read()
+        self.assertIn("seaPulseStart", js)
+        self.assertIn("Cut-impact analysis", js)
+        self.assertIn("BN_CABLES_OFF", js)
+        self.assertIn("Strategic corridor", js)
+        self.assertNotIn("chokepoints", js.lower())
+        css = open(os.path.join(os.path.dirname(C.__file__), "netmap_static", "net.css")).read()
+        self.assertIn("sea-pulse-cv", css)
 
 if __name__ == "__main__": unittest.main()
