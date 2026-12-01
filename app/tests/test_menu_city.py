@@ -1,4 +1,4 @@
-"""Dec 1 2026 (Matt t128u-t131u): menu 3D radio-wave field (replaces the Nov 27 city/mesh). Run: cd app && python3 -m unittest tests.test_menu_city -v"""
+"""Dec 1 2026 (Matt t128u-t131u, t149u): zoomed-out 3D radio waves over a rolling city blackout. Run: cd app && python3 -m unittest tests.test_menu_city -v"""
 import os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import menu5
@@ -36,7 +36,8 @@ class MenuCity(unittest.TestCase):
         with open(JS, encoding="utf-8") as f:
             s = f.read()
         for needle in ("prefers-reduced-motion", "visibilitychange", "document.hidden", "devicePixelRatio", "Math.min(window.devicePixelRatio || 1, 2",
-                       "blackout.network activated", "requestAnimationFrame", "cancelAnimationFrame", "BN_MENU_3D_OFF"):
+                       "GRID ONLINE", "GRID DOWN", "GRID RESTORED", "blackout.network activated",
+                       "requestAnimationFrame", "cancelAnimationFrame", "BN_MENU_3D_OFF"):
             self.assertIn(needle, s)
         self.assertNotIn("NODES ", s)
         low = s.lower()
