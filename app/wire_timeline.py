@@ -2087,6 +2087,21 @@ def pipeline_stats(force=False):
         out["wdone"] = 0
     return out
 
+def hub_item(cid):
+    """The public Wire item for one just-released hub row (same gates and serializer as /api/wire_tl), or None."""
+    try:
+        c = _ro(DB)
+        try:
+            r = c.execute(f"SELECT {_LIVE_COLS} FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
+        finally:
+            c.close()
+        if not r or not _public_row(r, False):
+            return None
+        it = _item(r, False, warm_budget=[0])
+        return None if _item_junk(it) else it
+    except Exception:
+        return None
+
 def _hub_bar_on():
     try:
         import wire_hub as _WH

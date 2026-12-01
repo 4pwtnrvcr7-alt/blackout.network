@@ -748,6 +748,11 @@ def release_due(now=None):
             WT._release(out)
         except Exception as ex:
             ST["err"] = "release hook: " + str(ex)[:120]
+        try:
+            import wire_timeline as WT
+            PIPE["item"] = WT.hub_item(out[0])
+        except Exception:
+            PIPE["item"] = None
         PIPE.update(stage="pushed", cid=None, t0=now, last_id=out[0], last_at=time.time(), seq=PIPE["seq"] + 1, last_cat=PIPE["cat"])
     return out
 
@@ -768,6 +773,7 @@ def pipe():
     elif st == "staged":
         d.update(p=0.85, p_next=1.0, eta_s=round(max(0.0, PIPE["due"] - now), 1), text="Classified %s \u00b7 pushing to the Wire" % PIPE["cat"])
     elif st == "pushed":
+        d["item"] = PIPE.get("item")
         d.update(p=1.0, p_next=1.0, eta_s=0, text="Pushed to the Wire \u00b7 %s" % (PIPE.get("last_cat") or "new story"))
     elif st == "rejected":
         d.update(p=0.0, p_next=0.0, eta_s=0, text="Held back \u00b7 %s" % (PIPE["note"] or "failed the publish gate"))
