@@ -336,3 +336,96 @@ class T213(unittest.TestCase):
     def test_no_emoji_or_secret(self):
         for s in (self.html, self.js, self.css):
             self.assertIsNone(re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2744]", s)); self.assertNotIn("BN_PV_TOKEN", s)
+
+
+class T214(unittest.TestCase):
+    """Matt t214u-t219u: Wire<->map sync (place labels geocoded offline, every located story merged, live poll), phone accordion,
+    pills everywhere, dark card actions, regular REFRESH pill, Auto-follow on by default."""
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    def js(self): return open(os.path.join(self.ROOT, "signal_map_static", "map3.js")).read()
+    def css(self): return open(os.path.join(self.ROOT, "signal_map_static", "map3.css")).read()
+
+    def test_label_geocoder(self):
+        import heat3_geo as G
+        self.assertEqual(G.resolve("Phoenix, AZ, USA")[2], "city")
+        self.assertAlmostEqual(G.resolve("Phoenix, AZ, USA")[0], 33.45, delta=0.2)
+        self.assertEqual(G.resolve("Indiana, USA")[2], "state")
+        self.assertEqual(G.resolve("Japan")[2], "country")
+        self.assertEqual(G.resolve("Johnson County, MO, USA")[2], "county")
+        self.assertEqual(G.resolve("Ekiti State, Nigeria")[2], "state")
+        self.assertEqual(G.resolve("Rainier Ave S, Seattle, WA, USA")[2], "city")
+        for bad in ("Not listed", "Global", "", "Black Sea", "150 km E of Kuril'sk, Russia", "Pima, AZ; Pinal, AZ"):
+            self.assertIsNone(G.resolve(bad), bad)
+        t = time.time()
+        for _ in range(2000): G.resolve("Phoenix, AZ, USA")
+        self.assertLess(time.time() - t, 0.05)          # memoised: a repeat label is a dict lookup
+
+    def _items(self, now):
+        return [{"id": "h-a", "t": now, "h": "Crash closes I-10 in Phoenix", "loc": "Phoenix, AZ, USA", "lat": None, "lon": None, "r": 4, "k": "wreck", "g": "na", "src": ["KNXV"], "l": []},
+                {"id": "h-b", "t": now, "h": "Storm warning issued", "loc": "Not listed", "lat": None, "lon": None, "r": 3},
+                {"id": "h-c", "t": now, "h": "Quake shakes Japan", "loc": "Japan", "lat": None, "lon": None, "r": 5, "k": "quake", "g": "as"},
+                {"id": "h-d", "t": now, "h": "Fire in Warren County", "loc": "Warren County, OH, USA", "lat": 39.428, "lon": -84.167, "r": 3}]
+
+    def test_wire_rows_place_label_only_stories(self):
+        import heat3
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        items = self._items(now)
+        class WT:
+            @staticmethod
+            def page(*a): return {"items": items, "next": None}
+        o = heat3._wt; heat3._wt = lambda: WT
+        try: out = heat3.wire_fill(set())
+        finally: heat3._wt = o
+        ids = {r[0]: r for r in out}
+        self.assertEqual(set(ids), {"h-a", "h-c", "h-d"})          # "Not listed" stays on The Wire only
+        self.assertEqual(ids["h-a"][11], "city"); self.assertEqual(ids["h-c"][11], "country")
+        self.assertAlmostEqual(ids["h-d"][1], 39.428, places=3)    # the Wire's own point wins
+
+    def test_payload_always_merges_wire(self):
+        import heat3
+        src = open(os.path.join(self.ROOT, "heat3.py")).read()
+        self.assertNotIn("< 300", src)
+        self.assertIn("extra = wire_fill(", src)
+
+    def test_live_snapshot_shared_and_filtered(self):
+        import heat3
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        items = self._items(now); calls = []
+        class WT:
+            @staticmethod
+            def page(*a): calls.append(a); return {"items": items}
+        o = heat3._wt; heat3._wt = lambda: WT; heat3._LIVE["t"] = 0
+        try:
+            a = heat3.payload({"live": ["1"]})
+            b = heat3.payload({"live": ["1"], "after": [now]})
+            c = heat3.payload({"live": ["1"], "after": ["2000-01-01T00:00:00Z"]})
+        finally:
+            heat3._wt = o; heat3._LIVE["t"] = 0
+        self.assertEqual(len(calls), 1)                            # one Wire read for all callers inside LIVE_S
+        self.assertEqual(len(a["rows"]), 3); self.assertEqual(b["rows"], []); self.assertEqual(len(c["rows"]), 3)
+        self.assertEqual(a["live"]["wire"], 4); self.assertEqual(a["live"]["located"], 3); self.assertEqual(a["cols"], heat3.COLS)
+
+    def test_client_live_poll_and_follow_default(self):
+        j = self.js()
+        self.assertIn("/api/signal/map3?live=1&after=", j)
+        self.assertIn("liveWire(); setTimeout(liveWire, 4500); load(false);", j)
+        self.assertIn('localStorage.getItem("bn_map_follow") !== "0"', j)
+
+    def test_client_accordion(self):
+        j = self.js(); c = self.css()
+        self.assertIn('matchMedia("(max-width:768px)")', j)
+        self.assertIn('localStorage.getItem("bn_map_card") === "1"', j)     # default collapsed
+        self.assertIn('id="m3_more"', j); self.assertIn('class="m3-tog"', j)
+        self.assertIn(".m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:8px;right:56px;width:44px;height:44px", c)
+        self.assertIn(".m3-card.m3-acc.m3-col .m3-more{grid-template-rows:0fr", c)
+
+    def test_pills_and_dark_actions(self):
+        c = self.css()
+        tail = c[c.index("Matt t214u-t219u"):]
+        self.assertIn("body.m3 button,body.m3 [role=button]", tail); self.assertIn("border-radius:9999px!important", tail)
+        self.assertIn(".m3-card .m3-read{flex:1;height:44px;background:rgba(240,240,250,.12)", tail)
+        self.assertIn(".m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", tail)
+
+    def test_hb_never_freezes(self):
+        j = self.js()
+        self.assertIn("ac.abort()", j); self.assertIn('W.addEventListener("pageshow", hbWake)', j)

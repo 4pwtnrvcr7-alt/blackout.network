@@ -417,3 +417,65 @@ body.m3-th-hc .m3-follow[aria-pressed=true]{background:#19E3A6}
 body.m3-th-light .m3-map,body.m3-th-light{background:#f3f4f6}
 @media (max-width:699px){.m3-bl{font-size:11px;padding:4px 8px}
  .m3-proj .m3-bl{top:calc(100% - 4px);right:calc(100% + 8px);transform:translateY(4px)}.m3-ctl.lbl .m3-proj .m3-bl{transform:none}}
+
+/* ===== Dec 1 2026, Matt t214u-t219u ===== */
+/* scanning bar: the text clips with an ellipsis inside the pill, the percent always shows */
+#m3_hb .m3-hb-t{flex:1 1 auto}
+#m3_hb .m3-hb-tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* every control on the map is a full pill (or a circle when it is square). Site-wide resets that square buttons are overridden here only. */
+body.m3 button,body.m3 [role=button],body.m3 [role=switch],body.m3 summary,body.m3 .m3-pill,body.m3 .m3-b,body.m3 .m3-read,body.m3 .m3-post,
+body.m3 .m3-zoomto,body.m3 .m3-sb,body.m3 .m3-keybtn,body.m3 .bn-ref,body.m3 #bnm_ref,body.m3 .bn-ib,body.m3 .m3-c,body.m3 .m3-seg button,
+body.m3 .m3-jump button,body.m3 .m3-x{border-radius:9999px!important}
+body.m3 .m3-seg{border-radius:9999px}
+body.m3 .m3-seg.m3-time,body.m3 #m3_lyr{border-radius:24px}
+
+/* story card actions: dark pills, no bright-white fill. Read full story = elevated dark pill; Zoom here and Post on X = matching outlines */
+.m3-act{align-items:stretch}
+.m3-card .m3-read{flex:1;height:44px;background:rgba(240,240,250,.12);color:#F0F0FA;border:1px solid rgba(240,240,250,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 18px rgba(0,0,0,.35);
+ font:700 12.5px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.06em;text-transform:uppercase;box-sizing:border-box;transition:background .18s,border-color .18s}
+.m3-card .m3-read:hover,.m3-card .m3-read:focus-visible{background:rgba(240,240,250,.2);border-color:#F0F0FA;outline:none}
+.m3-card .m3-zoomto{height:44px;line-height:42px;padding:0 18px;background:transparent;color:#F0F0FA;border:1px solid rgba(240,240,250,.32);letter-spacing:.06em;text-transform:uppercase;font-size:12px;transition:background .18s,border-color .18s}
+.m3-card .m3-zoomto:hover,.m3-card .m3-zoomto:focus-visible{background:rgba(240,240,250,.08);border-color:#F0F0FA;outline:none}
+.m3-card .m3-post{height:44px;background:transparent;color:#F0F0FA;border:1px solid rgba(240,240,250,.32)}
+.m3-card .m3-post:hover,.m3-card .m3-post:focus-visible{background:rgba(240,240,250,.08);color:#F0F0FA;border-color:#F0F0FA}
+body.m3-th-hc .m3-card .m3-read{background:#000;border:2px solid #fff;color:#fff}
+body.m3-th-hc .m3-card .m3-zoomto,body.m3-th-hc .m3-card .m3-post{border:2px solid #fff;color:#fff}
+.m3-sb{width:44px;height:36px}
+
+/* phone accordion (768 px and narrower): compact strip by default, the choice sticks */
+.m3-tog{display:none}
+.m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:8px;right:56px;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;
+ border:1px solid rgba(240,240,250,.28);background:rgba(240,240,250,.06);color:#F0F0FA;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(180deg);transition:transform .28s cubic-bezier(.4,0,.2,1)}
+.m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(0deg)}
+.m3-card.m3-acc .m3-tog:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+.m3-card.m3-acc .m3-cx{top:8px;right:8px;width:44px;height:44px}
+.m3-card.m3-acc .m3-tt{padding-right:108px;min-height:28px}
+.m3-card .m3-more{display:grid;grid-template-rows:1fr;transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1),opacity .25s}
+.m3-card .m3-mi{min-height:0;overflow:hidden}
+.m3-card.m3-acc.m3-col .m3-more{grid-template-rows:0fr;opacity:0;pointer-events:none}
+.m3-card.m3-acc.m3-col .m3-mi{visibility:hidden;transition:visibility 0s .3s}
+.m3-card.m3-acc.m3-col .m3-h{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;margin-top:8px;font-size:16px}
+.m3-card.m3-acc.m3-col{padding-bottom:calc(12px + env(safe-area-inset-bottom));overflow:hidden}
+@media (max-width:699px){.m3-card.m3-acc .m3-tt{margin-top:10px}}
+@media (prefers-reduced-motion:reduce){.m3-card .m3-more,.m3-card.m3-acc .m3-tog svg{transition:none}}
+
+/* phone Refresh (t218u): the regular REFRESH pill, icon + word, like /wire; no fill inside the HUD button */
+@media (max-width:699px){
+  .m3-bar .bn-ref,.m3-bar .bn-ref.bn-ref-sm,.m3-bar button.bn-ref,#bnm_ref{width:auto!important;max-width:none!important;min-width:0!important;padding:0 12px!important;gap:6px!important;letter-spacing:.1em!important;font-size:10.5px!important}
+  .m3-bar .bn-ref .bn-ref-lab,.m3-bar .bn-ref .tl-ref-lab,#bnm_ref .bn-ref-lab,#bnm_ref .tl-ref-lab{display:inline-grid!important}
+  .m3-stat{min-width:0}
+  #m3_count{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .m3-rlbl{display:none!important}
+}
+.m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill,.m3-bar .bn-ref .bn-ref-sheen,.m3-bar .bn-ref .tl-ref-sheen{display:none!important}
+.m3-bar .bn-ref.busy,.m3-bar .bn-ref.is-filling,.m3-bar .bn-ref.is-result{min-width:0!important}
+.m3-bar .bn-ref.busy svg,.m3-bar .bn-ref.is-filling svg{opacity:1!important;width:16px!important;animation:m3-spin .9s linear infinite!important}
+.m3-bar .bn-ref.busy .bn-ref-lab,.m3-bar .bn-ref.is-filling .bn-ref-lab,.m3-bar .bn-ref.busy .tl-ref-lab,.m3-bar .bn-ref.is-filling .tl-ref-lab{position:relative!important;inset:auto!important;display:inline-grid!important}
+.m3-bar .bn-ref.busy .bn-ref-lab-a,.m3-bar .bn-ref.is-filling .bn-ref-lab-a,.m3-bar .bn-ref.busy .tl-ref-lab-a,.m3-bar .bn-ref.is-filling .tl-ref-lab-a{clip-path:none!important;width:auto!important;height:auto!important}
+.m3-bar .bn-ref.busy .bn-ref-lab-b,.m3-bar .bn-ref.is-filling .bn-ref-lab-b,.m3-bar .bn-ref.busy .tl-ref-lab-b,.m3-bar .bn-ref.is-filling .tl-ref-lab-b{visibility:hidden!important;clip-path:none!important;width:auto!important;height:auto!important}
+@keyframes m3-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.m3-bar .bn-ref.busy svg,.m3-bar .bn-ref.is-filling svg{animation:none!important}}
+html:not(#bn_m3):not(#bn_m3b) body.m3 .bn-burger{border-radius:9999px!important}   /* outranks sitenav's :is(#w2_open,…) square reset, on the map only */
+@media (max-width:430px){.m3-bar{gap:6px}.m3-bar .m3-fbtn{padding:0 11px}.m3-bar .m3-stat{padding:0 10px;gap:6px}}
