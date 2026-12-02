@@ -256,7 +256,7 @@
       var first = !p || p.dir !== m.dir || m.ts - p.ts > 15 * 60000 || (m.dir === "in" && who(p) !== who(m));
       var last = !n || n.dir !== m.dir || n.ts - m.ts > 15 * 60000 || (m.dir === "in" && who(n) !== who(m));
       var li = el("li", "cl-m " + (m.dir === "out" ? "cl-out" : "cl-inc") + (first ? " is-first" : "") + (last ? " is-last" : "") + (m.dir === "in" && grp ? " cl-g" : ""));
-      if (m.dir === "in" && first && grp) { var wl = el("span", "cl-who", m.name || "Unknown"); if (m.uh && m.uh.split("#")[0] !== m.name) wl.appendChild(el("i", "", " \u00b7 " + m.uh)); li.appendChild(wl); }
+      if (m.dir === "in" && first && grp) li.appendChild(el("span", "cl-who", m.name || "Unknown"));
       if (m.dir === "in" && grp && last) { var sa = el("span", "cl-av cl-av-s"); paintAv(sa, { id: m.uh || m.name || "?", name: m.name, av: m.uh && S.contacts[m.uh] ? S.contacts[m.uh].av || "" : "" }); li.appendChild(sa); }
       var b = el("div", "cl-bub" + (last ? " tail" : "") + (S.fresh[m.mid || ""] ? " pop" : ""), m.text);
       li.appendChild(b); feed.appendChild(li);
@@ -523,14 +523,23 @@
     var P = S.prof; if (!P) return;
     paintAv($("cl_pav"), { id: "me", name: myName(), av: P.avatarDataUrl || "" });
     $("cl_pphoto").textContent = P.avatarDataUrl ? "Change Photo" : "Add Photo"; $("cl_pphoto_rm").hidden = !P.avatarDataUrl;
-    $("cl_name_in").value = P.handle; $("cl_nick_in").value = P.nickname || ""; $("cl_uid").textContent = P.uniqueHandle; $("cl_prof_msg").textContent = "";
+    $("cl_name_in").value = P.handle; $("cl_nick_in").value = P.nickname || ""; $("cl_prof_msg").textContent = "";
+  }
+  function contactURI() {
+    var P = S.prof || {}, I = S.ident || {}, q = [];
+    if (P.uniqueHandle) q.push("h=" + encodeURIComponent(P.uniqueHandle));
+    var n = myName(); if (n) q.push("n=" + encodeURIComponent(n));
+    if (I.x && I.y) { q.push("x=" + encodeURIComponent(I.x)); q.push("y=" + encodeURIComponent(I.y)); }
+    var d = nodeId(); if (d) q.push("d=" + encodeURIComponent(d));
+    return "blackout://contact?" + q.join("&");
   }
   function paintSettings() {
     var sn = $("cl_snd"); sn.textContent = S.sound ? "On" : "Off"; sn.setAttribute("aria-checked", String(S.sound));
     var ds = $("cl_disc"); ds.textContent = S.disc ? "Discoverable" : "Private"; ds.setAttribute("aria-checked", String(S.disc));
     $("cl_disc_n").textContent = S.disc ? "Discoverable: your device ID is shared with messages you send." : "Private: your device ID is left out of messages you send.";
     var id = nodeId(); $("cl_node").textContent = id; $("cl_node_s").textContent = S.link ? "Your connected device" : "This browser \u00b7 no device connected";
-    try { $("cl_qr").innerHTML = qrSvg("bn:id:" + id); } catch (e) { $("cl_qr").textContent = ""; }
+    $("cl_uid").textContent = (S.prof && S.prof.uniqueHandle) || "";
+    try { $("cl_qr").innerHTML = qrSvg(contactURI()); } catch (e) { $("cl_qr").textContent = ""; }
     paintHardware();
   }
   function paintAll() { renderHead(); renderList(); paintBadges(); if (S.sheet === "set") paintSettings(); }
@@ -671,8 +680,7 @@
   }
   function hideOnboarding() { S.onb = false; $("cl_onb").hidden = true; $("cl_side").inert = false; $("cl_thread").inert = false; }
   function paintOnb() {
-    var h = normHandle($("onb_name").value), tag = S.ident ? S.ident.tag : "", p = $("onb_id");
-    p.textContent = "Your unique ID: "; var b = el("b", h ? "" : "is-ph", (h || "yourname") + "#" + tag); p.appendChild(b);
+    var h = normHandle($("onb_name").value);
     $("onb_go").disabled = !h || !S.ident;
     paintAv($("onb_av"), { id: "me", name: h || "?", av: ONB.av });
     if (!ONB.av) { $("onb_av").textContent = ""; $("onb_av").appendChild(el("span", "cl-avt", "Add Photo")); $("onb_av").style.background = ""; $("onb_av").style.color = ""; }
@@ -758,7 +766,7 @@
       if (!h) { msg.textContent = "Type a name first."; return; }
       P.handle = h; P.uniqueHandle = h + "#" + P.tag; P.nickname = cleanNick($("cl_nick_in").value); saveProfile();
       if (S.link) { try { await S.link.send({ cmd: "set_name", name: myName() }); } catch (e) {} }
-      paintProfile(); msg.textContent = "Saved";
+      paintProfile(); paintSettings(); msg.textContent = "Saved";
     });
     $("cl_uid_copy").addEventListener("click", function () { if (S.prof) copy(S.prof.uniqueHandle, this, "Copy"); });
     function choosePhoto() { $("cl_pfile").click(); }
@@ -825,7 +833,7 @@
   }
   async function boot() {
     S.sound = lget("bnc_sound", 1) !== 0; S.disc = lget("bnc_disc", 1) !== 0;   /* only seeds first-visit defaults; the profile owns these afterwards */
-    window.BNComms = { send: send, state: S, play: play };
+    window.BNComms = { send: send, state: S, play: play, contactURI: contactURI };
     await storeOpen(); await migrateLegacy(); await loadState();
     bind();
     var hashStr = (location.hash || "").indexOf("#join=") === 0 ? location.hash : "";

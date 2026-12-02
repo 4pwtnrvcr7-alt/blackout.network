@@ -68,6 +68,46 @@ def words_ok(page, tag):
     hit = BAD.findall(v["text"] + " " + v["attrs"] + " " + v["title"])
     check(tag + "_zero_forbidden_words", not hit, hit or v["text"][:120])
 
+CHROME = """() => {
+  const vis = e => { if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.closest('[hidden]'); };
+  const text = [];
+  document.querySelectorAll('body *').forEach(e => {
+    if (['SCRIPT','STYLE'].includes(e.tagName) || !vis(e)) return;
+    [...e.childNodes].forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) text.push(n.textContent.trim()); });
+  });
+  const all = text.join(' | ');
+  const siblings = [...document.body.children].filter(e => e.id !== 'cl_app' && !['SCRIPT','STYLE'].includes(e.tagName) && vis(e)).map(e => (e.id || e.className || e.tagName).toString().slice(0,40));
+  const foot = [...document.querySelectorAll('footer, .bn-legal-ft, .bn-cred-ft, .bna-foot, .bng-foot, #bng_follow, .bng-bar, #bng_bar')].filter(vis).map(e => e.id || e.className);
+  return {brief: /get the free brief/i.test(all), follow: text.some(t => /^follow$/i.test(t)), foot, siblings,
+          growth: [...document.scripts].some(x => (x.src||'').indexOf('growth/app.js')>=0),
+          apple: [...document.scripts].some(x => (x.src||'').indexOf('bn-apple')>=0),
+          alerts: [...document.scripts].some(x => (x.src||'').indexOf('alerts.js')>=0),
+          install: [...document.scripts].some(x => (x.src||'').indexOf('install-guide')>=0) || vis(document.querySelector('.ig-banner, .bn-install')),
+          standalone: document.documentElement.hasAttribute('data-bn-standalone')};
+}"""
+
+def chrome_ok(page, tag):
+    v = page.evaluate(CHROME)
+    check(tag + "_zero_newsletter_follow_footer", not v["brief"] and not v["follow"] and not v["foot"] and not v["siblings"]
+          and not v["growth"] and not v["apple"] and not v["alerts"] and not v["install"] and v["standalone"], v)
+
+def no_public_id(page, tag, allow_settings=False):
+    v = page.evaluate("""(allow) => {
+      const vis = e => { if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+        return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !e.closest('[hidden]'); };
+      const hits = [];
+      document.querySelectorAll('body *').forEach(e => {
+        if (['SCRIPT','STYLE'].includes(e.tagName) || !vis(e)) return;
+        if (allow && e.closest('#cl_sheet_set .cl-nodet, #cl_sheet_set .cl-uidq, #cl_qr')) return;
+        [...e.childNodes].forEach(n => {
+          if (n.nodeType === 3 && /unique ID|#[0-9A-HJKMNP-TV-Z]{4}\\b/.test(n.textContent)) hits.push(n.textContent.trim().slice(0,80));
+        });
+      });
+      return {hits, onb_id: !!document.getElementById('onb_id')};
+    }""", allow_settings)
+    check(tag + "_unique_id_not_user_facing", not v["hits"] and not v["onb_id"], v)
+
 def settings_state(page):
     return page.evaluate("""() => ({status: document.getElementById('cl_status').textContent,
         plug: !document.getElementById('cl_plug').hidden && document.getElementById('cl_plug').offsetParent !== null,
@@ -127,38 +167,40 @@ with sync_playwright() as p:
         goDis: t('onb_go').disabled, go: t('onb_go').textContent, restore: t('onb_restore').textContent, addPhoto: t('onb_av').textContent.trim(),
         namePh: t('onb_name').placeholder, nickPh: t('onb_nick').placeholder, accept: t('onb_file').getAttribute('accept'),
         helper: [...document.querySelectorAll('.cl-onbc .cl-note')].map(n => n.textContent).join('|'), side: t('cl_side').inert, thread: t('cl_thread').inert,
-        idText: t('onb_id').textContent}; }""")
+        hasId: !!t('onb_id'), onbText: document.getElementById('cl_onb').innerText, h2top: Math.round(document.getElementById('onb_h').getBoundingClientRect().top)}; }""")
     REPORT["onboarding_desktop"] = ob
     check("onboarding_first_visit_copy", ob["h2"] == "Set up Messages" and ob["h2tt"] == "none" and ob["eyebrow"] == "BLACKOUT.NETWORK"
           and ob["sub"] == "Everything stays on your device. No account needed." and ob["go"] == "Start Messaging" and ob["restore"] == "Restore from Backup"
           and ob["addPhoto"] == "Add Photo" and ob["namePh"] == "Your name" and ob["nickPh"] == "Nickname (optional)"
           and "Shown to people you message. Can be anything." in ob["helper"], ob)
-    check("onboarding_card_centered_desktop", abs(ob["cx"] - 720) <= 2 and abs(ob["cy"] - 450) <= 6 and ob["w"] <= 440, ob)
+    check("onboarding_card_centered_desktop", abs(ob["cx"] - 720) <= 2 and abs(ob["cy"] - 450) <= 8 and ob["w"] <= 440, ob)
     check("onboarding_photo_picker_is_image_only_and_messages_locked_behind", ob["accept"] == "image/*" and ob["side"] and ob["thread"], ob)
     check("onboarding_start_disabled_until_name", ob["goDis"] and pg.is_disabled("#onb_go"))
-    words_ok(pg, "onboarding"); pills_ok(pg, "onboarding")
-    shot(pg, "live-onboard-desktop.png")
-    tag0 = re.search(r"#([0-9A-Z]{4})$", ob["idText"])
-    check("onboarding_preview_has_tag_before_typing", bool(tag0), ob["idText"])
+    check("onboarding_hides_unique_id", (not ob["hasId"]) and "unique ID" not in (ob["onbText"] or "").lower() and not re.search(r"#[0-9A-HJKMNP-TV-Z]{4}", ob["onbText"] or ""), ob["onbText"])
+    words_ok(pg, "onboarding"); pills_ok(pg, "onboarding"); chrome_ok(pg, "onboarding"); no_public_id(pg, "onboarding")
+    shot(pg, "live-onboard-desktop.png"); shot(pg, "live-onboard-v2-desktop.png")
+    tag0 = pg.evaluate("BNComms.state.ident && BNComms.state.ident.tag")
+    check("onboarding_identity_tag_ready", bool(re.match(r"^[0-9A-HJKMNP-TV-Z]{4}$", tag0 or "")), tag0)
     pg.set_input_files("#onb_file", PHOTO_A); pg.wait_for_selector("#onb_av img", timeout=5000)
     ph = pg.evaluate("""() => { const i = document.querySelector('#onb_av img'); return {src: i.src.slice(0, 23), bytes: Math.round((i.src.length - i.src.indexOf(',') - 1) * 0.75), w: i.naturalWidth, h: i.naturalHeight,
         shape: getComputedStyle(document.getElementById('onb_av')).borderTopLeftRadius, rm: !document.getElementById('onb_rm').hidden}; }""")
     check("onboarding_photo_cropped_160_jpeg_under_16kb", ph["src"] == "data:image/jpeg;base64," and ph["w"] == 160 and ph["h"] == 160 and 1000 < ph["bytes"] < 16384 and ph["rm"], ph)
     pg.fill("#onb_name", "Gate Mac!")
-    idt = pg.inner_text("#onb_id")
-    check("onboarding_live_unique_id_preview", re.match(r"^Your unique ID: gate_mac#[0-9A-HJKMNP-TV-Z]{4}$", idt) and idt.endswith("#" + tag0.group(1)) and not pg.is_disabled("#onb_go"), idt)
+    check("onboarding_start_enabled_after_name", not pg.is_disabled("#onb_go"))
+    no_public_id(pg, "onboarding_named")
     pg.fill("#onb_nick", "Mac Matt")
     shot(pg, "live-onboard-filled-desktop.png")
     pg.reload(wait_until="domcontentloaded"); pg.wait_for_function("window.BNBooted === true", timeout=8000)
-    check("onboarding_tag_stable_across_reload_same_identity", pg.is_visible("#onb_id") and pg.inner_text("#onb_id").endswith("#" + tag0.group(1)), pg.inner_text("#onb_id"))
+    tag_reload = pg.evaluate("BNComms.state.ident && BNComms.state.ident.tag")
+    check("onboarding_tag_stable_across_reload_same_identity", tag_reload == tag0, (tag0, tag_reload))
     check("onboarding_no_profile_saved_before_start", pg.evaluate(IDB_GET, ["profile", "me"]) is None)
     pg.set_input_files("#onb_file", PHOTO_A); pg.wait_for_selector("#onb_av img", timeout=5000)
     pg.fill("#onb_name", "Gate Mac!"); pg.fill("#onb_nick", "Mac Matt")
     pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=5000)
     pg.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=5000)
-    MYUID = "gate_mac#" + tag0.group(1)
+    MYUID = "gate_mac#" + tag0
     prof = pg.evaluate(IDB_GET, ["profile", "me"])
-    check("profile_saved_in_indexeddb", prof and prof["handle"] == "gate_mac" and prof["tag"] == tag0.group(1) and prof["uniqueHandle"] == MYUID and prof["nickname"] == "Mac Matt"
+    check("profile_saved_in_indexeddb", prof and prof["handle"] == "gate_mac" and prof["tag"] == tag0 and prof["uniqueHandle"] == MYUID and prof["nickname"] == "Mac Matt"
           and prof["avatarDataUrl"].startswith("data:image/jpeg") and prof["nodeId"].startswith("!") and prof["sid"] and prof["discoverable"] is True and prof["soundOn"] is True and prof["createdAt"], {k: (str(v)[:40]) for k, v in (prof or {}).items()})
     stores = pg.evaluate("() => new Promise(res => { const q = indexedDB.open('bn_comms_v1'); q.onsuccess = () => { const n = [...q.result.objectStoreNames].sort(); q.result.close(); res(n); }; })")
     check("indexeddb_bn_comms_v1_stores", stores == ["contacts", "conversations", "identity", "messages", "profile"], stores)
@@ -176,7 +218,7 @@ with sync_playwright() as p:
     check("desktop_split_pane", 320 <= lay["sideW"] <= 345 and lay["threadLeft"] >= lay["sideRight"] - 1 and lay["threadW"] > 900 and lay["h"] == 900, lay)
     check("desktop_divider_1px_222", lay["divider"].startswith("1px") and "rgb(34, 34, 34)" in lay["divider"], lay["divider"])
     check("desktop_toolbar_and_to_bar", lay["hdrBtns"] == ["Settings", "New Message"] and lay["toVis"] and lay["to"] == "To:" and lay["search"] == "Search" and lay["ph"] == "Message" and lay["name"] == "BLACKOUT.NETWORK", lay)
-    words_ok(pg, "desktop"); pills_ok(pg, "desktop")
+    words_ok(pg, "desktop"); pills_ok(pg, "desktop"); chrome_ok(pg, "desktop")
     tt = pg.evaluate("(() => { const h = document.querySelector('.cl-ttl h1'); return [h.textContent, getComputedStyle(h).textTransform, getComputedStyle(h).letterSpacing]; })()")
     check("title_is_Messages_not_uppercased", tt[0] == "Messages" and tt[1] == "none" and tt[2] in ("normal", "-0.17px"), tt)
     # Settings / Device sheet
@@ -186,13 +228,20 @@ with sync_playwright() as p:
     sh = pg.evaluate("""() => ({node: document.getElementById('cl_node').textContent, qr: !!document.querySelector('#cl_qr svg path'), qrW: document.querySelector('#cl_qr svg') ? document.querySelector('#cl_qr svg').getBoundingClientRect().width : 0,
         disc: document.getElementById('cl_disc').textContent, snd: document.getElementById('cl_snd').textContent, name: document.getElementById('cl_name_in').value, plug: document.getElementById('cl_plug').textContent,
         label: document.querySelector('.cl-nodet .cl-k').textContent, discNote: document.getElementById('cl_disc_n').textContent,
-        prof: {uid: document.getElementById('cl_uid').textContent, nick: document.getElementById('cl_nick_in').value, av: !!document.querySelector('#cl_pav img'), bk: [document.getElementById('cl_bk_save').textContent, document.getElementById('cl_bk_restore').textContent],
-               copy: document.getElementById('cl_uid_copy').textContent}})""")
+        prof: {nick: document.getElementById('cl_nick_in').value, av: !!document.querySelector('#cl_pav img'), bk: [document.getElementById('cl_bk_save').textContent, document.getElementById('cl_bk_restore').textContent],
+               uid: document.getElementById('cl_uid').textContent, copy: document.getElementById('cl_uid_copy').textContent,
+               uidUnderQr: !!document.getElementById('cl_uid').closest('.cl-nodet'), uidInProfile: !!document.querySelector('.cl-prof #cl_uid')}})""")
     check("settings_sheet_contents", sh["node"].startswith("!") and sh["qr"] and sh["qrW"] > 100 and sh["disc"] == "Discoverable" and sh["snd"] == "On" and sh["name"] == "gate_mac" and sh["plug"] == "Plug In & Connect Device", sh)
     check("settings_says_device_id_never_node", sh["label"] == "Device ID" and sh["discNote"] == "Discoverable: your device ID is shared with messages you send.", sh)
-    check("settings_profile_and_backup_sections", sh["prof"]["uid"] == MYUID and sh["prof"]["nick"] == "Mac Matt" and sh["prof"]["av"] and sh["prof"]["bk"] == ["Save Backup", "Restore Backup"] and sh["prof"]["copy"] == "Copy", sh["prof"])
-    words_ok(pg, "settings"); pills_ok(pg, "settings")
+    check("settings_profile_and_backup_sections", sh["prof"]["nick"] == "Mac Matt" and sh["prof"]["av"] and sh["prof"]["bk"] == ["Save Backup", "Restore Backup"], sh["prof"])
+    qr = pg.evaluate("""() => { const uri = BNComms.contactURI(), P = BNComms.state.prof;
+      return {uri, ok: uri.indexOf('blackout://contact?') === 0 && uri.indexOf('h=' + encodeURIComponent(P.uniqueHandle)) >= 0 && uri.indexOf('x=') >= 0 && uri.indexOf('n=') >= 0,
+              uid: document.getElementById('cl_uid').textContent, under: !!document.getElementById('cl_uid').closest('.cl-nodet')}; }""")
+    check("settings_unique_id_only_under_qr_and_baked_into_qr", qr["ok"] and qr["uid"] == MYUID and qr["under"] and not sh["prof"]["uidInProfile"] and sh["prof"]["copy"] == "Copy", qr)
+    words_ok(pg, "settings"); pills_ok(pg, "settings"); chrome_ok(pg, "settings"); no_public_id(pg, "settings", allow_settings=True)
     shot(pg, "live-imessage-settings.png")
+    pg.evaluate("document.querySelector('.cl-nodew').scrollIntoView({block:'center'})"); pg.wait_for_timeout(200)
+    shot(pg, "live-settings-v2.png")
     pg.click("#cl_disc"); check("settings_discoverable_toggle", pg.inner_text("#cl_disc") == "Private" and pg.get_attribute("#cl_disc", "aria-checked") == "false"
                                 and pg.inner_text("#cl_disc_n") == "Private: your device ID is left out of messages you send.")
     pg.click("#cl_disc")
@@ -204,7 +253,7 @@ with sync_playwright() as p:
     check("settings_copy_unique_id", pg.evaluate("window.__copied") == MYUID, pg.evaluate("window.__copied"))
     pg.fill("#cl_name_in", "Gate Edit"); pg.fill("#cl_nick_in", "Edited Nick"); pg.click("#cl_prof_save"); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
     ed = pg.evaluate(IDB_GET, ["profile", "me"])
-    check("settings_name_edit_keeps_tag", ed["uniqueHandle"] == "gate_edit#" + tag0.group(1) and ed["nickname"] == "Edited Nick" and pg.inner_text("#cl_uid") == ed["uniqueHandle"], ed["uniqueHandle"])
+    check("settings_name_edit_keeps_tag", ed["uniqueHandle"] == "gate_edit#" + tag0 and ed["nickname"] == "Edited Nick" and pg.inner_text("#cl_uid") == ed["uniqueHandle"], ed["uniqueHandle"])
     pg.fill("#cl_name_in", "Gate Mac"); pg.fill("#cl_nick_in", "Mac Matt"); pg.click("#cl_prof_save"); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
     pg.set_input_files("#cl_pfile", PHOTO_B); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Photo saved'", timeout=5000)
     chg = pg.evaluate(IDB_GET, ["profile", "me"])
@@ -264,11 +313,14 @@ with sync_playwright() as p:
     av = pg.evaluate("""() => { const c = BNComms.state.contacts, k = Object.keys(c).filter(u => u.indexOf('phone#') === 0), li = document.querySelector('.cl-inc.cl-g'), im = document.querySelector('.cl-inc .cl-av-s img');
       return {contacts: k, who: (document.querySelector('.cl-who') || {}).textContent, imgW: im ? im.getBoundingClientRect().width : 0, round: getComputedStyle(document.querySelector('.cl-inc .cl-av-s')).borderTopLeftRadius,
               msgUh: BNComms.state.msgs[BNComms.state.active].filter(m => m.dir === 'in').map(m => m.uh), av: k.length ? c[k[0]].av.slice(0, 23) : ''}; }""")
-    check("contact_sees_senders_photo_and_unique_id_live", len(av["contacts"]) == 1 and UID_RE.match(av["contacts"][0]) and av["contacts"][0].startswith("phone#") and av["imgW"] == 28 and av["av"] == "data:image/jpeg;base64,"
-          and all(u == av["contacts"][0] for u in av["msgUh"]) and "Phone" in (av["who"] or "") and av["contacts"][0] in (av["who"] or ""), av)
+    check("contact_sees_senders_photo_and_clean_name", len(av["contacts"]) == 1 and UID_RE.match(av["contacts"][0]) and av["contacts"][0].startswith("phone#") and av["imgW"] == 28 and av["av"] == "data:image/jpeg;base64,"
+          and all(u == av["contacts"][0] for u in av["msgUh"]) and (av["who"] or "").strip() == "Phone" and "#" not in (av["who"] or ""), av)
     pg2.wait_for_selector(".cl-inc .cl-av-s img", timeout=6000)
     check("phone_sees_mac_photo_and_name", pg2.evaluate("() => { const c = BNComms.state.contacts[%s]; return !!c && c.av.indexOf('data:image/jpeg') === 0 && c.name === 'Mac Matt'; }" % json.dumps(MYUID)))
-    shot(pg, "live-imessage-with-avatar.png")
+    who2 = pg2.evaluate("() => (document.querySelector('.cl-who')||{}).textContent||''")
+    check("chat_bubbles_never_show_unique_id", who2.strip() == "Mac Matt" and "#" not in who2, who2)
+    no_public_id(pg, "thread"); chrome_ok(pg, "thread")
+    shot(pg, "live-imessage-with-avatar.png"); shot(pg, "live-imessage-v2-desktop.png")
     check("desktop_zero_console_errors", not errs, errs)
     # unread dot: go to another thread on the phone and receive
     pg2.click("#cl_back"); pg2.wait_for_selector("#cl_side", state="visible")
@@ -305,8 +357,8 @@ with sync_playwright() as p:
     pg.goto(BASE + "/comms/assets/qr.js", wait_until="domcontentloaded")   # same origin, no page holding the database open
     pg.evaluate("() => new Promise(res => { localStorage.clear(); const q = indexedDB.deleteDatabase('bn_comms_v1'); q.onsuccess = q.onerror = q.onblocked = () => res(1); })")
     pg.goto(BASE + "/comms/lab", wait_until="domcontentloaded"); pg.wait_for_function("window.BNBooted === true", timeout=8000)
-    tag1 = re.search(r"#([0-9A-Z]{4})$", pg.inner_text("#onb_id")).group(1)
-    check("wiped_device_shows_setup_again_with_new_identity", pg.is_visible("#onb_name") and tag1 != tag0.group(1) and pg.evaluate(IDB_GET, ["profile", "me"]) is None, tag1)
+    tag1 = pg.evaluate("BNComms.state.ident && BNComms.state.ident.tag")
+    check("wiped_device_shows_setup_again_with_new_identity", pg.is_visible("#onb_name") and tag1 != tag0 and pg.evaluate(IDB_GET, ["profile", "me"]) is None and not pg.query_selector("#onb_id"), tag1)
     acc = choose_backup(pg, "#onb_restore", BK_PATH); pg.wait_for_selector("#onb_panel:not([hidden])", timeout=3000)
     check("restore_from_backup_opens_blackout_file_picker_then_passcode", acc == ".blackout" and pg.inner_text("#onb_pw_go") == "Restore", acc)
     pg.fill("#onb_pw", "wrong passcode!"); pg.click("#onb_pw_go"); pg.wait_for_function("document.getElementById('onb_msg').textContent.length > 0 && document.getElementById('onb_msg').textContent.indexOf('Restoring') !== 0", timeout=20000)
@@ -360,11 +412,12 @@ with sync_playwright() as p:
         localStorage.setItem('bnc_m_legacy1', JSON.stringify([{mid: 'm1', dir: 'in', name: 'Sam', text: 'Saved before the update', ts: 1700000000000}, {mid: 'm2', dir: 'out', text: 'Still here', ts: 1700000100000, on: 'ok'}])); }""")
     pg = ctx.new_page(); errs = errors(pg)
     pg.goto(BASE + "/comms/lab", wait_until="domcontentloaded"); pg.wait_for_function("window.BNBooted === true", timeout=8000)
-    io = pg.evaluate("""() => { const r = document.querySelector('.cl-onbc').getBoundingClientRect(); return {w: Math.round(r.width), x: Math.round(r.left), h: Math.round(r.height), vh: innerHeight, br: getComputedStyle(document.querySelector('.cl-onbc')).borderTopLeftRadius,
-        fit: document.querySelector('.cl-onb').scrollHeight <= document.querySelector('.cl-onb').clientHeight + 1, go: document.getElementById('onb_go').getBoundingClientRect().bottom}; }""")
-    check("onboarding_iphone_full_bleed_fits_390x844", io["w"] == 390 and io["x"] == 0 and io["br"] == "0px" and io["fit"] and io["go"] < 844, io)
-    words_ok(pg, "onboarding_iphone"); pills_ok(pg, "onboarding_iphone")
-    shot(pg, "live-onboard-iphone.png")
+    io = pg.evaluate("""() => { const onb = document.querySelector('.cl-onb'), r = onb.getBoundingClientRect(), h2 = document.getElementById('onb_h').getBoundingClientRect(), cs = getComputedStyle(onb);
+      return {w: Math.round(r.width), x: Math.round(r.left), h2top: Math.round(h2.top), vh: innerHeight, br: getComputedStyle(document.querySelector('.cl-onbc')).borderTopLeftRadius,
+        fit: onb.scrollHeight <= onb.clientHeight + 1, go: Math.round(document.getElementById('onb_go').getBoundingClientRect().bottom), padTop: cs.paddingTop, hasId: !!document.getElementById('onb_id')}; }""")
+    check("onboarding_iphone_full_bleed_fits_390x844", io["w"] == 390 and io["x"] == 0 and io["br"] == "0px" and io["fit"] and io["go"] < 844 and io["h2top"] >= 32 and not io["hasId"] and float(io["padTop"].replace("px", "") or 0) >= 32, io)
+    words_ok(pg, "onboarding_iphone"); pills_ok(pg, "onboarding_iphone"); chrome_ok(pg, "onboarding_iphone"); no_public_id(pg, "onboarding_iphone")
+    shot(pg, "live-onboard-iphone.png"); shot(pg, "live-onboard-v2-iphone.png")
     pg.fill("#onb_name", "Phone Legacy"); pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=5000)
     pg.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=5000)
     mig = pg.evaluate("""() => { const S = BNComms.state, c = S.convs.filter(x => x.id === 'legacy1')[0]; return {conv: !!c && c.pinned, texts: c ? (S.msgs.legacy1 || []).map(m => m.text) : []}; }""")

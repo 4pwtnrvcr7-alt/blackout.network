@@ -496,11 +496,26 @@ def ga_skip_reason(headers=None, path=""):
     except Exception:
         return ""
 
+def _standalone_page(b, path=""):
+    """True for the hidden /comms/lab Messages app: no site footer, newsletter, follow, alerts, or other chrome."""
+    pth = (path or "").split("?", 1)[0].rstrip("/") or "/"
+    if pth == "/comms/lab":
+        return True
+    try:
+        head = b[:8000] if isinstance(b, (bytes, bytearray)) else str(b).encode("utf-8", "replace")[:8000]
+        return b"data-bn-standalone" in head
+    except Exception:
+        return False
+
+
 def ga_head(b, country=None, ga=True, headers=None, path=""):
     try:
         lo = b[:6000].lower(); h = lo.find(b"<head>")
         if h < 0 or b"<html" not in lo: return b
-        # Hidden Comms Lab v1.0 test page: never load the public analytics tag.
+        # Hidden /comms/lab Messages app: never load the public analytics tag, and never inject a legal footer
+        # (a leftover footer is what let the site Follow / Get the free brief band appear on this page).
+        if _standalone_page(b, path):
+            return b
         pth = (path or "").split("?", 1)[0].rstrip("/") or "/"
         if pth == "/comms/lab":
             ga = False
@@ -548,8 +563,9 @@ def _deactivated_page(b):
         traceback.print_exc()
     return b
 
-def pwa_head(b):
+def pwa_head(b, path=""):
     try:
+        if _standalone_page(b, path): return b
         if b"<html" in b[:4000].lower() and b"href=" in b:   # Nov 24 2026: drop links to deactivated pages (deactivated.clean) from every page
             try:
                 import deactivated
@@ -614,8 +630,9 @@ def asset_version():
         except Exception: pass
         _ASSET_V.update(t=now, v=format(h, "x").encode())
     return _ASSET_V["v"]
-def version_assets(b):
+def version_assets(b, path=""):
     try:
+        if _standalone_page(b, path): return b
         v = asset_version(); lo = b[:6000].lower(); h = lo.find(b"<head>")
         if h >= 0 and b"<html" in lo and b"bnRetry" not in b[:40000]: b = b[:h + 6] + BN_RETRY_HEAD + b[h + 6:]
         j = b.rfind(b"</body>")   # dead-link guard + easter eggs (bn_extras.py) on every full page
@@ -669,6 +686,7 @@ def menu_fallback(b, path=""):
 def credits_link(b, path=""):
     """Matt 12:07 PM: credits never sit on top of images/video; every full page footer links "Image credits" (/credits, this page's section)."""
     try:
+        if _standalone_page(b, path): return b
         if os.environ.get("BN_CREDITS_PAGE", "1") == "0" or path.startswith(("/api/", "/internal/", "/embed", "/wire2/")): return b
         lo = b[:4000].lower()
         if b"<html" not in lo or b'href="/credits' in b: return b
@@ -748,8 +766,9 @@ def hit_beacon(b):
         return b[:i] + HIT_JS + b[i:] if i >= 0 else b
     except Exception: return b
 
-def report_widget(b):
+def report_widget(b, path=""):
     try:
+        if _standalone_page(b, path): return b
         i = b.rfind(b"</body>")
         if i < 0 or b"/api/report/app.js" in b or b"data-bn-noreport" in b or b"http-equiv=refresh" in b[:600]: return b
         return b[:i] + _RW + b[i:]
@@ -767,19 +786,25 @@ class H(BaseHTTPRequestHandler):
         if code >= 500 and ctype == "application/json" and not self.path.startswith(("/api/", "/internal/")) and "text/html" in (self.headers.get("Accept") or ""):
             b, ctype = error_page_html().encode("utf-8"), "text/html"   # Nov 17: people get an HTML error page with the menu, not raw JSON
         if code < 300:   # skip HTML rewrites on redirects (e.g. /wire-next 301)
-            if ctype == "text/html": b = version_assets(report_widget(pwa_head(b)))
-            if ctype.startswith("text/html; "): b = apple_assets(b)   # apple_style_v1 on /midterms and /stats
-            if ctype.startswith("text/html; "): b = theme_assets(b)   # Nov 17 push B: shared theme on "text/html; charset=utf-8" pages (/stats, /midterms, /mesh*)
-            if ctype.startswith("text/html"): b = menu_fallback(b, self.path)   # Nov 17: menu on every full page
-            if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"), headers=self.headers, path=self.path)   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
-            if ctype.startswith("text/html"): b = credits_link(b, self.path)   # Nov 17 (Matt 12:07): "Image credits" footer link on every page
-            if ctype.startswith("text/html"): b = hit_beacon(b)   # own visitor counter (public node only)
-            if ctype.startswith("text/html") and self.command in ("GET", "HEAD"):   # Dec 2 2026 (Matt t331u): rotating 1200x630 share card on the core pages
-                try: b = _addon_mod("og_images").rewrite(b, self.path, self.command)
-                except Exception: traceback.print_exc()
-            if ctype.startswith("text/html"):
+            lab = (self.path or "").split("?", 1)[0].rstrip("/") == "/comms/lab"
+            if ctype.startswith("text/html") and lab:
+                # /comms/lab is a standalone Messages app: no site footer, newsletter, follow, alerts, install guide, or other chrome.
                 try: b = _addon_mod("perf_load").rewrite(b)
                 except Exception: traceback.print_exc()
+            else:
+                if ctype == "text/html": b = version_assets(report_widget(pwa_head(b, self.path), self.path), self.path)
+                if ctype.startswith("text/html; "): b = apple_assets(b)   # apple_style_v1 on /midterms and /stats
+                if ctype.startswith("text/html; "): b = theme_assets(b)   # Nov 17 push B: shared theme on "text/html; charset=utf-8" pages (/stats, /midterms, /mesh*)
+                if ctype.startswith("text/html"): b = menu_fallback(b, self.path)   # Nov 17: menu on every full page
+                if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"), headers=self.headers, path=self.path)   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
+                if ctype.startswith("text/html"): b = credits_link(b, self.path)   # Nov 17 (Matt 12:07): "Image credits" footer link on every page
+                if ctype.startswith("text/html"): b = hit_beacon(b)   # own visitor counter (public node only)
+                if ctype.startswith("text/html") and self.command in ("GET", "HEAD"):   # Dec 2 2026 (Matt t331u): rotating 1200x630 share card on the core pages
+                    try: b = _addon_mod("og_images").rewrite(b, self.path, self.command)
+                    except Exception: traceback.print_exc()
+                if ctype.startswith("text/html"):
+                    try: b = _addon_mod("perf_load").rewrite(b)
+                    except Exception: traceback.print_exc()
         raw_type = (ctype or "").split(";", 1)[0].strip().lower()
         binary_type = raw_type.startswith(("image/", "audio/", "video/", "font/")) or raw_type in ("application/pdf", "application/octet-stream")
         # Range: Safari <audio> probes Accept-Ranges / 206 on the critical-alert MP3 (Matt t145u)
