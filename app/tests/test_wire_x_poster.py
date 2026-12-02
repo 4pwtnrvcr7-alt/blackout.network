@@ -69,17 +69,114 @@ class Base(unittest.TestCase):
         self.assertEqual(out["posted"], []); return out
 
 
+ROTATING = ["conflict", "politics", "scandal", "unrest", "crime", "deaths", "people", "patents", "disease", "weather", "wreck", "infra",
+            "hazard", "space", "cyber", "markets", "faith", "other"]     # Batch 1+2 (pt315u) + Batch 3 (t318u): all 18 x 10
+
+
 class Cards(unittest.TestCase):
-    def test_all_18_cards_are_4096_and_under_5mb(self):
+    def test_all_180_cards_are_4096_and_under_5mb(self):
         self.assertEqual(sorted(W.CATS), sorted(ALL18))
         ok, bad = W.check_cards(tempfile.mkdtemp())
         self.assertEqual(bad, {}); self.assertEqual(len(ok), 18)
-        for k, (w, h, b) in ok.items():
+        for k, (w, h, b, n) in ok.items():
             self.assertEqual((w, h), (4096, 4096), k); self.assertLess(b, 5 * 1024 * 1024, k); self.assertGreater(b, 500000, k)
+            self.assertEqual(n, 10, k)
+        self.assertEqual(sum(v[3] for v in ok.values()), 180)
+        self.assertEqual(W.rotation_summary(ok), "180+0=180 cards across 18 categories (18 rotating, 0 single)")
+        self.assertEqual(W.full_set(ok, bad), (True, []))
+    def test_full_set_flags_short_or_bad_categories(self):
+        ok, _ = W.check_cards(tempfile.mkdtemp())
+        part = dict(ok); part["faith"] = (4096, 4096, 1, 1); del part["other"]
+        self.assertEqual(W.full_set(part), (False, ["faith", "other"]))
+        self.assertFalse(W.full_set(ok, {"space": "bad jpeg"})[0])
+    def test_all_18_topics_have_10_distinct_valid_jpegs(self):
+        for k in ROTATING:
+            files = W.card_files(k); self.assertEqual(len(files), 10, k)
+            self.assertTrue(files[0].endswith(f"{k}.jpg.b64"), k)       # card 01 = the approved v2 card
+            seen = set()
+            for i in range(10):
+                raw = W.card_bytes(k, i)
+                self.assertEqual(raw[:2], b"\xff\xd8", k); self.assertEqual(raw[-2:], b"\xff\xd9", k)
+                self.assertEqual(W.jpeg_size(raw), (4096, 4096), (k, i)); self.assertLess(len(raw), 5 * 1024 * 1024)
+                seen.add(hash(raw))
+            self.assertEqual(len(seen), 10, k)
     def test_card_materialises_as_real_jpeg(self):
-        p = W.card_path("cyber", tempfile.mkdtemp())
+        d = tempfile.mkdtemp()
+        p = W.card_path("cyber", d)
         with open(p, "rb") as f: raw = f.read()
         self.assertEqual(raw[:2], b"\xff\xd8"); self.assertEqual(W.jpeg_size(raw), (4096, 4096))
+        p7 = W.card_path("conflict", d, 6)
+        self.assertTrue(p7.endswith("wire-x-conflict-07.jpg"))
+        with open(p7, "rb") as f: self.assertEqual(f.read(), W.card_bytes("conflict", 6))
+    def test_drop_in_folder_and_own_01(self):
+        a = tempfile.mkdtemp()
+        with open(os.path.join(a, "space.jpg.b64"), "w") as f: f.write("AA==")
+        self.assertEqual(len(W.card_files("space", a)), 1)
+        os.makedirs(os.path.join(a, "space"))
+        for i in (2, 3):
+            with open(os.path.join(a, "space", f"{i:02d}.jpg.b64"), "w") as f: f.write("AA==")
+        self.assertEqual([os.path.basename(x) for x in W.card_files("space", a)], ["space.jpg.b64", "02.jpg.b64", "03.jpg.b64"])
+        with open(os.path.join(a, "space", "01.jpg.b64"), "w") as f: f.write("AA==")
+        self.assertEqual([os.path.basename(x) for x in W.card_files("space", a)], ["01.jpg.b64", "02.jpg.b64", "03.jpg.b64"])
+        self.assertEqual(W.card_files("faith", a), [])
+
+
+HEADS = ["Artillery strikes hit fuel depot near northern border crossing overnight",
+         "Drone swarm intercepted above coastal naval base say defense officials",
+         "Ceasefire talks collapse as delegations walk out of Geneva meeting",
+         "Militia seizes airport terminal after two days of heavy street fighting",
+         "Refugee convoy shelled on mountain highway leaving dozens wounded",
+         "Navy frigate damaged by sea mine while escorting grain freighters",
+         "Rebel commander captured in dawn raid on riverside compound",
+         "Missile barrage targets power stations across three eastern provinces",
+         "Peacekeepers pull out of buffer zone after mortar attack on outpost",
+         "Tank column advances toward capital as government declares emergency",
+         "Special forces rescue hostages from jungle camp after month long siege",
+         "Solar flare triggers radio blackout across Pacific aviation routes",
+         "Geomagnetic storm watch issued as coronal mass ejection heads toward Earth"]
+
+
+class Rotation(Base):
+    def post(self, i, k, now):
+        fx = FakeX()
+        h = HEADS[i - 1]
+        it = item(i, k=k, r=6, h=h, loc=f"Place {i}"); it["t"] = it["fs"] = iso(now - 300)
+        out = W.poll_once(requests=fx, env=self.env, now=now, items=[it])
+        self.assertEqual(len(out["posted"]), 1, out); return out
+    def test_cycles_all_10_without_repeat_and_persists_across_restarts(self):
+        self.seed()
+        uploads = []
+        real = W.X.upload_image
+        def spy(req, kind, cr, path): uploads.append(os.path.basename(path)); return real(req, kind, cr, path)
+        W.X.upload_image = spy
+        try:
+            for i in range(1, 11):
+                if i == 5: W.STATUS.update(posted=0)       # simulated restart: module state gone, only the state file survives
+                self.post(i, "conflict", NOW + i * 600)
+            self.post(11, "conflict", NOW + 11 * 600)
+            self.post(12, "space", NOW + 12 * 600); self.post(13, "space", NOW + 13 * 600)
+        finally:
+            W.X.upload_image = real
+        conf = [u for u in uploads if "conflict" in u]
+        self.assertEqual(conf[:10], [f"wire-x-conflict-{n:02d}.jpg" for n in range(1, 11)])
+        self.assertEqual(len(set(conf[:10])), 10)
+        self.assertEqual(conf[10], "wire-x-conflict-01.jpg")      # cycle wraps after all 10
+        for a, b in zip(conf, conf[1:]): self.assertNotEqual(a, b)
+        self.assertEqual([u for u in uploads if "space" in u], ["wire-x-space-01.jpg", "wire-x-space-02.jpg"])   # independent per-category index
+        with open(self.env["WIRE_X_STATE"]) as f: st = json.load(f)
+        self.assertEqual(st["card_idx"]["conflict"], 1); self.assertEqual(st["card_idx"]["space"], 2)
+    def test_restart_resumes_from_state_file(self):
+        st = W.new_state(); st["seeded"] = True; st["card_idx"] = {"politics": 6}
+        W.save_state(self.env["WIRE_X_STATE"], st)
+        self.assertEqual(W.pick_card(W.load_state(self.env["WIRE_X_STATE"]), "politics"), (6, 10))
+        self.assertEqual(W.pick_card(W.new_state(), "politics"), (0, 10))
+        s2 = W.new_state(); W.advance_card(s2, "infra", 9, 10); self.assertEqual(s2["card_idx"]["infra"], 0)
+    def test_failed_post_does_not_advance(self):
+        self.seed()
+        fx = FakeX(tweet=400)
+        W.poll_once(requests=fx, env=self.env, now=NOW, items=[item(1, k="crime", r=6, h="Police arrest suspect after armed robbery at downtown bank branch today")])
+        with open(self.env["WIRE_X_STATE"]) as f: st = json.load(f)
+        self.assertEqual((st.get("card_idx") or {}).get("crime", 0), 0)
 
 
 class Scope(Base):
