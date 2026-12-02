@@ -856,7 +856,7 @@ class H(BaseHTTPRequestHandler):
         API / internal paths keep their JSON 404. Returns True if a response was sent."""
         if path.startswith(("/api/", "/internal/")): return False
         # /wire/<id> has its own story page (or a story-shaped 404). Never replace it with the generic "Page not found".
-        if re.match(r"^/wire/[0-9a-f]{16}/?$", path or ""): return False
+        if re.match(r"^/wire/(?:[0-9a-f]{16}|h-[0-9a-f]{6,40})/?$", path or ""): return False   # CD-29: hub ids (h-...) too
         seg = path.strip("/").lower()
         if seg == "elon": seg = "figures"   # t353: the old Elon Musk tab is now Key Figures
         if seg == "ready":   # seo/ready-hub: /ready is a real page (ready.py); variants like /ready/ or /READY 301 to /ready (keep ?utm_*)
