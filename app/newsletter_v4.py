@@ -421,21 +421,22 @@ def _crime_rates(rt):
                 f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed">{cells}</table>')
     return out
 
-def _crime_items(cr, c, N):
-    """3-5 real incident rows: newest first, last 48 h first, then up to 7 days (date shown) so a quiet area still gets facts, never filler."""
+def _crime_items(cr, c, N, at=None):
+    """Up to 5 real incident rows, newest first, only from the last cr["fresh_hours"] (72 h; newsletter._subscriber_crime already
+    filters, this is the second check). Matt t187u, Dec 1 2026: Nov 9-22 headlines went out as "Crime near you"; never again."""
     from datetime import datetime, timezone
     try:
         import crime_news as _CN; _d = _CN.fmt_date
     except Exception:
         _d = lambda x: str(x)[:10]
-    now = datetime.now(timezone.utc); rows = []
+    now = (at or datetime.now(timezone.utc)).astimezone(timezone.utc); rows = []
     for x in (cr.get("items") or []):
         if not x.get("title"): continue
         url = x.get("url") or (N.wire_url(x["cluster_id"], c=c) if x.get("cluster_id") else None)
         if not url: continue
         try: age = (now - datetime.fromisoformat(str(x.get("date"))).astimezone(timezone.utc)).total_seconds() / 3600
         except Exception: age = 999
-        if age > 24 * 30: continue
+        if age > float(cr.get("fresh_hours") or 72) or age < -0.5: continue
         meta = f'{E(_d(x.get("date")))} &middot; {E(x.get("place") or "")} &middot; {E(x.get("source") or "")}'.replace(" &middot;  &middot;", " &middot;")
         rows.append((age > 48, age > 24 * 7, age, dict(x, url=url, meta=meta)))
     rows.sort(key=lambda r: (r[0], r[1], r[2]))
@@ -446,14 +447,14 @@ def _crime(issue, c, N):
     yr = ((cr.get("rates") or [{}])[0].get("year"))
     R = [_photo_header("crime", "Crime near you" if not cr.get("global") else "Crime worldwide", cr["label"],
                        ("Major crime stories from the wire" if cr.get("global") else "Local police and news reports" + (f", plus FBI figures for {yr}" if yr else "")), issue, c)]
-    its = _crime_items(cr, c, N)
+    its = _crime_items(cr, c, N, at=issue.get("end"))
     R.append(_gap(12))
     if its:
         for x in its:
             R.append(_line(N._cut(x["title"], 140), x["url"], x["meta"]))
     else:
         R.append(_row(f'<p class="bnx" style="margin:0;padding:14px 0;border-top:1px solid {LINE};font:400 16px/25px {FACE};color:{BODY};text-align:left">'
-                      + E(cr.get("empty_line") or "No reported incidents in the last 48 hours from local police and news sources.") + '</p>', "0 24px"))
+                      + E(cr.get("empty_line") or f"No reported incidents in the last {int(cr.get('fresh_hours') or 72)} hours from local police and news sources.") + '</p>', "0 24px"))
     rates = _crime_rates(cr.get("rates"))
     lines = "".join(_summary(x) for x in cr["lines"][:(0 if rates else 2 if its else 3)])
     R.append(_row(rates + lines + button("See the numbers" if not cr.get("global") else "Crime map", cr["url"]), "14px 24px 0 24px"))

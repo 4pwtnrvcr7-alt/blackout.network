@@ -255,7 +255,8 @@ def grouped(issue, items):
     pos = lambda it: order.get(it.get("cluster_id"), 10 ** 6)
     by = {}
     for it in items: by.setdefault(group_of(it), []).append(it)
-    for g in by: by[g].sort(key=lambda it: (-_rk(it), pos(it)))
+    N = _N()
+    for g in by: by[g].sort(key=lambda it: (N.rank_order_key(it), pos(it)))   # Matt t187u: strict rank, then newest, inside each section
     return sorted(by.items(), key=lambda kv: (-max(_rk(x) for x in kv[1]), min(pos(x) for x in kv[1]), kv[0] == "world"))
 
 class Refs:
