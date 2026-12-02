@@ -74,3 +74,30 @@ class TestArchiveIndex(unittest.TestCase):
     def test_build_declares_display_time_index(self):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "archive_wire.py")).read()
         self.assertIn("CREATE INDEX ix_a_at ON stories({_AT}, id)", src)
+
+
+class TestWarmDecay(unittest.TestCase):
+    def test_idle_requested_pages_refresh_less_often(self):
+        import wire_timeline as W
+        import time as _t
+        W._PC["t"].clear(); W._PC["v"].clear(); W._PA.clear(); W._PSIG.clear()
+        calls = []
+        orig = (W._page_build, W._pstore, W._snap_refresh, W._warm_sig)
+        try:
+            W._page_build = lambda *a: calls.append(a) or {"items": []}
+            W._pstore = lambda k, v: W._PC["t"].__setitem__(k, _t.time())
+            W._snap_refresh = lambda block=False: None
+            W._warm_sig = lambda: None
+            W._SNAP["s"] = {"t": _t.time() + 1e6}
+            fresh = (None, None, 100, "fresh", False, None, None, None, None, None, None, None)
+            old = (None, None, 100, "old", False, None, None, None, None, None, None, None)
+            now = _t.time()
+            W._PA[W._pkey(*fresh)] = (fresh, now - 1); W._PA[W._pkey(*old)] = (old, now - 100)
+            for k in (W._pkey(*fresh), W._pkey(*old)): W._PC["t"][k] = now - 5      # both 5 s old
+            W._warm_cycle()
+            qs = [c[3] for c in calls]
+            self.assertIn("fresh", qs)            # asked 1 s ago: rebuilt at 2 s
+            self.assertNotIn("old", qs)           # idle 100 s: waits 20 s
+        finally:
+            W._page_build, W._pstore, W._snap_refresh, W._warm_sig = orig
+            W._PA.clear(); W._PC["t"].clear(); W._PC["v"].clear(); W._SNAP.clear()

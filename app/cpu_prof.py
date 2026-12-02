@@ -77,6 +77,15 @@ def _run():
                   f"ended threads (requests) {round(ended, 1)}s = {round(100 * ended / win)}%; live threads: {top}", flush=True)
             hot = "; ".join(f"[{n}] {s} x{c}" for (n, s), c in stacks.most_common(12))
             print(f"cpu_prof: busy samples {sum(busy_n.values())}/{samples} by thread {dict(busy_n.most_common(10))}; hot stacks: {hot}"[:6000], flush=True)
+            try:
+                wt = sys.modules.get("wire_timeline")
+                if wt is not None:
+                    w = wt._WARM
+                    print(f"cpu_prof: warm builds={w.get('builds')} build_s={w.get('build_s')} idle_skips={w.get('idle_skips')} requested_pages={len(wt._PA)} "
+                          f"qcache={wt._QC_ST} entries={len(wt._QC)}", flush=True)
+                    w["builds"] = 0; w["build_s"] = 0.0; w["idle_skips"] = 0
+            except Exception:
+                pass
             ST["last"] = {"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "cpu_pct": round(100 * total / win), "ended_pct": round(100 * ended / win),
                           "top": [(n, round(s, 1)) for n, s in per.most_common(14)]}
             p0, w0, t_start = p1, w1, cur
