@@ -1,4 +1,4 @@
-"""Crawler-ready 1200x1200 (1:1, full-bleed) JPEG Open Graph cards from the approved topic catalog.
+"""Crawler-ready 1200x630 (1.91:1, full-bleed) JPEG Open Graph cards from the approved topic catalog.
 
 Matt (Dec 2 2026, t360u-t363u): every /wire story share card must be the matching
 approved topic image, never the lowercase-b logo (share-logo-1200.png).
@@ -8,10 +8,16 @@ Catalog (shipped in this repo, so it is present on the Render web service):
   * quake / earthquake: eq_x_assets/earthquake-x-card-1..5.jpg.b64 (1024x1024)
   * uap / ufo: ufo_x_assets/ufo-x-card-<a,b,c,d,f,g,h,i,j,k>.jpg.b64 (1024x1024)
 
-The approved 1:1 catalog images are resized cleanly to exactly 1200x1200
-(full-bleed, zero margins, no letterboxing or pillarboxing) and served as
-image/jpeg under 500 KB. Rendered bytes are cached in an in-memory LRU so the
-endpoint is instant and adds zero repo bloat.
+Why a rectangle (Matt t380u/t381u): X's summary_large_image card is always a 1.91:1
+landscape box and center-crops a square, which sliced the top of the headline
+("SCANDAL EXPOSED") in half. So the approved 1:1 catalog art is scaled to the full
+1200 width and a 630 px window is cut from it, zero margins, no letterboxing or
+pillarboxing. Every catalog card shares one template (dot at ~y=148/1200, two-line
+headline at ~y=245-391, wordmark at ~y=1112), so one fixed top-aware window
+(CROP_TOP) keeps the headline 100+ px clear of the top edge and well above the
+~65 px strip X paints along the bottom. The bottom-of-square wordmark falls outside
+the window by design (X shows the domain there itself). Served as image/jpeg under
+500 KB; rendered bytes are cached in an in-memory LRU, zero repo bloat.
 
 URL:  /og/topic/<topic>/<NN>.jpg?v=<VERSION>
   topic  = one of the 20 keys below
@@ -34,8 +40,11 @@ from PIL import Image
 
 SITE = "https://blackout.network"
 HERE = Path(__file__).resolve().parent
-VERSION = "20261202-1x1"  # bust X / iMessage / Slack caches when framing changes
-WIDTH, HEIGHT, MIME = 1200, 1200, "image/jpeg"
+VERSION = "20261202-rect"  # bust X / iMessage / Slack / Cloudflare caches when framing changes
+WIDTH, HEIGHT, MIME = 1200, 630, "image/jpeg"
+SQUARE = 1200       # the approved catalog art is 1:1; the crop window is positioned in this space
+CROP_TOP = 104      # window top in the 1200x1200 square: dot top (~148) lands ~44 px below the card edge
+X_TITLE_STRIP = 65  # X overlays a dark title strip on the bottom of the card; keep text above it
 MAX_BYTES = 500 * 1024
 FLOOR = (11, 13, 16)  # #0B0D10, same dark floor as the approved core-page cards
 URL_PREFIX = "/og/topic/"
@@ -248,21 +257,22 @@ def _read_source(path: str) -> bytes:
 
 
 def frame_jpeg(src: bytes, quality: int = JPEG_QUALITY) -> bytes:
-    """Resize a 1:1 catalog image to a full-bleed 1200x1200 JPEG, zero margins.
+    """Cut a full-bleed 1200x630 (1.91:1) JPEG from a square catalog card.
 
-    The approved topic cards are already square. We never letterbox, pillarbox,
-    or paint a dark floor around them. A non-square source is center-cropped to
-    a square first so the result stays 1:1 with no bars.
+    Scale to exactly 1200 wide, then take a 630 px tall window whose top is
+    CROP_TOP (in 1200x1200 space), so the dot and two-line headline sit 40-50 px
+    below the top edge (never clipped by X's own crop) and finish well above the
+    bottom X_TITLE_STRIP. No dark floor, no bars: every output pixel is catalog art.
+    A non-square source is scaled to width and the window is clamped inside it.
     """
     im = Image.open(io.BytesIO(src)).convert("RGB")
     w, h = im.size
-    if w != h:
-        side = min(w, h)
-        left, top = (w - side) // 2, (h - side) // 2
-        im = im.crop((left, top, left + side, top + side))
-        w = h = side
-    if (w, h) != (WIDTH, HEIGHT):
-        im = im.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    sh = max(HEIGHT, round(h * WIDTH / w))
+    if (w, h) != (WIDTH, sh):
+        im = im.resize((WIDTH, sh), Image.Resampling.LANCZOS)
+    top = int(round(CROP_TOP * sh / SQUARE))
+    top = max(0, min(top, sh - HEIGHT))
+    im = im.crop((0, top, WIDTH, top + HEIGHT))
     q = quality
     body = b""
     while q >= 60:
@@ -342,7 +352,7 @@ def handle_stream(path, qs, h):
 
 
 def jpeg_meta(url: str, alt: str = "BLACKOUT.NETWORK") -> str:
-    """og:image + twitter:image tags. Topic-catalog URLs are 1200x1200; page cards stay 1200x630."""
+    """og:image + twitter:image tags. Every share card (topic catalog and core pages) is 1200x630."""
     u = html.escape(str(url or ""), quote=True)
     a = html.escape(str(alt or "BLACKOUT.NETWORK"), quote=True)
     return (
@@ -350,7 +360,7 @@ def jpeg_meta(url: str, alt: str = "BLACKOUT.NETWORK") -> str:
         f'<meta property="og:image:secure_url" content="{u}">'
         f'<meta property="og:image:type" content="{MIME}">'
         f'<meta property="og:image:width" content="1200">'
-        f'<meta property="og:image:height" content="{1200 if "/og/topic/" in (url or "") else 630}">'
+        f'<meta property="og:image:height" content="{HEIGHT}">'
         f'<meta property="og:image:alt" content="{a}">'
         f'<meta name="twitter:card" content="summary_large_image">'
         f'<meta name="twitter:image" content="{u}">'
