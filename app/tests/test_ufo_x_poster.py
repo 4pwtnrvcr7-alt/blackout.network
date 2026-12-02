@@ -1,5 +1,7 @@
 """UFO / UAP -> X poster (Dec 2 2026, Matt t287u + t291u-t294u): text + hashtags, location hashtags, 10-card rotation that survives restarts,
 first-boot seeding, dedupe, dry run, live path with a fake X, feed parsing and isolation."""
+import os as _os0
+_os0.environ['UFO_X_AI'] = '0'          # never call xAI from tests
 import base64, io, json, os, re, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

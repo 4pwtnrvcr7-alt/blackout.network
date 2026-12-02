@@ -65,11 +65,11 @@ class Hashtags(unittest.TestCase):
 
     def test_text_ok_demands_tags_and_refuses_links(self):
         good = E.build_text(ev()); self.assertTrue(E.text_ok(good))
-        no_tags = "M5.2 Earthquake \u2014 X\n\nOccurred Dec 1 at 9:57 PM ET. Source: USGS.\n\n" + E.SIGNOFF
+        no_tags = "M5.2 Earthquake \u2014 X\n\nOccurred Dec 1 at 9:57 PM ET.\n\n" + E.SIGNOFF
         self.assertFalse(E.text_ok(no_tags))                                                  # the exact bug Matt saw
         self.assertFalse(E.text_ok(good.replace("#Earthquake", "#Earthquake #A1 #B1 #C1")))   # more than 7
         for bad in ("see bbc.com", "x.co/a", "https://t.co/x", "www.x.org", "blackout.network", "Mirror.xyz/abc"):
-            self.assertFalse(E.text_ok(good.replace("Source: USGS.", "Source: USGS. " + bad)), bad)
+            self.assertFalse(E.text_ok(good.replace("Occurred", bad + " Occurred")), bad)
 
     def test_live_poll_posts_tags_end_to_end(self):
         d = tempfile.mkdtemp(); env = {"EQ_X_STATE": os.path.join(d, "s.json"), "EQ_X_IMAGE": os.path.join(d, "c.jpg"), "EQ_X_MIN_MAG": "5.0"}

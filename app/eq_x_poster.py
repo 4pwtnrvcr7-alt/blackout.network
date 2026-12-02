@@ -276,10 +276,9 @@ def build_text(ev):
         lab, rom = mmi_text(ev["mmi"]); felt_s = f"Instrumental shaking: {lab} (MMI {rom})."; felt_short = f"Shaking: MMI {rom}."
     tsu = "Tsunami: monitor official bulletins." if ev.get("tsunami") == 1 else None
     pager = f"PAGER alert: {str(ev['alert']).lower()}." if ev.get("alert") else None
-    src = f"Source: {source_label(ev.get('net'))}."
     tags = quake_hashtags(ev)
     def assemble(opt, n=None, plc=None):
-        body = " ".join([occ] + [x for x in opt if x] + [src])
+        body = " ".join([occ] + [x for x in opt if x])   # no "Source: USGS" line: we are the source (Matt t384u)
         h = head if plc is None else head.replace(place, plc, 1)
         return f"{h}\n\n{body}\n\n{' '.join(tags[:n] if n else tags)}\n\n{SIGNOFF}"
     for opt in ([felt_s, pager, tsu], [felt_short, pager, tsu], [felt_short, tsu], [tsu], []):

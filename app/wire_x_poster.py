@@ -40,6 +40,7 @@ Credentials: the same OAuth 1.0a X_API_KEY / X_API_SECRET / X_ACCESS_TOKEN / X_A
 import base64, hashlib, html, json, os, re, struct, tempfile, threading, time, traceback, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
+import x_attrib as AT      # strips every outside outlet / platform attribution (Matt t384u: "We are the source")
 import eq_x_poster as X      # the proven X client: OAuth1/2 signing, media upload (tweet_image), create post, Ambiguous / Failed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -280,7 +281,7 @@ _CASH_ANY = re.compile(r"(?<![\w$])\$([A-Za-z]{1,6})(?:[._][A-Za-z]{1,2})?(?![\w
 
 def text_ok(t, max_chars):
     """No link, fits, signed off; 5-8 tags in total (5-7 hashtags, or 4-7 plus the ONE $CASHTAG X's self-serve API allows)."""
-    if not t or has_link(t) or x_len(t) > max_chars: return False
+    if not t or has_link(t) or x_len(t) > max_chars or AT.has_attribution(t): return False
     if not t.rstrip().endswith(SIGNOFF): return False
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
     raw = {m.group(0) for m in _CASH_ANY.finditer(t)}
@@ -298,6 +299,7 @@ _POST_JUNK = [re.compile(r"\s*The post .*$", re.S), re.compile(r"\s*appeared fir
 def clean(t):
     t = sanitize(t)
     for rx in _POST_JUNK: t = rx.sub("", t)
+    t = AT.strip_attribution(t)
     return re.sub(r"\s+", " ", t).strip(" \t-\u2013\u2014|:,")
 
 
@@ -491,7 +493,7 @@ def fit(head, body_sents, tags, max_chars, keep=0):
 
 def template_body(it):
     """Deterministic write-up from the Wire fields only: the headline as a sentence, then whole summary sentences, then the outlet."""
-    out = [_sentence(it.get("h") or "")]
+    out = [_sentence(AT.own_voice(it.get("h") or ""))]
     seen = set(re.findall(r"[a-z0-9]+", out[0].lower()))
     for fld in ("d", "s"):
         for s in sentences(it.get(fld) or ""):
@@ -499,24 +501,26 @@ def template_body(it):
             if len(s) < 25 or (w and len(w & seen) / len(w) > 0.6): continue
             if re.fullmatch(r"[\w .,'&-]{0,60}(?:\u00b7|via)[\w .,'&-]*\.?", s): continue          # "India · via The Hindu"
             out.append(s if re.search(r"[.!?]$", s) else s + "."); seen |= w
-            if len(out) >= 3: break
-        if len(out) >= 3: break
-    names = outlet_names(it)
-    n = int(it.get("n") or len(names) or 0)
-    if names:
-        out.append(f"Reported by {names[0]}." if n <= 1 else f"Reported by {n} outlets including {names[0]}.")
+            if len(out) >= 4: break
+        if len(out) >= 4: break
     return [s for s in out if s and s != "."]
 
 
 # ------------------------------------------------------------------ xAI write-up
-_SYS = ("You write short, factual alert posts for BLACKOUT.NETWORK, a global threat-monitoring news wire, in the crisp tone of a wire "
-        "service. Use ONLY facts stated in the STORY fields the user sends: never add names, numbers, dates, places, causes or quotes that "
-        "are not there, never speculate. Write {n} complete sentences (at most {chars} characters in total) that explain what happened, "
-        "where (name every city, the full state or province — never a 2-letter abbreviation like CO or AK; write Colorado, Alaska — "
-        "the country, and every other location the story names), who is involved and the key figures, attributing claims (\"according to ...\", \"officials said\"). Plain text only: no "
+_SYS = ("You write viral, scroll-stopping, factual alert posts for BLACKOUT.NETWORK, a global threat-monitoring news wire. Goal: maximum "
+        "engagement, clicks, shares and curiosity, while staying 100% truthful. Use ONLY facts stated in the STORY fields the user sends: "
+        "never add names, numbers, dates, places, causes or quotes that are not there, never speculate. Write {n} complete sentences (at most "
+        "{chars} characters in total). REWRITE EVERYTHING IN OUR OWN VOICE: never copy the story headline or any summary sentence word for word; say it fresh in sharp, urgent, original breaking-news language, same facts. Sentence 1 is the HOOK: the single most dramatic confirmed fact, number or escalation, stated plainly "
+        "and with energy, no wire boilerplate, no 'reports say'. Then unpack what happened, exactly where (name every city, the full state or "
+        "province, never a 2-letter abbreviation like CO or AK; write Colorado, Alaska; the country, and every other location the story "
+        "names), who is involved, the key numbers and casualties, why it matters right now, and what is escalating or could unfold next as "
+        "far as the story itself says. Short punchy sentences that read well on a phone. WE ARE THE SOURCE: state facts directly as our own "
+        "reporting. NEVER name or hint at any news outlet, wire service, agency feed, website, social platform or account as the source "
+        "(no 'according to ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Always name "
+        "countries by their name in the copy (write Russia and Ukraine, not only 'Russian'). Plain text only: no "
         "hashtags, no emoji, no @mentions, no URLs, no website or domain names (never write anything like name.com), no headline, no "
         "category label, no sign-off, no $ cashtags in the body (write company or coin names). Location hashtags (city, the full "
-        "state or province, country, and every place named in the story) are attached by the system — never invent a 2-letter state "
+        "state or province, country, and every place named in the story) are attached by the system, never invent a 2-letter state "
         "tag like #CO; Pueblo, CO becomes #Pueblo #Colorado #USA. If, and only if, the story is about "
         "cryptocurrency, stocks, banks, a company's shares, the Fed or central banks, rates, inflation, bonds, commodities, housing or "
         "any other finance topic, also give the granular hashtags real people type into X search to find it: the specific coin, company, "
@@ -576,10 +580,9 @@ def ai_body(it, budget, c, st, opener=None):
     if not c["ai"] or not xai_key_set(): return None
     x = _xai_today(st)
     if x.get("usd", 0.0) >= c["xai_max_usd"]: return None
-    n = "2 to 4" if budget >= 260 else ("2" if budget >= 150 else "1 or 2")
+    n = "3 to 4" if budget >= 330 else ("2 to 3" if budget >= 200 else ("2" if budget >= 150 else "1 or 2"))
     story = {"category": LABELS.get(it.get("k"), "News"), "headline": clean(it.get("h")), "summary": clean(it.get("s")),
-             "details": clean(it.get("d")), "place": clean(it.get("loc")), "outlets": outlet_names(it),
-             "outlet_count": int(it.get("n") or 0), "first_seen_utc": it.get("fs") or it.get("t")}
+             "details": clean(it.get("d")), "place": clean(it.get("loc")), "confirmations": int(it.get("n") or 0), "first_seen_utc": it.get("fs") or it.get("t")}
     msgs = [{"role": "system", "content": _SYS.format(n=n, chars=max(80, budget))},
             {"role": "user", "content": "STORY: " + json.dumps(story, ensure_ascii=False)}]
     try:
@@ -588,6 +591,7 @@ def ai_body(it, budget, c, st, opener=None):
         m = re.search(r"\{.*\}", content or "", re.S)
         j = json.loads(m.group(0)) if m else {}
         body = clean(j.get("body") or "")
+        if AT.has_attribution(body): body = clean(AT.strip_attribution(body))
         if not body or len(body) < 40 or not grounded(body, it):
             x["fails"] = x.get("fails", 0) + 1; return None
         srcs = " ".join(str(it.get(k) or "") for k in ("h", "s", "d")).lower()
@@ -606,7 +610,7 @@ def compose(it, c, st, max_chars=None, opener=None):
     max_chars = max_chars or c["max_chars"]
     head = clean(header(it)); tags_plain, keep_plain = tag_plan(it)
     fixed = x_len(assemble(head, "", tags_plain))
-    budget = min(max_chars - fixed, 420)
+    budget = min(max_chars - fixed, 520)
     AI_EXTRA.pop(id(it), None)
     got = ai_body(it, budget, c, st, opener=opener) if budget >= 60 else None
     if got:
