@@ -34,7 +34,7 @@
   async function send(payload) {
     if (!S.key) throw new Error("no channel");
     var env = await seal(payload);
-    var r = await fetch("/api/comms/relay/send", { method: "POST", headers: { "Content-Type": "application/json" },
+    var r = await fetch("/comms/relay/send", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ room: S.room, sender_id: S.sid, iv: env.iv, ct: env.ct }) });
     if (!r.ok) throw new Error("relay " + r.status);
     setOnline(true);
@@ -44,7 +44,7 @@
     if (S.busy || !S.room) return; S.busy = true;
     var room = S.room;
     try {
-      var r = await fetch("/api/comms/relay/poll?room=" + room + "&after=" + S.after, { cache: "no-store" });
+      var r = await fetch("/comms/relay/poll?room=" + room + "&after=" + S.after, { cache: "no-store" });
       if (r.status === 429) { S.slow = Date.now() + 30000; return; }
       if (!r.ok) throw new Error("poll " + r.status);
       var j = await r.json();

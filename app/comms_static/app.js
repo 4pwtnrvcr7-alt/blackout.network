@@ -130,7 +130,7 @@
         plug.hidden = false; return;
       }
       S.phase = "flash";
-      var res = await BNFlash.flash(port, status, bar);
+      var res = await BNFlash.flash(port, status, bar, log);
       S.phase = "reboot"; bar(100);
       status("Opening messaging\u2026"); log(res.target.name + " (" + res.chip + ")");
       var deadline = Date.now() + 25000;
@@ -147,7 +147,9 @@
       console.warn(e);
       S.phase = "idle"; bar(null);
       status("Could not finish setup.");
-      log((e && e.message ? e.message + " " : "") + HINT_BOOT);
+      var em = (e && e.message) || "";
+      var busy = /already open|failed to open|access denied|in use/i.test(em) ? "Another tab or app may be using this device. Close other Comms Lab tabs, then try again. " : "";
+      log((em ? em + " " : "") + busy + HINT_BOOT);
       plug.hidden = false;
     } finally { S.busy = false; }
   }
@@ -193,6 +195,14 @@
     }
   }
   async function start() {
+    try { await boot(); }
+    catch (e) {
+      console.warn(e); window.BNBooted = true;
+      try { bootConnect(false); } catch (e2) {}
+      log("Startup error: " + (e && e.message ? e.message : e));
+    }
+  }
+  async function boot() {
     $("cl_relay").addEventListener("click", openRelay);
     $("cl_room").addEventListener("click", changeRoom);
     $("cl_name").addEventListener("click", rename);
@@ -202,7 +212,7 @@
       try { var p = await navigator.serial.requestPort(); pipeline(p); }
       catch (e) { log("No device selected. Plug it in, then choose it in the list."); }
     });
-    bootConnect(false);
+    bootConnect(false); window.BNBooted = true;
     if (window.crypto && crypto.subtle) {
       try { await BNRelay.join(BNRelay.saved()); BNRelay.start(onRelay, paintBar); } catch (e) { console.warn(e); }
     } else { $("cl_relay").hidden = true; }
@@ -216,5 +226,5 @@
     }
     window.BNComms = { send: send, openRelay: openRelay, state: S };
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  if ($("cl_app")) start(); else document.addEventListener("DOMContentLoaded", start);   /* inlined after the markup: boot now */
 })();

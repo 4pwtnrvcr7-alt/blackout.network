@@ -82,6 +82,48 @@ _ASSET = re.compile(r"^(?:firmware/)?[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 NO_STORE = {"X-Robots-Tag": "noindex, nofollow"}   # send() already marks non-versioned responses no-store
 
 
+ASSETS = "/comms/assets/"   # static assets + firmware live OUTSIDE /api/* so the per-IP /api rate limit and warm-up gate never touch them
+LAB_JS = ("serial.js", "flasher.js", "relay.js", "app.js")
+_inline_cache = {}
+
+# Runs before the app bundle: any boot error lands on screen instead of freezing on the first status line.
+BOOT_GUARD = r'''(function(){"use strict";
+var shown=0;function say(m){try{var s=document.getElementById("cl_status"),l=document.getElementById("cl_log"),p=document.getElementById("cl_plug");
+if(s&&!window.BNBooted)s.textContent="Comms hit a problem while starting.";if(l)l.textContent=String(m||"Unknown error").slice(0,400);
+if(p&&window.BNSerialOK&&!window.BNBooted)p.hidden=false;}catch(e){}}
+window.BNBootFail=function(m){if(shown++<5)say(m);};
+window.addEventListener("error",function(e){var f=(e&&e.filename)||"";if(f&&f.indexOf("/comms/")<0)return;
+window.BNBootFail("Error: "+((e&&e.message)||"script error"));});
+window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;window.BNBootFail("Error: "+((r&&r.message)||r||"unhandled rejection"));});
+setTimeout(function(){var s=document.getElementById("cl_status");if(!window.BNBooted&&s&&/Checking this browser/.test(s.textContent)){
+s.textContent=window.BNSerialOK?"Plug in your BLACKOUT.NETWORK device.":"Chat live on the online relay.";
+var p=document.getElementById("cl_plug");if(p&&window.BNSerialOK)p.hidden=false;window.BNBootFail("Startup took too long; reload the page if a button does nothing.");}},4000);
+})();'''
+
+
+def _read_static(name):
+    f = os.path.join(STATIC, name)
+    mt = os.path.getmtime(f)
+    c = _inline_cache.get(name)
+    if not c or c[0] != mt:
+        with open(f, encoding="utf-8") as fh:
+            txt = fh.read()
+        _inline_cache[name] = c = (mt, txt)
+    return c[1]
+
+
+def _inline_js():
+    parts = [BOOT_GUARD]
+    for n in LAB_JS:
+        parts.append("/* " + n + " */\ntry{\n" + _read_static(n) + "\n}catch(e){window.BNBootFail&&window.BNBootFail('" + n + ": '+(e&&e.message||e));}")
+    js = "\n".join(parts).replace("</", "<\\/")
+    return "<script>" + js + "</script>"
+
+
+def _inline_css():
+    return "<style>" + _read_static("app.css").replace("</", "<\\/") + "</style>"
+
+
 def _lab_page():
     return (
         '<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu><head><meta charset="utf-8">'
@@ -89,7 +131,7 @@ def _lab_page():
         '<meta name="robots" content="noindex, nofollow">'
         '<title>Comms Lab | BLACKOUT.NETWORK</title>'
         '<meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">'
-        '<link rel="stylesheet" href="/api/comms/app.css">'
+        + _inline_css() +
         '</head><body class="cl-body">'
         '<div class="cl-app" id="cl_app" data-view="boot">'
         '<header class="cl-top"><a class="cl-brand" href="/">BLACKOUT.NETWORK</a><span class="cl-tag">Comms Lab v1.0</span></header>'
@@ -123,10 +165,7 @@ def _lab_page():
         '<button class="cl-btn cl-pri cl-send" id="cl_send" type="submit">Send</button>'
         '</form></section>'
         '</div>'
-        '<script src="/api/comms/serial.js" defer></script>'
-        '<script src="/api/comms/flasher.js" defer></script>'
-        '<script src="/api/comms/relay.js" defer></script>'
-        '<script src="/api/comms/app.js" defer></script>'
+        + _inline_js() +
         '</body></html>'
     )
 
@@ -238,19 +277,21 @@ def handle_get(path, qs, headers=None):
         return 200, _page(), "text/html"
     if p == "/comms/lab":
         return 200, _lab_page(), "text/html", dict(NO_STORE)
-    if p == "/api/comms/relay/poll":
+    if p in ("/api/comms/relay/poll", "/comms/relay/poll"):
         h = headers or {}
         ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
         code, body = relay_poll(qs, ip=ip)
         return code, body, "application/json", dict(NO_STORE)
-    if p.startswith("/api/comms/"):
+    if p.startswith(ASSETS):
+        return _asset(p[len(ASSETS):])
+    if p.startswith("/api/comms/"):   # legacy alias (v1.0 first push)
         return _asset(p[len("/api/comms/"):])
     return 404, "Not found", "text/plain"
 
 
 def handle_post(path, data, ip=None):
     p = (path or "").rstrip("/")
-    if p == "/api/comms/relay/send":
+    if p in ("/api/comms/relay/send", "/comms/relay/send"):
         code, body = relay_send(data, ip=ip)
         return code, body, "application/json", dict(NO_STORE)
     return 404, {"error": "not found"}

@@ -10,7 +10,7 @@ for tid, name, chip, radio, usb in T:
     b = open(os.path.join(src, fn), "rb").read()
     open(os.path.join(dst, fn + ".b64"), "w").write(base64.b64encode(b).decode())
     targets.append({"id": tid, "name": name, "chip": chip, "radio": radio, "usb": usb, "version": "1.0.0", "offset": "0x0",
-                    "file": fn, "url": f"/api/comms/firmware/{fn}", "size": len(b), "sha256": hashlib.sha256(b).hexdigest()})
+                    "file": fn, "url": f"/comms/assets/firmware/{fn}", "size": len(b), "sha256": hashlib.sha256(b).hexdigest()})
 m = {"brand": "BLACKOUT.NETWORK", "product": "Comms", "version": "1.0.0", "protocol": "BN1", "baud": 115200,
      "radio": {"freq_mhz": 915.0, "bw_khz": 125, "sf": 9, "cr": "4/7", "sync_word": "0x34", "tx_dbm": 20},
      "nrf52_usb_vids": ["0x239A", "0x1915"], "targets": targets}
