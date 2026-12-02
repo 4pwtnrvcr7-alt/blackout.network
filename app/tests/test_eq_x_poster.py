@@ -112,14 +112,25 @@ class Poster(unittest.TestCase):
     def test_dedupe_by_proximity_other_id_and_network(self):
         x = FakeX(); E.poll_once(x, self.live, NOW, [])
         a = ev("us7000abc", minutes_ago=30)
-        b = ev("ak0099xyz", minutes_ago=29, lat=59.30, lon=-152.40)       # same quake, other network id, ~10 km, 1 min
+        b = ev("ak0099xyz", minutes_ago=29, lat=59.30, lon=-152.40)       # split-network same-origin, ~10 km, 60s: blocked under 90s/30km
         far = ev("us7000far", minutes_ago=29, lat=45, lon=-100)           # same time, far away: different quake
-        later = ev("us7000later", minutes_ago=5, lat=59.2399, lon=-152.4701)  # same place, 25 min later: aftershock, own post
+        later = ev("us7000later", minutes_ago=5, lat=59.2399, lon=-152.4701)  # same epicenter, 25 min later: aftershock, own post
         r = E.poll_once(x, self.live, NOW + 1, [a, b, far, later])
         self.assertEqual(len(r["posted"]), 2)           # a and far; later is too young (<10 min), b is a dup
         r = E.poll_once(x, self.live, NOW + 601, [a, b, far, later])
         self.assertEqual(len(r["posted"]), 1)
         self.assertTrue(E.is_duplicate(b, [E._rec(a, "posted")]) and not E.is_duplicate(far, [E._rec(a, "posted")]))
+        self.assertFalse(E.is_duplicate(later, [E._rec(a, "posted")]))
+
+    def test_aftershock_is_not_a_duplicate(self):
+        main = ev("us7000main", minutes_ago=30)
+        records = [E._rec(main, "posted")]
+        aftershock = ev("us7000aft", minutes_ago=27, lat=59.2399, lon=-152.4701)  # distinct USGS id, same epicenter, 3 min later
+        self.assertFalse(E.is_duplicate(aftershock, records))
+        revision = ev("us7000main", mag=5.6, minutes_ago=29)  # same USGS id, magnitude revision
+        self.assertTrue(E.is_duplicate(revision, records))
+        split = ev("ak0099split", time=main["time"] + 30_000, lat=59.30, lon=-152.40)  # 30s later, ~10 km
+        self.assertTrue(E.is_duplicate(split, records))
 
     def test_too_young_waits_and_stale_is_skipped(self):
         x = FakeX(); E.poll_once(x, self.live, NOW, [])
