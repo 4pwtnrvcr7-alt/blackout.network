@@ -14,6 +14,7 @@ DB = f"{BASE}/blackout.db"
 UA = {"User-Agent": "Mozilla/5.0 (BlackoutNetwork early-warning research monitor)"}
 HIGH = 60            # severity threshold for "high"
 WINDOW_H = 12        # dedupe/cluster window
+CLUSTER_MAX_H = 24   # Dec 1 2026 (Matt t183u): a story group never spans more than 24 h, so a hot topic opens a fresh group each day
 HISTORY_D = 7
 SCAN_LOCK = threading.Lock()
 
@@ -596,9 +597,13 @@ def dist_km(a, b, c, d):
     h = math.sin(r(c - a) / 2) ** 2 + math.cos(r(a)) * math.cos(r(c)) * math.sin(r(d - b) / 2) ** 2
     return 6371 * 2 * math.asin(math.sqrt(min(1, h)))
 
+def item_t(x):
+    """Time an item counts at for clustering: its own event_time, else first_seen (never None-and-skip the window)."""
+    return parse_t(x.get("event_time")) or parse_t(x.get("first_seen"))
+
 def matches(n, o):
     if n["category"] != o["category"] and jacc(n["title"], o["title"]) < 0.6: return False
-    tn, to = parse_t(n["event_time"]), parse_t(o["event_time"])
+    tn, to = item_t(n), item_t(o)
     if tn and to and abs((tn - to).total_seconds()) > WINDOW_H * 3600: return False
     en, eo = json.loads(n["extra"] or "{}"), json.loads(o["extra"] or "{}")
     hasgeo = None not in (n["lat"], n["lon"], o["lat"], o["lon"])
@@ -625,15 +630,36 @@ def assign_clusters(c, new_items):
     lo = iso(now() - timedelta(hours=WINDOW_H * 2 + 24))
     pool = [dict(r) for r in c.execute("SELECT * FROM alerts WHERE COALESCE(event_time, first_seen) >= ?", (lo,))]
     touched = set()
+    cap = timedelta(hours=CLUSTER_MAX_H)
+    span = {}   # cluster_id -> [earliest, latest] time of its members; a join may never stretch a group past CLUSTER_MAX_H
+    def _grow(cid, t):
+        if t is None: return
+        sp = span.setdefault(cid, [t, t])
+        sp[0], sp[1] = min(sp[0], t), max(sp[1], t)
+    for o in pool:
+        if o.get("cluster_id"): _grow(o["cluster_id"], item_t(o))
+    stored = set()
+    def _fits(cid, t):
+        if t is None: return True
+        if cid not in stored:   # a group's older members may have aged out of the pool: fold in the stored group start
+            stored.add(cid)
+            r = c.execute("SELECT COALESCE(event_time, first_seen) FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
+            st = parse_t(r[0]) if r and r[0] else None
+            if st: _grow(cid, st)
+        if cid not in span: return True
+        a, b = span[cid]
+        return max(b, t) - min(a, t) <= cap
     for n in new_items:
         n = dict(c.execute("SELECT * FROM alerts WHERE id=?", (n["id"],)).fetchone())
         cid = None
+        tn = item_t(n)
         for o in pool:
             if o["id"] == n["id"] or not o.get("cluster_id"): continue
-            if matches(n, o): cid = o["cluster_id"]; break
+            if matches(n, o) and _fits(o["cluster_id"], tn): cid = o["cluster_id"]; break
         cid = cid or n["id"]
         c.execute("UPDATE alerts SET cluster_id=? WHERE id=?", (cid, n["id"]))
         n["cluster_id"] = cid
+        _grow(cid, tn)
         for o in pool:
             if o["id"] == n["id"]: o["cluster_id"] = cid
         if n["id"] not in [o["id"] for o in pool]: pool.append(n)
