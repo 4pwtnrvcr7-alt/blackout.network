@@ -316,12 +316,13 @@ body.tl{background:#000}
 @media (prefers-reduced-motion:reduce){#tl_crit{animation:none;background:#e01212;background-color:#e01212 !important}}
 
 
-/* ---------- pull-to-refresh banner (Matt t164u, t165u, t167u). Fixed at the very top (safe area included); its bottom edge rides 2px under the
-   moving page edge, so nothing black ever shows. Gradient = the REFRESH button fill in /bn-refresh.css (#FFE566 > #FF9A1A 55% > #FF5A3C).
+/* ---------- pull-to-refresh banner (Matt t164u, t165u, t167u, t197u, t198u). Fixed at the very top (safe area included); its bottom edge rides 2px under the
+   moving page edge (including the site bar's safe-area padding), so nothing black ever shows. z-index sits above the feed, the toolbar and the site bar so story
+   rows can never paint through the gradient, even on an iOS bounce. Gradient = the REFRESH button fill in /bn-refresh.css (#FFE566 > #FF9A1A 55% > #FF5A3C).
    Dark text (#0B0D10) on the fill, as on the button. Motion is transform/opacity only. */
 html[data-bn-tl]{overscroll-behavior-y:contain}
-.tl-ptr{position:fixed;left:0;right:0;top:0;height:460px;z-index:0;pointer-events:none;overflow:hidden;contain:layout paint;
-  background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);transform:translate3d(0,-460px,0);visibility:hidden;
+.tl-ptr{position:fixed;left:0;right:0;top:0;height:460px;z-index:2500;pointer-events:none;overflow:hidden;contain:layout paint;isolation:isolate;
+  background-color:#FF9A1A;background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);transform:translate3d(0,-460px,0);visibility:hidden;
   --ptr-p:0;--ptr-ch:112px;--ptr-safe:0px;color:#0B0D10;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .tl-ptr[data-state="pull"],.tl-ptr[data-state="armed"],.tl-ptr[data-state="busy"],.tl-ptr[data-state="done"]{visibility:visible}
 .tl-ptr-probe{position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding-top:var(--ptr-safe-o,env(safe-area-inset-top,0px))}

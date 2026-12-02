@@ -810,6 +810,12 @@ class PullToRefresh(unittest.TestCase):
             self.assertIn(grad, ref)
             self.assertIn(grad, ptr_css)
             self.assertIn("overscroll-behavior-y:contain", css)
+            self.assertIn("z-index:2500", ptr_css)
+            self.assertNotIn("z-index:0;", ptr_css)
+            self.assertIn("py+OVER+SAFE-HB", js)
+            self.assertIn("-s+OVER+SAFE-HB", js)
+            self.assertIn("LOCK=CH;", js)
+            self.assertNotIn("LOCK=CH+SAFE", js)
             self.assertIn("prefers-reduced-motion", ptr_css)
             self.assertIn("tlptrsweep", ptr_css)
             self.assertNotIn("left:", ptr_css[ptr_css.index("@keyframes tlptrsweep"):ptr_css.index(".tl-ptr-sr")])  # keyframes move transform only
