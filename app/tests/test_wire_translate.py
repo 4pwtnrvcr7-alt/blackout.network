@@ -345,6 +345,14 @@ class Wiring(unittest.TestCase):
         tj = _read(os.path.join(APP, "translate_static", "app.js"))
         self.assertIn('new CustomEvent("bn:lang"', tj)
 
+    def test_post_body_fits(self):
+        # the server truncates request bodies; a cut-off JSON body became a 400 and dropped the batch
+        srv = _read(os.path.join(APP, "server.py"))
+        self.assertIn('64000 if self.path.startswith("/api/translate/wire")', srv)
+        js = _read(os.path.join(APP, "wire_timeline_static", "app.js"))
+        self.assertIn("sz+n>30000", js)
+        self.assertIn("if(!r.ok)throw r.status", js)
+
 
 if __name__ == "__main__":
     unittest.main()
