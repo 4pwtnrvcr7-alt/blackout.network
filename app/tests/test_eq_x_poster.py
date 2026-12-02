@@ -197,11 +197,23 @@ class Poster(unittest.TestCase):
         with open(os.path.join(HERE, "eq_x_poster.py")) as f: src = f.read()
         self.assertIsNone(re.search(r"(AAAA[A-Za-z0-9%]{30,}|[A-Za-z0-9]{25}-[A-Za-z0-9]{30,})", src))
 
+    def test_stale_decoded_card_on_disk_is_replaced_but_custom_path_is_kept(self):
+        d = os.path.join(E.HERE, "eq_x_assets", "earthquake-x-card.jpg")
+        had = open(d, "rb").read() if os.path.exists(d) else None
+        try:
+            with open(d, "wb") as f: f.write(b"\xff\xd8\xff" + b"old" * 1000)
+            E.ensure_image(d); self.assertEqual(os.path.getsize(d), 566164)
+            custom = os.path.join(self.d, "mine.jpg"); open(custom, "wb").write(b"\xff\xd8\xff" + b"x" * 2000)
+            E.ensure_image(custom); self.assertEqual(os.path.getsize(custom), 2003)
+        finally:
+            if had is None: os.remove(d)
+            else: open(d, "wb").write(had)
+
     def test_card_bundled_decodes_to_the_approved_jpeg(self):
         import hashlib
         p = E.ensure_image(os.path.join(self.d, "card.jpg")); b = open(p, "rb").read()
-        self.assertEqual(b[:3], b"\xff\xd8\xff"); self.assertLess(len(b), 5 * 1024 * 1024)
-        self.assertEqual(hashlib.sha256(b).hexdigest(), "6ec9d0aed09811b440906d6010d9f5f65f36e0718cf58f641fc66c119df64fba")
+        self.assertEqual(b[:3], b"\xff\xd8\xff"); self.assertLess(len(b), 5 * 1024 * 1024); self.assertEqual(len(b), 566164)   # Matt t286u card
+        self.assertEqual(hashlib.sha256(b).hexdigest(), "573ade61f86ed16a17c6e9b43e8855330baffa5179793102ac0c4c663b238017")
 
 
 def evn(net, id, minutes_ago=2, mag=4.0, lat=-20.0, lon=170.0, secs_off=0, **kw):

@@ -221,9 +221,13 @@ def is_duplicate(ev, records):
 def ensure_image(path):
     """The card ships in the repo as text base64 (earthquake-x-card.jpg.b64, so it can travel through any git tooling); decode it
     to disk once. Returns the path to a real JPEG on local disk (zero external fetch)."""
-    if os.path.exists(path) and os.path.getsize(path) > 1000: return path
     src = os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg.b64")
-    raw = base64.b64decode(open(src).read())
+    raw = None
+    if os.path.exists(path) and os.path.getsize(path) > 1000:
+        if os.path.abspath(path) != os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg"): return path      # a custom EQ_X_IMAGE
+        raw = base64.b64decode(open(src).read())
+        if open(path, "rb").read() == raw: return path       # the bundled card on disk is current; a stale older card is rewritten below
+    raw = raw or base64.b64decode(open(src).read())
     for p in (path, os.path.join(__import__("tempfile").gettempdir(), "earthquake-x-card.jpg")):
         try:
             with open(p, "wb") as f: f.write(raw)
