@@ -180,6 +180,12 @@ def payload(qs=None):
         except Exception as ex: print("heat3 hist start:", str(ex)[:160], flush=True)
     hv = H.version() if H else 0
     hour = int(time.time() // 600)
+    try:
+        import heat3_cache
+        sv = heat3_cache.seed_version()
+    except Exception:
+        heat3_cache, sv = None, 0
+    hour = hour * 1000 + sv      # a new deploy seed changes the cache key
     with _LK:
         if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
         else: v = None
@@ -190,11 +196,19 @@ def payload(qs=None):
             try: v, older = H.merge(v)
             except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
         v["window_days"] = 7
+        if heat3_cache is not None:
+            try: v = heat3_cache.merge_seed(v, COLS)      # a freshly deployed instance serves the previous instance's finished rows until its own Wire is back
+            except Exception as ex: print("heat3 seed merge:", str(ex)[:160], flush=True)
+        if v.get("seeded"): v["warming"] = False
         if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
         tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
         v["v"] = tok
         with _LK:
             _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"] = body, v, hv, hour, older
+    if _first(qs, "seed"):      # asked by a newly deployed instance: answer only when this one is fully built (never seed from a half-empty Wire)
+        n = len(v["rows"]) if not v.get("seeded") and not v.get("warming") else 0
+        if heat3_cache is None or n < heat3_cache.SEED_MIN: return {"seed": 0, "rows_n": n}
+        return {"seed": 1, "cols": v["cols"], "rows": v["rows"]}
     if _first(qs, "hist"):
         st = H.status() if H else {}
         ix = {c: i for i, c in enumerate(COLS)}
@@ -298,6 +312,7 @@ def page(qs):
     rbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if gc is not None and not gc.get(k) else ""}" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}">{num(None if gc is None else gc.get(k, 0))}</em></button>' for k, lab in regs)
     cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
+    ktypes = "".join(f'<li><i style="background:{E(col)}"></i>{E(lab)}</li>' for k, lab, col in types)
     return f'''<!doctype html><html lang="en" class="m3-root"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
 <title>{E(title)}</title><meta name="description" content="{E(desc)}">
@@ -323,6 +338,33 @@ def page(qs):
  <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
  {ref_btn}
 </div>
+<div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+<section class="m3-key" id="m3_key" hidden role="region" aria-label="Map key">
+ <div class="m3-kh"><b>Key</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close the key">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <p class="m3-kt">Pins</p>
+ <ul class="m3-kl">
+  <li><i class="m3-kp ex"></i><span><b>Solid dot</b> an exact place. Its fill colour is the Type (list below)</span></li>
+  <li><i class="m3-kp hl"></i><span><b>Hollow ring</b> a country or state level place, not an exact spot</span></li>
+  <li><i class="m3-kp ex"></i><span><b>White ring</b> severity 0 to 6</span></li>
+  <li><i class="m3-kp ex hi"></i><span><b>Red ring</b> severity 7 to 10 (red is used for nothing else)</span></li>
+ </ul>
+ <p class="m3-kt">Numbered bubbles (several stories close together)</p>
+ <ul class="m3-kl">
+  <li><i class="m3-kc c0">12</i><span>Grey ring: every story inside is severity 0 to 3</span></li>
+  <li><i class="m3-kc c1">12</i><span>Light ring: the highest inside is severity 4 to 6</span></li>
+  <li><i class="m3-kc c2">12</i><span>Red ring: at least one inside is severity 7 to 10</span></li>
+ </ul>
+ <p class="m3-kt">Heat glow</p>
+ <div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
+ <p class="m3-kt">Day/Night (Layers, off by default)</p>
+ <ul class="m3-kl">
+  <li><i class="m3-ks d"></i><span><b>Bright, blue and light</b> the sun is up</span></li>
+  <li><i class="m3-ks t"></i><span><b>Thin blue band</b> dawn or dusk along the terminator</span></li>
+  <li><i class="m3-ks n"></i><span><b>Dark</b> night</span></li>
+ </ul>
+ <p class="m3-kt">Types</p>
+ <ul class="m3-kt2">{ktypes}</ul>
+</section>
 <div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
 <div class="m3-ctl" id="m3_ctl">
  <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span></button>
@@ -354,8 +396,8 @@ def page(qs):
  <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
  <p class="m3-l">Layers</p>
  <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button></div>
- <div class="m3-leg"><div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
- <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Older pins come from the Wire archive. Red is reserved for severity 7–10.</p></div>
+ <div class="m3-leg">
+ <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Red is reserved for severity 7–10. Every colour and symbol is explained under the Key button on the map.</p></div>
  </div>
  <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>

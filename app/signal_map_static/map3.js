@@ -281,17 +281,17 @@
       var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / H2))), sa = Math.sin(lat) * sd, ca = Math.cos(lat) * cd;
       for (var x = 0; x < W2; x++) {
         var lon = ((x + 0.5) / W2 * 360 - 180) * Math.PI / 180;
-        var z = sa + ca * Math.cos(lon - sl), f = sm(-0.15, 0.09, z);            /* 0 night .. 1 day */
+        var z = sa + ca * Math.cos(lon - sl), f = sm(-0.075, 0.035, z);           /* 0 night .. 1 day: a crisp but soft-edged terminator */
         var zp = z > 0 ? Math.sqrt(z) : 0;
-        /* premultiplied colour of each part: night (blue-black), day (cool white, brighter toward the sun) */
-        var na = 0.84, nr = 0.4 * na, ng = 1.5 * na, nb = 6 * na;
-        var da = 0.21 + 0.10 * zp, dr = (176 + 58 * zp) * da, dg = (194 + 50 * zp) * da, db = (226 + 29 * zp) * da;
+        /* night: a deep blue-black veil over the (daylit) basemap, so continents stay faintly readable; day: only a gentle sun-angle brightening */
+        var na = 0.91, nr = 0.5 * na, ng = 1.5 * na, nb = 6 * na;
+        var da = 0.02 + 0.13 * zp, dr = 255 * da, dg = 255 * da, db = 255 * da;
         var A = na + (da - na) * f, R = nr + (dr - nr) * f, G = ng + (dg - ng) * f, B = nb + (db - nb) * f;
-        /* specular sheen under the sun: wide soft pool plus a small bright core (white) */
-        var q = 1 - z; if (q < 0.5) { var gl = 0.20 * Math.exp(-q / 0.05) + 0.30 * Math.exp(-q / 0.004); R += 255 * gl * (1 - A); G += 255 * gl * (1 - A); B += 255 * gl * (1 - A); A += gl * (1 - A); }
-        /* twilight: a soft steel-blue band that straddles the terminator (brightest just inside the night side) */
-        var t = (z + 0.045) / 0.075, tw = 0.30 * Math.exp(-t * t);
-        if (tw > 0.002) { R += 92 * tw * (1 - A); G += 136 * tw * (1 - A); B += 226 * tw * (1 - A); A += tw * (1 - A); }
+        /* specular sheen under the sun: broad soft pool plus a small bright core (white) */
+        var q = 1 - z; if (q < 0.5) { var gl = 0.20 * Math.exp(-q / 0.05) + 0.34 * Math.exp(-q / 0.004); R += 255 * gl * (1 - A); G += 255 * gl * (1 - A); B += 255 * gl * (1 - A); A += gl * (1 - A); }
+        /* twilight: a narrow dusk band (steel blue into violet) hugging the terminator, strongest just inside the night side */
+        var t = (z + 0.03) / 0.045, tw = 0.62 * Math.exp(-t * t);
+        if (tw > 0.002) { R += 112 * tw * (1 - A); G += 118 * tw * (1 - A); B += 214 * tw * (1 - A); A += tw * (1 - A); }
         var i = (y * W2 + x) * 4;
         if (A <= 0.001) { data[i + 3] = 0; continue; }
         data[i] = Math.min(255, R / A); data[i + 1] = Math.min(255, G / A); data[i + 2] = Math.min(255, B / A); data[i + 3] = Math.min(255, A * 255);
@@ -300,9 +300,20 @@
     ctx.putImageData(im, 0, 0);
     return c.toDataURL("image/png");
   }
+  /* Day/Night ON also lights the basemap itself like the Earth from space (blue ocean, light land, white ice); OFF puts the clean dark globe back exactly. */
+  var TONES = [["bg", "background-color", "#151a27", "#8d9a8e"], ["water", "fill-color", "#04060b", "#1f5fa8"], ["water", "fill-opacity", null, 1], ["ice", "fill-color", "#1a1f2b", "#eef4fa"],
+    ["ice", "fill-opacity", 0.55, 0.95], ["admin-country", "line-color", "rgba(240,240,250,.26)", "rgba(12,24,44,.55)"], ["admin-state", "line-color", "rgba(240,240,250,.10)", "rgba(12,24,44,.28)"],
+    ["park", "fill-color", "#121722", "#6f8a72"], ["landuse", "fill-color", "#151a26", "#9aa49c"]];
+  var toneBase = {};
+  function dayTone(on) {
+    TONES.forEach(function (t) { try {
+      if (!map.getLayer(t[0])) return; var k = t[0] + t[1];
+      if (!(k in toneBase)) toneBase[k] = map.getPaintProperty(t[0], t[1]);
+      map.setPaintProperty(t[0], t[1], on ? t[3] : toneBase[k]); } catch (e) {} });
+  }
   var sunTimer = 0;
   function sunNote() { var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, k = $("m3_sunkey");
-    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); d.body.appendChild(k); }
+    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); ($("m3_keyrow") || d.body).appendChild(k); }
     k.innerHTML = '<span class="m3-sk"><i class="m3-skd"></i>Day</span><span class="m3-sk"><i class="m3-skn"></i>Night</span><em>Sun over ' + Math.abs(la).toFixed(0) + "°" + (la < 0 ? "S " : "N ") + Math.abs(s.lon).toFixed(0) + "°" + (s.lon < 0 ? "W" : "E") + "</em>";
     k.hidden = !st.sun; }
   function sunVis() {
@@ -316,6 +327,7 @@
       sunTimer = setInterval(function () { if (st.sun && map.getSource("sun") && map.getSource("sun").updateImage) { map.getSource("sun").updateImage({ url: paintSun() }); sunNote(); } }, 60000);
     }
     if (map.getLayer("sun")) map.setLayoutProperty("sun", "visibility", st.sun ? "visible" : "none");
+    dayTone(!!st.sun);
     sunNote();
   }
   /* turning Day/Night on turns the globe (or the flat map) so the terminator splits the view: day on one side, night on the other */
@@ -571,11 +583,16 @@
     if (st.loc && fly) { var z = Math.max(3, Math.min(11, 9.6 - Math.log2(st.rad / 10))); userTouched(); map.flyTo({ center: [st.loc.lon, st.loc.lat], zoom: z, duration: reduce ? 0 : 2200, essential: true }); }
   }
   function setPanel(open) {
+    if (open) setKey(false);
     var p = $("m3_panel"); $("m3_fbtn").setAttribute("aria-expanded", String(open));
     if (open) { p.hidden = false; requestAnimationFrame(function () { p.classList.add("on"); }); d.body.classList.add("m3-pon"); }
     else { p.classList.remove("on"); d.body.classList.remove("m3-pon"); setTimeout(function () { if (!p.classList.contains("on")) p.hidden = true; }, 300); }
   }
+  function setKey(open) { $("m3_keybtn").setAttribute("aria-expanded", String(open)); $("m3_key").hidden = !open; }
   function controls() {
+    $("m3_keybtn").onclick = function () { setKey($("m3_key").hidden); };
+    $("m3_keyx").onclick = function () { setKey(false); $("m3_keybtn").focus(); };
+    d.addEventListener("pointerdown", function (e) { if (!$("m3_key").hidden && !e.target.closest("#m3_key,#m3_keybtn")) setKey(false); });
     $("m3_fbtn").onclick = function () { setPanel($("m3_panel").hidden); };
     $("m3_pclose").onclick = $("m3_done").onclick = function () { setPanel(false); };
     var qt = 0; $("m3_q").addEventListener("input", function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { st.q = v.trim().slice(0, 80); apply(); }, 160); });
@@ -627,7 +644,7 @@
     $("m3_jump").addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b || !map) return; userTouched(); var j = b.getAttribute("data-j");
       if (j === "world") { $("m3_reset").onclick(); return; } var v = JUMP[j]; map.flyTo({ center: v[0], zoom: small() ? v[1] - 0.6 : v[1], pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true }); });
     $("m3_toast").onclick = function () { if (toastLast && map) { userTouched(); map.flyTo({ center: [toastLast.lon, toastLast.lat], zoom: Math.max(map.getZoom(), 5), duration: 1800 }); } };
-    d.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!$("m3_card").hidden) closeCard(); else if (!$("m3_panel").hidden) setPanel(false); } });
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!$("m3_key").hidden) setKey(false); else if (!$("m3_card").hidden) closeCard(); else if (!$("m3_panel").hidden) setPanel(false); } });
     if (!small()) setPanel(false);
   }
 

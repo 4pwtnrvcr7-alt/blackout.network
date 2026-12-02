@@ -65,6 +65,40 @@ class Cache(unittest.TestCase):
             self.assertFalse(deg); self.assertEqual(len(b["rows"]), 10); self.assertIsNone(C.cold())
         finally: os.environ.pop("BN_MAP3_CACHE")
 
+class Seed(unittest.TestCase):
+    def setUp(self): C.SEED.update({"cols": None, "rows": None, "at": 0.0, "ver": 0})
+    def v(self, ids): return {"cols": ["id", "t"], "rows": [[i, "2026-12-01T00:00:00Z"] for i in ids], "counts": {}}
+    def test_new_instance_serves_the_seed_plus_its_own_newer_rows(self):
+        C.seed_set(["id", "t"], [["s%d" % i, "x"] for i in range(2000)])
+        out = C.merge_seed(self.v(["s1", "new1", "new2"]), ["id", "t"])
+        self.assertTrue(out["seeded"]); self.assertEqual(len(out["rows"]), 2002)
+        self.assertEqual([r for r in out["rows"] if r[0] == "s1"][0][1], "x")      # the seed's finished row wins for a shared id
+    def test_healthy_instance_ignores_the_seed(self):
+        C.seed_set(["id", "t"], [["s%d" % i, "x"] for i in range(2000)])
+        out = C.merge_seed(self.v(["a%d" % i for i in range(1500)]), ["id", "t"])
+        self.assertNotIn("seeded", out)
+    def test_no_seed_no_change_and_never_in_tests(self):
+        v = self.v(["a"]); self.assertIs(C.merge_seed(v, ["id", "t"]), v); self.assertFalse(C.start_seed())
+    def test_payload_serves_the_seed_while_the_local_wire_is_empty(self):
+        import heat3, signal_map
+        cols = heat3.COLS; now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        mk = lambda i: [("s%d" % i), 10.0, 20.0, 5, "conflict", "x", "gl", now, "Kyiv, Ukraine", "src", "http://u", "city", now, ""]
+        C.seed_set(cols, [mk(i) for i in range(1500)])
+        small = {"source": "wire", "cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam"], "rows": []}
+        orig = signal_map.heat_payload; signal_map.heat_payload = lambda force=False: small
+        try:
+            out = heat3.payload({"win": ["24h"]})
+            self.assertEqual(len(out["rows"]), 1500); self.assertFalse(out["counts"]["warming"])
+        finally:
+            signal_map.heat_payload = orig; C.SEED.update({"cols": None, "rows": None, "at": 0.0, "ver": 0})
+    def test_seed_endpoint_refuses_when_not_built(self):
+        import heat3, signal_map
+        small = {"source": "wire", "cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam"], "rows": []}
+        orig = signal_map.heat_payload; signal_map.heat_payload = lambda force=False: small
+        try:
+            self.assertEqual(heat3.payload({"seed": ["1"]}).get("seed"), 0)
+        finally: signal_map.heat_payload = orig
+
 class Wired(unittest.TestCase):
     """signal_map.heat_payload with the cache wired in: a failed or half-hydrated rebuild never turns into an empty map."""
     def setUp(self):
@@ -102,6 +136,10 @@ class Client(unittest.TestCase):
         self.assertIn("m3-allon", self.py); self.assertIn("preloadAll", self.js); self.assertIn("snapLoad", self.js)
     def test_warming_never_shows_false_zero(self):
         self.assertIn('warming ? "…" : "0"', self.js); self.assertIn("Warming up the live Wire", self.js)
+    def test_key_button_matches_the_rendered_pins(self):
+        for k in ('id="m3_keybtn" aria-expanded="false"', 'class="m3-kc c2"', "Red ring", "Hollow ring", "Fewer, calmer"): self.assertIn(k, self.py)
+        for k in ("setKey", '"aria-expanded", String(open)'): self.assertIn(k, self.js)
+        self.assertIn('RED = "#FF4D4F", ELEV = "#C9CDD3", CALM = "#6B7076"', self.js)      # the key's ring colours are these three
     def test_day_night_paints_both_halves(self):
         for k in ("twilight", "specular", "frameSun", "Math.sinh", "m3_sunkey"): self.assertIn(k, self.js)
         self.assertIn("sun: false", self.js)        # still OFF by default
