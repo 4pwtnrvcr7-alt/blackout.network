@@ -112,7 +112,7 @@ def save_once(force=False):
     return saved
 
 
-def _loop(ready):
+def _disk_saver(ready):   # Dec 1 2026: was _loop, which render_app's background-thread guard silently blocked
     while True:
         try:
             if ready is None or ready(): save_once()
@@ -124,7 +124,7 @@ def _loop(ready):
 def start(ready=None):
     STATE["on"] = on()
     if not STATE["on"]: return False
-    threading.Thread(target=_loop, args=(ready,), name="bn-disk-persist", daemon=True).start()
+    threading.Thread(target=_disk_saver, args=(ready,), name="bn-disk-persist", daemon=True).start()
     return True
 
 
