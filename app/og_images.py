@@ -8,7 +8,8 @@ VERSION. A page with several cards rotates round-robin (atomic, never the same c
 emits it. The tests fail if static/og/ holds any file that CARDS does not list.
 
 - Hooked in server.H.send(): every text/html 200 for an exact core path goes through rewrite(). Redirects, errors, story pages
-  (/wire/<id>), /share/*, /grid/<sub> and every other page keep their existing tags (stories keep their severity logos).
+  (/wire/<id>), /share/*, /grid/<sub> and every other page keep their existing tags. Story pages use the approved topic catalog
+  (topic_og.py) — never the lowercase-b logo.
 - HTML stays Cache-Control: no-store (server.send). The card files are served by og_files.py with a one-day public cache + ETag.
 - Image URLs carry ?v=<VERSION> so iMessage / SMS / X / Slack fetch the new card instead of any stale cached preview.
 - BN_OG_ROTATE=0 turns it off and leaves every page's previous tags untouched (Render env var, restart applies it).
@@ -59,6 +60,13 @@ def enabled() -> bool:
 
 def image_url(filename: str) -> str:
     return f"{SITE}{URL_PREFIX}{filename}?v={VERSION}"
+
+
+def card_url(slug: str = "default") -> str:
+    """Absolute URL of the approved card for a core-page slug; default-02 if the slug is unknown."""
+    if slug not in CARDS:
+        slug = "default"
+    return image_url(CARDS[slug][0])
 
 
 def all_files() -> list[str]:

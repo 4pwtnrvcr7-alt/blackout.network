@@ -182,10 +182,8 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
  .m3-toast{top:calc(var(--m3-top) + 92px);max-width:calc(100vw - 84px)}.m3-toast span{white-space:nowrap}.m3-toast em{max-width:34vw}
 }
 @media (prefers-reduced-motion:reduce){.m3-live.on,.m3-orb,.m3-sweep,.m3-ring,.m3-orbit{animation:none}.m3-ring{display:none}.m3-lb i{transition:none}.m3-panel,.m3-card,.m3-toast{transition:none}}
-.m3-bar .bn-ref{background:rgba(8,10,18,.62)!important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);flex:none}
-@media (max-width:699px){.m3-bar .bn-ref{min-width:0}}
-@media (max-width:699px){.m3-bar .bn-ref{min-width:40px;height:38px;padding:0 10px;gap:0}
- .m3-bar .bn-ref:not(.busy):not(.is-filling):not(.is-result) .bn-ref-lab,.m3-bar .bn-ref:not(.busy):not(.is-filling):not(.is-result) .tl-ref-lab{display:none}}
+/* Dec 2 2026 (Matt t365u): /map Refresh is the shared /bn-refresh.css pill — same 40px capsule, typography, hover, and yellow–orange–red fill as /wire #tl_ref. Do not hide the fill, sheen, clip-path labels, or the Refresh word. */
+.m3-bar .bn-ref,#bnm_ref{flex:none}
 
 /* Follow new pins: a switch, off by default (greys and white only) */
 .m3-sw{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;margin:6px 0 4px;padding:12px 14px;border-radius:14px;cursor:pointer;background:rgba(240,240,250,.05);border:1px solid rgba(240,240,250,.1);transition:background .2s,border-color .2s}
@@ -235,16 +233,8 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
   .m3-note{font-size:11px;line-height:1.35}
 }
 
-/* iPhone Refresh: exact same 38px HUD height as the Filters / count pills, icon only */
 @media (max-width:699px){
   .m3-bar{align-items:center}
-  .m3-bar .bn-ref,.m3-bar .bn-ref.bn-ref-sm,.m3-bar button.bn-ref,#bnm_ref{
-    width:38px!important;min-width:38px!important;max-width:38px!important;height:38px!important;
-    min-height:38px!important;padding:0!important;margin:0!important;gap:0!important;
-    box-sizing:border-box!important;border-radius:99px!important;align-self:center!important;
-    flex:none!important;overflow:hidden}
-  .m3-bar .bn-ref svg,#bnm_ref svg{width:16px!important;height:16px!important}
-  .m3-bar .bn-ref .bn-ref-lab,.m3-bar .bn-ref .tl-ref-lab,#bnm_ref .bn-ref-lab,#bnm_ref .tl-ref-lab{display:none!important}
 }
 
 /* North compass */
@@ -332,10 +322,10 @@ body.m3-pon .m3-keyrow,body.m3-pon .m3-key{opacity:0;pointer-events:none}
 :root{--m3-hb:50px;--m3-top0:calc(64px + env(safe-area-inset-top));--m3-top:calc(var(--m3-top0) + var(--m3-hb))}
 @media (max-width:699px){:root{--m3-top0:calc(58px + env(safe-area-inset-top));--m3-top:calc(var(--m3-top0) + var(--m3-hb))}}
 body.m3-nohb{--m3-top:var(--m3-top0)}
-.m3-hbw{position:fixed;z-index:20;top:calc(var(--m3-top0) + 2px);left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));pointer-events:none}
-@media (max-width:699px){.m3-hbw{left:10px;right:10px}}
+.m3-hbw{position:fixed;z-index:20;top:calc(var(--m3-top0) + 2px);left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));pointer-events:none;overflow:visible;box-sizing:border-box}
+@media (max-width:699px){.m3-hbw{left:calc(10px + env(safe-area-inset-left));right:calc(10px + env(safe-area-inset-right))}}
 .m3-hbw [hidden]{display:none}
-#m3_hb{all:unset;position:relative;overflow:hidden;isolation:isolate;box-sizing:border-box;display:block;height:40px;max-width:980px;margin:0 auto;min-width:0;cursor:default;
+#m3_hb{all:unset;position:relative;overflow:hidden;isolation:isolate;box-sizing:border-box;display:block;width:100%;height:40px;max-width:min(980px,100%);margin:0 auto;min-width:0;cursor:default;
   border:1px solid rgba(255,255,255,.55);border-radius:9999px;background:rgba(8,10,18,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;
   font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%;pointer-events:auto}
 #m3_hb[hidden]{display:none}
@@ -344,7 +334,8 @@ body.m3-nohb{--m3-top:var(--m3-top0)}
 #m3_hb .m3-hb-a,#m3_hb .m3-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;white-space:nowrap;pointer-events:none;transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #m3_hb .m3-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #m3_hb .m3-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
-#m3_hb .m3-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;transition:opacity .2s}
+#m3_hb .m3-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;transition:opacity .2s;
+  padding:8px 0 8px 8px;margin:-8px 0 -8px -8px}  /* Dec 2 2026 (Matt t365u): same 8px inset as /wire #tl_hb .tl-hb-t so the 6px live-pulse ring is not clipped by overflow:hidden; negative margin keeps the 40px bar and ellipsis unmoved */
 #m3_hb .m3-hb-pc{flex:none;font:inherit;font-variant-numeric:tabular-nums}
 #m3_hb[data-stage="pushed"]{border-color:#fff}
 #m3_hb .m3-hb-live{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 0 currentColor;animation:m3-hb-pulse 1.6s ease-out infinite}
@@ -457,22 +448,12 @@ body.m3-th-hc .m3-card .m3-zoomto,body.m3-th-hc .m3-card .m3-post{border:2px sol
 @media (max-width:699px){.m3-card.m3-acc .m3-tt{margin-top:10px}}
 @media (prefers-reduced-motion:reduce){.m3-card .m3-more,.m3-card.m3-acc .m3-tog svg{transition:none}}
 
-/* phone Refresh (t218u): the regular REFRESH pill, icon + word, like /wire; no fill inside the HUD button */
+/* Dec 2 2026 (Matt t365u): phone Refresh matches /wire (shared fill + word). Count text still shrinks so the pill fits the HUD row. */
 @media (max-width:699px){
-  .m3-bar .bn-ref,.m3-bar .bn-ref.bn-ref-sm,.m3-bar button.bn-ref,#bnm_ref{width:auto!important;max-width:none!important;min-width:0!important;padding:0 12px!important;gap:6px!important;letter-spacing:.1em!important;font-size:10.5px!important}
-  .m3-bar .bn-ref .bn-ref-lab,.m3-bar .bn-ref .tl-ref-lab,#bnm_ref .bn-ref-lab,#bnm_ref .tl-ref-lab{display:inline-grid!important}
   .m3-stat{min-width:0}
   #m3_count{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
   .m3-rlbl{display:none!important}
 }
-.m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill,.m3-bar .bn-ref .bn-ref-sheen,.m3-bar .bn-ref .tl-ref-sheen{display:none!important}
-.m3-bar .bn-ref.busy,.m3-bar .bn-ref.is-filling,.m3-bar .bn-ref.is-result{min-width:0!important}
-.m3-bar .bn-ref.busy svg,.m3-bar .bn-ref.is-filling svg{opacity:1!important;width:16px!important;animation:m3-spin .9s linear infinite!important}
-.m3-bar .bn-ref.busy .bn-ref-lab,.m3-bar .bn-ref.is-filling .bn-ref-lab,.m3-bar .bn-ref.busy .tl-ref-lab,.m3-bar .bn-ref.is-filling .tl-ref-lab{position:relative!important;inset:auto!important;display:inline-grid!important}
-.m3-bar .bn-ref.busy .bn-ref-lab-a,.m3-bar .bn-ref.is-filling .bn-ref-lab-a,.m3-bar .bn-ref.busy .tl-ref-lab-a,.m3-bar .bn-ref.is-filling .tl-ref-lab-a{clip-path:none!important;width:auto!important;height:auto!important}
-.m3-bar .bn-ref.busy .bn-ref-lab-b,.m3-bar .bn-ref.is-filling .bn-ref-lab-b,.m3-bar .bn-ref.busy .tl-ref-lab-b,.m3-bar .bn-ref.is-filling .tl-ref-lab-b{visibility:hidden!important;clip-path:none!important;width:auto!important;height:auto!important}
-@keyframes m3-spin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.m3-bar .bn-ref.busy svg,.m3-bar .bn-ref.is-filling svg{animation:none!important}}
 html:not(#bn_m3):not(#bn_m3b) body.m3 .bn-burger{border-radius:9999px!important}   /* outranks sitenav's :is(#w2_open,…) square reset, on the map only */
 @media (max-width:430px){.m3-bar{gap:6px}.m3-bar .m3-fbtn{padding:0 11px}.m3-bar .m3-stat{padding:0 10px;gap:6px}}
 
