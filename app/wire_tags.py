@@ -15,7 +15,7 @@ import re, unicodedata, zlib
 from urllib.parse import quote
 
 MIN_TAGS, MAX_TAGS = 5, 7
-_CAPS = {"loc": 3, "subj": 2, "ppl": 2, "org": 2}
+_CAPS = {"loc": 5, "subj": 2, "ppl": 2, "org": 2}
 
 # ----------------------------------------------------------------------------------------------------------- formatting
 _TAG_RE = re.compile(r"^#[A-Za-z][A-Za-z0-9]{1,29}$")
@@ -348,18 +348,26 @@ def _loc_from_text(text):
     return None
 
 def location_tags(label="", text="", region_key=""):
-    """Up to 3 location tags (city, state/region, country). Falls back to the title text, then to #Global."""
-    got = _loc_from_label(label)
-    if got and not any(got):
-        got = None
-    if got is None or not (got[0] or got[1] or got[2]):
-        got = _loc_from_text(text)
-    out = []
-    if got:
-        out = [t for t in got if t]
-    elif label and label.strip().lower() not in _NOLOC and len(label.split()) <= 4 and not re.search(r"\d", label):
-        t = pascal(label)           # 'Central North Atlantic', 'Strait of Hormuz'
-        out = [t] if t else []
+    """City, full state/province, country, then any other places the story names (Matt t340u-t342u).
+
+    Always scans the location label AND the title/body together, so a warning-zone label like
+    "Northern El Paso County/... Below 7500 Ft, USA" still yields #Pueblo #Colorado #USA from the copy.
+    Falls back to a region tag, then to #Global. Never #Listed. Capped at 5 so subject + SEO still fit.
+    """
+    try:
+        import location_tags as LT
+        core, extras = LT.core_and_extras(label, text, "")
+        out = list(core) + list(extras)
+    except Exception:
+        got = _loc_from_label(label)
+        if got and not any(got):
+            got = None
+        if got is None or not (got[0] or got[1] or got[2]):
+            got = _loc_from_text(text)
+        out = [t for t in (got or ()) if t]
+        if not out and label and label.strip().lower() not in _NOLOC and len(label.split()) <= 4 and not re.search(r"\d", label):
+            t = pascal(label)
+            out = [t] if t else []
     rk = _REGION_TAG.get(region_key or "")
     if len(out) < 2 and rk and rk.lower() not in {o.lower() for o in out}:
         out.append(rk)
@@ -367,6 +375,8 @@ def location_tags(label="", text="", region_key=""):
         out = ["Global"]
     seen, res = set(), []
     for t in out:
+        if t.lower() in {"listed", "notlisted", "latest"}:
+            continue
         if valid("#" + t) and t.lower() not in seen:
             seen.add(t.lower()); res.append(t)
     return res[:_CAPS["loc"]] or ["Global"]
@@ -901,7 +911,19 @@ def build(title, summary="", cat="", loc="", region_key="", extra=""):
     ppl = [p for p in person_tags(text) if p.lower() not in skip]
     skip |= {p.lower() for p in ppl}
     orgs = [o for o in org_tags(text, skip)]
-    base = locs + subj + ppl + orgs
+    # City / state / country first, then subject / people / orgs, then additional discussed places (they yield if the 7-tag budget is tight)
+    try:
+        import location_tags as LT
+        core, _extras = LT.core_and_extras(loc, title + " " + body[:300], "")
+        core_l = {t.lower() for t in core}
+        loc_core = [t for t in locs if t.lower() in core_l]
+        loc_extra = [t for t in locs if t.lower() not in {x.lower() for x in loc_core}]
+        if len(loc_core) < 2:
+            # a region fallback (#MiddleEast) belongs in the location block, not after the subject
+            loc_core, loc_extra = list(locs), []
+    except Exception:
+        loc_core, loc_extra = list(locs), []
+    base = loc_core + subj + ppl + orgs + loc_extra
     seen, uniq = set(), []
     for t in base:
         if t.lower() not in seen and valid("#" + t):
@@ -952,6 +974,16 @@ def attach(it, rewrite_xu=True):
         return it
     cur = it.get("tg")
     if isinstance(cur, list) and len(cur) >= MIN_TAGS and all(isinstance(t, str) and t.startswith("#") for t in cur):
+        # still inject missing city / full state / country when the story has location data (Matt t340u-t342u)
+        try:
+            import location_tags as LT
+            new_tg = LT.ensure_location_tags(cur, it.get("loc") or "", it.get("h") or "", (it.get("d") or it.get("s") or ""), max_hashtags=MAX_TAGS)
+            if new_tg and new_tg != list(cur):
+                it["tg"] = new_tg
+                if rewrite_xu and not it.get("a") and it.get("id") and (it.get("xu") or "").startswith("https://x.com/intent/post"):
+                    it["xu"] = intent_url(it["id"], it.get("h") or "", new_tg)
+        except Exception:
+            pass
         return it
     try:
         tg = tags_for_item(it)
