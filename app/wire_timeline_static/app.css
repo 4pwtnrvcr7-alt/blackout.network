@@ -8,7 +8,7 @@ body.tl{background:#000}
 @media (max-width:760px){:root{--tl-bar:calc(57px + env(safe-area-inset-top,0px))}}  /* the site bar's real height (56 + 1 border), so the server-painted rows do not move when app.js measures it */
 #tl_main{padding:var(--tl-bar) 0 0!important;margin:0!important;max-width:none!important;min-height:100svh}
 .tl-qx[hidden],.tl-clear[hidden],.tl-top[hidden],.tl-jump[hidden],.tl-sheet[hidden],.tl-upd[hidden],.tl-newp[hidden],.tl-fbadge[hidden],.tl-loclab[hidden],.tl-pipe-tick[hidden]{display:none!important}
-.tl-search,.tl-loc input,.tl-hd,.tl-fbadge{border-radius:0!important}
+.tl-loc input,.tl-hd,.tl-fbadge{border-radius:0!important}
 .tl .w2-foot{background:#000}
 .tl-stale{margin:0;padding:12px var(--w2-gut);font:500 13px/1.45 Inter,sans-serif;color:#A8ADB4;border-bottom:1px solid var(--tl-line);background:#000}
 .tl-stale.is-severe{color:#E5484D}
@@ -21,7 +21,7 @@ body.tl{background:#000}
 /* controls */
 .tl-ctl{position:sticky;top:var(--tl-bar);z-index:40;background:#000;transform:translateZ(0);isolation:isolate;border-top:1px solid var(--tl-line);border-bottom:1px solid var(--tl-line);padding:12px var(--w2-gut) 0}
 .tl-row1{display:flex;gap:8px;align-items:center;max-width:980px;margin:0 auto}
-.tl-search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;border:1px solid rgba(255,255,255,.28);padding:0 10px;color:#fff}
+.tl-search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;border:1px solid rgba(255,255,255,.55);padding:0 14px;color:#fff;border-radius:var(--bn-radius-pill,9999px)} /* a full pill like every other control (Matt t220u) */
 .tl-search:focus-within{border-color:#fff}
 .tl-search svg{width:18px;height:18px;flex:none;color:#C9CDD3}
 .tl-search input{all:unset;flex:1;min-width:0;font:400 16px/1 Inter,system-ui,sans-serif;color:#fff;text-overflow:ellipsis;letter-spacing:-.005em}
