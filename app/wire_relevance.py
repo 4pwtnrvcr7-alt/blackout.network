@@ -65,6 +65,7 @@ THREAT = re.compile(
     r"crisis|shortage|famine|bank failure|bank run|default|bankrupt|missing|rescue|solar flare|geomagnetic|\bcme\b|asteroid|\bufo|\buap|"
     r"security|safety|genocide|refugee|displaced|siege|shelling|artillery|massacre|execution|\bspy|espionage|smuggl|trafficking|cartel|"
     r"fraud|scam|extort|lockdown|curfew|disaster|catastroph|fatal|casualt|victim|"
+    r"hate crime|antisemit|islamophob|racially motivated|swastika|vandali[sz]|neo-nazi|white supremac|extremis|loot|tear gas|"
     r"\b(falls?|fell|drops?|dropped|plunges?|slumps?|surges?|soars?|tumbles?|jumps?)\b.*\b(prices?|sales|stocks?|shares|markets?|oil|gold|bitcoin|crypto|rates?|inflation|gdp|jobs|unemployment)\b|"
     r"\b(prices?|sales|stocks?|shares|markets?|oil|gold|bitcoin|crypto|rates?|inflation|gdp|unemployment)\b.*\b(falls?|fell|drops?|plunges?|slumps?|surges?|soars?|tumbles?|jumps?)\b|"
     r"recession|inflation|rate hike|rate cut|"

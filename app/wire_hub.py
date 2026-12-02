@@ -201,12 +201,16 @@ HARD_EV = re.compile(
     r"\barrest(ed|s)?\b|charged with|indicted|sentenced|convicted|manhunt|fugitive|\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|"
     r"wildfire|bushfire|\bfires?\b|blaze|flood|storm|hurricane|typhoon|cyclone|tornado|blizzard|avalanche|landslide|mudslide|earthquake|quake|tsunami|"
     r"eruption|volcan|heatwave|drought|evacuat|outbreak|epidemic|pandemic|cholera|measles|mpox|ebola|bird flu|h5n1|dengue|overdose|poison|contaminat|"
-    r"spill|blackout|power cut|cyber|hack|ransomware|breach|malware|vulnerabilit|exploit|zero-day|ddos|famine|casualt)", re.I)
+    r"spill|blackout|power cut|cyber|hack|ransomware|breach|malware|vulnerabilit|exploit|zero-day|ddos|famine|casualt|"
+    # Dec 1 2026 (Matt t206u/t208u): factual reporting on hate crimes, extremism, riots, looting and mass protests
+    r"hate crime|antisemit\w* (attack|assault|incident|vandal\w*|graffiti|threat\w*|arson)|islamophobic (attack|assault|incident)|racially motivated|swastika|"
+    r"neo-nazi|white supremac\w*|extremis\w* (arrest|plot|attack|charged)|terror plot|vandali[sz]\w*|loot(ing|ed|ers)|tear gas|"
+    r"(thousands|tens of thousands|hundreds of thousands) (of )?(protesters|demonstrators)|mass protests?|protesters? (clash|storm|torch|set fire))", re.I)
 WEAK_EV = re.compile(
     r"\b(victims?|warning|alert|threats?|police|cops|missing|cases|recalls?|leak|emergency|sanctions?|nuclear|humanitarian|protest(s|ers)?|survivors?|"
     r"rescue[ds]?|refugees?|displaced|virus|disease|toxic|chemical|outages?|collapse[ds]?|scam|fraud|investigation|suspect|court|trial|jail(ed)?|prison)\b", re.I)
 OBIT = re.compile(r"\b(cause of death|dies from|died from|died of|incalculable loss|legend|dies aged|dies at \d+|died aged|has died|passes away|passed away|obituary|remembered|tributes? (paid|pour)|funeral)\b", re.I)
-VIOLENT = re.compile(r"\b(killed|shot|stabbed|murder\w*|attack\w*|explosion|crash\w*|fire|flood\w*|storm|quake|evacuat\w*|arrest\w*|bomb\w*|missile|strike)\b", re.I)
+VIOLENT = re.compile(r"\b(killed|shot|stabbed|murder\w*|attack\w*|explosion|crash\w*|fire|flood\w*|storm|quake|evacuat\w*|arrest\w*|bomb\w*|missile|strike|riot\w*|clash\w*|loot\w*|unrest|tear gas|hate crime)\b", re.I)
 FORECAST = re.compile(r"\b(forecast|chance of|are possible|is possible|quiet weather|drying out|what to expect|first alert|weather (update|outlook|tonight|today)|"
                       r"anniversary|reflects?|one-on-one|interview|exclusive:|podcast|watch live|livestream|photos:|video:|timeline:|years? (ago|later|on|into)|shock twist|"
                       r"best kind of|rare look|scientists|study (finds|shows|says)|researchers|impact alert|possible (today|tonight|this|on|in)|"
@@ -300,6 +304,62 @@ def _news_rank(t):
     if re.search(r"\b(killed|dead|deaths?|died)\b", t, re.I): return 4
     return 3
 
+# ---- Dec 1 2026 (Matt t205u): Rank 7+ for hub stories, same strict bar as scanner.rank_cluster for media:
+# a non-official story reaches 7 only with 3+ independent outlets AND crisis wording (scanner BOOST_RX) or a mass-casualty count;
+# coverage of a past event (trial, anniversary) never promotes. 100+ dead (or "hundreds killed") with 3+ outlets -> 8.
+_MASS_N = re.compile(r"\b(\d{1,3}(?:,\d{3})+|\d{2,6})\s+(?:people\s+|civilians\s+|soldiers\s+|protesters\s+|migrants\s+|passengers\s+)?(?:were\s+|are\s+|have\s+been\s+)?(?:killed|dead|feared dead|died|deaths)\b", re.I)
+_MASS_W = re.compile(r"\b(dozens|scores|hundreds|thousands) (?:of )?(?:people |civilians |soldiers |protesters |migrants |passengers )?(?:were |are |have been )?(?:killed|dead|feared dead)\b|massacre|mass casualt|mass shooting|terror(?:ist)? attack", re.I)
+_RX = {}
+def _scanner_rx():
+    if "b" not in _RX:
+        try:
+            import scanner as _S
+            _RX["b"], _RX["p"] = re.compile(_S.BOOST_RX, re.I), re.compile(_S.PAST_RX, re.I)
+        except Exception:
+            _RX["b"] = _RX["p"] = None
+    return _RX["b"], _RX["p"]
+
+def _dead_n(t):
+    best = 0
+    for m in _MASS_N.finditer(t or ""):
+        try: best = max(best, int(m.group(1).replace(",", "")))
+        except Exception: pass
+    for m in re.finditer(r"\b(?:kill(?:s|ed|ing)?|death toll (?:rises |climbs |jumps )?(?:to|at|of)|claim(?:s|ed|ing)? (?:the )?lives of)\s+(?:at least\s+|more than\s+|over\s+|nearly\s+|some\s+)?(\d{1,3}(?:,\d{3})+|\d{2,6})\b(?!\s*(?:km|miles|years|%|percent|kg))", t or "", re.I):
+        try: best = max(best, int(m.group(1).replace(",", "")))
+        except Exception: pass
+    for m in re.finditer(r"\b(?:leav(?:es|ing)|left)\s+(?:at least\s+|more than\s+|over\s+)?(\d{1,3}(?:,\d{3})+|\d{2,6})\s+(?:people\s+)?dead\b", t or "", re.I):
+        try: best = max(best, int(m.group(1).replace(",", "")))
+        except Exception: pass
+    if re.search(r"\b(hundreds|thousands) (?:of )?(?:people |civilians )?(?:were |are |have been )?(?:killed|dead|feared dead)\b", t or "", re.I): best = max(best, 100)
+    return best
+
+HUB_AFTER = re.compile(r"\b(arrest(?:s|ed|ing)?|probe|investigat\w*|inquiry|charged|lawsuit|sues|vaccines?|testing|hearing|aftermath|survivors|memorial|rebuild\w*|reopen\w*|has killed|have (?:been )?killed|have died|so far|since|this year|deadliest outbreak)\b", re.I)
+def promoted_rank(title, rank, n_outlets, official=False):
+    """Rank for a non-official story confirmed by n_outlets independent outlets (never lowers a rank)."""
+    rank = int(rank or 0)
+    if official or n_outlets < 3: return rank
+    t = title or ""
+    boost, past = _scanner_rx()
+    n = _dead_n(t)
+    if not ((boost is not None and boost.search(t)) or n >= 10 or _MASS_W.search(t)): return rank
+    if past is not None and past.search(t): return rank
+    if HUB_AFTER.search(t): return rank   # follow-ups (arrests, probes, vaccines) and cumulative tolls are not new Rank 7+ events
+    if n >= 100: return max(rank, 8)
+    mass = n >= 10 or bool(_MASS_W.search(t))
+    if not mass:   # scanner.rank_cluster: "ballistic missile", "stampede", "tsunami warning" wording alone is a 6, not a 7
+        weak = re.compile(r"ballistic missile|stampede|tsunami warning", re.I)
+        strong = boost is not None and any(not weak.fullmatch(m.group(0)) for m in boost.finditer(t))
+        if not strong: return max(rank, 6)
+    return max(rank, 7)
+
+HIGH_CONSEQ_DZ = re.compile(r"ebola|marburg|bundibugyo|nipah|h5n1|h5n6|h7n9|avian influenza|bird flu|mers\b|plague|smallpox|novel (virus|pathogen|coronavirus)|mystery illness|unknown disease|anthrax", re.I)
+def disease_rank(title):
+    """Official health agencies (WHO, ECDC, CDC, WHO AFRO): PHEIC / pandemic -> 9, high-consequence pathogen outbreak -> 6."""
+    t = title or ""
+    if re.search(r"pandemic declared|declares? (a )?pandemic|\bPHEIC\b|public health emergency of international concern", t, re.I): return 9
+    if HIGH_CONSEQ_DZ.search(t) and re.search(r"outbreak|cases?|deaths?|spread|confirmed|infection|disease outbreak news", t, re.I): return 6
+    return None
+
 def _reject(title, cat, rank, hosts, official, source_name=""):
     """None when the item may be published, else the reason."""
     try:
@@ -387,12 +447,17 @@ def _c_usgs(src, b):
         if m is None or m < 2.5: continue
         c = (f.get("geometry") or {}).get("coordinates") or [None, None]
         rank = 8 if m >= 7.5 else 7 if m >= 6.5 else 6 if m >= 6 else 5 if m >= 5 else 3 if m >= 4 else 2
+        pager = (p.get("alert") or "").lower()      # USGS PAGER impact level, same rule as scanner.rank_cluster
+        if pager == "red": rank = max(rank, 8)
+        elif pager == "orange": rank = max(rank, 7)
+        elif pager == "yellow": rank = max(rank, 6)
         title = p.get("title") or ("M %.1f - %s" % (m, p.get("place") or ""))
         summ = "Magnitude %.1f earthquake, %s. Depth %s km. Source: USGS." % (m, p.get("place") or "location pending", round(c[2]) if len(c) > 2 and c[2] is not None else "n/a")
         if p.get("tsunami"): summ += " The USGS feed flags this event for tsunami evaluation."
-        out.append({"key": "usgs:" + str(f.get("id")), "title": title, "link": p.get("url") or "https://earthquake.usgs.gov/",
+        if pager: summ += " USGS PAGER alert level: %s." % pager
+        out.append({"key": "usgs:" + str(f.get("id")) + ((":" + pager) if pager else ""), "title": title, "link": p.get("url") or "https://earthquake.usgs.gov/",
                     "pub": (p.get("time") or 0) / 1000.0 or None, "summary": summ, "loc": p.get("place") or "",
-                    "lat": c[1], "lon": c[0], "rank": rank, "grp": None})
+                    "lat": c[1], "lon": c[0], "rank": rank, "grp": "usgs:" + str(f.get("id"))})
     return out
 
 def _c_gdacs(src, b):
@@ -401,7 +466,7 @@ def _c_gdacs(src, b):
         lvl = (it.get("alertlevel") or "").lower(); et = (it.get("eventtype") or "").upper()
         if et == "EQ" and lvl not in ("orange", "red"): continue     # USGS covers routine quakes
         if et == "WF" and lvl == "green": continue
-        rank = {"red": 8, "orange": 6}.get(lvl, 3)
+        rank = {"red": 8, "orange": 7 if et in ("EQ", "TC") else 6}.get(lvl, 3)   # orange quake/cyclone: significant population exposure
         out.append({"key": "gdacs:" + (it.get("guid") or it.get("link") or it["title"]), "title": _txt(it["title"], 240), "link": it.get("link") or "https://www.gdacs.org/",
                     "pub": _when(it.get("pub")), "summary": _txt(it.get("desc"), 600), "loc": it.get("country") or "",
                     "lat": it.get("lat"), "lon": it.get("lon"), "rank": rank, "grp": None})
@@ -474,6 +539,19 @@ def _c_emsc(src, b):
     return out
 
 
+def swpc_rank(msg):
+    """NOAA scale level -> rank, mirroring scanner.rank_cluster (G/S/R 3 -> 5, 4 -> 7, 5 -> 9). Observed products (ALERT/SUMMARY)
+    count in full; forecasts (WATCH/WARNING) are capped at 5."""
+    m = msg or ""
+    lvl = 0
+    for g in re.findall(r"\b[GSR]([1-5])\b", m): lvl = max(lvl, int(g))
+    k = re.search(r"K-index of (\d)", m)
+    if k: lvl = max(lvl, {9: 5, 8: 4, 7: 3, 6: 2, 5: 1}.get(int(k.group(1)), 0))
+    r = {0: 4, 1: 4, 2: 4, 3: 5, 4: 7, 5: 9}[lvl]
+    if re.search(r"^\s*(WATCH|WARNING)\b", m, re.I | re.M) and not re.search(r"^\s*(ALERT|SUMMARY)\b", m, re.I | re.M):
+        r = min(r, 5)
+    return r
+
 def _c_swpc(src, b):
     """NOAA SWPC alerts/notifications JSON (list of product dicts)."""
     d = json.loads(b)
@@ -493,7 +571,7 @@ def _c_swpc(src, b):
         pid = it.get("product_id") or it.get("message_code") or title
         out.append({"key": "swpc:%s:%s" % (pid, it.get("issue_datetime") or ""), "title": title,
                     "link": "https://www.swpc.noaa.gov/", "pub": ts, "summary": _txt(msg, 600),
-                    "loc": "", "lat": None, "lon": None, "rank": 4, "grp": None})
+                    "loc": "Earth (global)", "lat": None, "lon": None, "rank": swpc_rank(msg or title), "grp": None})
     return out[:20]
 
 def _c_eonet(src, b):
@@ -537,7 +615,49 @@ def _c_kev(src, b):
                     "loc": "", "lat": None, "lon": None, "rank": 3, "grp": None})
     return out
 
-_KIND = {"emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood,
+def tsunami_rank(cat):
+    c = (cat or "").lower()
+    if "warning" in c or "threat" in c: return 8          # same as scanner (tsunami warning/threat -> 8)
+    if "advisory" in c or "watch" in c: return 6
+    return 3
+
+def _c_tsunami(src, b):
+    """NOAA tsunami.gov Atom (NTWC PAAQ / PTWC PHEB): the bulletin category (Warning/Advisory/Watch/Threat/Information) sets the rank."""
+    out = []
+    for it in _rss_items(b):
+        desc = it.get("desc") or ""
+        cat = (re.search(r"Category:\s*(?:</strong>)?\s*([A-Za-z ]+)", desc) or [None, ""])[1].strip()
+        mag = (re.search(r"Magnitude:\s*(?:</strong>)?\s*([\d.]+)", desc) or [None, ""])[1]
+        region = " ".join((it.get("title") or "").split()).title()
+        kind = ("Tsunami " + cat) if cat and cat.lower() not in ("information",) else "Tsunami information statement"
+        title = "%s: %s%s" % (kind, region or "location pending", (" (M%s)" % mag) if mag else "")
+        out.append({"key": "tsunami:" + (it.get("guid") or it.get("link") or title), "title": title[:240],
+                    "link": it.get("link") or "https://www.tsunami.gov/", "pub": _when(it.get("pub")),
+                    "summary": "%s issued by %s for %s. Source: NOAA tsunami.gov." % (kind, src.get("name") or "tsunami.gov", region or "the affected region"),
+                    "loc": region, "lat": it.get("lat"), "lon": it.get("lon"), "rank": tsunami_rank(cat), "grp": None})
+    return out
+
+def _c_bsky(src, b):
+    """Bluesky public profile RSS: items carry no <title>, only the post text in <description>. Title = the post's first sentence."""
+    import xml.etree.ElementTree as ET
+    out = []
+    try:
+        root = ET.fromstring(b)
+    except ET.ParseError:
+        return out
+    for el in root.iter("item"):
+        txt = " ".join(re.sub(r"https?://\S+", " ", el.findtext("description") or "").split())
+        if not txt: continue
+        txt = re.sub(r"^(BREAKING|JUST IN|NEW|UPDATE|URGENT|ALERT)\s*[:|\-]\s*", "", txt, flags=re.I)
+        m = re.match(r"(.{25,240}?[.!?])(\s|$)", txt)
+        title = (m.group(1) if m else txt[:240]).strip()
+        link = (el.findtext("link") or "").strip()
+        out.append({"key": "bsky:" + ((el.findtext("guid") or "").strip() or link or title), "title": title, "link": link,
+                    "pub": _when(el.findtext("pubDate")), "summary": _txt(txt, 500) if len(txt) > len(title) + 20 else "",
+                    "loc": "", "lat": None, "lon": None, "rank": None, "grp": None})
+    return out
+
+_KIND = {"bsky": _c_bsky, "tsunami": _c_tsunami, "emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood,
          "seattle": _c_seattle, "rss": _c_rss, "swpc": _c_swpc, "eonet": _c_eonet, "kev": _c_kev}
 
 # ------------------------------------------------------------------ dedupe tokens
@@ -616,6 +736,8 @@ def _ingest_source(src, c, now, recent, res):
         title = it["title"].strip()
         official = bool(src["official"])
         rank = it["rank"] if it.get("rank") is not None else _news_rank(title)
+        if it.get("rank") is None and official and (src.get("cat") or "") == "disease":
+            rank = max(rank, disease_rank(title) or 0)
         cat = _cat_for(title, src["cat"]) if not official or not src["cat"] else src["cat"]
         if src["kind"] == "seattle": cat = "crime" if re.search(r"shooting|stabbing", title, re.I) else ("wreck" if re.search(r"motor vehicle|mvi", title, re.I) else "natural disaster" if re.search(r"fire", title, re.I) else "")
         host = _host(it.get("link")) or _host(src["url"])
@@ -670,29 +792,41 @@ def _rej(why):
     ST["rejected"][why] = ST["rejected"].get(why, 0) + 1
 
 def _merge(c, hit, src, it, host):
-    """Add a second outlet as a source link of the story it repeats (queued or already published). Never a new story."""
+    """Add a second outlet as a source link of the story it repeats (queued or already published). Never a new story.
+    Dec 1 2026 (Matt t205u): an official update with a higher rank (PAGER, tsunami category) raises the story's rank, and a
+    third independent outlet can promote a crisis / mass-casualty story to Rank 7-8 (promoted_rank)."""
     try:
         import wire_block as WB
         if WB.source_blocked(src.get("name") or "") or WB.title_blocked(it.get("title") or ""):
             return
     except Exception:
         pass
-    if host in hit["hosts"]:
+    up = int(it.get("rank") or 0) if (src.get("official") and it.get("rank") is not None) else 0
+    if host in hit["hosts"] and not up:
         return
-    hit["hosts"].append(host)
+    new_host = host not in hit["hosts"]
+    if new_host: hit["hosts"].append(host)
     link = {"source": src["name"], "url": it.get("link") or src["url"]}
     q = c.execute("SELECT row FROM hub_queue WHERE cid=?", (hit["cid"],)).fetchone()
     if q:
-        row = json.loads(q[0]); row["links"].append(link); row["families"].append(host)
-        if row.get("confidence") == "Low": row["confidence"] = "Medium"
-        c.execute("UPDATE hub_queue SET row=? WHERE cid=?", (json.dumps(row), hit["cid"]))
+        row = json.loads(q[0])
+        if new_host:
+            row["links"].append(link); row["families"].append(host)
+            if row.get("confidence") == "Low": row["confidence"] = "Medium"
+        rk = max(int(row.get("rank") or 0), up)
+        rk = promoted_rank(row.get("title") or "", rk, len(set(row["families"])), row.get("confidence") == "High")
+        row["rank"] = rk
+        c.execute("UPDATE hub_queue SET row=?, rank=? WHERE cid=?", (json.dumps(row), rk, hit["cid"]))
     else:
-        r = c.execute("SELECT links, families, n_items, confidence FROM clusters WHERE cluster_id=?", (hit["cid"],)).fetchone()
+        r = c.execute("SELECT links, families, n_items, confidence, rank, title, high_at FROM clusters WHERE cluster_id=?", (hit["cid"],)).fetchone()
         if r:
-            links = json.loads(r[0] or "[]")[:9] + [link]; fams = json.loads(r[1] or "[]") + [host]
-            conf = "Medium" if (r[3] or "") == "Low" else r[3]
-            c.execute("UPDATE clusters SET links=?, families=?, n_items=?, n_families=?, eff_families=?, confidence=? WHERE cluster_id=?",
-                      (json.dumps(links), json.dumps(fams), int(r[2] or 1) + 1, len(set(fams)), len(set(fams)), conf, hit["cid"]))
+            links = json.loads(r[0] or "[]")[:9] + ([link] if new_host else []); fams = json.loads(r[1] or "[]") + ([host] if new_host else [])
+            conf = "Medium" if (r[3] or "") == "Low" and new_host else r[3]
+            rk = max(int(r[4] or 0), up)
+            rk = promoted_rank(r[5] or "", rk, len(set(fams)), (r[3] or "") == "High")
+            hi = r[6] or (_iso(time.time()) if rk >= 7 else None)
+            c.execute("UPDATE clusters SET links=?, families=?, n_items=?, n_families=?, eff_families=?, confidence=?, rank=?, score=?, high_at=? WHERE cluster_id=?",
+                      (json.dumps(links), json.dumps(fams), int(r[2] or 1) + (1 if new_host else 0), len(set(fams)), len(set(fams)), conf, rk, rk * 10, hi, hit["cid"]))
     c.execute("UPDATE hub_recent SET hosts=? WHERE cid=?", (json.dumps(hit["hosts"]), hit["cid"]))
     ST["merged"] += 1
 
