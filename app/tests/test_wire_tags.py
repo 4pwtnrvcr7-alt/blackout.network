@@ -173,6 +173,18 @@ class Companies(unittest.TestCase):
     def test_suffix_company(self):
         self.assertIn("Acme", names(W.build("Hackers breach Acme Corp", "", "cyber", "", "gl")))
 
+class FalsePositiveRegressions(unittest.TestCase):
+    def test_breach_of_airspace_is_not_a_data_breach(self):
+        tg = names(W.build("Over 30 Ukrainian drones breached Estonia's airspace in 2026", "", "conflict", "Estonia", "eu"))
+        self.assertNotIn("DataBreach", tg)
+        tg = names(W.build("Hospital confirms data breach exposing patient records", "", "cyber", "Dallas, TX, USA", "na"))
+        self.assertIn("DataBreach", tg)
+
+    def test_more_public_figures(self):
+        tg = names(W.build("Azerbaijan's Aliev gifts Trump portrait carpet", "", "politics", "Washington, DC, USA", "na"))
+        self.assertIn("IlhamAliyev", tg); self.assertIn("DonaldTrump", tg)
+        self.assertIn("ChristineLagarde", names(W.build("Christine Lagarde: why financial literacy matters", "", "markets", "", "eu")))
+
 class Format(unittest.TestCase):
     def test_clean_distinct_hashtags(self):
         for s in SAMPLES + [("Hello: wörld — 100% #breaking https://x.co/a?b=1 @user", "see https://t.co/zzz", "crime", "L’Escalier, Mauritius", "af")]:
