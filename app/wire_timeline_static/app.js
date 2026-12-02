@@ -1334,6 +1334,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   }
   function setLive(on){
     live=on?1:0;
+    if(on)measure();
     root.classList.toggle("ptr-live",!!on);
     if(on){bar.style.transition="none";main.style.willChange="transform";bar.style.willChange="transform"}
     else{main.style.transform="";bar.style.transform="";main.style.willChange="";bar.style.willChange="";box.style.transform="";
@@ -1504,6 +1505,12 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 })();
 /* keep the controls under the site bar (the bar stays put on this page) */
 function syncBar(){d.documentElement.style.setProperty("--tl-bar",barH()+"px");d.documentElement.style.setProperty("--tl-ctl",ctl.offsetHeight+"px")}
+/* The site bar is 56px + its own height of env(safe-area-inset-top) and that inset changes without a window resize (Safari bars collapsing, rotation,
+   standalone status bar). --tl-bar is a measured px, so it went stale and parked the toolbar and the first row up to ~59px below the bar (Matt t197u, t220u).
+   Re-measure whenever the bar's box changes size, and on the visual viewport / pageshow / orientation events. */
+if(W.ResizeObserver)try{new ResizeObserver(function(){syncBar()}).observe(bar,{box:"border-box"})}catch(e){}
+if(W.visualViewport)try{W.visualViewport.addEventListener("resize",syncBar)}catch(e){}
+W.addEventListener("pageshow",syncBar);W.addEventListener("orientationchange",function(){setTimeout(syncBar,250)});
 /* ---------- feed freshness notice (clears on its own when scans resume) */
 function feedHealth(){var el=$("tl_stale");if(!el)return;
   fetch("/api/signal/feed-health",{cache:"no-store"}).then(function(r){return r.json()}).then(function(H){
