@@ -139,6 +139,7 @@ function q(){if(/^\/crime(\/|$)/.test(location.pathname))return;   /* /crime own
  var m=/[?&]q=([^&#]+)/.exec(location.search);if(!m||!window.bnMenuOpen)return;var v=decodeURIComponent(m[1].replace(/\+/g," ")).slice(0,120);
  window.bnMenuOpen({search:true});setTimeout(function(){var i=document.getElementById("bns_q");if(!i)return;i.value=v;i.dispatchEvent(new Event("input",{bubbles:true}));var f=i.closest("form");if(f&&f.requestSubmit)f.requestSubmit()},150)}
 function watchMap(){function sync(){document.documentElement.classList.toggle("bn-sig-visible",mapOnScreen())}sync();addEventListener("scroll",sync,{passive:true});var el=document.getElementById("bn_sig");if(el&&"IntersectionObserver"in window)new IntersectionObserver(sync,{threshold:[0,0.2]}).observe(el)}
+function elAdded(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)if(a[j].nodeType===1)return true}return false}
 function start(){watchMap();fetch("/api/growth/data").then(function(r){return r.json()}).then(function(j){D=j||D}).catch(function(){}).then(function(){ready=true;scan()});
- var t=null;new MutationObserver(function(){if(t)return;t=setTimeout(function(){t=null;scan()},120)}).observe(document.body,{childList:true,subtree:true});setTimeout(q,600);nlPage();promptTriggers();bar()}
+ var t=null;new MutationObserver(function(ms){if(t||!elAdded(ms))return;t=setTimeout(function(){t=null;scan()},120)}).observe(document.body,{childList:true,subtree:true});   /* t333u: text-only changes never re-scan */setTimeout(q,600);nlPage();promptTriggers();bar()}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start);else start()})();
