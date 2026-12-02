@@ -15,11 +15,7 @@ def _topic_og_url(cid, category=None, title=None):
         import topic_og
         return topic_og.story_image_url(cid, category=category, title=title)
     except Exception:
-        try:
-            import og_images
-            return og_images.card_url("wire")
-        except Exception:
-            return f"{S.SITE}/static/og/wire-02.jpg?v=20261202"
+        return f"{S.SITE}/og/topic/other/01.jpg?v=20261202t1"
 
 
 BASE = os.path.dirname(os.path.abspath(__file__))
