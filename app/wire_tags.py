@@ -386,7 +386,7 @@ _SPECIFIC = [(re.compile(p, re.I), t) for p, t in (
     (r"\bwild ?fires?\b|\bbush ?fires?\b|\bforest fire", "Wildfire"), (r"\bhurricane", "Hurricane"), (r"\btyphoon|\bcyclone", "Typhoon"), (r"\btornado", "Tornado"),
     (r"\bflash flood", "FlashFlood"), (r"\bflood", "Flooding"), (r"\bblizzard|\bwinter storm|\bice storm|\bsnowstorm", "WinterStorm"),
     (r"\bheat ?wave|\bextreme heat", "Heatwave"), (r"\bdrought", "Drought"), (r"\blandslide|\bmudslide|\bavalanche", "Landslide"),
-    (r"\bransomware", "Ransomware"), (r"\bdata breach|\bbreach(?:ed)?\b|\bleak(?:ed)? data", "DataBreach"), (r"\bmalware|\bspyware|\btrojan", "Malware"),
+    (r"\bransomware", "Ransomware"), (r"\bdata (?:breach|leak)|\bbreach(?:ed|es)?\b.{0,40}\b(?:data|accounts?|records|passwords?|customers?|systems?|servers?|network)\b|\b(?:data|accounts?|records|systems?|servers?)\b.{0,40}\bbreach(?:ed|es)?\b|\bleak(?:ed)? data", "DataBreach"), (r"\bmalware|\bspyware|\btrojan", "Malware"),
     (r"\bzero[- ]day|\bCVE-\d{4}-\d+|\bvulnerabilit", "Vulnerability"), (r"\bphishing", "Phishing"), (r"\bcyber ?attack|\bhackers?\b|\bhacked\b", "Cyberattack"),
     (r"\bmass shooting|\bactive shooter", "ActiveShooter"), (r"\bshoot(?:ing|ings|out)?\b|\bgunfire|\bgunman", "Shooting"), (r"\bstabb", "Stabbing"),
     (r"\bhomicide|\bmurder", "Murder"), (r"\bkidnap|\babduct", "Kidnapping"), (r"\bhostage", "Hostages"), (r"\brobber|\bburglar|\bcarjack|\btheft\b", "Theft"),
@@ -601,6 +601,49 @@ JeffreyEpstein: Jeffrey Epstein|Epstein
 GhislaineMaxwell: Ghislaine Maxwell
 LuigiMangione: Luigi Mangione|Mangione
 DiddySeanCombs: Sean Combs|Diddy
+IlhamAliyev: Ilham Aliyev|Aliyev|Aliev
+ShavkatMirziyoyev: Shavkat Mirziyoyev|Mirziyoyev
+KassymJomartTokayev: Kassym-Jomart Tokayev|Tokayev
+JohannWadephul: Johann Wadephul|Wadephul
+DonaldTusk: Donald Tusk
+KajaKallas: Kaja Kallas|Kallas
+AntonioCosta: Antonio Costa|António Costa
+AlexanderStubb: Alexander Stubb|Stubb
+MetteFrederiksen: Mette Frederiksen
+AleksandarVucic: Aleksandar Vucic|Aleksandar Vučić|Vucic
+AndyBurnham: Andy Burnham|Burnham
+RachelReeves: Rachel Reeves
+WesStreeting: Wes Streeting
+KemiBadenoch: Kemi Badenoch|Badenoch
+BorisJohnson: Boris Johnson
+ChristineLagarde: Christine Lagarde|Lagarde
+KristalinaGeorgieva: Kristalina Georgieva
+LaiChingTe: Lai Ching-te
+PrabowoSubianto: Prabowo Subianto|Prabowo
+FerdinandMarcos: Ferdinand Marcos Jr.|Bongbong Marcos|Marcos Jr.
+MuhammadYunus: Muhammad Yunus
+ShehbazSharif: Shehbaz Sharif
+ImranKhan: Imran Khan
+AsimMunir: Asim Munir
+SteveWitkoff: Steve Witkoff|Witkoff
+StephenMiller: Stephen Miller
+TomHoman: Tom Homan|Homan
+MikeWaltz: Mike Waltz
+LindseyGraham: Lindsey Graham
+MarjorieTaylorGreene: Marjorie Taylor Greene
+JoshShapiro: Josh Shapiro
+JBPritzker: JB Pritzker|J.B. Pritzker|Pritzker
+GretchenWhitmer: Gretchen Whitmer|Whitmer
+AndyBeshear: Andy Beshear
+KatieBritt: Katie Britt
+RandPaul: Rand Paul
+MattGaetz: Matt Gaetz
+JackSmith: Jack Smith
+LetitiaJames: Letitia James
+JamesComey: James Comey|Comey
+CharlieKirk: Charlie Kirk
+JoeRogan: Joe Rogan
+TuckerCarlson: Tucker Carlson
 """
 _PEOPLE = {}
 for _ln in _PEOPLE_SRC.strip().splitlines():
