@@ -93,7 +93,7 @@
     var haveData = rows.length > 0 || (loadedOnce && !warming);
     function put(sel, cnt) { d.querySelectorAll(sel + " [data-n]").forEach(function (e) {
       var n = cnt[e.getAttribute("data-n")] || 0;
-      if (!haveData) { if (!e.textContent) e.textContent = "…"; return; }
+      if (!haveData) { if (!e.textContent || warming) e.textContent = "…"; return; }
       e.textContent = n ? n.toLocaleString() : (warming ? "…" : "0"); e.parentNode.classList.toggle("m3-zero", !n && !warming); }); }
     put("#m3_types", ck); put("#m3_regs", cg);
     ["m3_types", "m3_regs"].forEach(function (id, i) { var on = !anyOn(i ? st.g : st.k); $(id).classList.toggle("m3-allon", on); var b = $(i ? "m3_allregs" : "m3_alltypes"); if (b) b.setAttribute("aria-pressed", String(on)); });
