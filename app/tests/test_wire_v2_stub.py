@@ -50,7 +50,7 @@ class NoStubForHumans(unittest.TestCase):
     def test_crawler_gets_stub_with_og_and_hard_fallback(self):
         import story
         old = story.load
-        story.load = lambda cid: ({"title": "Riyadh tower fire", "rank": 7, "brief": "WHAT: A fire."}, [])
+        story.load = lambda cid: ({"title": "Riyadh tower fire", "rank": 7, "brief": "WHAT: A fire.", "category": "hazard"}, [])
         try:
             t = time.time()
             r = W.handle(PATH, headers={"user-agent": "Twitterbot/1.0"})
@@ -58,11 +58,13 @@ class NoStubForHumans(unittest.TestCase):
             self.assertIsNotNone(r)
             self.assertEqual(r[0], 200)
             body = r[1]
-            self.assertIn('property="og:image" content="https://blackout.network/img/share-logo-1200-red.png?v=b2"', body)
-            self.assertIn('name="twitter:image" content="https://blackout.network/img/share-logo-1200-red.png?v=b2"', body)
-            self.assertIn('name="twitter:card" content="summary"', body)
+            import topic_og
+            want = topic_og.story_image_url(CID, category="hazard", title="Riyadh tower fire")
+            self.assertIn(f'property="og:image" content="{want}"', body)
+            self.assertIn(f'name="twitter:image" content="{want}"', body)
+            self.assertIn('name="twitter:card" content="summary_large_image"', body)
             self.assertNotIn("/og/wire/", body)
-            self.assertNotIn("summary_large_image", body)
+            self.assertNotIn("share-logo", body)
             self.assertIn("Loading the full story", body)
             self.assertIn(f"/wire/{CID}?full=1", body)
             self.assertIn("content=\"3;url=", body)
@@ -85,13 +87,15 @@ class NoStubForHumans(unittest.TestCase):
 class CardAndShare(unittest.TestCase):
     def test_og_image_and_twitter_image_have_version_buster(self):
         cid = "e2ca47e325c5b8e1"
+        import topic_og
         html = og.tags(title="Bessent Iran sanctions", desc="d", url="https://blackout.network/wire/"+cid,
-                       story_id=cid, rank=7, og_type="article")
-        self.assertIn('name="twitter:image" content="https://blackout.network/img/share-logo-1200-red.png?v=b2"', html)
-        self.assertIn('property="og:image" content="https://blackout.network/img/share-logo-1200-red.png?v=b2"', html)
+                       story_id=cid, rank=7, category="politics", og_type="article")
+        want = topic_og.story_image_url(cid, category="politics", title="Bessent Iran sanctions")
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
+        self.assertIn(f'property="og:image" content="{want}"', html)
         self.assertNotIn("/og/wire/%s.png" % cid, html)
-        self.assertIn('name="twitter:card" content="summary"', html)
-        self.assertNotIn("summary_large_image", html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertNotIn("share-logo", html)
 
     def test_share_url_has_s_param(self):
         import x_share as X
