@@ -13,7 +13,7 @@ never block the others (all free public structured feeds, same ones /wire uses; 
 Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
     "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters. Source label is plain text (USGS, EMSC...).
-  * Every post carries 5 to 7 hashtags (Dec 2 2026, Matt pt311u "No tags"): location parsed from the place string (#Sumatra #Indonesia), then
+  * Every post carries 5 to 7 hashtags (Dec 2 2026, Matt pt311u "No tags"): location parsed from the place string (#Sumatra #Indonesia, or #Tonopah #Nevada #USA with abbreviations expanded), then
     #Earthquake (+ #Tsunami only when the network flags one) #Seismic #Quake #BreakingNews #EarthquakeAlert; all pass x_tag_guard. Never #Latest. text_ok refuses < 5 or > 7.
   * Times are America/New_York (EST/EDT, printed "ET"). Geoscience Australia stamps the epicentre's LOCAL clock with a "Z"; parse_ga removes
     that offset using the record's own hours_since_quake (fallback event_creation_time), so Sumatra 13:17 UTC reads 8:17 AM ET, never 3:17 PM.
@@ -174,8 +174,9 @@ _GENERIC = {"sea", "seas", "islands", "island", "isles", "isle", "ridge", "rise"
             "mountains", "mountain", "range", "part", "pacific", "ocean", "side", "border", "off the", "new"}
 _STATE_USA = {"alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia", "hawaii",
               "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan",
-              "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "ohio", "oklahoma", "oregon", "pennsylvania",
-              "tennessee", "texas", "utah", "vermont", "virginia", "washington", "wisconsin", "wyoming"}
+              "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "newhampshire", "newjersey", "newmexico", "newyork",
+              "northcarolina", "northdakota", "ohio", "oklahoma", "oregon", "pennsylvania", "rhodeisland", "southcarolina", "southdakota",
+              "tennessee", "texas", "utah", "vermont", "virginia", "washington", "westvirginia", "wisconsin", "wyoming", "dc"}
 
 
 def _ok_tag(s):
@@ -197,7 +198,7 @@ def _place_tag(name):
     words = [w for w in re.findall(r"[A-Za-z0-9]+", _ascii(name))]
     whole = "".join(w[:1].upper() + w[1:] for w in words)
     if len(words) == 1 and _ok_tag(whole): return whole
-    if len(words) >= 2 and _ok_tag(whole) and _XG is not None and _XG.allowed_compound(whole): return _XG.COMPOUND_ALLOW_L[whole.lower()]
+    if len(words) >= 2 and _ok_tag(whole) and _XG is not None and _XG.allowed_compound(whole): return _XG.COMPOUND_ALLOW_L.get(whole.lower(), whole)
     best = None
     for w in words:                                       # most specific single word: longest non-generic, 4+ letters
         if w.lower() in _GENERIC or len(w) < 4 or w.isdigit(): continue
@@ -208,22 +209,36 @@ def _place_tag(name):
 
 def place_hashtags(place, limit=3):
     """'Off West Coast of Sumatra, Indonesia' -> ['Sumatra', 'Indonesia'];  '21 km W of Pariaman, Indonesia' -> ['Pariaman', 'Indonesia'].
-    Distance prefixes, 'Off/Offshore/Near' and 'Coast of' are parsed away; at most `limit` tags, no duplicates."""
+    '22 km SE of Tonopah, NV' / 'Tonopah, Nevada' -> ['Tonopah', 'Nevada', 'USA']. Distance prefixes, 'Off/Offshore/Near'
+    and 'Coast of' are parsed away; 2-letter state abbreviations expand to the full name; at most `limit` tags, no duplicates."""
     s = clean_place(place)
     if not s or s.lower() == "unknown location": return []
-    out, seen = [], set()
+    try:
+        import location_tags as LT
+        tags = [t for t in LT.extract(s, "", "") if t and (_ok_tag(t) or LT._legal(t))]
+        if tags:
+            # Prefer extract() (expands CO/AK, adds implied #USA) but fill any gap with the legacy parser.
+            seen = {t.lower() for t in tags}
+            # keep going if extract only found a country and the legacy parser can add a city
+    except Exception:
+        tags = []
+    out, seen = list(tags), {t.lower() for t in tags}
     def add(tag):
         if tag and tag.lower() not in seen: seen.add(tag.lower()); out.append(tag)
-    for part in [x.strip() for x in s.split(",") if x.strip()]:
-        n = re.sub(r"^\d+(?:\.\d+)?\s*(?:km|mi)\s+[NSEW]{1,3}\s+of\s+", "", part, flags=re.I)        # "21 km W of Pariaman"
-        n = re.sub(r"^(?:off|offshore|near|coastal)\s+(?:the\s+)?", "", n, flags=re.I)
-        n = re.sub(r"^(?:coastal\s+)", "", n, flags=re.I)
-        if n.lower() not in _COUNTRY_TAG:
-            m = re.search(r"\bof\s+(.+)$", n, re.I)                                                   # "West Coast of Sumatra" -> "Sumatra"
-            if m: n = m.group(1)
-        n = re.sub(r"\s+(?:region|area)$", "", n, flags=re.I)
-        add(_place_tag(n))
-    if any(x.lower() in _STATE_USA for x in out) and "usa" not in seen: add("USA")
+    # If extract already found a real place + maybe a country, don't let the legacy parser prepend generic leftovers ("North").
+    has_place = any(t.upper() not in {"USA", "UK", "US", "UAE", "DRC", "EU"} for t in out)
+    if not out or not has_place:
+        for part in [x.strip() for x in s.split(",") if x.strip()]:
+            n = re.sub(r"^\d+(?:\.\d+)?\s*(?:km|mi)\s+[NSEW]{1,3}\s+of\s+", "", part, flags=re.I)
+            n = re.sub(r"^(?:off|offshore|near|coastal)\s+(?:the\s+)?", "", n, flags=re.I)
+            n = re.sub(r"^(?:coastal\s+)", "", n, flags=re.I)
+            if n.lower() not in _COUNTRY_TAG:
+                m = re.search(r"\bof\s+(.+)$", n, re.I)
+                if m: n = m.group(1)
+            n = re.sub(r"\s+(?:region|area)$", "", n, flags=re.I)
+            add(_place_tag(n))
+        if any(x.lower() in _STATE_USA for x in out) and "usa" not in seen:
+            add("USA")
     return out[:limit]
 
 

@@ -8,7 +8,7 @@ approved 10-card black-and-red set (ufo_x_assets/ufo-x-card-<a..k>.jpg.b64, bund
 consecutive posts never use the same card.
 
 Post text (tests/test_ufo_x_poster.py):
-  * headline, then  #UFO #UAP #Aliens #Disclosure #Sightings  plus dynamic location hashtags #City #State #Country taken from the
+  * headline, then  #UFO #UAP #Aliens #Disclosure #Sightings  plus dynamic location hashtags #City #FullState #Country (abbreviations expanded) taken from the
     story's place (hub_place.locate on the headline and summary, the same locator /wire and /map use), then "Tracking this and more on Blackout Network."
   * never #latest / #Latest (Matt pt314u). 5 to 7 crisp CamelCase tags. First-person blog/forum self-posts and titles that date an old archive year (e.g. "Sept 2014") are skipped.
   * never a URL or a dotted domain; <= 280 characters (the headline is trimmed, never a hashtag); location tags are clean PascalCase, no duplicates.
@@ -139,27 +139,40 @@ def _admin_name(a):
     return a
 
 
-def location_hashtags(label):
-    """'Phoenix, AZ, USA' -> ['Phoenix', 'Arizona', 'USA'];  'London, England, United Kingdom' -> ['London', 'England', 'UK'];
-    'Mexico City, Mexico' -> ['MexicoCity', 'Mexico'];  'USA' -> ['USA'];  None / 'Not listed' / 'Global' -> []. No duplicates, missing parts skipped."""
+def location_hashtags(label, title=""):
+    """'Phoenix, AZ, USA' -> ['Phoenix', 'Arizona', 'USA'];  'Pueblo, CO' -> ['Pueblo', 'Colorado', 'USA'];
+    'London, England, United Kingdom' -> ['London', 'England', 'UK'];  'Mexico City, Mexico' -> ['MexicoCity', 'Mexico'].
+    2-letter state/province abbreviations always expand to the full name. None / 'Not listed' / 'Global' -> []."""
     lab = str(label or "").strip()
-    if not lab or lab.lower() in ("not listed", "global", "none"): return []
+    if not lab or lab.lower() in ("not listed", "global", "none"):
+        lab = ""
+    try:
+        import location_tags as LT
+        tags = [t for t in LT.extract(lab, title or "", "") if t]
+        if tags:
+            return tags
+    except Exception:
+        pass
+    if not lab:
+        return []
     parts = [p.strip() for p in lab.split(",") if p.strip()]
     if len(parts) > 3: parts = [parts[0], parts[-2], parts[-1]]
     if parts: parts[-1] = _COUNTRY_TAG.get(parts[-1], parts[-1])
-    if len(parts) == 3: parts[1] = _admin_name(parts[1])
-    elif len(parts) == 2 and re.fullmatch(r"[A-Z]{2}", parts[0]): parts[0] = _admin_name(parts[0])
+    # expand a 2-letter admin in any slot (not only the 3-part middle or a 2-part first slot)
+    for i, part in enumerate(parts):
+        if re.fullmatch(r"[A-Z]{2}", part) or re.fullmatch(r"D\.?C\.?", part, re.I):
+            parts[i] = _admin_name(part) or part
     out, seen = [], set()
     for p in parts:
         t = _tag(p)
-        if t and t.lower() not in seen and not t.isdigit():
+        if t and t.lower() not in seen and not t.isdigit() and t.lower() not in {"latest", "listed"}:
             seen.add(t.lower()); out.append(t)
     return out
 
 
 def build_text(headline, label=None):
     """Headline + 5-7 crisp CamelCase hashtags (core + location + subject) + sign-off, always <= 280. Only the headline is ever trimmed. Never #latest."""
-    loc = [t for t in location_hashtags(label) if t.lower() not in {b.lower() for b in BASE_TAGS}]
+    loc = [t for t in location_hashtags(label, headline) if t.lower() not in {b.lower() for b in BASE_TAGS}]
     tags, seen = [], set()
     for t in (["UFO", "UAP"] + loc + [b for b in BASE_TAGS if b not in ("UFO", "UAP")]):
         if t and t.lower() not in seen and t.lower() != "latest" and len(tags) < 7:
