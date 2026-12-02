@@ -66,7 +66,7 @@ class CatalogAndEndpoint(unittest.TestCase):
         cards are a true full-bleed 1200x630 (no bars, no margins) cut top-aware."""
         self.assertEqual(topic_og.WIDTH, 1200)
         self.assertEqual(topic_og.HEIGHT, 630)
-        self.assertEqual(topic_og.VERSION, "20261202-rect")
+        self.assertEqual(topic_og.VERSION, "20261202-rect2")
         code, body, ct = topic_og.handle_get("/og/topic/scandal/01.jpg")
         self.assertEqual(code, 200)
         self.assertEqual(ct, "image/jpeg")
@@ -76,7 +76,7 @@ class CatalogAndEndpoint(unittest.TestCase):
         self.assertEqual(im.size, (1200, 630))
         self.assertEqual(im.mode, "RGB")
         url = topic_og.image_url("crime", 1)
-        self.assertIn("v=20261202-rect", url)
+        self.assertIn("v=20261202-rect2", url)
         out = Path("/tmp/live_qa_og_map/topic_scandal_01_rect.jpg")
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(body)
@@ -86,7 +86,7 @@ class CatalogAndEndpoint(unittest.TestCase):
         self.assertIn('property="og:image:width" content="1200"', html)
         self.assertIn('property="og:image:height" content="630"', html)
         self.assertIn("/og/topic/crime/", html)
-        self.assertIn("v=20261202-rect", html)
+        self.assertIn("v=20261202-rect2", html)
         meta = topic_og.jpeg_meta(url, "alt")
         self.assertIn('property="og:image:height" content="630"', meta)
         page = og.tags(title="The Wire | BLACKOUT.NETWORK", desc="Live.",
