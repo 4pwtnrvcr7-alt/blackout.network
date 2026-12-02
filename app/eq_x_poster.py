@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """BLACKOUT.NETWORK earthquake -> X auto-poster (Dec 2 2026, Matt t231u-t234u; multi-network fastest-first t282u-t285u).
 
-Deterministic, $0 AI: every NEW M3.0+ earthquake reported by ANY of the fast public seismic networks that /wire reads becomes one
+Deterministic, $0 AI: every NEW M5.0+ earthquake reported by ANY of the fast public seismic networks that /wire reads becomes one
 X post with Matt's approved Chladni sand plate card (eq_x_assets/earthquake-x-card.jpg.b64, bundled in the image, no external fetch).
-Fastest source posts first, with no settle delay (EQ_X_MIN_AGE_MIN=0): the moment a network lists an M3.0+ quake it is posted.
+Fastest source posts first, with no settle delay (EQ_X_MIN_AGE_MIN=0): the moment a network lists an M5.0+ quake it is posted.
 
 Networks polled every EQ_X_POLL_S (30 s), in parallel, each isolated by its own try/except and timeout so one slow or dead network can
 never block the others (all free public structured feeds, same ones /wire uses; conditional requests keep it polite):
@@ -25,7 +25,7 @@ Rules this module enforces (tests/test_eq_x_poster.py):
   * Fully isolated: runs in its own daemon thread, every call wrapped in try/except, nothing here touches the scanner, push or DBs.
   * Missing credentials -> clean dry run (logs the exact text that would be posted). Secrets are never logged.
 
-Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (3.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
+Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (5.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
 EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_NETWORKS (all; comma list of USGS,EMSC,GEOFON,INGV,JMA,GEONET,GA) |
 EQ_X_STATE (path) | EQ_X_CARD_PATH or EQ_X_IMAGE (path: use this ONE image for every post, no rotation)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token
@@ -67,7 +67,7 @@ def cfg(env=None):
         except ValueError: return float(d)
     return {"enabled": str(e.get("EQ_X_ENABLED", "1")).strip() not in ("0", "false", "no", "off", ""),
             "dry_run": str(e.get("EQ_X_DRY_RUN", "0")).strip() in ("1", "true", "yes", "on"),
-            "min_mag": f("EQ_X_MIN_MAG", "3.0"), "poll_s": max(15, int(f("EQ_X_POLL_S", "30"))),
+            "min_mag": f("EQ_X_MIN_MAG", "5.0"), "poll_s": max(15, int(f("EQ_X_POLL_S", "30"))),
             "min_age_min": max(0.0, f("EQ_X_MIN_AGE_MIN", "0")), "max_age_min": f("EQ_X_MAX_AGE_MIN", "120"),
             "max_per_poll": int(f("EQ_X_MAX_PER_POLL", "5")), "max_per_day": int(f("EQ_X_MAX_PER_DAY", "60")),
             "nets": [x.strip().upper() for x in str(e.get("EQ_X_NETWORKS") or "").split(",") if x.strip()],

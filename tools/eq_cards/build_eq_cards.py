@@ -130,29 +130,46 @@ def obsidian_bg(size=OUT, seed=11):
     return np.clip(bg + grain, 0, 255).astype(np.uint8)
 
 
+# Inner sand plate on the 1500 px original, inside the picture-frame bevel and
+# well above the original "EARTHQUAKE DETECTED / blackout.network" typography band (y≈1436–1472).
+CARD4_INNER = (140, 140, 1340, 1340)
+
+
+def _luma_burn(bg, alpha, k, dilate, sigma, gamma=1.0):
+    """Softly pull down bright sand grains behind type. A wide Gaussian so the falloff is a vignette, not a box."""
+    foot = (alpha > 0.08).astype(np.uint8)
+    ksz = dilate if dilate % 2 else dilate + 1
+    foot = cv2.dilate(foot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksz, ksz)))
+    soft = cv2.GaussianBlur(foot.astype(np.float32), (0, 0), sigma)
+    if soft.max() > 0:
+        soft = soft / soft.max()
+    luma = cv2.cvtColor(np.clip(bg, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+    return bg * (1 - (k * soft * (luma ** gamma))[..., None])
+
+
 def compose_chladni(img, T, report):
-    """Erase the frame typography, scale the whole plate (frame included) into the lower-right of a matte obsidian field.
-    Scale starts at 70% and shrinks only as much as needed so the plate stays clear of the headline and watermark."""
-    clean, mask = erase_frame_text(img)
-    report["inpainted_px"] = int((mask > 0).sum())
-    plate = cv2.resize(clean, (OUT, OUT), interpolation=cv2.INTER_AREA)
-    bg = obsidian_bg()
-    foot = np.zeros((OUT, OUT), np.uint8)
-    for a in T.values():
-        foot |= (a > 0.12).astype(np.uint8)
-    gap = cv2.dilate(foot, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (33, 33)))  # ~16 px keep-out around type
-    margin = 8
-    scale, box = 0.70, None
-    while scale >= 0.55:
-        side = int(round(OUT * scale)); x = OUT - margin - side; y = OUT - margin - side
-        if x >= margin and y >= margin and gap[y:y + side, x:x + side].max() == 0:
-            box = (x, y, side); break
-        scale = round(scale - 0.005, 3)
-    if box is None:
-        raise RuntimeError("could not place the Chladni plate clear of the type")
-    x, y, side = box
-    report["plate_scale"] = round(side / OUT, 3); report["plate_box"] = [x, y, side]
-    bg[y:y + side, x:x + side] = cv2.resize(plate, (side, side), interpolation=cv2.INTER_AREA)
+    """Full-bleed 1024 crop of the inner Chladni sand plate, with a smooth corner vignette plus a
+    soft luminance burn behind the red dot, headline, and watermark so Card 5 typography stays
+    high-contrast. No shrink-to-corner frame, no leftover original typography."""
+    x0, y0, x1, y1 = CARD4_INNER
+    bg = cv2.resize(img[y0:y1, x0:x1], (OUT, OUT), interpolation=cv2.INTER_AREA)
+    report["crop"] = [x0, y0, x1, y1]
+    # Drop any stray template alpha outside the title block so nothing smudges to the right of DETECTED.
+    T = {k: v.copy() for k, v in T.items()}
+    gate = np.zeros_like(T["title"]); gate[200:345, 80:522] = 1
+    T["title"] = T["title"] * gate
+    H, W = bg.shape[:2]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    p = 1.15
+    fall_tl = cv2.GaussianBlur(np.clip(1 - ((xx / 860) ** p + (yy / 680) ** p), 0, 1), (0, 0), 18)
+    fall_bl = cv2.GaussianBlur(np.clip(1 - ((xx / 700) ** p + ((H - 1 - yy) / 350) ** p), 0, 1), (0, 0), 14)
+    out = bg.astype(np.float32)
+    out = out * (1 - 0.72 * fall_tl[..., None])
+    out = out * (1 - 0.68 * fall_bl[..., None])
+    out = _luma_burn(out, np.maximum(T["title"], T["dot"]), k=0.88, dilate=110, sigma=42)
+    out = _luma_burn(out, T["wm"], k=0.84, dilate=56, sigma=30)
+    bg = np.clip(out, 0, 255).astype(np.uint8)
+    report["vignette"] = "corner+luma-burn"
     return apply_overlay(bg, T), bg
 
 
