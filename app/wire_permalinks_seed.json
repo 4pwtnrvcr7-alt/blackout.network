@@ -1,0 +1,52 @@
+[
+ {
+  "row": {
+   "cluster_id": "h-e45babe4acee6d",
+   "title": "Over 100 killed as migrant boat capsizes off Mauritania’s coast",
+   "category": "wreck",
+   "location": "Mauritania",
+   "lat": 20.25,
+   "lon": -17.0,
+   "event_time": "2026-12-01T20:58:00Z",
+   "first_seen": "2026-12-01T20:58:00Z",
+   "updated": "2026-12-01T20:58:00Z",
+   "score": 50,
+   "confidence": "Medium",
+   "n_items": 8,
+   "n_families": 8,
+   "families": "[\"sana.sy\", \"The New York Times\", \"ABC News\", \"Dawn\", \"BBC News\", \"MyJoyOnline\", \"CGTN\", \"Indian Express\"]",
+   "links": "[{\"source\": \"SANA Syria\", \"url\": \"https://sana.sy/en/international/2363614/\"}, {\"source\": \"The New York Times\", \"url\": \"https://www.nytimes.com/2026/12/01/world/africa/migrants-capsized-mauritania-senegal.html\"}, {\"source\": \"ABC News\", \"url\": \"https://abcnews.com/International/wireStory/boat-carrying-migrants-capsizes-off-mauritania-50-dead-138559397\"}, {\"source\": \"Dawn\", \"url\": \"https://www.dawn.com/news/2048455/100-migrants-die-as-boat-sinks-off-mauritania\"}, {\"source\": \"BBC News\", \"url\": \"https://www.bbc.co.uk/news/articles/cqkg7d1z4yv1o?at_medium=RSS&at_campaign=rss\"}, {\"source\": \"MyJoyOnline\", \"url\": \"https://www.myjoyonline.com/more-than-220-migrants-die-after-boat-capsizes-off-mauritania-official-says/\"}, {\"source\": \"CGTN\", \"url\": \"https://news.cgtn.com/news/2026-12-01/news-1SwFV1NObrG/p.html?UTM_Source=cgtn&UTM_Medium=rss&UTM_Campaign=World\"}, {\"source\": \"Indian Express\", \"url\": \"https://indianexpress.com/article/world/mauritania-migrant-boat-sinks-100-dead-senegal-bargny-canary-islands-10987050/\"}]",
+   "watchlist": 1,
+   "brief": "WHAT: Dakar, Dec. 1 (SANA) More than 100 people died Tuesday when a boat carrying undocumented migrants from Senegal to Europe capsized off Mauritania’s Atlantic coast. Reuters quoted Babacar Seck, an official at the mayor’s office in the Senegalese town of Bargny, as saying the vessel had departed from the town carrying hundreds of people before […]",
+   "rank": 5,
+   "eff_families": 8
+  },
+  "items": [],
+  "origin": "recovered-cd29"
+ },
+ {
+  "row": {
+   "cluster_id": "h-caeedd6bcb7660",
+   "title": "A new vaccine being tested in Congo aims to halt the spread of Ebola, which has killed more than 6,000 people",
+   "category": "disease",
+   "location": "Bunia, Ituri, DR Congo",
+   "lat": 1.5667,
+   "lon": 30.25,
+   "event_time": "2026-12-01T23:02:07Z",
+   "first_seen": "2026-12-01T23:02:07Z",
+   "updated": "2026-12-01T23:02:07Z",
+   "score": 40,
+   "confidence": "Medium",
+   "n_items": 5,
+   "n_families": 5,
+   "families": "[\"pbs.org\", \"ABC News\", \"Local 10 Miami\", \"FOX31 Denver\", \"Newsday\"]",
+   "links": "[{\"source\": \"PBS NewsHour\", \"url\": \"https://www.pbs.org/newshour/science/a-new-vaccine-being-tested-in-congo-aims-to-halt-the-spread-of-ebola-which-has-killed-more-than-6000-people\"}, {\"source\": \"ABC News\", \"url\": \"https://abcnews.com/International/wireStory/testing-ebola-vaccine-begins-congo-6000-people-died-138562980\"}, {\"source\": \"Local 10 Miami\", \"url\": \"https://www.local10.com/news/2026/12/01/first-vaccine-designed-to-protect-against-a-rare-virus-that-causes-ebola-begins-testing-in-congo/\"}, {\"source\": \"FOX31 Denver\", \"url\": \"https://kdvr.com/news/health/ap-testing-of-ebola-vaccine-begins-in-congo-where-more-than-6000-people-have-died/\"}, {\"source\": \"Newsday\", \"url\": \"https://www.newsday.com/news/nation/congo-ebola-vaccine-trial-o54086\"}]",
+   "watchlist": 1,
+   "brief": "WHAT: The first participants in the testing were vaccinated Monday in Bunia in Ituri Province, the epicenter of the outbreak.",
+   "rank": 4,
+   "eff_families": 5
+  },
+  "items": [],
+  "origin": "recovered-cd29"
+ }
+]

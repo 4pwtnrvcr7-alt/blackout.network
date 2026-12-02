@@ -81,27 +81,44 @@ def _jl(v):
 
 def hub_load(cid):
     """(cluster, reports) for a hub row from wire_hub.db, shaped like a blackout.db cluster + alerts; (None, []) if absent."""
-    if os.environ.get("BN_WIRE_HUB_STORY", "1") == "0" or not os.path.exists(HUB_DB) or os.path.abspath(HUB_DB) == os.path.abspath(DB):
+    if os.environ.get("BN_WIRE_HUB_STORY", "1") == "0":
         return None, []
-    try:
-        c = sqlite3.connect(f"file:{HUB_DB}?mode=ro", uri=True, timeout=1.0); c.row_factory = sqlite3.Row
-    except Exception:
-        return None, []
-    try:
-        r = c.execute("SELECT * FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
-        cl = dict(r) if r else None
-    except Exception:
-        cl = None
-    finally:
-        try: c.close()
-        except Exception: pass
+    cl = None
+    if os.path.exists(HUB_DB) and os.path.abspath(HUB_DB) != os.path.abspath(DB):
+        try:
+            c = sqlite3.connect(f"file:{HUB_DB}?mode=ro", uri=True, timeout=1.0); c.row_factory = sqlite3.Row
+        except Exception:
+            c = None
+        if c is not None:
+            try:
+                r = c.execute("SELECT * FROM clusters WHERE cluster_id=?", (cid,)).fetchone()
+                cl = dict(r) if r else None
+            except Exception:
+                cl = None
+            finally:
+                try: c.close()
+                except Exception: pass
     if cl is None:   # Dec 1 2026: a feed-depth story (wire_depth.py: free feed entries of the last 60 days behind the Wire's filters)
         try:
             import wire_depth as WD
             cl = WD.story_row(cid)
         except Exception:
             cl = None
+    if not cl:   # Dec 2 2026 (CD-29): the durable permalink ledger (wire_permalinks.py) - survives deploys and lost wire_hub.db files
+        cl, _ = _ledger(cid)
         if not cl: return None, []
+    return _hub_shape(cl)
+
+def _ledger(cid):
+    try:
+        import wire_permalinks as WP
+        return WP.lookup(cid)
+    except Exception:
+        return None, []
+
+def _hub_shape(cl):
+    """Shape a hub-style cluster row (wire_hub.db, wire_depth or the ledger) like a blackout.db cluster + alerts."""
+    cl = dict(cl)
     fams = [str(f) for f in _jl(cl.get("families")) if f]
     cl["families"] = ",".join(dict.fromkeys(fams))
     cl["hub"] = 1
@@ -262,14 +279,48 @@ def _known_row(cid):
             return r, al or []
     except Exception:
         traceback.print_exc()
+    r, al = _ledger(cid)   # Dec 2 2026 (CD-29): a scanner story that aged out of blackout.db still opens from the ledger
+    if r:
+        try:
+            import story_display as SD
+            r = SD.apply(dict(r))
+        except Exception:
+            pass
+        return r, al or []
     return None, []
+
+def _archived(cid):
+    """CD-29 (Matt t235u): a permalink we cannot resolve (yet) never shows a dead "Page not found". A branded Archived Wire Signal page
+    (HTTP 200, noindex) with a pill button into the live Wire and the newest headlines; a hub id is queued for the feed self-heal."""
+    try:
+        import wire_permalinks as WP
+        WP.want(cid)
+        heads = WP.recent_headlines(6, exclude=cid)
+    except Exception:
+        heads = []
+    lis = "".join(
+        f'<li class="aw-i"><a href="/wire/{S.E(h.get("cluster_id") or "")}"><span class="aw-h">{S.E(S.clean_title(h.get("title") or ""))}</span>'
+        + (f'<span class="aw-m">{S.E(h.get("location") or "")}</span>' if h.get("location") else "") + '</a></li>'
+        for h in heads if h.get("cluster_id"))
+    css = ('<style>.aw{max-width:720px}.aw-k{font:700 12px/1.2 var(--bn-font-ui,Montserrat,system-ui,sans-serif);letter-spacing:.14em;'
+           'text-transform:uppercase;color:var(--bn-muted,#8B95A3);margin:0 0 10px}.aw-btns{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 26px}'
+           '.aw-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:9999px;'
+           'border:1px solid var(--bn-text,#E6E9EE);color:var(--bn-text,#E6E9EE);text-decoration:none;font:700 14px/1 var(--bn-font-ui,Montserrat,system-ui,sans-serif)}'
+           '.aw-btn.p{background:var(--bn-text,#E6E9EE);color:var(--bn-bg,#0B0D10)}.aw-l{list-style:none;padding:0;margin:0;border-top:1px solid var(--bn-line,#2A2F36)}'
+           '.aw-i a{display:flex;flex-direction:column;gap:2px;padding:14px 0;border-bottom:1px solid var(--bn-line,#2A2F36);color:inherit;text-decoration:none}'
+           '.aw-h{font-weight:600}.aw-m{font-size:13px;color:var(--bn-muted,#8B95A3)}</style>')
+    body = (css + '<div class="aw"><p class="crumb"><a href="/wire">The Wire</a> › Archived signal</p>'
+            '<p class="aw-k">Archived Wire signal</p><h1 class="t">This signal has moved into the archive</h1>'
+            '<p class="dek">The story behind this link was merged or retired as reports changed. The live, ranked feed carries everything we are tracking right now.</p>'
+            '<div class="aw-btns"><a class="aw-btn p" href="/wire">Open the live Wire</a><a class="aw-btn" href="/map">Open the Heat Map</a></div>'
+            + (f'<h2 class="aw-k">Latest on the Wire</h2><ul class="aw-l">{lis}</ul>' if lis else "") + '</div>')
+    return 200, S.page("Archived Wire signal", "This BLACKOUT.NETWORK signal is archived. The live, ranked feed is on The Wire.",
+                       body, f"/wire/{cid}", "threat", noindex=True)
 
 def render(cid, since=""):
     r, al = _known_row(cid)
     if not r:
-        body = ('<p class="crumb"><a href="/wire">The Wire</a> › Story</p><h1 class="t">This story is no longer on the board</h1>'
-                '<p class="dek">Stories are merged or retired as reports change. The live, ranked feed is on <a href="/wire">The Wire</a>.</p>')
-        return 404, S.page("Story not found", "This BLACKOUT.NETWORK story is no longer on the board.", body, f"/wire/{cid}", "threat", noindex=True)
+        return _archived(cid)
     # Known item: generate a template now (cheap, DB-only) and serve the full page. Never 404 a held-but-known story.
     _ensure_writeup(cid, r, al)
     rank = int(r.get("rank") or 0); k, tname = tier(rank); col = COLORS[band(rank)]
@@ -426,9 +477,7 @@ def brief_page(cid):
     """Title + brief + share button from the DB only (no growth/people/report extras). Used when the full render fails."""
     r, al = _known_row(cid)
     if not r:
-        body = ('<p class="crumb"><a href="/wire">The Wire</a> › Story</p><h1 class="t">This story is no longer on the board</h1>'
-                '<p class="dek">Stories are merged or retired as reports change. The live, ranked feed is on <a href="/wire">The Wire</a>.</p>')
-        return 404, S.page("Story not found", "This BLACKOUT.NETWORK story is no longer on the board.", body, f"/wire/{cid}", "threat", noindex=True)
+        return _archived(cid)
     _ensure_writeup(cid, r, al)
     what = _what(r.get("brief"), r.get("title"))
     src_titles = [a.get("title") or "" for a in (al or [])] + [what, r.get("title") or ""]
