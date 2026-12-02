@@ -175,10 +175,26 @@ def cycle(scanner, geo):
     mark(scanner.DB)
     ST["clusters_24h"] = count(scanner.DB, f"SELECT COUNT(*) FROM clusters WHERE first_seen >= '{iso(time.time() - 86400)}'")
     ST["stories_pushed"] = count(scanner.DB, "SELECT COUNT(*) FROM clusters")
-    res = push(scanner.BASE, force=True)
+    try: res = push(scanner.BASE, force=True)
+    except Exception as ex: res = {"error": str(ex)[:200]}; ST["last_error"] = "push: " + str(ex)[:200]; ST["sync_errors"] += 1
+    _retry_note(res)
     ST["cycles"] += 1
     print(f"worker cycle {ST['cycles']}: scan={ST['last_scan']} geo={ST['last_geo']} push={res} stories={ST['stories_pushed']} "
           f"rss={rss_mb()}MB total_s={round(time.time() - t0, 1)}", flush=True)
+
+
+RETRY_MAX = int(os.environ.get("BN_WORKER_PUSH_RETRIES", "3"))   # Dec 2 2026 (CD-26): fast retries after a failed push
+
+
+def _ok(res):
+    return isinstance(res, dict) and (res.get("code") == 200 and res.get("installed") or res.get("skipped"))
+
+
+def _retry_note(res):
+    """A failed push (Cloudflare 524, timeout, 5xx while the node is busy) is retried on the next 60 s poll, up to RETRY_MAX times,
+    instead of waiting a full scan cycle (10 min) with stale data on the site."""
+    if _ok(res): ST["_retry_n"] = 0
+    else: ST["_retry_n"] = (ST.get("_retry_n") or 0) + 1
 
 
 def loop():
@@ -194,6 +210,13 @@ def loop():
             try:
                 if time.time() - last_scan >= SCAN_S:
                     last_scan = time.time(); cycle(scanner, geo)
+                elif 0 < (ST.get("_retry_n") or 0) <= RETRY_MAX and SECRET:   # last push failed: retry 60 s later, not a cycle later
+                    n = ST["_retry_n"]
+                    try: res = push(base, force=True)
+                    except Exception as ex: res = {"error": str(ex)[:200]}; ST["last_error"] = "push retry: " + str(ex)[:200]; ST["sync_errors"] += 1
+                    _retry_note(res)
+                    if not _ok(res) and ST["_retry_n"] > RETRY_MAX: ST["_retry_n"] = 0   # give up until the next cycle
+                    print(f"push retry {n}/{RETRY_MAX} -> {res}", flush=True)
                 else:   # web deploy -> new boot id -> push our copy at once
                     code, body = node("GET", "/internal/sync/manifest", timeout=30)
                     if code == 200:
