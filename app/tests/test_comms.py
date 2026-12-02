@@ -97,7 +97,8 @@ class CommsLab(unittest.TestCase):
         for t in m["targets"]:
             self.assertEqual(t["offset"], "0x0")
             self.assertIn(t["chip"], ("ESP32-S3", "ESP32"))
-            self.assertEqual(t["url"], "/api/comms/firmware/" + t["file"])
+            self.assertEqual(t["url"], "/comms/assets/firmware/" + t["file"])
+            self.assertEqual(comms.handle_get("/api/comms/firmware/" + t["file"], {})[0], 200)   # legacy alias
             r = comms.handle_get(t["url"], {})
             self.assertEqual(r[0], 200, t["file"])
             self.assertEqual(r[2], "application/octet-stream")
@@ -194,3 +195,68 @@ class CommsLab(unittest.TestCase):
             self.assertIn(b"/bn-ga.js", out)
             self.assertIn(b"/bn-ga-events.js", out)
 
+
+
+class CommsLabBootFix(unittest.TestCase):
+    """Dec 2 2026: /comms/lab must boot with zero external JS and never stall on the first status line."""
+    def setUp(self):
+        comms._reset_relay()
+
+    def test_lab_inlines_all_js_and_css(self):
+        html = comms.handle_get("/comms/lab", {})[1]
+        self.assertNotIn("<script src=", html)
+        self.assertNotIn('rel="stylesheet"', html)
+        self.assertNotIn("/api/comms/", html)
+        self.assertIn("<style>", html)
+        for n in comms.LAB_JS:
+            self.assertIn("/* " + n + " */", html)
+        self.assertIn("window.BNBootFail", html)
+        self.assertIn('addEventListener("unhandledrejection"', html)
+        # one inline script, placed after the markup, closing tags escaped inside
+        body = html[html.index("<body"):]
+        self.assertEqual(body.count("<script>"), 1)
+        self.assertLess(body.index('id="cl_comp"'), body.index("<script>"))
+        js = body[body.index("<script>") + 8:body.rindex("</script>")]
+        self.assertNotIn("</", js)
+        self.assertTrue(html.rstrip().endswith("</script></body></html>"))
+
+    def test_assets_served_outside_api(self):
+        for name in LAB_FILES + ["esptool-js.bundle.js", "firmware/manifest.json"]:
+            r = comms.handle_get("/comms/assets/" + name, {})
+            self.assertEqual(r[0], 200, name)
+            self.assertEqual(r[1], comms.handle_get("/api/comms/" + name, {})[1], name)
+        for bad in ("/comms/assets/../comms.py", "/comms/assets/firmware/../../server.py", "/comms/assets/x.py"):
+            self.assertEqual(comms.handle_get(bad, {})[0], 404, bad)
+        fl = open(os.path.join(HERE, "comms_static", "flasher.js"), encoding="utf-8").read()
+        rl = open(os.path.join(HERE, "comms_static", "relay.js"), encoding="utf-8").read()
+        self.assertIn('import("/comms/assets/esptool-js.bundle.js")', fl)
+        self.assertIn('"/comms/assets/firmware/manifest.json"', fl)
+        self.assertNotIn("/api/comms/", fl + rl)
+        self.assertIn('"/comms/relay/send"', rl)
+
+    def test_relay_alias_outside_api(self):
+        t = CommsLab("test_lab_not_listed")
+        code, body, _, _ = comms.handle_post("/comms/relay/send", t.env(1), ip="9.9.9.9")
+        self.assertEqual(code, 200, body)
+        code, body, _, _ = comms.handle_get("/comms/relay/poll", {"room": [CommsLab.ROOM], "after": ["0"]})
+        self.assertEqual(code, 200)
+        self.assertEqual(len(body["events"]), 1)
+        ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
+        self.assertIn('"/comms/relay"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
+
+    def test_render_gates_exempt_comms(self):
+        ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
+        self.assertIn('"/api/report/", "/api/reports/", "/api/comms/")):   # problem reports + Comms', ra)
+        self.assertIn('"/api/comms/", "/comms/assets/", "/comms/relay/")) and not', ra)
+        src = open(os.path.join(HERE, "bot_shield.py"), encoding="utf-8").read()
+        self.assertIn('path_only.startswith("/api/")', src)   # the per-IP cap only covers /api/*; /comms/assets is outside it
+
+    def test_flasher_chip_matching_and_flash_data(self):
+        fl = open(os.path.join(HERE, "comms_static", "flasher.js"), encoding="utf-8").read()
+        self.assertIn('n.indexOf("ESP32-S3") === 0', fl)
+        self.assertIn("data: toFlashData(buf)", fl)
+        self.assertNotIn('chip === "ESP32-S3"', fl)
+        b = open(os.path.join(HERE, "comms_static", "esptool-js.bundle.js"), encoding="utf-8").read()
+        self.assertIn("data instanceof Uint8Array))throw", b)   # esptool-js 0.7.1 writeFlash input contract
+        self.assertIn("Pe as Transport", b)
+        self.assertIn("as ESPLoader", b)

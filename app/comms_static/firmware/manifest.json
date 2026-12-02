@@ -31,7 +31,7 @@
       "version": "1.0.0",
       "offset": "0x0",
       "file": "bn-comms-1.0.0-xiao_esp32s3.bin",
-      "url": "/api/comms/firmware/bn-comms-1.0.0-xiao_esp32s3.bin",
+      "url": "/comms/assets/firmware/bn-comms-1.0.0-xiao_esp32s3.bin",
       "size": 401168,
       "sha256": "9b01d41348217f88f3f914c19e7931fc121c9d05e3fa46419268f5d60a89cd41"
     },
@@ -49,7 +49,7 @@
       "version": "1.0.0",
       "offset": "0x0",
       "file": "bn-comms-1.0.0-heltec_v3.bin",
-      "url": "/api/comms/firmware/bn-comms-1.0.0-heltec_v3.bin",
+      "url": "/comms/assets/firmware/bn-comms-1.0.0-heltec_v3.bin",
       "size": 406000,
       "sha256": "d690f872f4780b61d99c90c99eaeeb7230f8335f0037a77114c6d98292e6e770"
     },
@@ -72,7 +72,7 @@
       "version": "1.0.0",
       "offset": "0x0",
       "file": "bn-comms-1.0.0-esp32_generic.bin",
-      "url": "/api/comms/firmware/bn-comms-1.0.0-esp32_generic.bin",
+      "url": "/comms/assets/firmware/bn-comms-1.0.0-esp32_generic.bin",
       "size": 434192,
       "sha256": "30b5ee8aa229d7ca729bb6cce84b36da3ee4ea1ef16855cb5b3498ceee38a765"
     }
