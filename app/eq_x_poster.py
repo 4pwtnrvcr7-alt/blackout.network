@@ -13,6 +13,11 @@ never block the others (all free public structured feeds, same ones /wire uses; 
 Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
     "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters. Source label is plain text (USGS, EMSC...).
+  * Every post carries 5 to 7 hashtags (Dec 2 2026, Matt pt311u "No tags"): location parsed from the place string (#Sumatra #Indonesia), then
+    #Earthquake (+ #Tsunami only when the network flags one) #Seismic #Quake #BreakingNews #Latest; all pass x_tag_guard. text_ok refuses < 5 or > 7.
+  * Times are America/New_York (EST/EDT, printed "ET"). Geoscience Australia stamps the epicentre's LOCAL clock with a "Z"; parse_ga removes
+    that offset using the record's own hours_since_quake (fallback event_creation_time), so Sumatra 13:17 UTC reads 8:17 AM ET, never 3:17 PM.
+    An event dated more than 10 min in the future is never posted.
   * One post per quake, ever: dedupe by exact (network, event id) (including magnitude revisions) AND by origin proximity.
     Same network: 90 s / 30 km (only catches split reports, so a genuine aftershock more than 90 s later still posts).
     Different networks: 120 s / 100 km of origin time and epicenter (offshore/deep quakes differ by tens of km and seconds between
@@ -30,7 +35,7 @@ EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_NE
 EQ_X_STATE (path) | EQ_X_CARD_PATH or EQ_X_IMAGE (path: use this ONE image for every post, no rotation)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token
 X_USER_ACCESS_TOKEN (scopes tweet.write, media.write)."""
-import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.parse, uuid
+import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, unicodedata, urllib.parse, uuid
 from concurrent.futures import ThreadPoolExecutor, wait as _fwait
 from datetime import datetime, timedelta, timezone
 
@@ -50,6 +55,7 @@ XDEDUPE_SEC, XDEDUPE_KM = 120, 100.0          # different networks: the same qua
 HTTP_TIMEOUT, FETCH_BUDGET_S = 12, 20
 DEEP_AFTER_S = 600                            # a network silent for 10 min re-reads its long window on return
 KEEP_S = 3 * 86400
+FUTURE_SLACK_MIN = 10                         # event times further ahead than this are mis-parsed, never posted
 
 STATUS = {"enabled": None, "mode": None, "min_mag": None, "networks": {}, "seeded": None, "polls": 0, "posted": 0, "dry_run_logged": 0, "errors": 0,
           "last_poll_utc": None, "last_error": None, "creds": None}
@@ -151,8 +157,88 @@ def event_from_feature(ft):
         return None
 
 
+# ------------------------------------------------------------------ hashtags (5 to 7 on every post: location + subject + viral SEO)
+try:
+    import x_tag_guard as _XG            # Matt's hard hashtag guard (t119u-t121u): single words / allowlisted compounds, <= 18 chars
+except Exception:                          # never let a missing helper silence the tags
+    _XG = None
+
+_COUNTRY_TAG = {"united states of america": "USA", "united states": "USA", "usa": "USA", "u s a": "USA", "us": "USA",
+                "united kingdom": "UK", "uk": "UK", "united arab emirates": "UAE", "russian federation": "Russia",
+                "czech republic": "Czechia", "new zealand": "NewZealand", "south korea": "SouthKorea", "north korea": "NorthKorea",
+                "papua new guinea": "PapuaNewGuinea", "democratic republic of the congo": "DRC", "taiwan region": "Taiwan",
+                "japan region": "Japan"}
+_GENERIC = {"sea", "seas", "islands", "island", "isles", "isle", "ridge", "rise", "region", "regions", "coast", "coastal", "north", "south", "east",
+            "west", "northern", "southern", "eastern", "western", "central", "mid", "off", "offshore", "near", "of", "the", "and", "area", "zone",
+            "trench", "basin", "fracture", "plateau", "prefecture", "province", "state", "county", "bay", "gulf", "strait", "channel", "peninsula",
+            "mountains", "mountain", "range", "part", "pacific", "ocean", "side", "border", "off the", "new"}
+_STATE_USA = {"alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut", "delaware", "florida", "georgia", "hawaii",
+              "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan",
+              "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "ohio", "oklahoma", "oregon", "pennsylvania",
+              "tennessee", "texas", "utah", "vermont", "virginia", "washington", "wisconsin", "wyoming"}
+
+
+def _ok_tag(s):
+    if _XG is not None:
+        try: return bool(_XG.ok_tag(s))
+        except Exception: pass
+    return bool(re.fullmatch(r"[A-Za-z][A-Za-z0-9]{1,17}", s or ""))
+
+
+def _ascii(s):
+    return unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
+
+
+def _place_tag(name):
+    """One clean legal hashtag (no #) from a place fragment, or None. Never a 3+ word join or an unlisted two-word mashup."""
+    low = re.sub(r"[^a-z ]", " ", _ascii(name).lower()); low = re.sub(r"\s+", " ", low).strip()
+    if not low: return None
+    if low in _COUNTRY_TAG: c = _COUNTRY_TAG[low]; return c if _ok_tag(c) else None
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", _ascii(name))]
+    whole = "".join(w[:1].upper() + w[1:] for w in words)
+    if len(words) == 1 and _ok_tag(whole): return whole
+    if len(words) >= 2 and _ok_tag(whole) and _XG is not None and _XG.allowed_compound(whole): return _XG.COMPOUND_ALLOW_L[whole.lower()]
+    best = None
+    for w in words:                                       # most specific single word: longest non-generic, 4+ letters
+        if w.lower() in _GENERIC or len(w) < 4 or w.isdigit(): continue
+        cand = w[:1].upper() + w[1:]
+        if _ok_tag(cand) and (best is None or len(cand) > len(best)): best = cand
+    return best
+
+
+def place_hashtags(place, limit=3):
+    """'Off West Coast of Sumatra, Indonesia' -> ['Sumatra', 'Indonesia'];  '21 km W of Pariaman, Indonesia' -> ['Pariaman', 'Indonesia'].
+    Distance prefixes, 'Off/Offshore/Near' and 'Coast of' are parsed away; at most `limit` tags, no duplicates."""
+    s = clean_place(place)
+    if not s or s.lower() == "unknown location": return []
+    out, seen = [], set()
+    def add(tag):
+        if tag and tag.lower() not in seen: seen.add(tag.lower()); out.append(tag)
+    for part in [x.strip() for x in s.split(",") if x.strip()]:
+        n = re.sub(r"^\d+(?:\.\d+)?\s*(?:km|mi)\s+[NSEW]{1,3}\s+of\s+", "", part, flags=re.I)        # "21 km W of Pariaman"
+        n = re.sub(r"^(?:off|offshore|near|coastal)\s+(?:the\s+)?", "", n, flags=re.I)
+        n = re.sub(r"^(?:coastal\s+)", "", n, flags=re.I)
+        if n.lower() not in _COUNTRY_TAG:
+            m = re.search(r"\bof\s+(.+)$", n, re.I)                                                   # "West Coast of Sumatra" -> "Sumatra"
+            if m: n = m.group(1)
+        n = re.sub(r"\s+(?:region|area)$", "", n, flags=re.I)
+        add(_place_tag(n))
+    if any(x.lower() in _STATE_USA for x in out) and "usa" not in seen: add("USA")
+    return out[:limit]
+
+
+def quake_hashtags(ev):
+    """5 to 7 tags, always: location tags first, then #Earthquake #Seismic (+ #Tsunami only when the network flags one), then viral SEO."""
+    loc = place_hashtags(ev.get("place"), 3)
+    subject = ["Earthquake"] + (["Tsunami"] if ev.get("tsunami") == 1 else []) + ["Seismic"]
+    out, seen = [], set()
+    for t in loc + subject + ["Quake", "BreakingNews", "Latest"]:
+        if t.lower() not in seen and _ok_tag(t) and len(out) < 7: seen.add(t.lower()); out.append(t)
+    return ["#" + t for t in out]
+
+
 def build_text(ev):
-    """The approved post. Optional sentences are dropped (least important first) until it fits in 280 characters."""
+    """The approved post + 5-7 hashtags. Optional sentences and extra hashtags (never below 5) are dropped until it fits in 280 characters."""
     place = clean_place(ev.get("place")) or "Unknown location"
     head = f"M{float(ev['mag']):.1f} Earthquake \u2014 {place}"
     occ = f"Occurred {fmt_when(ev['time'])}"
@@ -161,35 +247,52 @@ def build_text(ev):
         occ += f" at a depth of {d:.1f} km ({int(round(d * 0.621371))} mi)"
     occ += f" ({_hemi(ev['lat'], 'N', 'S')}, {_hemi(ev['lon'], 'E', 'W')})."
     felt = ev.get("felt")
-    felt_s = None
+    felt_s = felt_short = None
     if felt and int(felt) > 0:
         n = int(felt)
-        felt_s = f"{n:,} felt report{'s' if n != 1 else ''} logged"
+        rep = f"{n:,} felt report{'s' if n != 1 else ''}"
+        felt_s = rep + " logged"
         lvl = ev.get("cdi") if ev.get("cdi") is not None else ev.get("mmi")
+        felt_short = rep + "."
         if lvl is not None:
-            lab, rom = mmi_text(lvl); felt_s += f" with {lab} shaking (MMI {rom})"
+            lab, rom = mmi_text(lvl); felt_s += f" with {lab} shaking (MMI {rom})"; felt_short = f"{rep} (MMI {rom})."
         felt_s += "."
     elif ev.get("mmi") is not None:
-        lab, rom = mmi_text(ev["mmi"]); felt_s = f"Instrumental shaking: {lab} (MMI {rom})."
+        lab, rom = mmi_text(ev["mmi"]); felt_s = f"Instrumental shaking: {lab} (MMI {rom})."; felt_short = f"Shaking: MMI {rom}."
     tsu = "Tsunami: monitor official bulletins." if ev.get("tsunami") == 1 else None
     pager = f"PAGER alert: {str(ev['alert']).lower()}." if ev.get("alert") else None
     src = f"Source: {source_label(ev.get('net'))}."
-    def assemble(opt):
+    tags = quake_hashtags(ev)
+    def assemble(opt, n=None, plc=None):
         body = " ".join([occ] + [x for x in opt if x] + [src])
-        return f"{head}\n\n{body}\n\n{SIGNOFF}"
-    for opt in ([felt_s, pager, tsu], [felt_s, tsu], [tsu], []):
-        t = assemble(opt)
-        if len(t) <= LIMIT: return t
-    over = len(assemble([])) - LIMIT
-    place = place[:max(8, len(place) - over - 1)].rstrip(" ,") + "\u2026"
-    return assemble([]).replace(clean_place(ev.get("place")), place, 1)
+        h = head if plc is None else head.replace(place, plc, 1)
+        return f"{h}\n\n{body}\n\n{' '.join(tags[:n] if n else tags)}\n\n{SIGNOFF}"
+    for opt in ([felt_s, pager, tsu], [felt_short, pager, tsu], [felt_short, tsu], [tsu], []):
+        for n in range(len(tags), 4, -1):                      # shed the extra hashtags first, but never go below 5
+            t = assemble(opt, n)
+            if len(t) <= LIMIT: return t
+    n = min(5, len(tags)) if len(tags) >= 5 else len(tags)
+    over = len(assemble([], n)) - LIMIT
+    short = place[:max(8, len(place) - over - 1)].rstrip(" ,") + "\u2026"
+    return assemble([], n, short)
 
 
+# no URL, no www, no bare domain of any shape (the same rule wire_x_poster enforces): X bills $0.015 plain, $0.20 with a link
 _URLISH = re.compile(r"https?://|www\.|[A-Za-z0-9-]\.(?:com|net|org|io|co|gov|edu|info|me|us|app|ly|news|xyz)\b", re.I)
+_DOMAINISH = re.compile(r"(?<![\w@#])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})\.)+[A-Za-z][A-Za-z0-9-]{1,62}\b(?:/[^\s]*)?")
+
+
+def has_link(t):
+    t = str(t or "")
+    return bool(_URLISH.search(t) or _DOMAINISH.search(t) or "blackout.network" in t.lower())
+
+
+def hashtag_count(t):
+    return len(re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", str(t or "")))
 
 
 def text_ok(t):
-    return len(t) <= LIMIT and not _URLISH.search(t) and "blackout.network" not in t.lower() and t.rstrip().endswith(SIGNOFF)
+    return len(t) <= LIMIT and not has_link(t) and t.rstrip().endswith(SIGNOFF) and 5 <= hashtag_count(t) <= 7
 
 
 # ------------------------------------------------------------------ dedupe + state
@@ -456,13 +559,41 @@ def parse_geonet(js):
     return out
 
 
-def parse_ga(js):
+def ga_origin_ms(p, now=None):
+    """Geoscience Australia's `epicentral_time` carries a 'Z' but is NOT UTC: it is the wall clock of the epicentre's own time zone with the
+    Z label stuck on (a Sumatra quake at 13:17 UTC is listed as 20:17Z, +7 h; Vanuatu +11, Aleutians -10, NZ +12; verified Dec 2 2026 against
+    USGS, EMSC and GEOFON). Posting that as UTC put a 8:17 AM ET quake at '3:17 PM ET'. The same record's `hours_since_quake` is computed by the
+    server from the true UTC origin, so the whole-hour shift is recovered from it and removed (milliseconds of the stamp are kept).
+    Fallback when it is missing: `event_creation_time` (true UTC, minutes after the origin). Neither present -> None (never guess a time)."""
+    raw = parse_iso_ms(p.get("epicentral_time"))
+    if raw is None: return None
+    now = time.time() if now is None else now
+    def snap(true_s, tol_s):
+        shift = round((raw / 1000.0 - true_s) / 3600.0)
+        if abs(raw / 1000.0 - shift * 3600 - true_s) <= tol_s: return raw - shift * 3600000
+        return None
+    try:
+        hs = p.get("hours_since_quake")
+        if hs is not None:
+            r = snap(now - float(hs) * 3600.0, 20 * 60)
+            if r is not None: return r
+    except (TypeError, ValueError):
+        pass
+    cre = parse_iso_ms(p.get("event_creation_time"))
+    if cre is not None:
+        shift = round((raw - cre) / 3600000.0)
+        r = raw - shift * 3600000
+        if -5 * 60000 <= cre - r <= 12 * 3600000: return r      # created at or shortly after the origin (reviewed events: up to hours)
+    return None
+
+
+def parse_ga(js, now=None):
     out = []
     for f in (js or {}).get("features", []):
         try:
             p = f.get("properties") or {}
             if p.get("display_flag") not in (None, "Y") or not p.get("preferred_magnitude"): continue
-            t = parse_iso_ms(p.get("epicentral_time"))
+            t = ga_origin_ms(p, now)
             e = _ev("Geoscience Australia", p.get("event_id"), p["preferred_magnitude"], p.get("description"), t, p["latitude"], p["longitude"], p.get("depth")) if t else None
             if e: out.append(e)
         except (TypeError, ValueError, KeyError, AttributeError):
@@ -611,6 +742,7 @@ def poll_once(requests=None, env=None, now=None, events=None):
         for e in todo:
             net = _net(e)
             age_min = (now * 1000 - e["time"]) / 60000.0
+            if age_min < -FUTURE_SLACK_MIN: out["skipped"] += 1; continue      # a feed time more than 10 min in the future is bad data: never post it
             known = next((r for r in st["events"] if r["id"] == e["id"] and _net(r) == net), None)
             if known and not (known["status"] == "failed" and known["tries"] < 3 and age_min <= c["max_age_min"]): continue
             if not known and is_duplicate(e, st["events"]): st["events"].append(_rec(e, "dup")); out["skipped"] += 1; continue

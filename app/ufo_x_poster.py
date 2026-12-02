@@ -172,7 +172,7 @@ def build_text(headline, label=None):
 
 
 def text_ok(t):
-    if len(t) > LIMIT or _URLISH.search(t) or "blackout.network" in t.lower() or not t.rstrip().endswith(SIGNOFF): return False
+    if len(t) > LIMIT or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
     return all(("#" + b) in t for b in BASE_TAGS)
 
 
