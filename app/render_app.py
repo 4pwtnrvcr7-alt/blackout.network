@@ -171,6 +171,16 @@ def verify(h, method, path, body_sha):
     want = hmac.new(SYNC_SECRET.encode(), f"{ts}\n{method}\n{path}\n{body_sha}".encode(), hashlib.sha256).hexdigest()
     return (True, "") if hmac.compare_digest(want, sig) else (False, "bad signature")
 
+WORKER_SECRET = os.environ.get("BN_WORKER_SECRET", "")   # Dec 1 2026 (Matt t201u): scanner worker service; scoped to push/manifest/seed
+def verify_worker(h, method, path, body_sha):
+    if len(WORKER_SECRET) < 32: return False, "worker sync disabled"
+    ts = h.headers.get("X-BN-Ts") or ""; sig = h.headers.get("X-BN-Sig") or ""
+    try: skew = abs(time.time() - float(ts))
+    except Exception: return False, "bad timestamp"
+    if skew > 300: return False, "timestamp skew"
+    want = hmac.new(WORKER_SECRET.encode(), f"{ts}\n{method}\n{path}\n{body_sha}".encode(), hashlib.sha256).hexdigest()
+    return (True, "") if hmac.compare_digest(want, sig) else (False, "bad signature")
+
 def _install(rel, tmp_path, kind):
     dest = os.path.join(BASE, rel)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -192,8 +202,13 @@ def _install(rel, tmp_path, kind):
             except Exception:
                 pass
 
+MAC_SEEN = {}                 # Dec 1 2026: rel -> hash of the Mac's last refused copy (echoed in the manifest so it stops re-uploading)
+def _wo():
+    import worker_owner
+    return worker_owner
+
 PUSHED_SINCE_BOOT = set()     # files the box pushed to THIS instance; a deploy handoff never overwrites them (box data is newer)
-def _apply_tar(tmp, source="push"):
+def _apply_tar(tmp, source="push", worker=False):
     """Install a signed tar.gz (box push or deploy handoff). Returns (installed, refused, meta)."""
     done, refused, meta = [], [], {}
     with tarfile.open(tmp, "r:gz") as tf:
@@ -205,6 +220,16 @@ def _apply_tar(tmp, source="push"):
                 refused.append(m.name); continue
             if source == "handoff" and m.name in PUSHED_SINCE_BOOT:
                 refused.append(m.name); continue
+            if worker and (m.name not in ("blackout.db", "geo.db") or kind != "db"):   # worker secret may only install these two
+                refused.append(m.name); continue
+            if source == "push" and not worker:
+                try: _mac_refused = _wo().refuse_mac_file(m.name)
+                except Exception: traceback.print_exc(); _mac_refused = False
+                if _mac_refused:                     # scanner worker owns blackout.db/geo.db (worker_owner.py); Mac copy ignored
+                    refused.append(m.name)
+                    h_mac = (meta.get("hashes") or {}).get(m.name)
+                    if h_mac: MAC_SEEN[m.name] = h_mac
+                    continue
             src = tf.extractfile(m)
             dfd, dtmp = tempfile.mkstemp(dir=os.path.dirname(os.path.join(BASE, m.name)) if os.path.isdir(os.path.dirname(os.path.join(BASE, m.name))) else BASE, prefix=".bnsync_")
             with os.fdopen(dfd, "wb") as out: shutil.copyfileobj(src, out)
@@ -224,7 +249,7 @@ def _apply_tar(tmp, source="push"):
             with _mlock: MAN[m.name] = (meta.get("hashes") or {}).get(m.name) or _sha(os.path.join(BASE, m.name))
             if source == "push": PUSHED_SINCE_BOOT.add(m.name)
             done.append(m.name); SYNC["bytes"] += m.size
-    if meta.get("secrets"): apply_secrets(meta["secrets"])
+    if meta.get("secrets") and not worker: apply_secrets(meta["secrets"])
     with _mlock: _save_manifest()
     return done, refused, meta
 
@@ -240,8 +265,18 @@ def handle_push(h):
                 f.write(b); hsh.update(b); left -= len(b)
         if left: return 400, {"error": "short body"}
         ok, why = verify(h, "POST", "/internal/sync/push", hsh.hexdigest())
+        worker = False
+        if not ok:
+            ok, _ = verify_worker(h, "POST", "/internal/sync/push", hsh.hexdigest()); worker = ok
         if not ok: return 403, {"error": why}
-        done, refused, meta = _apply_tar(tmp, "push")
+        done, refused, meta = _apply_tar(tmp, "push", worker=worker)
+        if worker:
+            try: _wo().ST["worker_pushes"] += 1; _wo().ST["last_worker_push"] = _iso(time.time())
+            except Exception: pass
+            _refresh_state()
+            try: _rt().after_sync(done)
+            except Exception: traceback.print_exc()
+            return 200, {"status": "ok", "installed": len(done), "refused": refused[:50], "boot_id": BOOT_ID}
         if meta.get("restore_done"): SYNC["restored"] = True
         SYNC.update(last_push=time.time(), pushes=SYNC["pushes"] + 1, files=SYNC["files"] + len(done))
         _refresh_state()
@@ -327,6 +362,7 @@ def manifest():
     with _mlock:   # t338: only files that are really on disk (a restart can keep /tmp/bn_state but lose the pushed data -> "Syncing" forever)
         for rel in [r for r in MAN if not os.path.exists(os.path.join(BASE, r))]: MAN.pop(rel, None)
         files = dict(MAN)
+        files.update(MAC_SEEN)
     return {"boot_id": BOOT_ID, "booted": BOOTED, "files": files, "owned": owned, "restored": SYNC["restored"],
             "has_data": has_data(), "sync": SYNC, "blocked_background": len(BLOCKED)}
 
@@ -381,7 +417,11 @@ def public_status():
             "last_scan": _iso(ls), "last_scan_age_s": round(time.time() - ls) if ls else None, "now": _iso(time.time()),
             "scans": _scan_stats(),
             "deploy_handoff": {k: HANDOFF[k] for k in ("state", "files", "bytes", "seconds")}, "writes_paused": FREEZE["until"] > time.time(),
-            "memory": {**_mem(), "limit_mb": 512, "malloc_arena_max": os.environ.get("MALLOC_ARENA_MAX")}, "realtime": _rt_public()}
+            "memory": {**_mem(), "limit_mb": 512, "malloc_arena_max": os.environ.get("MALLOC_ARENA_MAX")}, "realtime": _rt_public(),
+            "scanner_worker": _wo_public()}
+def _wo_public():
+    try: return _wo().status()
+    except Exception as ex: return {"error": str(ex)[:120]}
 def _rt_public():
     try: return _rt().public()
     except Exception as ex: return {"enabled": False, "error": str(ex)[:120]}
@@ -906,7 +946,21 @@ class RH(server.H):
             return self.send(200, story_writer.status())
         if path == "/internal/sync/manifest":
             ok, why = verify(self, "GET", path, hashlib.sha256(b"").hexdigest())
-            return self.send(200, manifest()) if ok else self.send(403, {"error": why})
+            if ok: return self.send(200, manifest())
+            if verify_worker(self, "GET", path, hashlib.sha256(b"").hexdigest())[0]:   # worker: boot id + its own files only
+                with _mlock: wf = {k: v for k, v in MAN.items() if k in ("blackout.db", "geo.db")}
+                return self.send(200, {"boot_id": BOOT_ID, "files": wf, "has_data": has_data(), "worker": _wo().status()})
+            return self.send(403, {"error": why})
+        if path == "/internal/worker/seed":   # worker cold start: its own last DBs back (only when this node holds a worker-made copy)
+            if not verify_worker(self, "GET", self.path, hashlib.sha256(b"").hexdigest())[0]: return self.send(403, {"error": "forbidden"})
+            from urllib.parse import urlparse, parse_qs
+            rel = (parse_qs(urlparse(self.path).query).get("file") or [""])[0]
+            if rel not in ("blackout.db", "geo.db") or not os.path.exists(os.path.join(BASE, rel)) or _wo().marker()[0] != _wo().OWNER:
+                return self.send(404, {"error": "no worker copy"})
+            tmp = _db_snapshot(rel)
+            try: data = gzip.compress(open(tmp, "rb").read(), 6)
+            finally: os.unlink(tmp)
+            return self.send(200, data, "application/gzip")
         if path == "/internal/sync/pull":
             ok, why = verify(self, "GET", self.path, hashlib.sha256(b"").hexdigest())
             if not ok: return self.send(403, {"error": why})

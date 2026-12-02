@@ -91,6 +91,10 @@ def _upsert(c, path, table, rows, track_new=False):
 def _apply(d, journal=True):
     """Apply one delta dict {clusters, alerts, scans, geo}. Returns (changed cluster ids, new cluster ids, changed geo ids, scans)."""
     ch_c = new_c = ch_g = []; n_sc = 0
+    try:   # Dec 1 2026 (Matt t201u): the scanner worker owns blackout.db/geo.db (worker_owner.py) -> Mac row deltas ignored
+        import worker_owner
+        if worker_owner.ignore_mac_rows(): return [], [], [], 0
+    except Exception: pass
     with ST["db"]:
         if os.path.exists(DB) and any(d.get(t) for t in ("clusters", "alerts", "scans")):
             c = sqlite3.connect(DB, timeout=20)
