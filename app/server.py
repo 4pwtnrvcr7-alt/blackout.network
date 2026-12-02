@@ -381,6 +381,7 @@ window.bnConsent=function(){return {region:CR?'consent':'other',skip:window.BN_G
 bnLoadGA();
 /* hooks are always installed; bnTrack drops everything until GA has loaded with consent, so nothing is queued */
 function cat(){var s=document.getElementById('bn_story');if(s)return s.getAttribute('data-cat')||'';var b=document.querySelector('.tabs button.on[data-tab]');return tabKey()||(b&&b.getAttribute('data-tab'))||bnGroup().toLowerCase();}
+function storyMeta(root){root=root||document.getElementById('bn_story');if(!root){var c=document.querySelector('article.acc.open,[data-cid].open,#m3_card[data-cid]');root=c||null;}if(!root)return {};var o={},rk=parseInt(root.getAttribute('data-rank'),10),cat=root.getAttribute('data-cat')||'',id=(root.getAttribute('data-story-id')||root.getAttribute('data-cid')||root.getAttribute('data-id')||'').slice(0,80),src=(root.getAttribute('data-source')||'').slice(0,100),reg=(root.getAttribute('data-region')||'').slice(0,100);if(cat)o.content_category=cat;if(!isNaN(rk))o.story_rank=rk;if(id)o.story_id=id;if(src)o.content_source=src;if(reg)o.content_region=reg;return o;}
 function platform(){var ua=navigator.userAgent||'';var ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
 var sa=false;try{sa=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;}catch(e){}
 return (ios?'ios':/Android/i.test(ua)?'android':'desktop')+(sa?'_app':'_web');}
@@ -404,7 +405,7 @@ if(t.closest('.tab-ref,#refresh,[data-bn-refresh]')){T('refresh_click',{});retur
 var a=t.closest('a[href]');
 if(a&&(a.hasAttribute('data-affiliate')||/(^|\s)sponsored(\s|$)/.test(a.getAttribute('rel')||''))){var h='';try{h=new URL(a.href).hostname.replace(/^www\./,'');}catch(x){}T('affiliate_click',{partner:a.getAttribute('data-affiliate')||h});return;}
 var sh=t.closest('.bng-share .bng-copy,.bng-share .bng-native,.bng-share a[href*="/intent/"]');
-if(sh){T('share',{method:sh.classList.contains('bng-copy')?'copy_link':sh.classList.contains('bng-native')?'native':'x',content_category:cat()});return;}
+if(sh){var sm=storyMeta(sh);sm.method=sh.classList.contains('bng-copy')?'copy_link':sh.classList.contains('bng-native')?'native':'x';if(!sm.content_category)sm.content_category=cat();T('share',sm);return;}
 if(t.closest('.bn-theme-bar,.bn-theme-row,[data-bn-theme]')){setTimeout(function(){T('settings_change',{setting:'theme',value:document.documentElement.getAttribute('data-theme')||'toggle'});},0);}
 },true);
 document.addEventListener('change',function(e){var el=e.target;if(!el||!el.closest)return;
@@ -424,13 +425,13 @@ var p={signup_source:src,form_location:loc||'home'};T('newsletter_signup',p);T('
 return r;};window.fetch.bnWrapped=1;}}catch(e){}
 function onReady(){var p=location.pathname,st=document.getElementById('bn_story');
 var ok=document.querySelector('.nl-result.ok h2');if(/^\/newsletter\/confirm\/?$/.test(p)&&ok&&/Subscription confirmed/.test(ok.textContent))T('newsletter_confirm',{});
-if(st&&/^\/wire\/[0-9a-f]{16}\/?$/.test(p)){var rk=parseInt(st.getAttribute('data-rank'),10),c=st.getAttribute('data-cat')||'';T('story_view',{content_category:c,story_rank:isNaN(rk)?0:rk});
-if(/[?&]utm_(source=push|medium=alert)/.test(location.search))T('alert_view',{alert_severity:st.getAttribute('data-tier')||'',content_category:c});}
+if(st&&/^\/wire\/(?:h-)?[0-9a-f]{8,}\/?$/.test(p)){var sm=storyMeta(st);T('story_view',sm);
+if(/[?&]utm_(source=push|medium=alert)/.test(location.search))T('alert_view',{alert_severity:st.getAttribute('data-tier')||'',content_category:sm.content_category||''});}
 /* Dec 1 2026 (Matt t2213u): newsletter landings. GA4 already takes source/medium/campaign/content from the utm_* in page_location;
    this adds one newsletter_click event (campaign + section/story id only, sanitized) so GA4 can report clicks per brief and per story. */
 try{var nq=new URLSearchParams(location.search),nf=function(v){return String(v||'').toLowerCase().replace(/[^a-z0-9_-]+/g,'_').slice(0,80);};
 if(nq.get('utm_source')==='newsletter'&&nq.get('utm_medium')==='email'&&!window.bnNlClick){window.bnNlClick=1;T('newsletter_click',{newsletter_campaign:nf(nq.get('utm_campaign')),newsletter_content:nf(nq.get('utm_content'))});}}catch(e){}
-if(window.bnShare&&!window.bnShare.bnWrapped){var s0=window.bnShare;window.bnShare=function(){T('share',{method:navigator.share?'native':'copy_link',content_category:cat()});return s0.apply(this,arguments);};window.bnShare.bnWrapped=1;}}
+if(window.bnShare&&!window.bnShare.bnWrapped){var s0=window.bnShare;window.bnShare=function(){var sm=storyMeta();sm.method=navigator.share?'native':'copy_link';if(!sm.content_category)sm.content_category=cat();T('share',sm);return s0.apply(this,arguments);};window.bnShare.bnWrapped=1;}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',onReady);else onReady();
 /* ---- cookie consent banner (consent region; reopened anywhere by footer "Cookie settings" or [data-bn-cookie-settings]) ---- */
 var CSS='#bn_cb{position:fixed;left:0;right:0;bottom:0;z-index:4950;box-sizing:border-box;padding:18px 20px calc(18px + env(safe-area-inset-bottom));background:rgba(5,6,10,.94);color:#F5F5F7;border-top:1px solid rgba(255,255,255,.12);font:13px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}'

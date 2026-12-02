@@ -9,15 +9,20 @@
 if(window.bnGAEvents)return;
 function T(n,p){return window.bnTrack?window.bnTrack(n,p||{}):false;}
 var ALLOWED={newsletter_signup:1,alert_subscribe:1,push_optin:1,section_add:1,section_remove:1,menu_open:1,accordion_open:1,noise_expand:1,
- ticker_click:1,network_search:1,map_interaction:1,video_play:1,broadcast_play:1,outbound_source_click:1,tip_click:1,affiliate_click:1,ad_click:1,sponsor_click:1};
+ ticker_click:1,network_search:1,map_interaction:1,story_click:1,video_play:1,broadcast_play:1,outbound_source_click:1,tip_click:1,affiliate_click:1,ad_click:1,sponsor_click:1};
 /* attribute suffix -> GA param (reuses existing GA4 dims content_category, story_rank, partner, station, method) */
-var PARAMS={category:'content_category',rank:'story_rank',source:'source',section:'section',item_id:'item_id',map_id:'map_id',action:'action',source_domain:'source_domain',partner:'partner',station:'station',placement:'placement',method:'method'};
+var PARAMS={category:'content_category',rank:'story_rank',source:'content_source',section:'section',item_id:'item_id',map_id:'map_id',action:'action',source_domain:'source_domain',partner:'partner',station:'station',placement:'placement',method:'method',region:'content_region',story_id:'story_id'};
 function host(u){try{return new URL(u,location.href).hostname.replace(/^www\./,'');}catch(e){return '';}}
 function rk(v){var n=parseInt(v,10);return isNaN(n)?undefined:n;}
-function ctx(el){var s=el.closest('[data-cat],[data-tab],section[id]');return {
- content_category:el.getAttribute('data-ga-category')||el.getAttribute('data-cat')||(s&&(s.getAttribute('data-cat')||''))||'',
- story_rank:rk(el.getAttribute('data-ga-rank')||el.getAttribute('data-rank')||(el.closest('[data-rank]')||{getAttribute:function(){return null;}}).getAttribute('data-rank')),
- section:el.getAttribute('data-ga-section')||(s&&(s.getAttribute('data-tab')||s.id))||''};}
+function attr(el,names){if(!el)return '';for(var i=0;i<names.length;i++){var v=el.getAttribute(names[i]);if(v)return v;}return '';}
+function ctx(el){var s=el&&el.closest?el.closest('[data-cat],[data-rank],[data-cid],[data-story-id],[data-source],[data-region],[data-tab],#bn_story,#m3_card,article.acc,section[id]'):null;var root=document.getElementById('bn_story');var o={
+ content_category:attr(el,['data-ga-category','data-cat'])||attr(s,['data-cat','data-ga-category'])||attr(root,['data-cat'])||'',
+ story_rank:rk(attr(el,['data-ga-rank','data-rank'])||attr(s,['data-rank'])||attr(root,['data-rank'])),
+ story_id:(attr(el,['data-ga-story-id','data-story-id','data-cid','data-id'])||attr(s,['data-story-id','data-cid','data-id'])||attr(root,['data-story-id','data-cid'])||'').slice(0,80),
+ content_source:(attr(el,['data-ga-source','data-source'])||attr(s,['data-source'])||attr(root,['data-source'])||'').slice(0,100),
+ content_region:(attr(el,['data-ga-region','data-region'])||attr(s,['data-region'])||attr(root,['data-region'])||'').slice(0,100),
+ section:attr(el,['data-ga-section'])||(s&&(s.getAttribute('data-tab')||s.id))||''};
+ if(!o.story_rank)delete o.story_rank;if(!o.story_id)delete o.story_id;if(!o.content_source)delete o.content_source;if(!o.content_region)delete o.content_region;if(!o.content_category)delete o.content_category;return o;}
 function params(el){var o=ctx(el);for(var k in PARAMS){var v=el.getAttribute('data-ga-'+k.replace(/_/g,'-'));if(v!=null&&v!=='')o[PARAMS[k]]=k==='rank'?rk(v):v;}return o;}
 var PAY=/(^|\.)(ko-fi\.com|buymeacoffee\.com|patreon\.com|cash\.app|venmo\.com)$/;
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)return;
@@ -30,7 +35,11 @@ document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest)r
  var tk=t.closest('.ticker a,.tk a,[data-ticker] a');if(tk){var c=ctx(tk);T('ticker_click',{content_category:c.content_category,story_rank:c.story_rank});return;}
  if(t.closest('[data-bn-alerts],[data-bnal]')&&t.closest('button,a,[role=button]')){T('alert_subscribe',{section:ctx(t).section});return;}
  if(t.closest('.leaflet-control-zoom-in,.leaflet-control-zoom-out,.maplibregl-ctrl-zoom-in,.maplibregl-ctrl-zoom-out')){var m=t.closest('[data-map-id],[id]');T('map_interaction',{map_id:m?(m.getAttribute('data-map-id')||m.id):'',action:'zoom'});return;}
- if(t.closest('.leaflet-marker-icon,.leaflet-interactive,.maplibregl-marker')){var m2=t.closest('[data-map-id],.leaflet-container,.maplibregl-map');T('map_interaction',{map_id:m2?(m2.getAttribute('data-map-id')||m2.id):'',action:'marker'});return;}
+ if(t.closest('.leaflet-marker-icon,.leaflet-interactive,.maplibregl-marker,#m3_card')){var m2=t.closest('[data-map-id],.leaflet-container,.maplibregl-map,#m3_card');var mp=params(m2||t);mp.map_id=m2?(m2.getAttribute('data-map-id')||m2.id||'m3_card'):'';mp.action=t.closest('#m3_card')?'pin':'marker';T('map_interaction',mp);return;}
+ var filt=t.closest('#m3_types button,#m3_regs button,#m3_time button,#m3_sev button,[data-k],[data-g]');
+ if(filt&&t.closest('#m3_panel,#m3_types,#m3_regs,#m3_time,#m3_sev,.m3-filters,form')){var fp=params(filt);fp.action='filter';T('map_interaction',fp);return;}
+ var sl=t.closest('a[href*="/wire/"],article.acc .acc-h,.m3-read');
+ if(sl){var href=(sl.getAttribute&&sl.getAttribute('href'))||'';if(!/\/intent\//.test(href||'')){var sp=params(sl);if(/\/wire\//.test(href)&&!sp.story_id){var mm=href.match(/\/wire\/([^/?#]+)/);if(mm)sp.story_id=decodeURIComponent(mm[1]).slice(0,80);}T('story_click',sp);}}
  if(t.closest('.bn-menu-btn,[aria-controls][aria-haspopup],button[aria-expanded="false"].menu,#bn_menu_btn')){T('menu_open',{section:ctx(t).section});return;}
  if(a&&h&&h!==location.hostname.replace(/^www\./,'')&&!/(^|\.)blackout\.network$/.test(h)&&t.closest('[data-cat],[data-rank],.card,.src,[data-src]')&&!a.hasAttribute('data-affiliate')&&!/sponsored/.test(a.getAttribute('rel')||'')){var c2=ctx(a);T('outbound_source_click',{source_domain:h,content_category:c2.content_category,story_rank:c2.story_rank});return;}
 },true);

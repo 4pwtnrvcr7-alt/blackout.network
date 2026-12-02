@@ -392,7 +392,8 @@ def render(cid, since=""):
             elec = ('<section class="card" id="bn_midterms_rel"><h2>2026 midterm elections</h2><p><a href="/midterms">2026 midterm elections: '
                     'where to vote, poll closing times and official results by state</a></p></section>')
     except Exception: elec = ""
-    body = (SEV_CSS + f'<span id="bn_story" hidden data-rank="{rank}" data-tier="{S.E(tname.lower())}" data-cat="{S.E((r.get("category") or "").lower())}"></span>'   # seo/batch-1: GA4 story_view params
+    _src_name = next((a.get("source") for a in rows if a.get("source")), "") or (officials[0] if officials else "") or (fams[0] if fams else "")
+    body = (SEV_CSS + f'<span id="bn_story" hidden data-rank="{rank}" data-tier="{S.E(tname.lower())}" data-cat="{S.E((r.get("category") or "").lower())}" data-story-id="{S.E(str(cid))}" data-source="{S.E(str(_src_name or "")[:100])}" data-region="{S.E(str(loc or "")[:100])}"></span>'   # CD-32: content engagement params
             f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>'
             f'<div><span class="pill{" pill-hi" if rank >= 7 else ""}">RANK {rank}/10 · {tname.upper()}</span>'
             f'<span class="pill">{S.E((r.get("category") or "").upper())}</span>' + ('<span class="pill">WATCHLIST</span>' if watch == 1 else "") + '</div>'
@@ -491,7 +492,9 @@ def brief_page(cid):
         lab = a.get("source") or "Source"
         if str(url).startswith("http"):
             src += f'<li><a href="{S.E(url)}" rel="noopener nofollow" target="_blank">{S.E(lab)}</a></li>'
-    body = (f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>{_h1(title, what, loc, sources=src_titles)}'
+    _src_name = next((a.get("source") for a in (al or []) if a.get("source")), "")
+    body = (f'<span id="bn_story" hidden data-rank="{rank}" data-cat="{S.E((r.get("category") or "").lower())}" data-story-id="{S.E(str(cid))}" data-source="{S.E(str(_src_name or "")[:100])}" data-region="{S.E(str(loc or "")[:100])}"></span>'
+            f'<p class="crumb"><a href="/wire">The Wire</a> › Story</p>{_h1(title, what, loc, sources=src_titles)}'
             + (f'<p class="dek">{S.E(what)}</p>' if what and what != title else "")
             + (f'<p class="meta">{S.E(loc)} · Rank {rank} of 10</p>' if True else "")
             + (f'<section class="card"><h2>Sources</h2><ul>{src}</ul></section>' if src else "")

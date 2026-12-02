@@ -2837,6 +2837,31 @@ def _clean_ints(ints):
     return ["all"] if ("all" in ints or set(ints) >= set(CATEGORIES)) else sorted(set(ints), key=CATEGORIES.index)
 
 def _flag(v): return 1 if str(v or "").strip().lower() in ("1", "on", "true", "yes") else 0
+
+def _ga4_nl(event_name, headers=None, ip="", campaign="", edition="", target_url=""):
+    """Fire-and-forget GA4 newsletter event. Never raises, never delays the response."""
+    try:
+        import ga4_security_telemetry as GT
+        hdrs = {}
+        if headers and hasattr(headers, "items"):
+            hdrs = {str(k).lower(): ("" if v is None else str(v)) for k, v in headers.items()}
+        def _hh(n):
+            return (hdrs.get(n.lower()) or "").strip()
+        GT.record_newsletter_event(
+            event_name,
+            campaign=campaign,
+            edition=edition,
+            target_url=target_url,
+            country_code=_hh("CF-IPCountry") or "unknown",
+            city=_hh("CF-IPCity"),
+            region=_hh("CF-Region"),
+            client_ip=ip or _hh("CF-Connecting-IP"),
+            user_agent=_hh("User-Agent"),
+        )
+    except Exception:
+        return
+
+
 def subscribe(d, ip="", headers=None):
     """-> (code, {ok, message}). Same response whether the address is new, pending, active or unsubscribed (no enumeration)."""
     c = cfg(); rl = c["rate_limit"]
@@ -2885,6 +2910,8 @@ def subscribe(d, ip="", headers=None):
         k.commit(); row = k.execute("SELECT * FROM subscribers WHERE email=?", (email,)).fetchone()
     finally: k.close()
     send_transactional(row, kind)
+    if kind == "confirm":
+        _ga4_nl("newsletter_subscribe", headers, ip, campaign="signup")
     return 200, generic
 
 def confirm(tok):
@@ -3860,10 +3887,11 @@ def _follows_card(r):
                  f'<a class="nl-sm" href="{E(follow_links(r, f["cluster_id"])["unfollow"])}">Unfollow</a></li>' for f in fs)
     return f'<section class="nl-card"><h3>Stories you follow ({len(fs)})</h3><ul class="nl-srclist">{li}</ul></section>'
 
-def _confirm_result(tok):
+def _confirm_result(tok, headers=None, ip=""):
     """Activate a pending subscription (POST only, see handle_get) and return the result page."""
     st, r = confirm(tok)
     if st == "ok":
+        _ga4_nl("newsletter_subscribe", headers, ip, campaign="confirm")
         return 200, result_page("You're in", f"{r['email']} gets the {FREQS[r['frequency']].lower()} brief, starting with the next scheduled send. "
                                 "One-click unsubscribe in every email.", True,
                                 f'<p><a class="nl-btn" href="/newsletter/manage?token={E(sub_token("manage", r))}">Manage preferences</a></p>'), "text/html"
@@ -4008,7 +4036,7 @@ def handle_post(path, d, ip=None, qs=None, headers=None, raw=None):
                                      "" if body.get("ok") else f'<p><a class="nl-btn" href="{E(nxt)}">Try again</a></p>'), "text/html"
         return code, body
     if not origin_ok(headers): return 403, {"ok": False, "message": "Cross-site request blocked."}
-    if path == "/newsletter/confirm": return _confirm_result((qs.get("token") or [""])[0] or d.get("token"))
+    if path == "/newsletter/confirm": return _confirm_result((qs.get("token") or [""])[0] or d.get("token"), headers=headers, ip=ip or "")
     if path == "/newsletter/stop_tracking":
         tok = (qs.get("token") or [""])[0] or d.get("token"); st, r = token_sub(tok, "manage")
         if st != "ok" or r is None:

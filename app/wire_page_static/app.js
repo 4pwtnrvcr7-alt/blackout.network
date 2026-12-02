@@ -315,9 +315,16 @@
     return html;
   }
 
+  function primarySource(cl) {
+    var recs = (itemsById && itemsById[cl.id]) || [];
+    if (recs[0] && recs[0].source) return hostLabel(recs[0].source);
+    if (cl.links && cl.links[0]) return hostLabel(cl.links[0].source || "");
+    return "";
+  }
+
   function accHtml(c) {
     var opened = c.id === openId;
-    return '<article class="acc ' + c.band + (opened ? " open" : "") + '" id="s-' + esc(c.id) + '" data-cid="' + esc(c.id) + '">' +
+    return '<article class="acc ' + c.band + (opened ? " open" : "") + '" id="s-' + esc(c.id) + '" data-cid="' + esc(c.id) + '" data-cat="' + esc(c.category || "") + '" data-rank="' + esc(String(c.rank || "")) + '" data-source="' + esc(primarySource(c)) + '" data-region="' + esc(c.location || "") + '">' +
       '<button class="acc-h" type="button" aria-expanded="' + (opened ? "true" : "false") + '" aria-controls="b-' + esc(c.id) + '">' +
       '<span class="rk"><b>' + c.rank + "</b><i>/10</i></span>" +
       '<span class="mid"><span class="t">' + esc(c.title) + '</span><span class="meta">' + pills(c) + "</span></span>" +
