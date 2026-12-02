@@ -268,13 +268,22 @@ def _reg_ll(lat, lon):
     return "sea"
 
 def _best(txt, skip=()):
-    """Region whose pattern matches the longest stretch of txt (so "Papua New Guinea" beats "Guinea")."""
+    """Region whose pattern matches the longest stretch of txt (so "Papua New Guinea" beats "Guinea").
+    Dec 2 2026 (CD-26): pure in (txt, skip); the same headlines/places are re-scanned on every warm page build."""
+    try:
+        return _best_c(txt, tuple(skip))
+    except TypeError:
+        return _best_raw(txt, skip)
+def _best_raw(txt, skip=()):
     best, bl = None, 0
     for k, rx in _RCX:
         if k in skip: continue
         for m in rx.finditer(txt):
             if len(m.group(0)) > bl: best, bl = k, len(m.group(0))
     return best
+
+import functools as _ft
+_best_c = _ft.lru_cache(maxsize=8192)(lambda txt, skip: _best_raw(txt, skip))
 
 def region_key(loc, title, lat=None, lon=None):
     txt = f"{loc or ''}"
