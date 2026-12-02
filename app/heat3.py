@@ -283,6 +283,7 @@ def _page_counts():
             except Exception as ex: print("heat3 prime:", str(ex)[:160], flush=True)
         threading.Thread(target=prime, name="heat3_prime", daemon=True).start()
         return None, None, None
+    if v.get("warming"): return None, None, None      # the Wire is still filling after a deploy: "…", never a false 0
     try:
         ix = {c: i for i, c in enumerate(v["cols"])}
         cut = _since("24h")
