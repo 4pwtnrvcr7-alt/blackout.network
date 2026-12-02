@@ -10,7 +10,7 @@ KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", 
 class Catalog(unittest.TestCase):
     def test_count_and_unique(self):
         self.assertGreaterEqual(len(WS.S), 600)
-        self.assertLessEqual(len(WS.S), 1200)  # Dec 2 2026 CD-35 Wave 1: +81 country mini-feeds
+        self.assertLessEqual(len(WS.S), 1300)  # Dec 2 2026: CD-35 Wave 1 country feeds + CD-27 political/figures feeds
         ids = [s["id"] for s in WS.S]
         urls = [s["url"] for s in WS.S]
         self.assertEqual(len(ids), len(set(ids)))
@@ -34,7 +34,7 @@ class Catalog(unittest.TestCase):
         for k in ("nws", "usgs", "emsc", "swpc", "eonet", "kev", "seattle"):
             self.assertIn(k, kinds, k)
         for c in ("space weather", "patent", "financial", "obituary", "cyber", "disease",
-                  "spiritual/religious", "ufo/uap"):
+                  "spiritual/religious", "ufo/uap", "political", "people"):
             self.assertIn(c, cats, c)
         self.assertIn("nws", ids)
         self.assertIn("usgs", ids)
