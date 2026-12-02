@@ -78,7 +78,21 @@ THREAT = re.compile(
     r"attaque|séisme|seisme|tué|blessé|incendie|inondation|tempête|guerre|prison|condamn|otage|"
     # de / da
     r"angriff|erdbeben|tote|verletzt|überschwemm|hochwasser|sturm|warnung|sicherheitslücke|krieg|festgenommen|"
-    r"angreb|cyberangreb|dræbt|oversvømmelse)", re.I)
+    r"angreb|cyberangreb|dræbt|oversvømmelse|"
+    # Dec 2 2026 (CD-30, Matt pt239u "crime is everywhere ... this thing should be humming"): crime words that were missing, so
+    # police newsroom / crime desk headlines such as "Homicide at 400 N Ervay Street", "Cold case appeal over 1978 killing",
+    # "UK man jailed for online blackmail" or "Robbery suspect arrested" no longer fail the threat-word rule.
+    r"homicid|manslaughter|killing|\bslain\b|\bslay|robber|robbed|carjack|burglar|break-in|\btheft|thie(f|ves)|\bstole|stolen|shoplift|"
+    r"\brape[ds]?\b|sexual(ly)? (assault|abus)|molest|child (abuse|exploitation|sex)|grooming|\babuse|indict|guilty|\bjail|prison|inmate|"
+    r"suspect|fugitive|manhunt|escaped|standoff|pursuit|police chase|officer-involved|\bguns?\b|handgun|firearm|knife|machete|weapon|"
+    r"fentanyl|\bmeth\b|cocaine|heroin|drug (bust|raid|seizure|ring|deal)|\bseiz(ed|ure|es)\b|\braids?\b|overdose|arson|strangl|"
+    r"domestic violence|blackmail|\bgangs?\b|wanted (man|woman|person|suspect|fugitive|for)|"
+    # es / pt / fr / de / it / nl / sv crime desks (Mexico, LatAm, Europe)
+    r"asesin|homicidio|homicídio|balacera|balead|ejecutad|feminicid|femminicid|narco|cártel|\brobo\b|roubo|asalt|assalto|enfrentamiento|"
+    r"delincuen|fosa clandestina|desaparecid|violaci[oó]n|agresi[oó]n|apuñal|tiroteio|polic[ií]a|meurtre|fusillade|poignard|braquage|"
+    r"agress|interpell|garde à vue|règlement de comptes|\bmord|totschlag|erstochen|erschossen|schüsse|messerangriff|\braub|überfall|"
+    r"einbruch|festnahme|tatverdächtig|vergewaltig|brandstift|omicidio|uccis|accoltell|sparator|rapina|carabinieri|moord|doodgeschoten|"
+    r"steekpartij|schietpartij|overval|aangehouden|skjuten|skottlossning|knivhugg|\brån\b|gripen|sprängning)", re.I)
 
 def offtopic(title, category="", rank=0, hosts=()):
     if not on():

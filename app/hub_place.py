@@ -174,6 +174,107 @@ The Sydney Morning Herald=Sydney,AU.02
 CityNews=Toronto,CA.08
 Toronto Sun=Toronto,CA.08
 Evening Standard=London,GB.ENG
+ABC7 New York=New York,NY|NJ|CT
+CBS New York=New York,NY|NJ|CT
+amNY=New York,NY
+Gothamist=New York,NY|NJ
+New York Post Metro=New York,NY
+SILive=Staten Island,NY
+Brooklyn Paper=Brooklyn,NY
+QNS=Queens,NY
+CBS Boston=Boston,MA|NH|RI
+22News WWLP=Springfield,MA
+NBC5 WPTZ=Burlington,VT|NY
+CBS Philadelphia=Philadelphia,PA|NJ|DE
+The Philadelphia Inquirer=Philadelphia,PA|NJ
+PhillyVoice=Philadelphia,PA
+WTOP=Washington,DC|MD|VA
+7News DC=Washington,DC|MD|VA
+CBS Baltimore=Baltimore,MD
+The Baltimore Banner=Baltimore,MD
+NBC Connecticut=Hartford,CT
+FOX61=Hartford,CT
+WIVB=Buffalo,NY
+NEWS10 ABC Albany=Albany,NY
+WROC Rochester=Rochester,NY
+NewsChannel 9 Syracuse=Syracuse,NY
+FOX43=York,PA
+abc27=Harrisburg,PA
+YourErie=Erie,PA
+WTAJ=Altoona,PA
+CBS Pittsburgh=Pittsburgh,PA
+Chicago Sun-Times=Chicago,IL
+CBS Chicago=Chicago,IL
+ABC7 Chicago=Chicago,IL
+ABC7 Los Angeles=Los Angeles,CA
+CBS San Francisco=San Francisco,CA
+The San Francisco Standard=San Francisco,CA
+Seattle Police SPD Blotter=Seattle,WA
+MyNorthwest=Seattle,WA
+KOIN 6=Portland,OR
+CBS Colorado=Denver,CO
+Dallas Police DPD Beat=Dallas,TX
+WSVN 7News=Miami,FL
+CBS Miami=Miami,FL
+CBS Detroit=Detroit,MI
+KSTP=Minneapolis,MN
+FOX 2 St. Louis=St. Louis,MO|IL
+WWL-TV=New Orleans,LA
+WGNO=New Orleans,LA
+WSOC-TV=Charlotte,NC|SC
+WSMV 4=Nashville,TN
+NewsChannel 5 Nashville=Nashville,TN
+8NewsNow=Las Vegas,NV
+NBC4 Columbus=Columbus,OH
+KOCO=Oklahoma City,OK
+KRQE=Albuquerque,NM
+KTSM=El Paso,TX
+ABC30 Fresno=Fresno,CA
+WBTV=Charlotte,NC|SC
+Ottawa Citizen Crime=Ottawa,CA.08
+Vancouver Police Department=Vancouver,CA.02
+Winnipeg Free Press=Winnipeg,CA.03
+CityNews Calgary=Calgary,CA.01
+CityNews Edmonton=Edmonton,CA.01
+CityNews Ottawa=Ottawa,CA.08
+Surrey Now-Leader=Surrey,CA.02
+Riviera Maya News=Cancun,MX.23
+Manchester Evening News=Manchester,GB.ENG
+Liverpool Echo=Liverpool,GB.ENG
+Birmingham Mail=Birmingham,GB.ENG
+MyLondon=London,GB.ENG
+Chronicle Live=Newcastle upon Tyne,GB.ENG
+WalesOnline=Cardiff,GB.WLS
+Bristol Post=Bristol,GB.ENG
+Yorkshire Post Crime=Leeds,GB.ENG
+Glasgow Live=Glasgow,GB.SCT
+BBC London=London,GB.ENG
+BBC Manchester=Manchester,GB.ENG
+BBC Birmingham=Birmingham,GB.ENG
+Global News BC=Vancouver,CA.02
+Global News Calgary=Calgary,CA.01
+Global News Edmonton=Edmonton,CA.01
+Vancouver Is Awesome=Vancouver,CA.02
+Hamilton Spectator=Hamilton,CA.08
+SooToday=Sault Ste. Marie,CA.08
+Polizei Berlin=Berlin,DE.16
+Sur in English=Malaga,ES.51
+Edinburgh Live=Edinburgh,GB.SCT
+Nottingham Post=Nottingham,GB.ENG
+Lancs Live=Preston,GB.ENG
+Yorkshire Live=Huddersfield,GB.ENG
+Stoke Sentinel=Stoke-on-Trent,GB.ENG
+Plymouth Live=Plymouth,GB.ENG
+BBC Leeds=Leeds,GB.ENG
+BBC Merseyside=Liverpool,GB.ENG
+WFSB=Hartford,CT
+WCVB Local=Boston,MA
+Patch NYC=New York,NY
+WNYT=Albany,NY
+WHEC=Rochester,NY
+Syracuse.com Crime=Syracuse,NY
+San Francisco Police dispatch (DataSF)=San Francisco,CA
+Dallas Police active calls (Dallas OpenData)=Dallas,TX
 """)
 # State-wide US outlets (no single market city): state-only fallback.
 STATE = {"AL.com": "AL", "MLive": "MI", "MassLive": "MA", "NJ.com": "NJ", "PennLive": "PA", "rfs.nsw.gov.au": "AU.02"}
@@ -185,10 +286,14 @@ COUNTRY = {"1News": "NZ", "ABC Australia": "AU", "SBS News": "AU", "NZ Herald": 
            "TheJournal.ie": "IE", "The Daily Star": "BD", "The Japan Times": "JP", "The Jerusalem Post": "IL", "The Times of Israel": "IL",
            "The Kathmandu Post": "NP", "The Kyiv Independent": "UA", "Ukrainska Pravda": "UA", "The Local France": "FR",
            "The Local Germany": "DE", "Yonhap": "KR", "Global News": "CA", "environment.data.gov.uk": "GB"}
+# Dec 2 2026 (CD-30): homes of the new crime-coverage feeds (wire_hub_sources cd30_*)
+STATE.update({'New Jersey Attorney General': 'NJ', 'PennLive Crime': 'PA', 'NJ.com Crime': 'NJ', 'MassLive Police & Fire': 'MA'})
+COUNTRY.update({'Jamaica Gleaner': 'JM', 'Infobae Mexico': 'MX', 'CiberCuba English': 'CU', 'The Guardian UK Crime': 'GB', 'The Olive Press': 'ES', 'Euro Weekly News': 'ES', 'El Financiero': 'MX', 'Semana Colombia': 'CO', 'Infobae Colombia': 'CO', 'Prensa Libre Guatemala': 'GT', 'ANSA Cronaca': 'IT', 'Helsinki Times': 'FI', 'NOS Binnenland': 'NL', 'Irish Mirror Crime': 'IE'})
 CTX = {"ABC News": "US", "CBS News": "US", "NBC News": "US", "NPR": "US", "Fox News": "US", "The New York Times": "US",
        "New York Post": "US", "UPI": "US", "weather.gov": "US", "nhc.noaa.gov": "US", "earthquake.usgs.gov": "US",
        "BBC News": "GB", "Daily Mail": "GB", "Daily Express": "GB", "Metro": "GB", "Sky News": "GB", "The Sun": "GB",
        "The Guardian": "GB", "The Straits Times": "SG", "CNA": "SG", "South China Morning Post": "HK"}
+CTX.update({"RFI English": "FR"})   # CD-30
 
 def source_home(name):
     """{'cc', 'a1', 'a1s', 'city', 'mode'} for a hub source name, or {}. a1 = the market's own state; a1s = every state it covers."""

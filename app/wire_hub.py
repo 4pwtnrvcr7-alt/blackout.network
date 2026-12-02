@@ -205,10 +205,18 @@ HARD_EV = re.compile(
     # Dec 1 2026 (Matt t206u/t208u): factual reporting on hate crimes, extremism, riots, looting and mass protests
     r"hate crime|antisemit\w* (attack|assault|incident|vandal\w*|graffiti|threat\w*|arson)|islamophobic (attack|assault|incident)|racially motivated|swastika|"
     r"neo-nazi|white supremac\w*|extremis\w* (arrest|plot|attack|charged)|terror plot|vandali[sz]\w*|loot(ing|ed|ers)|tear gas|"
-    r"(thousands|tens of thousands|hundreds of thousands) (of )?(protesters|demonstrators)|mass protests?|protesters? (clash|storm|torch|set fire))", re.I)
+    r"(thousands|tens of thousands|hundreds of thousands) (of )?(protesters|demonstrators)|mass protests?|protesters? (clash|storm|torch|set fire)|"
+    # Dec 2 2026 (CD-30, Matt pt239u): crime words the gate was missing, plus es/pt/fr/de/it/nl/sv crime desk terms
+    r"homicid|slain|robbed|burglar|\btheft|stolen|standoff|\bjailed\b|(pleads?|pleaded|found) guilty|fentanyl|handgun|firearm|machete|strangl|"
+    r"domestic violence|blackmail|extort|sexual(ly)? abus|child (abuse|exploitation)|"
+    r"asesin|homicidio|homicídio|balacera|balead|ejecutad|feminicid|femminicid|secuestr|tiroteo|tiroteio|enfrentamiento armado|ataque armado|"
+    r"\brobo\b|asalt|assalto|fosa clandestina|muert[oa]s?\b|meurtre|assassin|fusillade|poignard|braquage|\btué|\bmord(es|et|en)?\b|getötet|erstochen|"
+    r"erschossen|schüsse|messerangriff|überfall|festgenommen|vergewaltig|omicidio|uccis[oa]|accoltell|sparatoria|rapina|arrestat|moord|"
+    r"doodgeschoten|steekpartij|schietpartij|overval|aangehouden|skjuten|skottlossning|knivhuggen|\brån\b|gripen)", re.I)
 WEAK_EV = re.compile(
     r"\b(victims?|warning|alert|threats?|police|cops|missing|cases|recalls?|leak|emergency|sanctions?|nuclear|humanitarian|protest(s|ers)?|survivors?|"
-    r"rescue[ds]?|refugees?|displaced|virus|disease|toxic|chemical|outages?|collapse[ds]?|scam|fraud|investigation|suspect|court|trial|jail(ed)?|prison)\b", re.I)
+    r"rescue[ds]?|refugees?|displaced|virus|disease|toxic|chemical|outages?|collapse[ds]?|scam|fraud|investigation|suspect|court|trial|jail(ed)?|prison|"
+    r"wanted|weapon|gun|knife|polic[ií]a|policiaca|polizei|politie|polisen|carabinieri|gendarmerie|detenid[oa]s?|captur\w*|sospechos[oa])\b", re.I)
 OBIT = re.compile(r"\b(cause of death|dies from|died from|died of|incalculable loss|legend|dies aged|dies at \d+|died aged|has died|passes away|passed away|obituary|remembered|tributes? (paid|pour)|funeral)\b", re.I)
 VIOLENT = re.compile(r"\b(killed|shot|stabbed|murder\w*|attack\w*|explosion|crash\w*|fire|flood\w*|storm|quake|evacuat\w*|arrest\w*|bomb\w*|missile|strike|riot\w*|clash\w*|loot\w*|unrest|tear gas|hate crime)\b", re.I)
 FORECAST = re.compile(r"\b(forecast|chance of|are possible|is possible|quiet weather|drying out|what to expect|first alert|weather (update|outlook|tonight|today)|"
@@ -293,6 +301,13 @@ def _cat_title(title):
     if re.search(r"\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|plane|helicopter|pile-?up|wreck|\bbus\b.*\b(killed|dead|injur)", t, re.I) and not re.search(r"shooting|gunman|murder|stabb", t, re.I):
         return "wreck"
     if re.search(r"shooting|shot|gunman|murder|homicide|stabb|robber|carjack|arrest|charged|indicted|sentenced|convicted|police|cops|assault|kidnap|rape|manhunt|fugitive|arson|execution|jail|prison|court|killing|\bkill", t, re.I):
+        return "crime"
+    # Dec 2 2026 (CD-30): more crime wording, and es/pt/fr/de/it/nl/sv crime-desk terms (Mexico, LatAm, Europe)
+    if re.search(r"slain|robbed|burglar|\btheft|stolen|standoff|fentanyl|handgun|firearm|machete|strangl|domestic violence|blackmail|extort|"
+                 r"asesin|homicidio|homicídio|balacera|balead|ejecutad|feminicid|femminicid|secuestr|tiroteo|tiroteio|\brobo\b|asalt|assalto|"
+                 r"detenid|polic[ií]a|meurtre|fusillade|poignard|braquage|interpell|\bmord(es|et|en)?\b|getötet|erstochen|erschossen|schüsse|"
+                 r"messerangriff|überfall|festgenommen|vergewaltig|polizei|omicidio|uccis[oa]|accoltell|sparatoria|rapina|arrestat|carabinieri|"
+                 r"moord|doodgeschoten|steekpartij|schietpartij|overval|aangehouden|politie|skjuten|skottlossning|knivhuggen|\brån\b|gripen|polisen", t, re.I):
         return "crime"
     if re.search(r"\bfires?\b|blaze|explosi|gas leak|chemical|spill|collapse", t, re.I): return "wreck" if re.search(r"explosi|collapse|spill|gas leak", t, re.I) else "natural disaster"
     return ""
@@ -509,6 +524,76 @@ def _c_seattle(src, b):
                     "loc": (addr + ", Seattle, Washington") if addr else "Seattle, Washington", "lat": lat, "lon": lon, "rank": 3 if re.search(r"fire in|building|commercial|residential|hazmat|explosion|collapse|mci|multiple", ty, re.I) else 2, "grp": None})
     return out
 
+# ---- Dec 2 2026 (CD-30, Matt pt239u): live police dispatch from official public open-data portals (Socrata, no key, no scraping).
+# Only serious call types are kept (guns, shootings, stabbings, robberies, kidnappings, homicides); everything else (traffic stops,
+# alarms, welfare checks, noise) stays off the Wire. Each item says it is an initial dispatch report, not a confirmed crime.
+# Both portals publish local wall-clock times without a zone: converted with the US DST rule (no tzdata needed on the image).
+def _us_local_ts(s, std_off_h):
+    try:
+        d = datetime.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S")
+    except Exception:
+        return None
+    y = d.year
+    mar1 = datetime(y, 3, 1); dst_start = mar1 + timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=2)    # 2nd Sunday of March, 2 AM
+    nov1 = datetime(y, 11, 1); dst_end = nov1 + timedelta(days=(6 - nov1.weekday()) % 7, hours=2)          # 1st Sunday of November, 2 AM
+    off = std_off_h + (1 if dst_start <= d < dst_end else 0)
+    return (d - timedelta(hours=off)).replace(tzinfo=timezone.utc).timestamp()
+
+_SF_SERIOUS = re.compile(r"SHOOTING|SHOTS? FIRED|SHOT ?SPOTTER|PERSON W/GUN|PERSON W/KNIFE|W/WEAPON|AGG ASSAULT|ADW|ROBBERY|STRONGARM|"
+                         r"CARJACK|STABB|HOMICIDE|KIDNAP|EXPLOSI|BOMB|HOSTAGE|BARRICAD", re.I)
+_SF_WORDS = [(r"SHOOTING|SHOTS? FIRED|SHOT ?SPOTTER", "Shooting / shots fired"), (r"PERSON W/GUN", "Person with a gun"),
+             (r"PERSON W/KNIFE", "Person with a knife"), (r"FIGHT W/WEAPON", "Fight with weapons"), (r"AGG ASSAULT|ADW", "Aggravated assault with a deadly weapon"),
+             (r"STRONGARM", "Strong-arm robbery"), (r"ROBBERY", "Robbery"), (r"CARJACK", "Carjacking"), (r"STABB", "Stabbing"),
+             (r"HOMICIDE", "Homicide"), (r"KIDNAP", "Kidnapping"), (r"EXPLOSI|BOMB", "Explosive / bomb threat"), (r"HOSTAGE|BARRICAD", "Barricaded suspect / hostage")]
+
+def _c_sfpd(src, b):
+    out = []
+    for r in json.loads(b) or []:
+        if not isinstance(r, dict) or r.get("sensitive_call") in (True, "true"): continue
+        if (r.get("agency") or "Police") != "Police": continue
+        ty = (r.get("call_type_final_desc") or r.get("call_type_original_desc") or "").strip()
+        if not _SF_SERIOUS.search(ty): continue
+        words = next((w for rx, w in _SF_WORDS if re.search(rx, ty, re.I)), ty.title())
+        hood = (r.get("analysis_neighborhood") or "").strip()
+        lat = lon = None
+        pt = r.get("intersection_point") or {}
+        try:
+            lon, lat = float(pt["coordinates"][0]), float(pt["coordinates"][1])
+            lat, lon = round(lat, 3), round(lon, 3)      # ~100 m: a neighborhood pin, not an exact address
+        except Exception:
+            lat = lon = None
+        t = _us_local_ts(r.get("received_datetime"), -8)
+        where = (hood + ", San Francisco") if hood else "San Francisco"
+        title = "SFPD dispatch: %s reported in %s" % (words, where)
+        out.append({"key": "sfpd:" + str(r.get("cad_number") or r.get("id") or title), "title": title,
+                    "link": "https://data.sfgov.org/d/gnap-fj3t", "pub": t,
+                    "summary": "San Francisco Police dispatched call (public open-data CAD feed, about 10 minutes behind): %s, priority %s%s. "
+                               "Initial 911/dispatch report only, not a confirmed crime." % (ty, r.get("priority_final") or r.get("priority_original") or "n/a",
+                                                                                          (", " + hood) if hood else ""),
+                    "loc": where + ", CA", "lat": lat, "lon": lon, "rank": 3, "grp": None})
+    return out
+
+_DAL_SERIOUS = re.compile(r"gun ?fire|shoot|\bshot|robbery|hold ?up|stab|cutting|kidnap|abduct|homicide|murder|carjack|bomb|explos|hostage|barricad|officer (down|shot|needs)", re.I)
+def _c_dallaspd(src, b):
+    out = []
+    for r in json.loads(b) or []:
+        if not isinstance(r, dict): continue
+        nat = (r.get("nature_of_call") or "").strip()
+        if not _DAL_SERIOUS.search(nat): continue
+        words = re.sub(r"^[0-9A-Z/\-]+\s*-\s*", "", nat).strip() or nat
+        words = {"Random Gun Fire": "Random gunfire"}.get(words, words)
+        d = (r.get("date") or "")[:10]; tm = (r.get("time") or "")[:8]
+        t = _us_local_ts(d + "T" + tm, -6) if d and tm else None
+        blk = " ".join(x for x in [(r.get("block") or "").strip(), (r.get("location") or "").strip()] if x)
+        div = (r.get("division") or "").strip()
+        title = "Dallas Police dispatch: %s reported%s" % (words, (" near " + blk) if blk else "") + (" (%s)" % div if div else "")
+        out.append({"key": "dalpd:" + str(r.get("incident_number") or title), "title": title[:260],
+                    "link": "https://www.dallasopendata.com/d/9fxf-t2tr", "pub": t,
+                    "summary": "Dallas Police active call (public open-data feed): %s, priority %s, %s division, status %s. "
+                               "Initial 911/dispatch report only, not a confirmed crime." % (nat, r.get("priority") or "n/a", div or "n/a", r.get("status") or "n/a"),
+                    "loc": "Dallas, TX", "lat": None, "lon": None, "rank": 3, "grp": None})
+    return out
+
 def _c_rss(src, b):
     out = []
     for it in _rss_items(b):
@@ -658,7 +743,7 @@ def _c_bsky(src, b):
     return out
 
 _KIND = {"bsky": _c_bsky, "tsunami": _c_tsunami, "emsc": _c_emsc, "nws": _c_nws, "usgs": _c_usgs, "gdacs": _c_gdacs, "ukflood": _c_ukflood,
-         "seattle": _c_seattle, "rss": _c_rss, "swpc": _c_swpc, "eonet": _c_eonet, "kev": _c_kev}
+         "seattle": _c_seattle, "rss": _c_rss, "swpc": _c_swpc, "eonet": _c_eonet, "kev": _c_kev, "sfpd": _c_sfpd, "dallaspd": _c_dallaspd}
 
 # ------------------------------------------------------------------ dedupe tokens
 _STOP = set("that this with from have after over were their about into than they them been said says will would could amid more most".split())
@@ -693,6 +778,10 @@ def _similar(a, b, near=False):
 # ------------------------------------------------------------------ ingest one source
 _BODY = {}
 _SEEN = {"set": None}
+# Dec 2 2026 (CD-30): at most SRC_CAP new stories from one source per poll (unseen items stay for the next poll), so a busy
+# metro desk or a dispatch feed cannot drown the other categories and regions on the Wire. BN_HUB_SRC_CAP=0 turns it off.
+SRC_CAP = int(os.environ.get("BN_HUB_SRC_CAP", "8") or 0)
+
 def _seen_set(c):
     if _SEEN["set"] is None:
         _SEEN["set"] = {r[0] for r in c.execute("SELECT k FROM hub_seen")}
@@ -721,10 +810,13 @@ def _ingest_source(src, c, now, recent, res):
     acc = mer = 0
     empty_hub = ST.get("empty_hub")
     seen = _seen_set(c)
+    cap = SRC_CAP
     for it in cands:
         k = it["key"][:400]
         if k in seen:
             continue
+        if cap and acc >= cap:                         # CD-30: one busy feed never floods the queue; the rest wait for its next poll
+            _BODY.pop(src["id"], None); _rej("per-source cap (next poll)"); break
         seen.add(k)
         c.execute("INSERT OR IGNORE INTO hub_seen(k, at) VALUES (?,?)", (k, now))
         pub = it.get("pub")
