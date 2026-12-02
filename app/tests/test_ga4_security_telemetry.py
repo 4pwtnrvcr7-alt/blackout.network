@@ -118,10 +118,13 @@ class QueueBehavior(_Env):
         # Isolate from the daemon worker: a slow _post must not stall record_* .
         held = threading.Event()
 
-        def slow_post(body):
+        def slow_post(body, dest="main"):
             held.wait(2)
 
-        with mock.patch.object(T, "_ensure_worker", lambda: None), mock.patch.object(T, "_post", side_effect=slow_post):
+        with mock.patch.dict(os.environ, {
+            "GA4_SECURITY_MEASUREMENT_ID": "G-SECURITY1",
+            "GA4_SECURITY_MP_API_SECRET": "sec-secret-not-real",
+        }, clear=False), mock.patch.object(T, "_ensure_worker", lambda: None), mock.patch.object(T, "_post", side_effect=slow_post):
             T._q = _queue.Queue(maxsize=512)
             T._worker_started = True
             t0 = time.monotonic()
@@ -138,6 +141,8 @@ class QueueBehavior(_Env):
             self.assertTrue(ok)
             self.assertLess(elapsed_ms, 50, f"record_security_block blocked for {elapsed_ms:.1f} ms")
             self.assertEqual(T._q.qsize(), 1)
+            item = T._q.get_nowait()
+            self.assertEqual(item[1], "security")
 
     def test_newsletter_record_queues(self):
         with mock.patch.object(T, "_post", side_effect=lambda body: None):
@@ -155,6 +160,76 @@ class QueueBehavior(_Env):
     def test_rejects_unknown_newsletter_event(self):
         with mock.patch.object(T, "_post", side_effect=lambda body: None):
             self.assertFalse(T.record_newsletter_event("page_view"))
+
+
+class SecurityDest(_Env):
+    """CD-34: security_block never goes to the main property G-KND6CPBB1X."""
+
+    def test_security_block_ignored_when_only_main_property_configured(self):
+        with mock.patch.object(T, "_post") as post:
+            self.assertTrue(T.enabled())
+            self.assertFalse(T.security_enabled())
+            self.assertFalse(T.record_security_block(block_reason="probe", target_path="/.env", client_ip="203.0.113.9"))
+            post.assert_not_called()
+
+    def test_newsletter_still_uses_main_property(self):
+        captured = []
+
+        def capture(body, dest="main"):
+            captured.append((body["events"][0]["name"], dest, T._collect_url(dest)))
+
+        with mock.patch.object(T, "_ensure_worker", lambda: None), mock.patch.object(T, "_post", side_effect=capture):
+            import queue as _queue
+            T._q = _queue.Queue(maxsize=512)
+            T._worker_started = True
+            self.assertTrue(T.record_newsletter_event(
+                "newsletter_subscribe", campaign="signup", country_code="US",
+                client_ip="198.51.100.10", user_agent="Mozilla/5.0",
+            ))
+            body, dest = T._q.get_nowait()
+            self.assertEqual(dest, "main")
+            url = T._collect_url(dest)
+            self.assertIn("G-KND6CPBB1X", url)
+            self.assertNotIn("sec-secret", url)
+
+    def test_security_block_uses_dedicated_property_only(self):
+        with mock.patch.dict(os.environ, {
+            "GA4_SECURITY_MEASUREMENT_ID": "G-SECURITY1",
+            "GA4_SECURITY_MP_API_SECRET": "sec-secret-not-real",
+        }, clear=False):
+            self.assertTrue(T.security_enabled())
+            import queue as _queue
+            with mock.patch.object(T, "_ensure_worker", lambda: None):
+                T._q = _queue.Queue(maxsize=512)
+                T._worker_started = True
+                self.assertTrue(T.record_security_block(
+                    block_reason="geo", target_path="/", client_ip="203.0.113.9", user_agent="GPTBot/1.0",
+                ))
+                body, dest = T._q.get_nowait()
+                self.assertEqual(dest, "security")
+                url = T._collect_url(dest)
+                self.assertIn("measurement_id=G-SECURITY1", url)
+                self.assertNotIn("G-KND6CPBB1X", url)
+                main_url = T._collect_url("main")
+                self.assertIn("G-KND6CPBB1X", main_url)
+                self.assertNotIn("G-SECURITY1", main_url)
+
+    def test_newsletter_skipped_for_internal_ip(self):
+        with mock.patch.dict(os.environ, {"BN_INTERNAL_IPS": "198.51.100.10,203.0.113.9"}, clear=False):
+            with mock.patch.object(T, "_post") as post:
+                self.assertFalse(T.record_newsletter_event(
+                    "newsletter_open", campaign="morning_brief",
+                    client_ip="198.51.100.10", user_agent="Mozilla/5.0",
+                ))
+                post.assert_not_called()
+
+    def test_newsletter_skipped_for_internal_ua(self):
+        with mock.patch.object(T, "_post") as post:
+            self.assertFalse(T.record_newsletter_event(
+                "newsletter_click", campaign="morning_brief",
+                client_ip="198.51.100.99", user_agent="BlackoutNetwork-Internal QA",
+            ))
+            post.assert_not_called()
 
 
 class NoSecret(unittest.TestCase):
@@ -189,6 +264,11 @@ class SourceHints(unittest.TestCase):
         self.assertIn("content_region", js)
         self.assertIn("h-", js)
         self.assertIn("story_view", js)
+        self.assertIn("isStaff", js)
+        self.assertIn("BlackoutNetwork-Internal", js)
+        self.assertNotIn("traffic_type='internal'", js)
+        self.assertNotIn('anonymize_ip', js)
+        self.assertNotIn('restricted_data_processing', js)
 
     def test_bn_ga_events_content_params(self):
         path = os.path.join(HERE, "static", "bn-ga-events.js")
