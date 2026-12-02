@@ -337,7 +337,7 @@ def page(qs):
 <main id="m3_main">
 <h1 class="m3-vh">Heat Map</h1>
 <div id="m3_map" class="m3-map" role="region" aria-label="3D globe of located Wire stories. Drag to spin, pinch or scroll to zoom, tap a pin for the story."></div>
-<div class="m3-veil" id="m3_veil" aria-hidden="true"><div class="m3-orb"></div><p>Loading the globe</p></div>
+<div class="m3-veil" id="m3_veil" role="status" aria-live="polite"><div class="m3-ld"><div class="m3-lg" aria-hidden="true"><i class="m3-ring"></i><i class="m3-ring r2"></i><i class="m3-ring r3"></i><div class="m3-orb"><b class="m3-sweep"></b></div><div class="m3-orbit"><i></i></div><div class="m3-orbit o2"><i></i></div></div><p id="m3_vl">Linking to the Wire</p><div class="m3-lb" id="m3_vbar" role="progressbar" aria-label="Loading the last 24 hours" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8"><i id="m3_vb"></i></div><small id="m3_vs">Last 24 hours of signals</small></div></div>
 <div class="m3-bar" id="m3_bar">
  <button type="button" class="m3-pill m3-fbtn" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<span>Filters</span><b id="m3_fn" hidden>0</b></button>
  <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
@@ -376,7 +376,7 @@ def page(qs):
  <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}</button>
  <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}</button>
  <button type="button" class="m3-b" id="m3_reset" aria-label="Reset the view" title="Reset view">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}</button>
- <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="North — tap to face north and lock">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b></button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b></button>
  <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}</button>
 </div>
 <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">

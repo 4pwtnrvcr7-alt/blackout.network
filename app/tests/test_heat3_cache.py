@@ -152,3 +152,42 @@ class Client(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class T196Client(unittest.TestCase):
+    """Matt t196u: loading screen, free globe spin, no pole disc."""
+    APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    JS = open(os.path.join(APP, "signal_map_static", "map3.js")).read()
+    CSS = open(os.path.join(APP, "signal_map_static", "map3.css")).read()
+
+    def test_loader_waits_for_pins_with_safety_timeout(self):
+        js = self.JS
+        self.assertIn("LD_MAX = 12000", js)
+        self.assertIn("function ldCheck()", js)
+        self.assertIn("shown.length > 0", js)
+        self.assertIn('map.once("idle"', js)
+        self.assertIn("ldFinish(true)", js)
+        import heat3
+        r = heat3.page({}); html = r[1] if isinstance(r, tuple) else r
+        html = html.decode() if isinstance(html, bytes) else str(html)
+        for k in ('id="m3_vl"', 'id="m3_vb"', 'role="progressbar"', "m3-ring", "m3-sweep", "m3-orbit"):
+            self.assertIn(k, html)
+        self.assertNotIn("Loading the globe", html)
+        self.assertIn("@keyframes m3pu", self.CSS)
+
+    def test_free_spin_and_compass_never_lock_north(self):
+        js = self.JS
+        self.assertIn("function freeSpin()", js)
+        self.assertIn("function spinBy(", js)
+        self.assertIn("touchAction", js)
+        self.assertNotIn("st.northLock = !", js)
+        self.assertNotIn("dragRotate.disable", js)
+        self.assertNotIn("touchZoomRotate.disableRotation", js)
+        i = js.index('$("m3_north").onclick'); blk = js[i:i + 700]
+        self.assertIn("bearing: 0", blk); self.assertIn("northLock = false", blk)
+
+    def test_pole_caps_follow_the_sun(self):
+        js = self.JS
+        self.assertIn('id: "polecap"', js)
+        self.assertIn('"fill-opacity": 1', js)       # opaque ocean: the pole cap is not a darker disc
+        self.assertIn("function poleCol(", js)
+
