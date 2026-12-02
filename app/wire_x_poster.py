@@ -3,7 +3,7 @@
 
 Every NEW Rank 5+ story on /wire in one of the 18 topic categories below becomes one X post: an alert header, a short grounded write-up
 (xAI grok-4.3, deterministic template fallback), 5 to 7 hashtags and the sign-off, with one of that category's approved 4096x4096 cards
-(wire_x_assets/<key>.jpg.b64 = card 01, plus wire_x_assets/<key>/02..10.jpg.b64 for multi-card topics; bundled in the image, decoded
+(wire_x_assets/<key>.jpg.b64 = card 01, plus wire_x_assets/<key>/02..10.jpg.b64, 10 cards for every topic; bundled in the image, decoded
 to local disk when posted, no external fetch). Cards rotate round-robin per category; the next index per category is persisted in the
 state file (card_idx), so restarts never reset to card 1 and a category never repeats a card twice in a row.
 
@@ -126,7 +126,7 @@ def jpeg_size(raw):
 
 def card_files(key, assets=None):
     """Ordered card files for one category (Dec 2 2026, Matt pt315u "Push live on rotation").
-    Multi-card set: wire_x_assets/<key>/NN.jpg.b64 (02..10 for the Batch 1+2 topics). Card 01 is the approved v2 card at
+    Multi-card set: wire_x_assets/<key>/NN.jpg.b64 (02..10 for all 18 topics: Batch 1+2 pt315u, Batch 3 t318u). Card 01 is the approved v2 card at
     wire_x_assets/<key>.jpg.b64 unless the folder carries its own 01. A category with no folder keeps its single card, so a new
     batch drops in by adding the folder: no code change."""
     a = assets or ASSETS
@@ -197,6 +197,15 @@ def pick_card(st, key, assets=None):
 
 def advance_card(st, key, idx, n):
     st.setdefault("card_idx", {})[key] = (idx + 1) % max(1, n)
+
+
+CARDS_PER_CAT = 10   # every category ships a full 10-card set (Batches 1+2+3, Dec 2 2026)
+
+
+def full_set(ok, bad=None):
+    """(True, []) when all 18 categories loaded cleanly with CARDS_PER_CAT cards each; else (False, [short categories])."""
+    short = sorted(k for k in CATS if k not in ok or ok[k][3] != CARDS_PER_CAT)
+    return (not short and not bad), short
 
 
 def rotation_summary(ok):
@@ -727,7 +736,7 @@ def loop():
     ok, bad = check_cards(c["image_dir"])
     STATUS.update(enabled=c["enabled"], creds=kind or "none", xai_key=xai_key_set(), min_rank=c["min_rank"], max_per_day=c["max_per_day"],
                   max_chars=c["max_chars"], cards_loaded=sum(v[3] for v in ok.values()), cards_ok=not bad,
-                  card_categories=len(ok), cards_per_category={k: v[3] for k, v in ok.items()},
+                  card_categories=len(ok), cards_per_category={k: v[3] for k, v in ok.items()}, cards_full_set=full_set(ok, bad)[0],
                   mode=("live-" + kind) if (kind and not c["dry_run"]) else "dry-run")
     _log(f"init enabled={c['enabled']} creds={kind or 'none'} -> {'LIVE' if (kind and not c['dry_run']) else 'DRY RUN (no posts)'} "
          f"min_rank={c['min_rank']} max_per_day={c['max_per_day']} max_per_hour={c['max_per_hour']} min_gap_s={int(c['min_gap_s'])} "
@@ -736,6 +745,10 @@ def loop():
     nxt = (load_state(c["state"]) or {}).get("card_idx") or {}
     _log(f"cards ready: {rotation_summary(ok)} ({len(ok)}/{len(CATS)} categories ok) at {CARD_PX}x{CARD_PX}, max bytes "
          f"{max(v[2] for v in ok.values()) if ok else 0}" + (f"; problems: {bad}" if bad else ""))
+    fs, short = full_set(ok, bad)
+    _log(f"cards verified: full set {len(CATS)}x{CARDS_PER_CAT}={len(CATS) * CARDS_PER_CAT} OK" if fs else
+         f"cards WARNING: not a full {len(CATS)}x{CARDS_PER_CAT} set, short categories: {','.join(short) or 'none'}"
+         + (f"; problems: {bad}" if bad else "") + " (posting continues with the cards that loaded)")
     _log("cards per category: " + " ".join(f"{k}={v[3]}(next #{int(nxt.get(k) or 0) % v[3] + 1})" for k, v in ok.items()))
     if not c["enabled"]: return
     while True:

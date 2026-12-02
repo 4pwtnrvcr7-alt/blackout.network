@@ -69,20 +69,27 @@ class Base(unittest.TestCase):
         self.assertEqual(out["posted"], []); return out
 
 
-ROTATING = ["conflict", "politics", "scandal", "unrest", "crime", "deaths", "people", "patents", "disease", "weather", "wreck", "infra"]
-SINGLE = ["hazard", "space", "cyber", "markets", "faith", "other"]
+ROTATING = ["conflict", "politics", "scandal", "unrest", "crime", "deaths", "people", "patents", "disease", "weather", "wreck", "infra",
+            "hazard", "space", "cyber", "markets", "faith", "other"]     # Batch 1+2 (pt315u) + Batch 3 (t318u): all 18 x 10
 
 
 class Cards(unittest.TestCase):
-    def test_all_126_cards_are_4096_and_under_5mb(self):
+    def test_all_180_cards_are_4096_and_under_5mb(self):
         self.assertEqual(sorted(W.CATS), sorted(ALL18))
         ok, bad = W.check_cards(tempfile.mkdtemp())
         self.assertEqual(bad, {}); self.assertEqual(len(ok), 18)
         for k, (w, h, b, n) in ok.items():
             self.assertEqual((w, h), (4096, 4096), k); self.assertLess(b, 5 * 1024 * 1024, k); self.assertGreater(b, 500000, k)
-        self.assertEqual(sum(v[3] for v in ok.values()), 126)
-        self.assertEqual(W.rotation_summary(ok), "120+6=126 cards across 18 categories (12 rotating, 6 single)")
-    def test_batch_1_and_2_have_10_distinct_valid_jpegs(self):
+            self.assertEqual(n, 10, k)
+        self.assertEqual(sum(v[3] for v in ok.values()), 180)
+        self.assertEqual(W.rotation_summary(ok), "180+0=180 cards across 18 categories (18 rotating, 0 single)")
+        self.assertEqual(W.full_set(ok, bad), (True, []))
+    def test_full_set_flags_short_or_bad_categories(self):
+        ok, _ = W.check_cards(tempfile.mkdtemp())
+        part = dict(ok); part["faith"] = (4096, 4096, 1, 1); del part["other"]
+        self.assertEqual(W.full_set(part), (False, ["faith", "other"]))
+        self.assertFalse(W.full_set(ok, {"space": "bad jpeg"})[0])
+    def test_all_18_topics_have_10_distinct_valid_jpegs(self):
         for k in ROTATING:
             files = W.card_files(k); self.assertEqual(len(files), 10, k)
             self.assertTrue(files[0].endswith(f"{k}.jpg.b64"), k)       # card 01 = the approved v2 card
@@ -93,10 +100,6 @@ class Cards(unittest.TestCase):
                 self.assertEqual(W.jpeg_size(raw), (4096, 4096), (k, i)); self.assertLess(len(raw), 5 * 1024 * 1024)
                 seen.add(hash(raw))
             self.assertEqual(len(seen), 10, k)
-    def test_batch_3_keep_their_single_card(self):
-        for k in SINGLE:
-            self.assertEqual(W.card_count(k), 1, k); self.assertEqual(W.jpeg_size(W.card_bytes(k, 0)), (4096, 4096))
-            self.assertEqual(W.card_bytes(k, 0), W.card_bytes(k, 7))   # any index maps to the one card
     def test_card_materialises_as_real_jpeg(self):
         d = tempfile.mkdtemp()
         p = W.card_path("cyber", d)
@@ -159,9 +162,9 @@ class Rotation(Base):
         self.assertEqual(len(set(conf[:10])), 10)
         self.assertEqual(conf[10], "wire-x-conflict-01.jpg")      # cycle wraps after all 10
         for a, b in zip(conf, conf[1:]): self.assertNotEqual(a, b)
-        self.assertEqual([u for u in uploads if "space" in u], ["wire-x-space-01.jpg"] * 2)   # single-card topic unchanged
+        self.assertEqual([u for u in uploads if "space" in u], ["wire-x-space-01.jpg", "wire-x-space-02.jpg"])   # independent per-category index
         with open(self.env["WIRE_X_STATE"]) as f: st = json.load(f)
-        self.assertEqual(st["card_idx"]["conflict"], 1); self.assertEqual(st["card_idx"]["space"], 0)
+        self.assertEqual(st["card_idx"]["conflict"], 1); self.assertEqual(st["card_idx"]["space"], 2)
     def test_restart_resumes_from_state_file(self):
         st = W.new_state(); st["seeded"] = True; st["card_idx"] = {"politics": 6}
         W.save_state(self.env["WIRE_X_STATE"], st)
