@@ -2,6 +2,7 @@
 
 GET /map                    the page (kill switch BN_MAP3=0 serves the Nov 17 page, signal_map.page2, unchanged)
 GET /api/signal/map3        located Wire stories, compact rows (cols below), plus mapped / excluded counts
+GET /api/signal/map3?live=1&after=<iso>  the newest located Wire stories (shared read, at most every 5 s), for the map's live poll
 GET /api/signal/map3?ids=   the same rows for just these story ids (the page asks when the realtime stream announces new stories)
 GET /api/signal/map3/item?id=  one story's short summary and source links, for the tap card
 
@@ -89,10 +90,39 @@ def _briefs(ids):
 def _iso_ago(days):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
 
+def _wire_row(it, seen, cut):
+    """One /wire item -> a map3 row, or None. The Wire's own lat/lon win; a hub story that only carries a place label
+    ("Phoenix, AZ, USA", "Ekiti State, Nigeria", "Japan") is placed with the offline gazetteer (heat3_geo, memoised per label).
+    Stories with no real place stay on The Wire only. Every row still passes the same honest() place checks."""
+    iid, t = it.get("id"), it.get("t") or ""
+    if not iid or iid in seen or t < cut: return None
+    lat, lon, loc, title = it.get("lat"), it.get("lon"), (it.get("loc") or ""), (it.get("h") or "")
+    if not loc: return None
+    parts = [x.strip() for x in loc.split(",") if x.strip()]
+    first = (parts[0] if parts else "").lower()
+    prec = ("county" if re.search(r"\b(county|parish|borough)\b", first) else "state" if len(parts) == 2 and parts[1].lower() in ("usa", "united states")
+            else "city" if len(parts) >= 2 else "country")        # the Wire's "City, ST, USA" label says how exact the point is
+    if lat is None or lon is None:
+        try:
+            import heat3_geo
+            g = heat3_geo.resolve(loc)
+        except Exception:
+            g = None
+        if not g: return None
+        lat, lon, prec = g
+    if not honest(lat, lon, "approx" if prec in ("state", "country") else "exact", prec, loc, title, ""): return None
+    ls = it.get("l") or []
+    src = it.get("src") or []
+    try: rk = max(0, min(10, int(it.get("r") or 0)))
+    except (TypeError, ValueError): rk = 0
+    seen.add(iid)
+    return [iid, round(float(lat), 4), round(float(lon), 4), rk, it.get("k") or "other", it.get("g") or "gl", t, title[:220], loc[:120],
+            (src[0] if src else "")[:60], ((ls[0] or {}).get("u") or "")[:500] if ls else "", prec, it.get("fs") or t, (it.get("s") or "")[:300]]
+
 def wire_fill(known, days=7, pages=4):
-    """Dec 1 2026 (Matt t204u: the iPhone pill read "0 mapped"). The map's own table can sit days behind the Wire (live blackout.db was last
-    refreshed Nov 28 while the Wire kept filling). Located stories the Wire itself already shows (/wire: id, place, lat, lon) are then added so the
-    last 24 h is never an empty globe. Read-only; ids already mapped are skipped; every row still passes the same honest() place checks."""
+    """Dec 1 2026 (Matt t204u, then t215u/t216u: "All of the stories between the wire and the heat map should sync in real time").
+    Every located story the Wire shows (/wire: id, place, lat, lon or a place label) is added to the map, not only when the map's own
+    table is behind. Read-only; ids already mapped are skipped."""
     WT = _wt()
     if WT is None: return []
     out, seen, before, cut = [], set(known), None, _iso_ago(days)
@@ -103,26 +133,45 @@ def wire_fill(known, days=7, pages=4):
         items = (pg or {}).get("items") or []
         if not items: break
         for it in items:
-            iid, t = it.get("id"), it.get("t") or ""
-            if not iid or iid in seen or t < cut: continue
-            lat, lon, loc, title = it.get("lat"), it.get("lon"), (it.get("loc") or ""), (it.get("h") or "")
-            if lat is None or lon is None or not loc: continue
-            parts = [x.strip() for x in loc.split(",") if x.strip()]
-            first = (parts[0] if parts else "").lower()
-            prec = ("county" if re.search(r"\b(county|parish|borough)\b", first) else "state" if len(parts) == 2 and parts[1].lower() in ("usa", "united states")
-                    else "city" if len(parts) >= 2 else "country")        # the Wire's "City, ST, USA" label says how exact the point is
-            if not honest(lat, lon, "approx" if prec in ("state", "country") else "exact", prec, loc, title, ""): continue
-            ls = it.get("l") or []
-            src = it.get("src") or []
-            try: rk = max(0, min(10, int(it.get("r") or 0)))
-            except (TypeError, ValueError): rk = 0
-            seen.add(iid)
-            out.append([iid, round(float(lat), 4), round(float(lon), 4), rk, it.get("k") or "other", it.get("g") or "gl", t, title[:220], loc[:120],
-                        (src[0] if src else "")[:60], ((ls[0] or {}).get("u") or "")[:500] if ls else "", prec, it.get("fs") or t, (it.get("s") or "")[:300]])
+            r = _wire_row(it, seen, cut)
+            if r: out.append(r)
         last = items[-1]
         if (last.get("t") or "") < cut: break
         before = (pg or {}).get("next") or ((last.get("t") or "") + "|" + (last.get("id") or ""))
     return out
+
+# The newest Wire stories for the map's live poll (?live=1&after=<iso>): one shared read of the top of the Wire at most every
+# LIVE_S seconds, whatever the number of open maps, so a story the hub just released is on every map within seconds.
+_LIVE = {"t": 0.0, "rows": [], "n": 0, "located": 0}
+_LIVE_LK = threading.Lock()
+LIVE_S = float(os.environ.get("BN_M3_LIVE_S", "5"))
+
+def live(qs):
+    after = (_first(qs, "after") or "")[:20]
+    now = time.time()
+    with _LIVE_LK:
+        if now - _LIVE["t"] >= LIVE_S:
+            _LIVE["t"] = now
+            WT = _wt()
+            rows, n, loc = [], 0, 0
+            if WT is not None:
+                try:
+                    pg = WT.page(None, None, 60, "", False, None, None, None, None, None, None, None)
+                    seen = set()
+                    for it in (pg or {}).get("items") or []:
+                        n += 1
+                        l = (it.get("loc") or "").strip()
+                        if l and l not in ("Not listed", "Global"): loc += 1
+                        r = _wire_row(it, seen, _iso_ago(2))
+                        if r: rows.append(r)
+                except Exception as ex:
+                    print("heat3 live:", str(ex)[:160], flush=True)
+            _LIVE["rows"], _LIVE["n"], _LIVE["located"] = rows, n, loc
+        rows, n, loc = _LIVE["rows"], _LIVE["n"], _LIVE["located"]
+    fi = COLS.index("fs"); ti = COLS.index("t")
+    out = [r for r in rows if not after or max(r[ti] or "", r[fi] or "") > after]
+    return {"cols": COLS, "rows": out, "live": {"wire": n, "located": loc, "mapped": len(rows), "every_s": LIVE_S},
+            "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}
 
 def convert(body):
     """heat rows (heat_all.COLS) -> map3 rows (COLS) + counts. Pure function of the heat body."""
@@ -200,6 +249,7 @@ def payload(qs=None):
          ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
          ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
     qs = qs or {}
+    if _first(qs, "live"): return live(qs)
     ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
     if ids:
         try:
@@ -232,11 +282,10 @@ def payload(qs=None):
         v["warming"] = body.get("source") != "wire" or len(body.get("rows") or []) < 400      # t180u/t181u: the fallback feed, or a Wire still filling after a deploy, is "warming up", not "0 signals"
         try:
             cut24 = _iso_ago(1); ti = COLS.index("t")
-            if sum(1 for r in v["rows"] if r[ti] >= cut24) < 300:          # the map table is behind the Wire: add the Wire's own located stories
-                extra = wire_fill({r[0] for r in v["rows"]})
-                if extra:
-                    v["rows"] = v["rows"] + extra; v["filled"] = len(extra)
-                    v["counts"] = dict(v.get("counts") or {}, mapped=len(v["rows"]))
+            extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
+            if extra:
+                v["rows"] = v["rows"] + extra; v["filled"] = len(extra)
+                v["counts"] = dict(v.get("counts") or {}, mapped=len(v["rows"]))
         except Exception as ex: print("heat3 wire_fill failed:", str(ex)[:160], flush=True)
         if not v["rows"]: v["warming"] = True       # nothing mapped at all is a feed that is not ready, never "0 mapped"
         if v.get("filled") and len(v["rows"]) >= 20 and not (body.get("source") != "wire"): v["warming"] = False      # pins in hand: say so, never "warming" over a drawn globe
@@ -437,7 +486,7 @@ def page(qs):
  <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
  <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
  <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
- <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
+ <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-20 12 12)"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
  <button type="button" class="m3-b m3-follow" id="m3_followb" aria-label="Auto-follow new threats" aria-pressed="false" title="Auto-follow">{ico('<path d="M12 3l7 18-7-4-7 4z"/>')}<span class="m3-bl" aria-hidden="true">Auto-Follow</span></button>
  <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
 </div>
