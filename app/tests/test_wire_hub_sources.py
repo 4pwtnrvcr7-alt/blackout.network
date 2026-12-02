@@ -10,7 +10,7 @@ KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", 
 class Catalog(unittest.TestCase):
     def test_count_and_unique(self):
         self.assertGreaterEqual(len(WS.S), 600)
-        self.assertLessEqual(len(WS.S), 950)   # Dec 2 2026 CD-30: +120 crime-coverage feeds
+        self.assertLessEqual(len(WS.S), 1200)  # Dec 2 2026 CD-35 Wave 1: +81 country mini-feeds
         ids = [s["id"] for s in WS.S]
         urls = [s["url"] for s in WS.S]
         self.assertEqual(len(ids), len(set(ids)))

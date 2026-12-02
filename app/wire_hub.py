@@ -781,6 +781,38 @@ _SEEN = {"set": None}
 # Dec 2 2026 (CD-30): at most SRC_CAP new stories from one source per poll (unseen items stay for the next poll), so a busy
 # metro desk or a dispatch feed cannot drown the other categories and regions on the Wire. BN_HUB_SRC_CAP=0 turns it off.
 SRC_CAP = int(os.environ.get("BN_HUB_SRC_CAP", "8") or 0)
+# Dec 2 2026 (CD-35): keep most of each due-batch for frequent/critical feeds so a wave of
+# country mini-feeds (every >= 600 s) cannot starve the existing catalog. BN_HUB_BATCH still
+# defaults to 12 (Matt t140u: larger pools starved /api/wire_tl on the 1c-2g plan).
+# BN_HUB_SLOW_SLOTS=0 restores the old "first 12 of the sorted due list" behaviour.
+HUB_BATCH = int(os.environ.get("BN_HUB_BATCH", "12") or 12)
+HUB_SLOW_SLOTS = int(os.environ.get("BN_HUB_SLOW_SLOTS", "4") or 0)
+_CRIT_IDS = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
+
+def select_due_batch(due, next_map, batch=None, slow_slots=None):
+    """Critical first, then the most overdue; at most `slow_slots` of a large due list may be every>=600."""
+    batch = HUB_BATCH if batch is None else batch
+    slow_slots = HUB_SLOW_SLOTS if slow_slots is None else slow_slots
+    due = sorted(due, key=lambda s: (0 if s["id"] in _CRIT_IDS else 1, next_map.get(s["id"], 0), s["id"]))
+    if not due:
+        return []
+    if not slow_slots or len(due) <= batch:
+        return due[:batch]
+    fast, slow = [], []
+    for s in due:
+        if s["id"] in _CRIT_IDS or int(s.get("every") or 0) < 600:
+            fast.append(s)
+        else:
+            slow.append(s)
+    out = fast[:max(0, batch - slow_slots)] + slow[:slow_slots]
+    if len(out) < batch:
+        taken = {s["id"] for s in out}
+        for s in due:
+            if s["id"] not in taken:
+                out.append(s)
+            if len(out) >= batch:
+                break
+    return out[:batch]
 
 def _seen_set(c):
     if _SEEN["set"] is None:
@@ -966,11 +998,9 @@ def ingest_cycle(now=None, sources=None):
     due = [s for s in (sources or WS.S) if _NEXT.get(s["id"], 0) <= now]
     if not due:
         return None
-    _CRIT = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
-    # Dec 1 2026 (Matt pt157u): critical feeds first, then the most overdue. Sorting every official feed ahead of every publisher
-    # feed meant ~570 of the 749 sources were never polled (live /hub: 180 of 749 after a restart).
-    due.sort(key=lambda s: (0 if s["id"] in _CRIT else 1, _NEXT.get(s["id"], 0), s["id"]))
-    srcs = due[:12]   # Dec 1 2026 (Matt t140u): 36×10 threads starved /api/wire_tl on the 1c-2g plan
+    # Dec 1 2026 (Matt pt157u): critical feeds first, then the most overdue.
+    # Dec 2 2026 (CD-35): cap how many long-interval country feeds ride in each batch.
+    srcs = select_due_batch(due, _NEXT)
     for s in srcs:
         _NEXT[s["id"]] = now + s["every"]
     # fetch in parallel (network), parse + write serially (one sqlite writer)
