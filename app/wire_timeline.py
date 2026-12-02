@@ -3058,14 +3058,14 @@ def page_html():
             pipe_js = '<script>window.BN_TL_PIPE=%s;</script>' % raw
         except Exception:
             pipe_js = ""
-    return f'''<!doctype html><html lang="en" data-bnt-home data-bn-w2 data-bn-tl><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    return f'''<!doctype html><html lang="en" data-bnt-home data-bn-w2 data-bn-tl data-bntr-foot><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{E(title)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="https://blackout.network/wire">
 {ogmeta}<meta name="theme-color" content="#000">
 <!-- w2: own design system; server.pwa_head skips the shared theme layer when it sees /bnt/theme.css here -->
-<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}">
+<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"><link rel="stylesheet" href="/api/translate/app.css">
 <link rel="preload" href="/api/wire_tl/pool" as="fetch" crossorigin="anonymous"></head>
 <body class="w2 tl bn-has-ref">
-<header class="w2-bar" id="w2_bar"><a class="w2-wm" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
+<header class="w2-bar" id="w2_bar"><a class="w2-wm notranslate" translate="no" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
 <div class="w2-bar-end"><button type="button" class="tl-snd" id="tl_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute"><svg class="tl-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="tl-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span class="tl-snd-lab">Sound</span></button>
 <button type="button" class="w2-mbtn" id="w2_open" aria-label="Open menu" aria-controls="w2_menu" aria-expanded="false"><span class="bn-hx" aria-hidden="true"><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span></span></button></div></header>
 {menu}
@@ -3101,9 +3101,9 @@ def page_html():
 <button type="button" class="tl-newp" id="tl_new" hidden></button>
 <button type="button" class="tl-top" id="tl_top" hidden aria-label="Back to the latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Latest</span></button>
 </main>
-<footer class="w2-foot"><p class="w2-tag">Global threat monitoring</p><p class="w2-legal">Independent early-warning signals. Not an official alert service. <a href="/scoring">How we score</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a></p></footer>
+<footer class="w2-foot"><p class="w2-tag">Global threat monitoring</p><p class="w2-legal" id="site_foot">Independent early-warning signals. Not an official alert service. <a href="/scoring">How we score</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a></p></footer>
 <script>window.BN_TL={json.dumps(cfg)};window.BN_WIRE_PTR={1 if ptr_on() else 0};</script>{ssr_js}{boot_js}{pipe_js}
-<script src="{w2}/wire2.js?v=3" defer></script><script src="/bn-refresh.js" defer></script><script src="/api/rt/client.js?v={_rt_ver()}" defer></script><script src="/api/wire_tl/app.js?v={v_js}" defer></script></body></html>'''
+<script src="{w2}/wire2.js?v=3" defer></script><script src="/bn-refresh.js" defer></script><script src="/api/rt/client.js?v={_rt_ver()}" defer></script><script src="/api/wire_tl/app.js?v={v_js}" defer></script><script src="/api/translate/app.js" defer></script></body></html>'''
 
 # ------------------------------------------------------------------ location (keyless) + local crime
 _ZIP = None
@@ -3267,3 +3267,20 @@ def handle_get(path, qs):
         try: return 200, page(before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
         except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
     return 404, {"error": "not found"}
+
+
+# Dec 2 2026 (Matt t295u): Wire stories match the visitor's global site language. Every serialized item (/api/wire_tl, the pool, the
+# SSR first page, the realtime stream, hub items) leaves the server in English, the site's base language: a non-English story is
+# swapped for its cached English translation (original kept in "o", source language in "ol"). A cache miss never blocks: the item
+# goes out as-is with "tp": 1 and is queued for wire_translate's background translator. Visitors who picked another language get
+# the list translated in the browser through /api/translate/wire (wire_timeline_static/app.js). BN_WTR=0 turns this off.
+_item_untranslated = _item
+
+
+def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
+    d = _item_untranslated(r, archive, warm_budget=warm_budget, compute=compute, apply_verdict=apply_verdict)
+    try:
+        import wire_translate as _WTR
+        return _WTR.apply(d)
+    except Exception:
+        return d

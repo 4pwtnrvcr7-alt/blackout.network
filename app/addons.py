@@ -47,6 +47,7 @@ ROUTES = {
     "/api/noise": "bnoise",
     "/api/politics": "politics",
     "/api/games": "games",
+    "/api/translate/wire": "wire_translate",   # Dec 2 2026 (Matt t295u): Wire stories in the visitor's site language; must sit above /api/translate
     "/api/translate": "translate",
     "/guides": "static_files",
     "/maps": "static_files",

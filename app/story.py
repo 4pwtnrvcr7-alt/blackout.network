@@ -310,6 +310,11 @@ def render(cid, since=""):
     what = _what(r.get("brief"), r.get("title"))
     src_titles = [a.get("title") or "" for a in (al or [])] + [what, r.get("title") or ""]
     title = _display_title(r.get("title"), r.get("location") or "", sources=src_titles)
+    try:   # Dec 2 2026 (Matt t295u): a non-English story reads in English (the site's base language; the site picker translates on from there)
+        import wire_translate as _WTR
+        title, what = _WTR.text_en(title), _WTR.text_en(what)
+    except Exception:
+        pass
     fams = [f for f in (r.get("families") or "").split(",") if f]
     eff = int(r.get("eff_families") or len(fams) or 0)
     watch = int(r.get("watchlist") or 0)
