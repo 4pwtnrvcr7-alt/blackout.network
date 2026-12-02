@@ -101,3 +101,13 @@ class TestWarmDecay(unittest.TestCase):
         finally:
             W._page_build, W._pstore, W._snap_refresh, W._warm_sig = orig
             W._PA.clear(); W._PC["t"].clear(); W._PC["v"].clear(); W._SNAP.clear()
+
+
+class TestBestCache(unittest.TestCase):
+    def test_best_cached_equals_raw(self):
+        import wire_timeline as W
+        for t in ["Papua New Guinea quake", "Guinea", "", "Gaza and Israel strike", "Texas flood near Kyiv", "Lagos, Nigeria"]:
+            for sk in ((), ("sea",), ("sea", "gl")):
+                self.assertEqual(W._best(t, sk), W._best_raw(t, sk))
+                self.assertEqual(W._best(t, sk), W._best(t, sk))
+        self.assertEqual(W.region_key("Texas, USA", "x", None, None), W.region_key("Texas, USA", "x", None, None))
