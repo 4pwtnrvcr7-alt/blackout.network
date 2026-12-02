@@ -47,6 +47,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         T._S["mem"].clear(); T._S["det"].clear(); T._S["queued"].clear(); T._S["ips"].clear()
         T._S["backoff_until"] = 0.0; T._S["backoff_s"] = 0.0; T._S["calls_today"] = 0
+        T._S["gtx_until"] = 0.0; T._S["gtx_pause"] = 0.0
         try: os.remove(T.DB)
         except FileNotFoundError: pass
         self.eng = Engine(); self._orig_engine = T._engine; T._engine = self.eng
@@ -165,10 +166,10 @@ class VisitorLanguage(Base):
     def test_non_english_story_to_another_language(self):
         T.translate_now("fr", ["Взрыв на складе в Подмосковье"])
         T.translate_now("de", ["Tiroteo en el centro de Ciudad de Guatemala deja cinco muertos y cinco heridos"])
-        out, pend = T.translate_items("fr", [{"id": "a", "h": "Взрыв на складе в Подмосковье"}])
+        out, pend, br = T.translate_items("fr", [{"id": "a", "h": "Взрыв на складе в Подмосковье"}])
         self.assertEqual(out["a"]["h"], "Explosion dans un entrepôt de la région de Moscou")
         self.assertEqual(out["a"]["ol"], "ru")
-        out, pend = T.translate_items("de", [{"id": "b", "h": "Tiroteo en el centro de Ciudad de Guatemala deja cinco muertos y cinco heridos"}])
+        out, pend, br = T.translate_items("de", [{"id": "b", "h": "Tiroteo en el centro de Ciudad de Guatemala deja cinco muertos y cinco heridos"}])
         self.assertTrue(out["b"]["h"].startswith("Schießerei"))
 
     def test_picker_codes_accepted(self):
@@ -232,6 +233,95 @@ class Fallback(Base):
     def test_apply_never_raises_on_odd_input(self):
         self.assertIsNone(T.apply(None))
         self.assertEqual(T.apply({"id": "q", "h": None, "s": 5, "d": ["x"]})["id"], "q")
+
+
+class EngineChain(Base):
+    """Google first; on 429/403 its breaker opens and English falls back to xAI (capped); other languages go to the browser."""
+    def setUp(self):
+        super().setUp()
+        T._engine = self._orig_engine
+        self.g, self.x = [], []
+        self._g, self._x = T._engine_gtx, T._engine_xai
+        os.environ["XAI_API_KEY"] = os.environ.get("XAI_API_KEY") or "test-key-not-real"
+        self._had_key = "XAI_API_KEY" in os.environ
+
+    def tearDown(self):
+        T._engine_gtx, T._engine_xai = self._g, self._x
+        super().tearDown()
+
+    def refuse(self, texts, to):
+        import urllib.error
+        self.g.append(texts)
+        raise urllib.error.HTTPError("https://translate.googleapis.com", 429, "Too Many Requests", {}, None)
+
+    def xai(self, texts, to):
+        self.x.append((tuple(texts), to))
+        return [FAKE.get((t, to), (t, "en"))[0] for t in texts], [FAKE.get((t, to), (t, "en"))[1] for t in texts]
+
+    def test_google_refused_english_falls_back_to_xai(self):
+        T._engine_gtx, T._engine_xai = self.refuse, self.xai
+        txt = "Le gouvernement annonce un couvre-feu après les violences"
+        out = T.translate_now("en", [txt, "Взрыв на складе в Подмосковье"])
+        self.assertEqual(out[0], ("The government announces a curfew after the violence", "fr"))
+        self.assertEqual(out[1], ("Explosion at a warehouse in the Moscow region", "ru"))
+        self.assertFalse(T.gtx_ok())                         # breaker open: no more Google calls for a while
+        self.assertEqual(len(self.g), 1)
+        self.assertEqual(len(self.x), 2)                     # the refused string, then the rest batched
+        T.translate_now("en", ["Le gouvernement annonce un couvre-feu après les violences", "Los bomberos atendieron la emergencia en la zona 1.",
+                               "Tiroteo en el centro de Ciudad de Guatemala deja cinco muertos y cinco heridos"])
+        self.assertEqual(len(self.x), 3)                     # breaker open: one xAI batch for both new strings, no Google call
+        self.assertEqual(len(self.g), 1)
+
+    def test_google_never_gets_a_mixed_batch(self):
+        sizes = []
+        T._engine_gtx = lambda texts, to: (sizes.append(len(texts)) or ([FAKE.get((t, to), (t, "en"))[0] for t in texts], FAKE.get((texts[0], to), (texts[0], "en"))[1]))
+        T.translate_now("en", ["Le gouvernement annonce un couvre-feu après les violences", "Взрыв на складе в Подмосковье",
+                               "Earthquake shakes southern Mexico"])
+        self.assertEqual(sizes, [1, 1, 1])                   # one source language per request
+        self.assertEqual(T.cached("en", "Взрыв на складе в Подмосковье")[0], "Explosion at a warehouse in the Moscow region")
+
+    def test_other_language_goes_to_browser_when_google_refused(self):
+        T._S["gtx_until"] = time.time() + 600
+        code, j = T.handle_post("/api/translate/wire", {"to": "fr", "items": [{"id": "a", "h": "Earthquake shakes southern Mexico"}]})
+        self.assertEqual(code, 200)
+        self.assertEqual(j.get("browser"), 1)
+        self.assertEqual(self.queued, [])                    # nothing queued, no paid engine for visitor languages
+
+    def test_xai_never_used_for_other_languages(self):
+        T._engine_gtx, T._engine_xai = self.refuse, self.xai
+        with self.assertRaises(T.EngineUnavailable):
+            T.translate_now("fr", ["Earthquake shakes southern Mexico"])
+        self.assertEqual(self.x, [])
+
+    def test_xai_daily_cap(self):
+        T._S["gtx_until"] = time.time() + 600
+        T._engine_xai = self.xai
+        os.environ["BN_WTR_XAI_DAILY_USD"] = "0.01"
+        try:
+            T._xai_add(0.02)
+            self.assertFalse(T.xai_ok("en"))
+            with self.assertRaises(T.EngineUnavailable):
+                T.translate_now("en", ["Le gouvernement annonce un couvre-feu après les violences"])
+            self.assertEqual(self.x, [])
+        finally:
+            del os.environ["BN_WTR_XAI_DAILY_USD"]
+
+    def test_xai_kill_switch(self):
+        os.environ["BN_WTR_XAI"] = "0"
+        try:
+            self.assertFalse(T.xai_ok("en"))
+        finally:
+            del os.environ["BN_WTR_XAI"]
+
+    def test_non_english_target_unavailable_does_not_back_off_english(self):
+        T._S["gtx_until"] = time.time() + 600
+        T.enqueue = self._orig_enqueue
+        T._S["thread"] = None
+        T.enqueue("fr", "Earthquake shakes southern Mexico")
+        for _ in range(50):
+            if not T._S["queued"]: break
+            time.sleep(0.02)
+        self.assertEqual(T._S["backoff_s"], 0.0)
 
 
 class Wiring(unittest.TestCase):

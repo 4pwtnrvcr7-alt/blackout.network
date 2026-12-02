@@ -101,33 +101,65 @@ function drawerHTML(it){
    translation lives in TRC and only the row html reads it, so refresh / "updated" checks keep comparing the server's text.
    Picking a language anywhere on the site (picker, another tab) re-translates the list live. If the translator is down the
    headline is shown as sent (the site-wide translator may still translate it, since it is not marked notranslate). The summary
-   span is always notranslate outside English: Google's page translator otherwise merges it with the category label. */
-var TRA={zh:"zh-CN",zt:"zh-TW",pb:"pt",nb:"no",he:"iw",jv:"jw"},TRC={},TRQ=[],TRQd={},TRN={},TRT=0,TRB=0,TRR=0,TRL=trLang();
+   span is notranslate outside English: Google's page translator otherwise merges it with the category label. When the server
+   answers {browser:1} (Google refuses the server and its paid engine is English-only) the page translates the stories itself for
+   10 minutes (TRW): the visitor's browser calls Google's public translate endpoint (already allowed by the site CSP; Google's
+   page translator does not pick up rows added later), at most ~1.5 requests/s, 12 strings per request, cached in localStorage. */
+var TRA={zh:"zh-CN",zt:"zh-TW",pb:"pt",nb:"no",he:"iw",jv:"jw"},TRW={},TRC={},TRQ=[],TRQd={},TRN={},TRT=0,TRB=0,TRR=0,TRL=trLang();
 function trLang(){var l="";try{l=localStorage.getItem("bn_lang")||""}catch(e){}
   if(!l){var m=d.cookie.match(/(?:^|; )bn_lang=([^;]*)/);l=m?decodeURIComponent(m[1]):""}
   l=TRA[l]||l||"en";return /^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)?l:"en"}
 function trBase(l){l=String(l||"").split("-")[0].toLowerCase();return TRA[l]||l}
-function trSrc(it){var o=it.o||{};return{h:o.h||it.h||"",s:(o.s!=null&&o.s!=="")?o.s:(it.s||""),d:(o.d!=null&&o.d!=="")?o.d:(it.d||"")}}
+function trOrig(it){var o=it.o||{};return{h:o.h||it.h||"",s:(o.s!=null&&o.s!=="")?o.s:(it.s||""),d:(o.d!=null&&o.d!=="")?o.d:(it.d||"")}}
+/* source text: the server's English for every other language (one known source language, so batches never mix languages);
+   the original only while the server's English is still pending (tp) */
+function trSrc(it){return(TRL==="en"||it.tp)?trOrig(it):{h:it.h||"",s:it.s||"",d:it.d||""}}
 function trKey(it,S){return TRL+"|"+it.id+"|"+S.h.length+":"+S.h.slice(0,60)+"|"+S.s.length+"|"+S.d.length}
 function tv(it){
   if(!it||it.crime)return it;
   if(TRL==="en"&&!it.tp)return it;
-  if(TRL!=="en"&&it.o&&it.ol&&trBase(it.ol)===trBase(TRL))return trSrc(it);   /* the story was written in the visitor's language */
+  if(TRL!=="en"&&it.o&&it.ol&&trBase(it.ol)===trBase(TRL))return trOrig(it);   /* the story was written in the visitor's language */
   var S=trSrc(it),k=trKey(it,S),v=TRC[k];if(v)return v;
-  if(!TRQd[k]&&(TRN[k]||0)<8){TRQd[k]=1;TRQ.push({k:k,it:it,S:S});if(!TRT)TRT=setTimeout(trFlush,120)}
+  if(!TRQd[k]&&(TRN[k]||0)<8){TRQd[k]=1;TRQ.push({k:k,it:it,S:S,auto:!!it.tp});if(!TRT)TRT=setTimeout(trFlush,120)}
   return it}
 function trFlush(){TRT=0;if(TRB||!TRQ.length)return;
+  if(TRL!=="en"&&TRW[TRL]){trBrowser();return}
   var lang=TRL,batch=TRQ.splice(0,40),body={to:lang,items:batch.map(function(x,i){return{id:"i"+i,h:x.S.h,s:x.S.s,d:x.S.d}})};
   TRB=1;fetch("/api/translate/wire",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
   .then(function(r){if(r.status===429)throw 429;return r.ok?r.json():null}).then(function(j){
     if(!j||lang!==TRL)return;var ch=[],retry=[];
+    if(j.browser){TRW[lang]=Date.now();setTimeout(function(){delete TRW[lang]},6e5)}
     batch.forEach(function(x,i){var o=j.out&&j.out["i"+i];
       if(o){TRC[x.k]={h:o.h||x.S.h,s:o.s!=null?o.s:x.S.s,d:o.d!=null?o.d:x.S.d};ch.push(x.it)}
+      else if(j.browser)TRQ.push(x);                 /* the browser engine takes it from here */
       else{TRN[x.k]=(TRN[x.k]||0)+1;retry.push(x)}});
     if(ch.length)trPaint(ch);
     if(retry.length)setTimeout(function(){if(lang!==TRL)return;retry.forEach(function(x){if((TRN[x.k]||0)<8)TRQ.push(x)});if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)},2500);
   }).catch(function(e){batch.forEach(function(x){TRN[x.k]=(TRN[x.k]||0)+(e===429?3:1)});setTimeout(function(){batch.forEach(function(x){delete TRQd[x.k]})},e===429?60000:8000)})
   .then(function(){TRB=0;if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)})}
+var TRLS="bn.wire.tr.v1",TRS=null,TRX=0;
+function trH(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)+s.length}
+function trStore(){if(TRS)return TRS;try{TRS=JSON.parse(localStorage.getItem(TRLS)||"{}")||{}}catch(e){TRS={}}return TRS}
+function trStoreSave(){try{var k=Object.keys(TRS);if(k.length>2500)k.slice(0,k.length-2000).forEach(function(x){delete TRS[x]});localStorage.setItem(TRLS,JSON.stringify(TRS))}catch(e){}}
+function trBrowser(){ /* visitor-side Google translate for the queued stories (see TRW above) */
+  if(TRB)return;var lang=TRL;if(Date.now()<TRX){TRQ=[];return}
+  var batch=TRQ.splice(0,8),S=trStore(),need=[],own=[],seenS={};
+  batch.forEach(function(x){var mine=[];["h","s","d"].forEach(function(f){var t=(x.S[f]||"").replace(/\s+/g," ").trim();if(t&&S[lang+"|"+trH(t)]==null&&!seenS[t]){seenS[t]=1;(x.auto?mine:need).push(t)}});if(mine.length)own.push(mine)});
+  function done(){var ch=[];batch.forEach(function(x){var o={},ok=true;["h","s","d"].forEach(function(f){var t=(x.S[f]||"").replace(/\s+/g," ").trim();
+      if(!t){o[f]="";return}var v=S[lang+"|"+trH(t)];if(v==null)ok=false;else o[f]=v});
+      if(ok&&lang===TRL){TRC[x.k]=o;ch.push(x.it)}else delete TRQd[x.k]});
+    trStoreSave();if(ch.length)trPaint(ch)}
+  var chunks=[],cur=[],len=0;need.forEach(function(t){if(cur.length>=12||len+t.length>3500){chunks.push(cur);cur=[];len=0}cur.push(t);len+=t.length+1});if(cur.length)chunks.push(cur);
+  chunks.forEach(function(c){c.sl="en"});own.forEach(function(c){c.sl="auto";chunks.push(c)});
+  TRB=1;(function next(i){
+    if(i>=chunks.length||lang!==TRL){TRB=0;done();if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,250);return}
+    var c=chunks[i];
+    fetch("https://translate.googleapis.com/translate_a/single?client=gtx&dt=t&sl="+c.sl+"&tl="+encodeURIComponent(lang),{method:"POST",body:new URLSearchParams({q:c.join("\n")})})
+    .then(function(r){if(r.status===429||r.status===403)throw 429;if(!r.ok)throw r.status;return r.json()}).then(function(j){
+      var out=((j&&j[0])||[]).map(function(x){return x&&typeof x[0]==="string"?x[0]:""}).join("").split("\n");
+      if(out.length===c.length)c.forEach(function(t,n){S[lang+"|"+trH(t)]=out[n].trim()||t});
+      setTimeout(function(){next(i+1)},700)})
+    .catch(function(e){if(e===429)TRX=Date.now()+6e5;TRB=0;done()})})(0)}
 function trPaint(arr){ /* re-measure the changed rows and redraw what is on screen */
   var seenI={};arr=arr.filter(function(it){if(seenI[it.id])return false;seenI[it.id]=1;delete Hc[it.id];delete He[it.id];return true});try{measure(arr,false)}catch(e){}
   clearTimeout(TRR);TRR=setTimeout(function(){if(rows.length)relabel()},180)}
@@ -135,6 +167,10 @@ function trSet(l){l=TRA[l]||l||"en";if(l===TRL)return;TRL=l;TRQ=[];TRQd={};TRN={
 W.addEventListener("bn:lang",function(e){trSet((e&&e.detail)||trLang())});
 W.addEventListener("storage",function(e){if(!e||e.key==="bn_lang")trSet(trLang())});
 setInterval(function(){var l=trLang();if(l!==TRL)trSet(l)},3000);
+/* Google's page translator swaps row text after the rows were measured: re-check row heights whenever it touches the list, so
+   longer translated rows never overlap the next one (heal() writes the real heights back and lays the list out again). */
+if(W.MutationObserver){var trMoT=0;new MutationObserver(function(){if(TRL==="en")return;clearTimeout(trMoT);trMoT=setTimeout(function(){healAt=0;heal()},250)})
+  .observe(list,{childList:true,subtree:true,characterData:true})}
 W.BNWireTR={get lang(){return TRL},stats:function(){return{cached:Object.keys(TRC).length,queued:TRQ.length}}};
 /* ---------- rows model */
 function rebuild(){
