@@ -849,6 +849,24 @@ def qa_endpoint(d):
     out.update(held=len(_QAH), info=info)
     return out
 
+def _tag_item(d):
+    """Matt t288u: every Wire story carries >= 5 tags (location, subject, people, companies, viral SEO). $0, deterministic, memoized."""
+    try:
+        import wire_tags as _WG
+        _WG.attach(d)
+    except Exception:
+        pass
+    return d
+
+def _tag_out(out):
+    """Stamp tags on every item of an outgoing page (stored hub rows and cached pages included). No-op for items that already have them."""
+    try:
+        for it in (out.get("items") or ()) if isinstance(out, dict) else ():
+            _tag_item(it)
+    except Exception:
+        pass
+    return out
+
 def _stored_tags(cid):
     raw = ((_SNAP.get("s") or {}).get("ready") or {}).get(cid)
     if not raw or raw in ("[]", "null"):
@@ -903,9 +921,9 @@ def _plain_xu(cid, headline_text):
 def _hub_xu(cid, headline_text, summary, cat_key, loc):
     """Hub row Post on X: headline + story link + 5 deterministic tags (hub_place.hashtags), headline trimmed to fit 280."""
     try:
-        import hub_place as HP
-        tags = HP.hashtags(headline_text or "", summary or "", cat_key or "", loc or "")
-        return HP.x_intent(cid, headline_text or "", tags)
+        import wire_tags as _WG
+        tags = _WG.build(headline_text or "", summary or "", cat_key or "", loc or "")   # Dec 2 2026 (Matt t288u): same tags the row shows
+        return _WG.intent_url(cid, headline_text or "", tags)
     except Exception:
         return _plain_xu(cid, headline_text)
 
@@ -1023,8 +1041,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             "u": (r["u"] if "u" in r.keys() else None)}
     if archive:
         d["xu"] = ""          # the timeline shows no Post on X for archive rows
-        if "tg" in r.keys() and r["tg"]:
-            d["tg"] = [x for x in _j(r["tg"], []) if isinstance(x, str)][:5]
+        _tag_item(d)           # Dec 2 2026 (Matt t288u): five tags minimum on every story, archive rows included
         return d
     e = _VR.get(r["id"]) if apply_verdict else None
     if e is not None:          # validator corrections (category, headline, location) for the public row
@@ -1085,6 +1102,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             d["loc"] = _HP.display("", title)
         except Exception:
             d["loc"] = "Not listed"
+    _tag_item(d)               # Dec 2 2026 (Matt t288u): >= 5 tags in order location, subject, people, companies, viral SEO (wire_tags.py)
     return d
 
 # Nov 25 2026 (Matt's 390px screenshot): the list was ordered by last activity (a mass-updated column) while the stamps and day
@@ -1706,7 +1724,7 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
 def pool_payload():
     """Compact union for the /wire client: one fetch, then every major filter is instant."""
     start_warm()
-    items = [it for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
+    items = [_tag_item(it) for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
     return {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
             "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
             "err": _POOL.get("err") or "", "v": 1}
@@ -1885,7 +1903,11 @@ def _depth_page(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
     nxt = f"{edge['t']}|{edge['id']}" if edge and more else None
     return {"items": items, "next": nxt, "end": nxt is None, "dir": "newer" if newer else "older", "limit": limit, "depth": True}
 
-def page(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
+def page(*a, **kw):
+    """Every item a page returns carries the t288u tags (stored hub rows and cached pages included)."""
+    return _tag_out(_page_impl(*a, **kw))
+
+def _page_impl(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
          sev=None, cats=None, regs=None, time_win=None):
     """Page matching public rows. Cached 3 s; a stale copy (up to 20 s) is served while the warm thread rebuilds
     it, so a request rarely builds. Row tags and the public gate come from memory (see the speed layer above)."""
@@ -2913,7 +2935,7 @@ def _ssr_row(it, cats):
 
 def _ssr_render(out):
     """(rows html, boot json) for the first _SSR_N rows of a page. Day labels and times are Eastern, like the client's."""
-    items = (out.get("items") or [])[:_SSR_N]
+    items = [_tag_item(it) for it in (out.get("items") or [])[:_SSR_N]]
     if not items: return "", ""
     cats = {k: (l, col) for k, l, col in CATS}
     now = datetime.now(_et()); today = now.date(); yday = today.fromordinal(today.toordinal() - 1)
@@ -3142,7 +3164,7 @@ def local_crime(q):
                           "c": "", "loc": r.get("place") or "", "n": 1, "f": 0, "src": [r.get("source") or ""],
                           "l": [{"u": r.get("url"), "s": r.get("source") or ""}], "a": 0, "w": 0, "et": None, "do": 0,
                           "lat": None, "lon": None, "fs": t, "crime": 1, "official": bool(r.get("official"))})
-        return {"ok": True, "items": items, "fetched": d.get("fetched"), "place": p}
+        return {"ok": True, "items": [_tag_item(it) for it in items], "fetched": d.get("fetched"), "place": p}
     except Exception as ex:
         return {"ok": False, "items": [], "error": str(ex)[:160]}
 
@@ -3237,7 +3259,7 @@ def handle_get(path, qs):
             _FRESH["t"] = time.time()
             try:
                 args = (before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
-                out = _pstore(_pkey(*args), _page_build(*args)); _PA[_pkey(*args)] = (args, time.time())
+                out = _tag_out(_pstore(_pkey(*args), _page_build(*args))); _PA[_pkey(*args)] = (args, time.time())
                 try: out["scan"] = pipeline_stats(force=True) if pipeline_on() else scan_stats()
                 except Exception: pass
                 return 200, out

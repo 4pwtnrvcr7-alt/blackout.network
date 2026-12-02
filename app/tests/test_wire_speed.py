@@ -175,7 +175,7 @@ class Speed(unittest.TestCase):
                 tags = ["#" + t for t in q["hashtags"][0].split(",") if t]
             else:
                 tags = [t for t in q["text"][0].split() if t.startswith("#")]
-            self.assertTrue(3 <= len(tags) <= 5, (x["xu"], tags))
+            self.assertTrue(5 <= len(tags) <= 7, (x["xu"], tags))
             self.assertFalse({t.lower() for t in tags} & {"#news", "#blackoutnetwork", "#alerts", "#update"}, tags)
 
     def test_client_fetches_xu_for_rows_without_one(self):

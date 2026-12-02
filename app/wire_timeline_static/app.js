@@ -89,7 +89,7 @@ function drawerHTML(it){
     "<div><dt>"+(it.a?"Recorded":"Seen")+"</dt><dd>"+esc(when)+"</dd></div>"+
     (it.loc?"<div><dt>Where</dt><dd>"+esc(it.loc)+"</dd></div>":"<div><dt>Region</dt><dd>"+esc((REG[it.g]||{}).label||"")+"</dd></div>")+
     (it.a?"":"<div><dt>Reports</dt><dd>"+(it.n||1)+" report"+((it.n||1)===1?"":"s")+(it.f?" &middot; "+it.f+" source famil"+(it.f===1?"y":"ies"):"")+"</dd></div>")+"</dl>"+
-    (it.a&&it.tg&&it.tg.length?'<p class="tl-tg">'+it.tg.map(esc).join(" ")+"</p>":"")+
+    (it.tg&&it.tg.length?'<ul class="tl-tg" aria-label="Tags">'+it.tg.slice(0,7).map(function(t){return"<li>"+esc(t)+"</li>"}).join("")+"</ul>":"")+
     (src?'<p class="tl-sl">Sources</p><ul class="tl-src">'+src+"</ul>":"")+
     '<div class="tl-act">'+go+xshare+(it.a?'<span class="tl-arch">Archive record</span>':"")+"</div></div></div>";
 }

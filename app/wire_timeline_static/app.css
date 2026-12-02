@@ -234,7 +234,8 @@ body.tl{background:#000}
 @media (prefers-reduced-motion:reduce){.tl-live{animation:none;opacity:.8}.tl-it.fresh,.tl-it.glow{animation:none}}
 /* archive rows (2000-2024 records, Nov 27 2026): grey outlined label, hashtags in the drawer */
 .tl-ar{font:600 9px/1 Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#9AA0A8;border:1px solid #4A4F57;padding:2px 5px 2px;margin-right:8px;vertical-align:1px}
-.tl-tg{margin:10px 0 14px;font:500 12px/1.5 Inter,sans-serif;color:#8A9098;word-spacing:6px}
+.tl-tg{list-style:none;margin:10px 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.tl-tg li{margin:0;padding:3px 10px;border-radius:9999px;border:1px solid #2B3036;background:#14171A;color:#A3AAB2;font:500 12px/1.5 Inter,sans-serif;max-width:100%;overflow-wrap:anywhere;white-space:normal}
 @media (max-width:520px){.tl-sa{-webkit-line-clamp:2}}
 
 /* Major alerts, rank 7+ (Nov 27 2026, Matt): vintage incandescent warning lamp + faint left-edge glow.

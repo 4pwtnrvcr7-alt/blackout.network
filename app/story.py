@@ -435,10 +435,11 @@ def _story_intent(cid, title, loc, category, brief, rank, watch, hidden, alerts,
     """
     if str(cid).startswith("h-"):   # Dec 1 2026 (Matt t95u-t101u): hub and Mac stories get 5 free legal tags (location, topic, specifics); no paid step
         try:
-            import hub_place as HP, wire_timeline as WT
+            import wire_tags as WG, wire_timeline as WT
             k = WT.cat_key(category or "", title or "", False)
             what = re.sub(r"^WHAT:\s*", "", brief or "")
-            return HP.x_intent(cid, title or "", HP.hashtags(title or "", what, k, loc or ""))
+            # Dec 2 2026 (Matt t288u): the same >= 5 ordered tags the Wire row shows (location, subject, people, companies, viral SEO)
+            return WG.intent_url(cid, title or "", WG.build(title or "", what, k, loc or "", WT.region_key(loc or "", title or "")))
         except Exception:
             pass
     import x_share
