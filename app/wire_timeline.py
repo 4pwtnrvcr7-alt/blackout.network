@@ -146,7 +146,9 @@ _STORED = {"war/conflict": "conflict", "disease": "disease", "space weather": "s
            "crime": "crime", "people": "people", "patent": "patents", "patents": "patents", "obituary": "deaths",
            # Dec 1 2026: stored aliases for the depth store's beats
            "infrastructure": "infra", "finance": "markets", "religion": "faith", "ufo": "uap", "uap": "uap", "wreck": "wreck",
-           "obituaries": "deaths"}
+           "obituaries": "deaths",
+           # Dec 2 2026 (CD-27): figures / gov filter aliases used by Wire 2.0 and the Heat Map
+           "figures": "people", "gov": "politics", "government": "politics", "politics": "politics"}
 
 
 # Dec 1 2026 (Matt): "Open drought" in golf/tennis/NBA/NFL is not Weather & fire.
@@ -222,6 +224,14 @@ def cat_key(category, title, archive):
         if _PEOPLE.search(t): return "people"
     if _SCANDAL.search(t): return "scandal"
     if _WX.search(_wx_hay(tw)) and c not in ("war/conflict", "political"): return "weather"
+    if c in ("figures",):
+        return "people"
+    if c in ("gov", "government"):
+        return "politics"
+    if re.search(r"executive order|presidential (?:memorandum|action|proclamation)|white house|"
+                 r"prime minister|secretary of (?:state|defense|defence|the treasury|homeland)|"
+                 r"attorney general|first lady|signed into law|state department", t, re.I):
+        return "politics"
     return _STORED.get(c, "other")
 
 # ------------------------------------------------------------------ regions (display only)
@@ -1151,6 +1161,7 @@ _POST_LIVE = 4000           # live rows per batch then: one sort of clusters usu
 _SCAN_BUDGET_S = float(os.environ.get("BN_WIRE_SCAN_S", "2.0"))
 _SEV = {"lo": (0, 3), "mid": (4, 6), "hi": (7, 10)}
 _CAT_KEYS = {c[0] for c in CATS}
+_CAT_ALIASES = {"figures": "people", "gov": "politics", "government": "politics", "political": "politics"}
 _REG_KEYS = {"na", "la", "eu", "me", "af", "as", "oc", "sea", "gl"}
 
 def _sev_clause(sev):
@@ -1162,7 +1173,12 @@ def _sev_clause(sev):
 def _keys(s, allowed):
     if not s:
         return None
-    out = [x.strip() for x in str(s).split(",") if x.strip() in allowed]
+    out = []
+    for x in str(s).split(","):
+        raw = x.strip()
+        k = _CAT_ALIASES.get(raw.lower(), raw) if allowed == _CAT_KEYS else raw
+        if k in allowed:
+            out.append(k)
     return set(out) or None
 
 def _time_cut(time_win):
