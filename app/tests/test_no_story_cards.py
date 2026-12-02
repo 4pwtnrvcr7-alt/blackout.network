@@ -49,30 +49,29 @@ class StoryCardsOff(unittest.TestCase):
         self.assertTrue(any(r.startswith("tags") for r in v["reasons"]))
         self.assertFalse(v["ok"])
 
-    def test_story_tags_are_summary_with_logo(self):
+    def test_story_tags_use_topic_catalog_not_logo(self):
+        import topic_og
         cid = "e2ca47e325c5b8e1"
         html = og.tags(title="A headline", desc="d", url="https://blackout.network/wire/" + cid,
-                       story_id=cid, rank=7, og_type="article")
-        logo = og.story_share_image(7)
-        self.assertEqual(logo, "https://blackout.network/img/share-logo-1200-red.png?v=b2")
-        self.assertIn('name="twitter:card" content="summary"', html)
-        self.assertNotIn("summary_large_image", html)
-        self.assertIn(f'property="og:image" content="{logo}"', html)
-        self.assertIn(f'name="twitter:image" content="{logo}"', html)
+                       story_id=cid, rank=7, category="crime", og_type="article")
+        want = topic_og.story_image_url(cid, category="crime", title="A headline")
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
         self.assertIn('property="og:image:width" content="1200"', html)
-        self.assertIn('property="og:image:height" content="1200"', html)
+        self.assertIn('property="og:image:height" content="630"', html)
         self.assertNotIn("/og/wire/", html)
-        self.assertIn("?v=b2", html)
+        self.assertNotIn("share-logo", html)
 
-    def test_site_page_wire_uses_logo_not_story_card(self):
-        import site_page
-        html = site_page.page("A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1").decode()
-        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
-        self.assertIn('name="twitter:card" content="summary"', html)
-        self.assertNotIn("summary_large_image", html)
-        self.assertIn(f'property="og:image" content="{logo}"', html)
-        self.assertIn(f'name="twitter:image" content="{logo}"', html)
+    def test_site_page_wire_uses_topic_not_story_card(self):
+        import site_page, topic_og
+        html = site_page.page("A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1", category="crime").decode()
+        want = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime", title="A headline")
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
         self.assertNotIn("/og/wire/", html)
+        self.assertNotIn("share-logo", html)
 
     def test_share_logo_file_is_square_png(self):
         import install_white_b_icons as inst
@@ -92,15 +91,18 @@ class StoryCardsOff(unittest.TestCase):
         self.assertEqual(im.format, "PNG")
         self.assertFalse(im.info.get("exif"))
 
-    def test_story_cards_flag_restores_per_story_image(self):
+    def test_story_cards_flag_still_uses_topic_catalog(self):
         old = os.environ.get("BN_STORY_CARDS")
         try:
             os.environ["BN_STORY_CARDS"] = "1"
+            import topic_og
             cid = "e2ca47e325c5b8e1"
             html = og.tags(title="A headline", desc="d", url="https://blackout.network/wire/" + cid,
-                           story_id=cid, rank=7, og_type="article")
+                           story_id=cid, rank=7, category="crime", og_type="article")
+            want = topic_og.story_image_url(cid, category="crime", title="A headline")
             self.assertIn("summary_large_image", html)
-            self.assertIn(f"/og/wire/{cid}.png", html)
+            self.assertIn(want, html)
+            self.assertNotIn(f"/og/wire/{cid}.png", html)
             self.assertNotIn("share-logo-1200", html)
         finally:
             if old is None:
@@ -108,14 +110,15 @@ class StoryCardsOff(unittest.TestCase):
             else:
                 os.environ["BN_STORY_CARDS"] = old
 
-    def test_non_story_pages_use_severity_logo(self):
+    def test_non_story_pages_use_approved_core_or_default_card(self):
+        import og_images
         h = og.tags(title="Crime map | BLACKOUT.NETWORK", desc="Look up crime.",
                     url="https://blackout.network/crime", key="crime")
         self.assertIn("og:image", h)
         self.assertIn("twitter:image", h)
-        self.assertIn('name="twitter:card" content="summary"', h)
-        self.assertNotIn("summary_large_image", h)
-        self.assertIn("share-logo-1200.png?v=b2", h)
+        self.assertIn('name="twitter:card" content="summary_large_image"', h)
+        self.assertIn(og_images.card_url("default"), h)
+        self.assertNotIn("share-logo-1200", h)
         self.assertNotIn("/og/crime.png", h)
 
     def test_story_og_endpoint_is_404(self):

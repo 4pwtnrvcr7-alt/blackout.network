@@ -81,14 +81,16 @@ class OgImages(unittest.TestCase):
     def test_tags_include_required_fields(self):
         h = og.tags(title="Crime map | BLACKOUT.NETWORK", desc="Look up crime.",
                     url="https://blackout.network/crime", key="crime")
-        self.assertIn(f'property="og:image" content="{og.STORY_SHARE_IMAGE}"', h)
+        import og_images
+        default = og_images.card_url("default")
+        self.assertIn(f'property="og:image" content="{default}"', h)
         self.assertIn('property="og:title" content="Crime map | BLACKOUT.NETWORK"', h)
         self.assertIn('property="og:url" content="https://blackout.network/crime"', h)
         self.assertIn('property="og:description" content="Look up crime."', h)
-        self.assertIn('name="twitter:card" content="summary"', h)
-        self.assertNotIn("summary_large_image", h)
-        self.assertIn(f'name="twitter:image" content="{og.STORY_SHARE_IMAGE}"', h)
+        self.assertIn('name="twitter:card" content="summary_large_image"', h)
+        self.assertIn(f'name="twitter:image" content="{default}"', h)
         self.assertNotIn("/og/crime.png", h)
+        self.assertNotIn("share-logo", h)
         self.assertIn("og:image:width", h)
         self.assertNotIn("icon-og-v2-1200x630", h)
 
@@ -131,51 +133,62 @@ class OgImages(unittest.TestCase):
             self.assertNotIn("Signal over noise", spec["title"])
 
     def test_sitenav_and_theme_and_credits_use_new_images(self):
-        import sitenav
-        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
+        import sitenav, og_images
+        default = og_images.card_url("default")
+        home_card = og_images.card_url("home")
         crime = sitenav.head_html("crime")
-        self.assertIn(logo, crime)
+        self.assertIn(default, crime)
+        self.assertNotIn("share-logo", crime)
         self.assertIn('og:url" content="https://blackout.network/crime"', crime)
         self.assertNotIn("icon-og-v2", crime)
         self.assertNotIn("/og/crime.png", crime)
         sources = sitenav.head_html("sources")
-        self.assertIn(logo, sources)
+        self.assertIn(default, sources)
+        self.assertNotIn("share-logo", sources)
         self.assertNotIn("/og/sources.png", sources)
         import theme
         home = theme.home_page()
-        self.assertIn(logo, home)
+        self.assertIn(home_card, home)
+        self.assertNotIn("share-logo", home)
         self.assertNotIn("icon-og-v2-1200x630", home)
         self.assertNotIn("/og/home.png", home)
         cred = theme.credits_page()
-        self.assertIn(logo, cred)
+        self.assertIn(default, cred)
+        self.assertNotIn("share-logo", cred)
         self.assertNotIn("/og/credits.png", cred)
         self.assertIn('og:url" content="https://blackout.network/credits"', cred)
 
     def test_map_and_wire_shell_have_og_image(self):
-        import signal_map, wire_v2
-        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
+        import signal_map, wire_v2, og_images, topic_og
+        map_card = og_images.card_url("map")
+        wire_card = og_images.card_url("wire")
         html = signal_map.page2({}) if hasattr(signal_map, "page2") else signal_map.page({})
-        self.assertIn(logo, html)
+        self.assertIn(map_card, html)
+        self.assertNotIn("share-logo", html)
         self.assertNotIn("/og/map.png", html)
         self.assertIn('og:url" content="https://blackout.network/map"', html)
         shell = wire_v2.shell("The Wire: live threat feed | BLACKOUT.NETWORK", "Live threats.", "<p>x</p>", "/wire")
-        self.assertIn(logo, shell)
+        self.assertIn(wire_card, shell)
+        self.assertNotIn("share-logo", shell)
         self.assertNotIn("/og/wire.png", shell)
-        story = wire_v2.shell("A headline | BLACKOUT.NETWORK", "Dek.", "<p>x</p>", "/wire/6727e7f2ac056676", rank=8)
-        self.assertNotIn("/og/wire/6727e7f2ac056676.png", story)
-        red = "https://blackout.network/img/share-logo-1200-red.png?v=b2"
-        self.assertIn(f'property="og:image" content="{red}"', story)
-        self.assertIn(f'name="twitter:image" content="{red}"', story)
-        self.assertIn('name="twitter:card" content="summary"', story)
-        self.assertNotIn("summary_large_image", story)
+        cid = "6727e7f2ac056676"
+        story = wire_v2.shell("A headline | BLACKOUT.NETWORK", "Dek.", "<p>x</p>", f"/wire/{cid}", rank=8, category="crime")
+        self.assertNotIn(f"/og/wire/{cid}.png", story)
+        want = topic_og.story_image_url(cid, category="crime", title="A headline | BLACKOUT.NETWORK")
+        self.assertIn(f'property="og:image" content="{want}"', story)
+        self.assertIn(f'name="twitter:image" content="{want}"', story)
+        self.assertIn('name="twitter:card" content="summary_large_image"', story)
+        self.assertNotIn("share-logo", story)
         self.assertIn('og:type" content="article"', story)
 
     def test_crawler_share_page(self):
         self.assertTrue(og.is_crawler("Twitterbot/1.0"))
         self.assertTrue(og.is_crawler("facebookexternalhit/1.1"))
         self.assertFalse(og.is_crawler("Mozilla/5.0 (iPad; CPU OS 18_0)"))
+        import og_images
         html = og.share_page("solar").decode()
-        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", html)
+        self.assertIn(og_images.card_url("default"), html)
+        self.assertNotIn("share-logo", html)
         self.assertNotIn("/og/solar.png", html)
         self.assertIn('og:url" content="https://blackout.network/solar"', html)
         self.assertIn("Solar &amp; Seismic", html)

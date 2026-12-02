@@ -249,8 +249,8 @@ class Server(unittest.TestCase):
 
     def test_other_pages_keep_their_tags(self):
         st, hd, b = self.get("/privacy"); head = b.decode("utf-8", "replace").split("</head>")[0]
-        self.assertEqual(st, 200); self.assertIn("share-logo-1200.png", head); self.assertNotIn("/static/og/", head)
-        self.assertEqual(meta(head, "twitter:card"), ["summary"])
+        self.assertEqual(st, 200); self.assertNotIn("share-logo-1200", head); self.assertIn("/static/og/default-02.jpg", head)
+        self.assertEqual(meta(head, "twitter:card"), ["summary_large_image"])
 
 
 if __name__ == "__main__": unittest.main()
