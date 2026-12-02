@@ -135,7 +135,7 @@ _SVG = {
 def _lab_page():
     S = _SVG
     return (
-        '<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu><head><meta charset="utf-8">'
+        '<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu data-bn-standalone><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         '<meta name="robots" content="noindex, nofollow">'
         '<title>Messages | BLACKOUT.NETWORK</title>'
@@ -191,7 +191,6 @@ def _lab_page():
         '<input id="cl_pfile" type="file" accept="image/*" hidden>'
         '<label class="cl-lbl cl-lbl2" for="cl_name_in">Name</label><input class="cl-fld cl-fldw" id="cl_name_in" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false">'
         '<label class="cl-lbl cl-lbl2" for="cl_nick_in">Nickname (optional)</label><input class="cl-fld cl-fldw" id="cl_nick_in" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Nickname (optional)">'
-        '<div class="cl-rowf cl-split cl-uidrow"><div class="cl-uidw"><span class="cl-k">Your unique ID</span><code class="cl-uid" id="cl_uid">\u2014</code></div><button class="cl-btn cl-sm" id="cl_uid_copy" type="button">Copy</button></div>'
         '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_prof_save" type="button">Save</button><span class="cl-note cl-note0" id="cl_prof_msg" role="status"></span></div></div>'
         '<div class="cl-grp"><span class="cl-lbl">Backup &amp; Restore</span>'
         '<p class="cl-note cl-note00">Your messages and photo live only on this device. Save a backup to keep them safe.</p>'
@@ -208,7 +207,8 @@ def _lab_page():
         '<p class="cl-note" id="cl_note"></p><p class="cl-dev" id="cl_dev" hidden></p><p class="cl-log" id="cl_log"></p></div>'
         '<div class="cl-grp"><span class="cl-lbl">About Device</span>'
         '<div class="cl-nodew"><div class="cl-qr" id="cl_qr" aria-label="QR code for this device"></div>'
-        '<div class="cl-nodet"><span class="cl-k">Device ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span></div></div>'
+        '<div class="cl-nodet"><span class="cl-k">Device ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span>'
+        '<div class="cl-uidq"><code class="cl-uid" id="cl_uid">—</code><button class="cl-btn cl-sm" id="cl_uid_copy" type="button">Copy</button></div></div></div>'
         '<div class="cl-rowf cl-split"><span class="cl-note cl-note0" id="cl_disc_n"></span><button class="cl-btn cl-tg" id="cl_disc" type="button" role="switch" aria-checked="true" aria-label="Discoverable or Private">Discoverable</button></div></div>'
         '</div></section></div>'
         # ---- conversation details sheet
@@ -232,7 +232,6 @@ def _lab_page():
         '<input id="onb_file" type="file" accept="image/*" hidden>'
         '<label class="cl-lbl cl-lbl2" for="onb_name">Choose your name</label>'
         '<input class="cl-fld cl-fldw" id="onb_name" type="text" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">'
-        '<p class="cl-uidp" id="onb_id">Your unique ID: <b>yourname#</b></p>'
         '<label class="cl-lbl cl-lbl2" for="onb_nick">Nickname (optional)</label>'
         '<input class="cl-fld cl-fldw" id="onb_nick" type="text" maxlength="24" placeholder="Nickname (optional)" aria-label="Nickname (optional)" autocomplete="off" spellcheck="false" enterkeyhint="done">'
         '<p class="cl-note cl-note00">Shown to people you message. Can be anything.</p>'

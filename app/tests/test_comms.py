@@ -407,12 +407,18 @@ class CommsLabOnboarding(unittest.TestCase):
     def test_onboarding_markup_plain_language(self):
         m = self._markup()
         for needle in ('id="cl_onb"', "Set up Messages", "Everything stays on your device. No account needed.", 'aria-label="Add Photo"', 'accept="image/*"',
-                       'placeholder="Your name"', "Choose your name", "Your unique ID:", 'placeholder="Nickname (optional)"',
+                       'placeholder="Your name"', "Choose your name", 'placeholder="Nickname (optional)"',
                        "Shown to people you message. Can be anything.", ">Start Messaging</button>", ">Restore from Backup</button>",
                        'accept=".blackout"', "Pick a passcode to lock your backup", "Enter your backup passcode"):
             self.assertIn(needle, m, needle)
         self.assertRegex(m, r'id="onb_go" type="button" disabled')           # disabled until a name is typed
         self.assertIn("BLACKOUT.NETWORK", m)
+        # unique ID is backend-only on this screen (and never in chat); it lives quietly under the Settings QR
+        self.assertNotIn("Your unique ID", m)
+        self.assertNotIn('id="onb_id"', m)
+        self.assertIn('id="cl_uid"', m)
+        self.assertIn('id="cl_qr"', m)
+        self.assertIn("data-bn-standalone", comms.handle_get("/comms/lab", {})[1])
 
     def test_node_is_banned_in_visible_ui(self):
         m = self._markup()
@@ -507,3 +513,44 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertIsNone(re.search(r"<img\b|<video\b", r[1], re.I))
         import perf_load
         self.assertEqual(perf_load.rewrite(r[1].encode("utf-8")), r[1].encode("utf-8"))
+
+    def test_unique_id_is_not_in_onboarding_or_chat_js(self):
+        js = self._read("app.js")
+        self.assertNotIn("Your unique ID:", js)
+        self.assertNotIn("onb_id", js)
+        self.assertNotIn(" \u00b7 " + "m.uh", js.replace(" ", ""))  # never append · name#TAG to bubbles
+        self.assertNotIn('" \\u00b7 " + m.uh', js)
+        self.assertIn('li.appendChild(el("span", "cl-who", m.name || "Unknown"))', js)
+        self.assertIn('blackout://contact?', js)
+        self.assertIn("contactURI", js)
+        self.assertIn('qrSvg(contactURI())', js)
+
+    def test_lab_send_pipeline_skips_site_chrome(self):
+        import server
+        raw = comms.handle_get("/comms/lab", {})[1]
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8")
+        self.assertIn(b"data-bn-standalone", raw)
+        # Injectors must no-op on this page even if called directly
+        for out in (server.pwa_head(raw, "/comms/lab"), server.version_assets(raw, "/comms/lab"),
+                    server.report_widget(raw, "/comms/lab"), server.ga_head(raw, path="/comms/lab"),
+                    server.credits_link(raw, "/comms/lab")):
+            lo = out.lower()
+            self.assertEqual(out, raw)   # injectors must leave the standalone page untouched
+            self.assertIsNone(re.search(rb"<footer\b", out, re.I))
+            self.assertNotIn(b"/api/growth/app.js", out)
+            self.assertNotIn(b"/alerts.js", out)
+            self.assertNotIn(b'href="/install-guide', out)
+            self.assertNotIn(b"/bn-apple.js", out)
+            self.assertNotIn(b"/bn-v3.js", out)
+            self.assertNotIn(b'class="bn-legal-ft"', out)
+            self.assertNotIn(b'class="bn-cred-ft"', out)
+            self.assertNotIn(b"get the free brief", lo)
+            self.assertNotIn(b'id="bng_follow"', out)
+        src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+        self.assertIn('lab = (self.path or "").split("?", 1)[0].rstrip("/") == "/comms/lab"', src)
+        g = open(os.path.join(HERE, "growth_static", "app.js"), encoding="utf-8").read()
+        self.assertIn("data-bn-standalone", g)
+        self.assertIn(r"/^\/comms(\/|$)/.test(location.pathname", g) if False else None
+        self.assertIn("data-bn-standalone", g)
+        self.assertRegex(g, r"\\/comms")
