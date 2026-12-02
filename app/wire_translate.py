@@ -13,10 +13,16 @@ Two layers, one cache:
      /api/translate/app.js). For any language other than English it POSTs the stories on the page to /api/translate/wire and swaps in
      the translated text (cache hits answer at once, misses are polled). Switching the picker re-translates the list live.
 
-Engine: Google's public translate endpoint (translate.googleapis.com, client=gtx, sl=auto), the same Google service the site-wide
-picker already uses in the browser. Called only from the server (never from a visitor's or Matt's connection), throttled
-(BN_WTR_RPS, default 4 requests/s), daily cap (BN_WTR_DAILY, default 40000 calls), and a circuit breaker that backs off up to 15 min
-after errors or HTTP 429. When the engine is down the original text is shown; nothing on /wire ever waits on it.
+Engines (server only, never a visitor's or Matt's connection):
+  1. Google's public translate endpoint (translate.googleapis.com, client=gtx, sl=auto): free, every language. Throttled
+     (BN_WTR_RPS, default 4/s), daily cap (BN_WTR_DAILY, 40000 calls). An HTTP 429/403 opens its own breaker (30 min, doubling to 6 h):
+     Render's shared egress IPs are often refused (seen live Dec 2 2026 4:36 AM ET).
+  2. xAI (XAI_API_KEY, BN_WTR_MODEL default grok-4.20-0309-non-reasoning), ONLY for the English base (target "en"; non-English stories
+     are a few percent of the feed), batched 12 strings per call, hard daily cap BN_WTR_XAI_DAILY_USD (default 0.25, ET day; spend kept
+     in wire_translate.db). BN_WTR_XAI=0 turns it off.
+  For any other target language with Google refused, /api/translate/wire answers {"browser": 1} at once and the /wire page lets the
+  site-wide Google page translator translate the (already English) stories in the visitor's browser, as on every other page.
+When every engine is down the original text is shown; nothing on /wire ever waits on it.
 
 Cache: wire_translate.db (sqlite, Render-owned so it survives deploys; render_rules.RENDER_OWNED), key = sha1(target + text), plus an
 in-memory LRU. Every distinct string is translated once per language, ever.
@@ -36,6 +42,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -48,6 +55,15 @@ MAX_FIELD = 1200          # chars per field sent to the engine
 MAX_POST_ITEMS = 60
 IP_BUDGET = (2500, 300)   # per IP: at most 2500 uncached fields queued per 5 min
 UA = "Mozilla/5.0 (compatible; blackout.network wire translator)"
+XAI_API = (os.environ.get("BN_WTR_XAI_API") or "https://api.x.ai/v1").rstrip("/")
+XAI_MODEL = (os.environ.get("BN_WTR_MODEL") or "grok-4.20-0309-non-reasoning").strip()
+
+
+def _fenv(k, d):
+    try:
+        return float(os.environ.get(k) or d)
+    except (TypeError, ValueError):
+        return d
 
 # Site-wide picker codes (translate_static/app.js, Google codes) plus the old picker's aliases.
 LANGS = ("af sq am ar hy az eu be bn bs bg my ca ceb zh-CN zh-TW hr cs da nl en eo et tl fi fr gl ka de el gu ht ha iw hi hmn hu is ig id "
@@ -171,7 +187,8 @@ if _S is None:
     _S = sys._bn_wtr_state = {"mem": collections.OrderedDict(), "lock": threading.Lock(), "q": queue.Queue(maxsize=6000),
                               "queued": set(), "thread": None, "ips": {}, "day": "", "calls_today": 0, "calls": 0, "hits": 0,
                               "misses": 0, "errors": 0, "last_error": None, "backoff_until": 0.0, "backoff_s": 0.0,
-                              "last_call": 0.0, "det": collections.OrderedDict(), "same": 0}
+                              "last_call": 0.0, "det": collections.OrderedDict(), "same": 0,
+                              "gtx_until": 0.0, "gtx_pause": 0.0, "gtx_ok": 0, "gtx_err": 0, "xai_calls": 0, "xai_err": 0}
 MEM_MAX = 40000
 DET_MAX = 20000
 
@@ -188,6 +205,7 @@ def _db():
     c = sqlite3.connect(DB, timeout=5)
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("CREATE TABLE IF NOT EXISTS tr (k TEXT PRIMARY KEY, lang TEXT, src_lang TEXT, src TEXT, out TEXT, created REAL)")
+    c.execute("CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL, calls INTEGER)")
     return c
 
 
@@ -240,9 +258,130 @@ def _store(to, pairs):
         _S["last_error"] = f"db: {ex}"[:200]
 
 
-# ------------------------------------------------------------------ engine
+# ------------------------------------------------------------------ engines
+class EngineUnavailable(RuntimeError):
+    pass
+
+
+def gtx_ok():
+    return time.time() >= _S["gtx_until"]
+
+
+def _gtx_refused():
+    _S["gtx_err"] += 1
+    _S["gtx_pause"] = min(6 * 3600.0, max(1800.0, _S["gtx_pause"] * 2))
+    _S["gtx_until"] = time.time() + _S["gtx_pause"]
+
+
+def xai_on():
+    return os.environ.get("BN_WTR_XAI", "1") != "0" and bool((os.environ.get("XAI_API_KEY") or "").strip())
+
+
+def _et_day():
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime
+        return datetime.now(ZoneInfo("America/New_York")).date().isoformat()
+    except Exception:
+        return time.strftime("%Y-%m-%d")
+
+
+def xai_spent_today():
+    try:
+        c = _db()
+        try:
+            r = c.execute("SELECT usd FROM spend WHERE day=?", (_et_day(),)).fetchone()
+        finally:
+            c.close()
+        return float(r[0]) if r else 0.0
+    except sqlite3.Error:
+        return 0.0
+
+
+def _xai_add(usd):
+    try:
+        c = _db()
+        try:
+            c.execute("INSERT INTO spend VALUES(?,?,1) ON CONFLICT(day) DO UPDATE SET usd=usd+excluded.usd, calls=calls+1", (_et_day(), usd))
+            c.commit()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        pass
+
+
+def xai_ok(to):
+    return to == "en" and xai_on() and xai_spent_today() < _fenv("BN_WTR_XAI_DAILY_USD", 0.25)
+
+
+_XAI_PROMPT = ("You translate short news headlines and summaries for a news wire. Translate every string in the JSON array the user "
+               "sends into {lang}. Keep the meaning exact; keep names, places, numbers, units, acronyms and quotes; do not add or drop facts; "
+               "no commentary. A string already in {lang} is returned unchanged. Answer with ONLY a JSON object: "
+               "{{\"out\": [{{\"l\": \"<ISO 639-1 code of that string's source language>\", \"t\": \"<translation>\"}}, ...]}} "
+               "with exactly one entry per input string, same order.")
+
+
+def _engine_xai(texts, to):
+    """xAI chat completion for a batch of strings. Returns ([out...], src_lang). Never logs the key or the body."""
+    key = (os.environ.get("XAI_API_KEY") or "").strip()
+    body = {"model": XAI_MODEL, "temperature": 0, "messages": [
+        {"role": "system", "content": _XAI_PROMPT.format(lang="English" if to == "en" else to)},
+        {"role": "user", "content": json.dumps([t[:MAX_FIELD] for t in texts], ensure_ascii=False)}]}
+    req = urllib.request.Request(XAI_API + "/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
+                                          "User-Agent": "blackout-network-wire-translate/1"})
+    _S["xai_calls"] += 1
+    with urllib.request.urlopen(req, timeout=40) as r:
+        d = json.loads(r.read().decode("utf-8", "replace"))
+    u = d.get("usage") or {}
+    _xai_add(round(int(u.get("prompt_tokens") or 0) * _fenv("BN_WTR_PRICE_IN", 1.25) / 1e6 +
+                   int(u.get("completion_tokens") or 0) * _fenv("BN_WTR_PRICE_OUT", 2.50) / 1e6, 6))
+    txt = d["choices"][0]["message"]["content"]
+    m = re.search(r"\{.*\}", txt, re.S)
+    j = json.loads(m.group(0))
+    rows = j.get("out") or []
+    if len(rows) != len(texts):
+        raise ValueError("segment mismatch")
+    outs, sls = [], []
+    for x, t in zip(rows, texts):
+        if isinstance(x, dict):
+            outs.append(str(x.get("t") or "").strip() or t); sls.append(str(x.get("l") or "").strip().lower()[:8])
+        else:
+            outs.append(str(x).strip() or t); sls.append("")
+    return outs, sls
+
+
 def _engine(texts, to):
-    """One engine call for a few short strings joined by newlines. Returns ([out...], src_lang)."""
+    """Engine chain: Google (free) unless its breaker is open, else xAI for English. Returns ([out...], src_lang)."""
+    if gtx_ok():
+        try:
+            r = _engine_gtx(texts, to)
+            _S["gtx_ok"] += 1
+            return r
+        except urllib.error.HTTPError as ex:
+            if ex.code in (403, 429, 503):
+                _gtx_refused()
+            else:
+                raise
+        except ValueError:
+            raise
+    if xai_ok(to):
+        try:
+            return _engine_xai(texts, to)
+        except Exception:
+            _S["xai_err"] += 1
+            raise
+    raise EngineUnavailable("no engine for " + to)
+
+
+def _batch_size():
+    # Google detects ONE source language per request (sl=auto), so a request never mixes strings: a mixed batch detected as the
+    # target language comes back untranslated. xAI reports a language per string, so it batches.
+    return 1 if gtx_ok() else 12
+
+
+def _engine_gtx(texts, to):
+    """One Google call for a few short strings joined by newlines. Returns ([out...], src_lang)."""
     q = "\n".join(t.replace("\n", " ").replace("\r", " ")[:MAX_FIELD] for t in texts)
     u = URL + "?" + urllib.parse.urlencode({"client": "gtx", "sl": "auto", "tl": to, "dt": "t", "q": q})
     req = urllib.request.Request(u, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -270,7 +409,8 @@ def translate_now(to, texts):
     i = 0
     while i < len(miss):
         chunk, size = [], 0
-        while i < len(miss) and len(chunk) < 3 and size + len(miss[i]) < 1800:
+        bs = _batch_size()
+        while i < len(miss) and len(chunk) < bs and size + len(miss[i]) < (1800 if bs <= 3 else 6000):
             chunk.append(miss[i]); size += len(miss[i]) + 1; i += 1
         if not chunk:
             chunk = [miss[i]]; i += 1
@@ -278,19 +418,20 @@ def translate_now(to, texts):
         try:
             outs, sl = _engine(chunk, to)
         except ValueError:
-            outs, sl = [], ""
+            outs, sl = [], []
             for t in chunk:
                 _throttle()
                 o, s1 = _engine([t], to)
-                outs.append(o[0]); sl = sl or s1
+                outs.append(o[0]); sl.append(s1[0] if isinstance(s1, list) else s1)
         pairs = []
-        for s, o in zip(chunk, outs):
+        for n, (s, o) in enumerate(zip(chunk, outs)):
             o = o or s
-            if _same(sl, to):
+            sl_n = (sl[n] if n < len(sl) else "") if isinstance(sl, list) else sl
+            if _same(sl_n, to):
                 o = s           # already in the target language: keep the source text exactly
                 _S["same"] += 1
-            pairs.append((s, o, sl))
-            res[s] = (o, sl)
+            pairs.append((s, o, sl_n))
+            res[s] = (o, sl_n)
         _store(to, pairs)
     return [res[t] for t in texts]
 
@@ -334,6 +475,13 @@ def _worker():
             if todo:
                 translate_now(to, todo)
             _S["backoff_s"] = 0.0
+        except EngineUnavailable as ex:
+            # nothing can translate into this language right now (Google refused, xAI is English-only or capped): drop it quietly,
+            # the browser path or the next serialization asks again; English work is not held up by a backoff
+            _S["last_error"] = f"{time.strftime('%H:%M:%S')} {str(ex)[:160]}"
+            if to == "en":
+                _S["backoff_s"] = min(900.0, max(30.0, _S["backoff_s"] * 2))
+                _S["backoff_until"] = time.time() + _S["backoff_s"]
         except Exception as ex:
             _S["errors"] += 1
             _S["last_error"] = f"{time.strftime('%H:%M:%S')} {type(ex).__name__}: {str(ex)[:160]}"
@@ -447,6 +595,7 @@ def text_en(t):
 def translate_items(to, items, ip=None):
     """Browser path: [{id,h,s,d}] -> ({id: {h,s,d,ol}}, [pending ids]). Cache hits answer now; misses are queued."""
     out, pending, new_misses = {}, [], []
+    browser = to != "en" and not gtx_ok()     # no free engine right now: the visitor's browser translates (site-wide picker)
     for it in items[:MAX_POST_ITEMS]:
         if not isinstance(it, dict):
             continue
@@ -471,6 +620,8 @@ def translate_items(to, items, ip=None):
             out[iid] = r
         else:
             pending.append(iid)
+    if new_misses and browser:
+        return out, pending, True
     if new_misses:
         if ip is not None:
             now = time.time()
@@ -484,7 +635,7 @@ def translate_items(to, items, ip=None):
                 _S["ips"].clear()
         for t in dict.fromkeys(new_misses):
             enqueue(to, t)
-    return out, pending
+    return out, pending, False
 
 
 def stats():
@@ -496,11 +647,15 @@ def stats():
             c.close()
     except sqlite3.Error:
         per = {}
-    return {"on": on(), "engine": "google-gtx (server side)", "cached": sum(per.values()), "cached_by_lang": per,
+    return {"on": on(), "engine": "google-gtx, then xai for English (server side)", "cached": sum(per.values()), "cached_by_lang": per,
             "mem": len(_S["mem"]), "queue": _S["q"].qsize(), "calls_today": _S["calls_today"], "daily_cap": DAILY,
             "calls": _S["calls"], "hits": _S["hits"], "misses": _S["misses"], "same_lang": _S["same"], "errors": _S["errors"],
             "last_error": _S["last_error"], "backoff_s": _S["backoff_s"],
-            "backoff_left_s": max(0, round(_S["backoff_until"] - time.time(), 1)), "langs": len(LANGS)}
+            "backoff_left_s": max(0, round(_S["backoff_until"] - time.time(), 1)), "langs": len(LANGS),
+            "google": {"ok": gtx_ok(), "calls_ok": _S["gtx_ok"], "refused": _S["gtx_err"],
+                       "paused_left_s": max(0, round(_S["gtx_until"] - time.time()))},
+            "xai": {"on": xai_on(), "model": XAI_MODEL, "calls": _S["xai_calls"], "errors": _S["xai_err"],
+                    "spent_today_usd": round(xai_spent_today(), 4), "daily_cap_usd": _fenv("BN_WTR_XAI_DAILY_USD", 0.25)}}
 
 
 def handle_get(path, qs):
@@ -525,7 +680,10 @@ def handle_post(path, data, ip=None):
     if not isinstance(items, list) or not items:
         return 400, {"error": f"items must be a list of 1-{MAX_POST_ITEMS} stories"}
     try:
-        out, pending = translate_items(to, items, ip=ip)
+        out, pending, browser = translate_items(to, items, ip=ip)
     except OverflowError:
         return 429, {"error": "translation rate limit, try again in a few minutes"}
-    return 200, {"to": to, "out": out, "pending": pending}
+    j = {"to": to, "out": out, "pending": pending}
+    if browser:
+        j["browser"] = 1
+    return 200, j
