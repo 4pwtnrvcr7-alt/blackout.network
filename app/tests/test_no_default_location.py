@@ -281,8 +281,10 @@ class NoLocationNewsletterIssue(unittest.TestCase):
 
     def test_crime_opt_in_without_an_area_does_not_invent_sanford(self):
         # Even if crime.brief_for would return Sanford, it must not be called.
+        from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+        fresh = (_dt.now(_tz.utc) - _td(hours=5)).isoformat()   # Matt t187u: only reports from the last 72 h keep the section
         fake = {"label": "Sanford, FL 32771", "url": "https://blackout.network/crime?place=32771",
-                "lines": ["placeholder"], "source": "test"}
+                "lines": ["placeholder"], "source": "test", "items": [{"title": "Deputies arrest a man after a test robbery", "url": "https://u", "date": fresh}]}
         with mock.patch("crime.brief_for", return_value=fake) as bf:
             self.assertIsNone(self.N._subscriber_crime({"id": 1, "crime_brief": 1}))
             self.assertIsNone(self.N._subscriber_crime({"id": 1, "crime_brief": 1, "loc_label": ""}))
@@ -305,7 +307,7 @@ class NoLocationNewsletterIssue(unittest.TestCase):
         self.assertIn("interests", src[src.find("def preview_issue"):src.find("def preview_issue")+800])
         # test_send only writes a location when the caller supplied one
         self.assertIn('if d.get("location"):', src)
-        self.assertIn("_subscriber_crime(sub)", src)
+        self.assertIn("_subscriber_crime(sub, at=at, c=c)", src)
         v2 = Path(APP, "newsletter_v2.py").read_text(encoding="utf-8")
         # v2 only draws the crime block from issue["crime"], never a hardcoded place
         self.assertIn('if issue.get("crime"):', v2)

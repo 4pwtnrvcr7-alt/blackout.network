@@ -5,7 +5,8 @@ An item is a dict with any of: cluster_id, story_id, title, where, when (datetim
 Two items are the same event when (first match wins, the reason is returned):
   1. same cluster_id or same story_id (story_reports alias / canonical id)
   2. same place + same event type (car bomb, earthquake, outbreak, ...) within 48 h
-  3. same named outbreak/hazard (Ebola, H5N1, a named storm) and no conflicting place, within 48 h
+  3. same named outbreak/hazard (Ebola, H5N1, a named storm) and no conflicting place, within 48 h (callers that compare one
+     newsletter issue pass hazard_window_h: an ongoing outbreak is one story for its whole run, Matt t187u Dec 1 2026)
   4. shared named people + shared place, or 2+ shared named people, with some headline overlap
   5. near-identical headlines (word overlap >= 0.6)
 """
@@ -34,10 +35,28 @@ EVENT_TYPES = (
     ("killing", r"assassinat|killed in (?:an? )?attack|murder"),
     ("hostage", r"hostage|kidnap|abduct"),
 )
-NAMED_HAZARDS = (r"ebola", r"marburg", r"cholera", r"measles", r"mpox", r"h5n1|bird flu|avian (?:flu|influenza)", r"dengue", r"polio",
+NAMED_HAZARDS = (r"ebola|bundibugyo", r"marburg", r"cholera", r"measles", r"mpox", r"h5n1|bird flu|avian (?:flu|influenza)", r"dengue", r"polio",
                  r"(?:hurricane|typhoon|cyclone|storm) [A-Z][a-z]+")
 _STOP = set("a an the of in on at to for from by with and or but as is are was were be been it its this that these those after before over "
             "near says said say new more than into about up out off amid against what who how why when where".split())
+# Country spellings that name one place (Matt t187u, Dec 1 2026: "DR Congo" and "Democratic Republic of the Congo" were two places,
+# so two Ebola cards about the same outbreak both went out). Keys are lower-case, values the one canonical name.
+PLACE_ALIASES = {
+    "dr congo": "dr congo", "drc": "dr congo", "d.r. congo": "dr congo", "democratic republic of the congo": "dr congo",
+    "democratic republic of congo": "dr congo", "democratic rep of congo": "dr congo", "democratic rep. of congo": "dr congo",
+    "congo-kinshasa": "dr congo", "congo": "dr congo", "the congo": "dr congo",
+    "us": "united states", "u.s.": "united states", "usa": "united states", "united states of america": "united states",
+    "uk": "united kingdom", "u.k.": "united kingdom", "britain": "united kingdom", "great britain": "united kingdom",
+    "uae": "united arab emirates", "gaza strip": "gaza", "west bank": "west bank",
+}
+
+
+def canon_place(p):
+    p = re.sub(r"\s+", " ", str(p or "").strip().lower().strip(".")).replace("\u2019", "'")
+    p = re.sub(r"'s$", "", p)
+    return PLACE_ALIASES.get(p, p)
+
+
 _NOPLACE = re.compile(r"not (?:specified|reported|recorded)|unknown|^none$|^n/?a$|^global$|^worldwide$", re.I)
 
 
@@ -63,10 +82,12 @@ def event_types(title):
 
 
 def hazards(title):
+    """Named outbreaks/hazards in a headline. Disease names map to one key per disease (the first spelling in its pattern), so
+    "Bundibugyo" and "Ebola" (the same virus outbreak) match each other; named storms keep their own name."""
     out = set()
     for rx in NAMED_HAZARDS:
         m = re.search(rx, title or "", 0 if "[A-Z]" in rx else re.I)
-        if m: out.add(m.group(0).lower())
+        if m: out.add(m.group(0).lower() if "[A-Z]" in rx else rx.split("|")[0])
     return out
 
 
@@ -85,7 +106,7 @@ def places(it, gazetteer=None):
     for p in list(out):
         if p and not re.search(r"\b" + re.escape(p) + r"\b", title.lower()) and p not in parts_of(loc):
             out.discard(p)
-    return {p for p in out if len(p) > 2}
+    return {canon_place(p) for p in out if len(p) > 2}
 
 
 def parts_of(loc):
@@ -94,7 +115,11 @@ def parts_of(loc):
 
 def _named_in(p, it):
     txt = " ".join(str(it.get(k) or "") for k in ("title", "where", "location")).lower()
-    return bool(re.search(r"\b" + re.escape(p) + r"(?!['\w])", txt))
+    if re.search(r"\b" + re.escape(p) + r"(?!['\w])", txt): return True
+    # any alias of the canonical place written in the other item (e.g. "dr congo" vs "Democratic Republic of the Congo")
+    for alias, canon in PLACE_ALIASES.items():
+        if canon == p and alias != p and re.search(r"(?<![\w.])" + re.escape(alias) + r"(?![\w])", txt): return True
+    return False
 
 
 def shared_places(pa, pb, a, b):
@@ -109,8 +134,10 @@ def _within(a, b, hours=WINDOW_H):
     return abs((ta - tb).total_seconds()) <= hours * 3600
 
 
-def same_event(a, b, gazetteer=None):
-    """Reason string when a and b describe the same event, else None."""
+def same_event(a, b, gazetteer=None, hazard_window_h=None):
+    """Reason string when a and b describe the same event, else None.
+    hazard_window_h: time window for rule 3 (same named outbreak/hazard); default WINDOW_H. One newsletter issue passes a long
+    window so an ongoing outbreak (Ebola in DR Congo, Nov 25 and Dec 1 reports) is one card, not two."""
     if a is b: return None
     ca, cb = a.get("cluster_id"), b.get("cluster_id")
     if ca and cb and ca == cb: return "same cluster id"
@@ -118,13 +145,14 @@ def same_event(a, b, gazetteer=None):
     if sa and sb and sa == sb: return "same story id"
     ta, tb = a.get("title") or "", b.get("title") or ""
     if not ta or not tb: return None
-    if not _within(a, b): return None
     pa, pb = places(a, gazetteer), places(b, gazetteer)
     shared_place = shared_places(pa, pb, a, b)
+    hz = hazards(ta) & hazards(tb)
+    if hz and (shared_place or not pa or not pb) and _within(a, b, hazard_window_h or WINDOW_H):
+        return f"same named hazard ({sorted(hz)[0]})"
+    if not _within(a, b): return None
     ev = event_types(ta) & event_types(tb)
     if shared_place and ev: return f"same place ({sorted(shared_place)[0]}) and event type ({sorted(ev)[0]})"
-    hz = hazards(ta) & hazards(tb)
-    if hz and (shared_place or not pa or not pb): return f"same named hazard ({sorted(hz)[0]})"
     ppl = set(a.get("people") or []) & set(b.get("people") or [])
     ov = overlap(ta, tb)
     if ppl and shared_place and (ev or ov >= 0.15): return f"shared people ({', '.join(sorted(ppl))}) and place ({sorted(shared_place)[0]})"
@@ -133,7 +161,7 @@ def same_event(a, b, gazetteer=None):
     return None
 
 
-def merge(items, gazetteer=None, priority=None):
+def merge(items, gazetteer=None, priority=None, hazard_window_h=None):
     """Fold same-event items into the strongest one. items: ordered list (earlier = preferred on equal rank).
     priority: optional key(item) -> sortable, lower first (default: higher rank, then list order).
     Returns (kept, folded) where folded = [(kept_item, dropped_item, reason)]. Items are not copied or mutated."""
@@ -143,7 +171,7 @@ def merge(items, gazetteer=None, priority=None):
     for it in sorted(items, key=key):
         hit = None
         for k in kept:
-            r = same_event(k, it, gazetteer)
+            r = same_event(k, it, gazetteer, hazard_window_h)
             if r: hit = (k, r); break
         if hit: folded.append((hit[0], it, hit[1]))
         else: kept.append(it)
@@ -151,11 +179,11 @@ def merge(items, gazetteer=None, priority=None):
     return [it for it in items if id(it) in keep_ids], folded
 
 
-def duplicates(items, gazetteer=None):
+def duplicates(items, gazetteer=None, hazard_window_h=None):
     """Every same-event pair in a list: [(a, b, reason)]. Used by QA gates."""
     out = []
     for i, a in enumerate(items):
         for b in items[i + 1:]:
-            r = same_event(a, b, gazetteer)
+            r = same_event(a, b, gazetteer, hazard_window_h)
             if r: out.append((a, b, r))
     return out

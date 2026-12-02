@@ -112,7 +112,7 @@ class Sections(unittest.TestCase):
     def test_crime_header_items_and_bars(self):
         import newsletter as N
         cr = {"label": "Sanford, FL 32771", "url": "https://blackout.network/crime?place=x", "lines": ["County line."],
-              "items": [{"title": "Headline", "url": "https://u", "date": "2026-11-21T21:12-05:00", "place": "Lake Mary", "source": "WESH"}],
+              "items": [{"title": "Headline", "url": "https://u", "date": "2026-11-26T21:12-05:00", "place": "Lake Mary", "source": "WESH"}],
               "rates": [{"name": "Seminole County", "v": 211, "p": 987, "year": 2025}, {"name": "Florida", "v": 245, "p": 1062, "year": 2025}, {"name": "United States", "v": 329, "p": 1546, "year": 2025}]}
         html = "".join(V4._crime(dict(self.issue, crime=cr), {"base_url": "https://blackout.network"}, N))
         self.assertIn("CRIME NEAR YOU", html); self.assertIn("Headline", html); self.assertIn("VIOLENT CRIME", html); self.assertIn("FBI figures for 2025", html)

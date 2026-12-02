@@ -160,6 +160,34 @@ def _local_alerts(lat, lon):
     return _cached(("la", round(lat, 3), round(lon, 3)), 900, go)
 
 _ST = re.compile(r",\s*([A-Z]{2})\b")
+# US states, DC and territories: the first two letters of an NWS UGC code (county "FLC117", zone "NVZ018") or the ", XX" suffix of a
+# county-based areaDesc. Marine zones (PKZ, PZZ, AMZ, GMZ, LMZ ...) have no state and are not listed here.
+US_STATES = {"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL", "GA", "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA",
+             "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX",
+             "UT", "VT", "VA", "WA", "WV", "WI", "WY", "PR", "VI", "GU", "AS", "MP"}
+# SAME / FIPS state codes (geocode.SAME "032003" -> "032" -> NV), used when an alert has no UGC list.
+_FIPS_ST = {"01": "AL", "02": "AK", "04": "AZ", "05": "AR", "06": "CA", "08": "CO", "09": "CT", "10": "DE", "11": "DC", "12": "FL", "13": "GA",
+            "15": "HI", "16": "ID", "17": "IL", "18": "IN", "19": "IA", "20": "KS", "21": "KY", "22": "LA", "23": "ME", "24": "MD", "25": "MA",
+            "26": "MI", "27": "MN", "28": "MS", "29": "MO", "30": "MT", "31": "NE", "32": "NV", "33": "NH", "34": "NJ", "35": "NM", "36": "NY",
+            "37": "NC", "38": "ND", "39": "OH", "40": "OK", "41": "OR", "42": "PA", "44": "RI", "45": "SC", "46": "SD", "47": "TN", "48": "TX",
+            "49": "UT", "50": "VT", "51": "VA", "53": "WA", "54": "WV", "55": "WI", "56": "WY", "60": "AS", "66": "GU", "69": "MP", "72": "PR", "78": "VI"}
+
+def alert_states(p):
+    """US state codes for one NWS alert (properties dict). Matt t187u (Dec 1 2026): a zone-based Winter Storm Warning
+    ("Sheep Range; Spring Mountains-Red Rock Canyon", UGC NVZ018/NVZ019) printed no state, because only the ", XX" suffix of
+    county-based areaDesc text was read. Now: UGC prefixes first, then SAME/FIPS codes, then the areaDesc suffix."""
+    out = set()
+    geo = p.get("geocode") or {}
+    for u in geo.get("UGC") or []:
+        st = str(u or "")[:2].upper()
+        if len(str(u or "")) >= 6 and str(u)[2:3] in ("C", "Z") and st in US_STATES: out.add(st)
+    if not out:
+        for sm in geo.get("SAME") or []:
+            st = _FIPS_ST.get(str(sm or "").zfill(6)[1:3])
+            if st: out.add(st)
+    out.update(x for x in _ST.findall(p.get("areaDesc") or "") if x in US_STATES)
+    return out
+
 def _national_alerts():
     def go():
         feats = _get(f"{NWS}/alerts/active?status=actual&message_type=alert,update&severity=Extreme,Severe").get("features") or []
@@ -167,12 +195,14 @@ def _national_alerts():
         for f in feats:
             p = f.get("properties") or {}; ev = p.get("event") or ""
             if ev not in NATIONAL_MAJOR: continue
+            st = alert_states(p)
+            if not st: continue   # no resolvable US state (offshore/marine zone, malformed alert): never listed without a place
             g = G.setdefault(ev, {"event": ev, "n": 0, "states": set(), "until": None, "red": ev in RED_EVENTS})
-            g["n"] += 1; g["states"].update(_ST.findall(p.get("areaDesc") or ""))
+            g["n"] += 1; g["states"].update(st)
             u = p.get("ends") or p.get("expires")
             if u and (g["until"] is None or u > g["until"]): g["until"] = u
         rank = {e: i for i, e in enumerate(MAJOR)}
-        out = sorted(G.values(), key=lambda g: rank.get(g["event"], 99))[:4]
+        out = sorted((g for g in G.values() if g["states"]), key=lambda g: rank.get(g["event"], 99))[:4]
         for g in out: g["states"] = sorted(g["states"])
         return out
     return _cached(("na",), 900, go)
@@ -380,7 +410,7 @@ def for_sub(sub, c=None):
         out["alerts"] = out["alerts"] or []; out["nat_alerts"] = out["nat_alerts"] or []; out["storms"] = out["storms"] or []
         # local reader: national list only for events not already listed locally
         have = {a["event"] for a in out["alerts"]}
-        out["nat_alerts"] = [g for g in out["nat_alerts"] if g["event"] not in have]
+        out["nat_alerts"] = [g for g in out["nat_alerts"] if g["event"] not in have and g.get("states")]   # every line names its states
         if out["fc"] and not out["fc"].get("days"): out["fc"] = None
         if not out["fc"] and not out["cities"] and not out["alerts"] and not out["nat_alerts"] and not out["storms"]: return None
         return out
