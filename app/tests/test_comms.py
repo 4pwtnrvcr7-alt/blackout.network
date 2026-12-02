@@ -40,7 +40,7 @@ class CommsLander(unittest.TestCase):
 import base64, hashlib, json, os, re
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAB_FILES = ["app.css", "app.js", "serial.js", "flasher.js", "relay.js"]
+LAB_FILES = ["app.css", "app.js", "serial.js", "flasher.js", "relay.js", "qr.js"]
 import codecs
 # Terms that must never appear on the Comms Lab (third-party product names), stored rot13 so they are not written here either.
 FORBIDDEN = re.compile(codecs.decode("zrfu|zrfugnfgvp|zrfupber|ergvphyhz|tbgraan|ornegbbgu", "rot13"), re.I)
@@ -65,7 +65,7 @@ class CommsLab(unittest.TestCase):
         self.assertIn('<meta name="robots" content="noindex, nofollow">', html)
         self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
         self.assertIn("Plug In &amp; Connect Device", html)
-        self.assertIn("Open Comms (Online Relay)", html)
+        self.assertNotIn("Open Comms", html)
         self.assertIn("BLACKOUT.NETWORK", html)
         self.assertIsNone(FORBIDDEN.search(html))
         self.assertEqual(comms.handle_get("/comms/lab/", {})[0], 200)
@@ -260,3 +260,122 @@ class CommsLabBootFix(unittest.TestCase):
         self.assertIn("data instanceof Uint8Array))throw", b)   # esptool-js 0.7.1 writeFlash input contract
         self.assertIn("Pe as Transport", b)
         self.assertIn("as ESPLoader", b)
+
+
+class CommsLabMessagesLayout(unittest.TestCase):
+    """Dec 2 2026: /comms/lab mirrors Apple Messages (Matt t39u-t41u): no 'Channel' / 'Relay' / 'Mesh' anywhere users can see."""
+    BAD = re.compile(r"channel|relay|mesh", re.I)
+
+    def setUp(self):
+        comms._reset_relay()
+
+    def _markup(self):
+        html = comms.handle_get("/comms/lab", {})[1]
+        return re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
+
+    def test_no_forbidden_words_in_visible_markup(self):
+        m = self._markup()
+        text = re.sub(r"<[^>]+>", " ", m)
+        self.assertIsNone(self.BAD.search(text), self.BAD.search(text))
+        # placeholders, aria-labels, titles, alt text
+        for attr in re.findall(r'(?:placeholder|aria-label|title|alt|aria-labelledby|data-[a-z-]+)="([^"]*)"', m):
+            self.assertIsNone(self.BAD.search(attr), attr)
+        self.assertIsNone(self.BAD.search(re.search(r"<title>(.*?)</title>", comms.handle_get("/comms/lab", {})[1]).group(1)))
+
+    def test_no_forbidden_words_in_js_strings(self):
+        for n in ("app.js", "flasher.js", "serial.js", "relay.js"):
+            with open(os.path.join(HERE, "comms_static", n), encoding="utf-8") as fh:
+                src = fh.read()
+            for lit in re.findall(r'"((?:[^"\\\n]|\\.)*)"', src):
+                if lit.startswith("/comms/") or lit.startswith("r="):   # internal URL paths are allowed
+                    continue
+                self.assertIsNone(self.BAD.search(lit), (n, lit))
+        with open(os.path.join(HERE, "comms.py"), encoding="utf-8") as fh:
+            py = fh.read()
+        boot = py[py.index("BOOT_GUARD = "):py.index("def _read_static")]
+        self.assertIsNone(self.BAD.search(boot))
+
+    def test_messages_layout_markup(self):
+        m = self._markup()
+        for needle in ('id="cl_side"', 'id="cl_thread"', 'id="cl_pins"', 'id="cl_list"', 'placeholder="Search"', 'placeholder="Message"',
+                       'aria-label="New Message"', 'aria-label="Settings"', 'aria-label="Details"', 'class="cl-to">To:', 'id="cl_to"',
+                       "Your Name", "Hardware Device", "About Device", "Node ID", "Sound Effects", "Plug In &amp; Connect Device",
+                       'id="cl_qr"', 'id="cl_disc"', 'id="cl_snd"', 'id="cl_pin"', "Copy Invite Code", "Clear Messages", "Delete Conversation"):
+            self.assertIn(needle, m, needle)
+        self.assertNotIn("Comms Lab", m)
+        self.assertNotIn("Coming soon", m)
+        # opens straight into Messages: no gate / splash screen
+        self.assertNotIn('id="cl_connect"', m)
+        self.assertNotIn("Plug in your BLACKOUT.NETWORK device.</p><button", m)
+        self.assertIn('data-pane="list"', m)
+
+    def test_css_layout_and_pills(self):
+        css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read().replace(" ", "")
+        self.assertIn("grid-template-columns:340px", css)               # macOS two-pane split
+        self.assertIn("grid-template-columns:repeat(3,1fr)", css)       # pinned grid
+        self.assertIn("border-right:1pxsolidvar(--cl-line)", css)
+        self.assertIn("--cl-line:#222", css)
+        self.assertIn("(max-width:760px)", css)                         # iPhone single column
+        self.assertIn("env(safe-area-inset-bottom)", css)
+        self.assertIn("height:100dvh", css)
+        self.assertIn("body.cl-bodybutton,body.cl-body.cl-btn{border-radius:9999px!important", css)
+        self.assertIn(".cl-bub.tail::before", css)                      # iMessage bubble tail
+        for pal in ("#0a0a0a", "#141416", "#1c1c1e", "#262629"):
+            self.assertIn(pal, css)
+        # no button-ish selector may set a non-pill radius
+        for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+            if re.search(r"button|\.cl-btn|\.cl-ic|\.cl-row|\.cl-pin\b|\.cl-send", sel) and "border-radius" in body:
+                self.assertIn("border-radius:9999px", body, sel)
+
+    def test_sound_effects_are_synthesized_and_toggle_persists(self):
+        js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
+        self.assertIn("AudioContext", js)
+        self.assertIn("createOscillator", js)
+        self.assertIn('lget("bnc_sound", 1)', js)          # default On
+        self.assertIn('"pointerdown", "touchend", "keydown"', js)   # unlock on first gesture
+        self.assertNotRegex(js, r"new Audio\(|\.mp3|\.wav|\.ogg")  # zero external files
+        self.assertIn('play("sent")', js)
+        self.assertIn('play("received")', js)
+
+    def test_fast_refresh_one_batched_poll(self):
+        rl = open(os.path.join(HERE, "comms_static", "relay.js"), encoding="utf-8").read()
+        self.assertIn('"/comms/relay/poll_many?"', rl)
+        self.assertIn("document.hidden ? 5000 : 1000", rl)
+        for ev in ("visibilitychange", '"focus"', '"pageshow"'):
+            self.assertIn(ev, rl)
+
+    ROOMS = ("a" * 32, "b" * 32, "c" * 32)
+
+    def test_poll_many(self):
+        env = lambda room, n: {"room": room, "sender_id": "abcd1234", "iv": base64.b64encode(os.urandom(12)).decode(),
+                               "ct": base64.b64encode(b"sealed-%d-" % n + os.urandom(24)).decode()}
+        comms.relay_send(env(self.ROOMS[0], 1), ip="7.7.7.7"); comms.relay_send(env(self.ROOMS[0], 2), ip="7.7.7.7")
+        comms.relay_send(env(self.ROOMS[1], 3), ip="7.7.7.7")
+        code, body, typ, hdr = comms.handle_get("/comms/relay/poll_many", {"r": [r + ":0" for r in self.ROOMS]})
+        self.assertEqual(code, 200)
+        self.assertEqual([e["id"] for e in body["rooms"][self.ROOMS[0]]["events"]], [1, 2])
+        self.assertEqual(body["rooms"][self.ROOMS[1]]["last_id"], 1)
+        self.assertEqual(body["rooms"][self.ROOMS[2]], {"events": [], "last_id": 0})
+        code, body, _, _ = comms.handle_get("/api/comms/relay/poll_many", {"r": [self.ROOMS[0] + ":1"]})
+        self.assertEqual([e["id"] for e in body["rooms"][self.ROOMS[0]]["events"]], [2])
+        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {"r": ["zz:0"]})[0], 400)
+        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {})[0], 400)
+        for _ in range(comms.RELAY_POLL_PER_MIN):
+            comms.relay_poll_many({"r": [self.ROOMS[0] + ":0"]}, ip="8.8.8.8")
+        self.assertEqual(comms.relay_poll_many({"r": [self.ROOMS[0] + ":0"]}, ip="8.8.8.8")[0], 429)
+
+    def test_qr_vendored_and_flash_code_intact(self):
+        q = open(os.path.join(HERE, "comms_static", "qr.js"), encoding="utf-8").read()
+        self.assertIn("Kazuhiko Arase", q)
+        fl = open(os.path.join(HERE, "comms_static", "flasher.js"), encoding="utf-8").read()
+        self.assertIn("data: toFlashData(buf)", fl)
+        self.assertIn("baudrate: 460800", fl)
+        app = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
+        self.assertIn("BNFlash.flash(port, status, bar, log)", app)
+        self.assertIn("navigator.serial.requestPort()", app)
+
+    def test_lab_hidden_everything(self):
+        r = comms.handle_get("/comms/lab", {})
+        self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
+        self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
+        self.assertNotIn("googletagmanager", r[1])

@@ -83,22 +83,19 @@ NO_STORE = {"X-Robots-Tag": "noindex, nofollow"}   # send() already marks non-ve
 
 
 ASSETS = "/comms/assets/"   # static assets + firmware live OUTSIDE /api/* so the per-IP /api rate limit and warm-up gate never touch them
-LAB_JS = ("serial.js", "flasher.js", "relay.js", "app.js")
+LAB_JS = ("qr.js", "serial.js", "flasher.js", "relay.js", "app.js")
 _inline_cache = {}
 
-# Runs before the app bundle: any boot error lands on screen instead of freezing on the first status line.
-BOOT_GUARD = r'''(function(){"use strict";
-var shown=0;function say(m){try{var s=document.getElementById("cl_status"),l=document.getElementById("cl_log"),p=document.getElementById("cl_plug");
-if(s&&!window.BNBooted)s.textContent="Comms hit a problem while starting.";if(l)l.textContent=String(m||"Unknown error").slice(0,400);
-if(p&&window.BNSerialOK&&!window.BNBooted)p.hidden=false;}catch(e){}}
+# Runs before the app bundle: any boot error lands on screen instead of freezing the page.
+BOOT_GUARD = r"""(function(){"use strict";
+var shown=0;function say(m){try{var b=document.getElementById("cl_banner"),t=document.getElementById("cl_banner_t"),l=document.getElementById("cl_log");
+if(!window.BNBooted){if(t)t.textContent="Messages hit a problem while starting.";if(b)b.hidden=false;}if(l)l.textContent=String(m||"Unknown error").slice(0,400);}catch(e){}}
 window.BNBootFail=function(m){if(shown++<5)say(m);};
 window.addEventListener("error",function(e){var f=(e&&e.filename)||"";if(f&&f.indexOf("/comms/")<0)return;
 window.BNBootFail("Error: "+((e&&e.message)||"script error"));});
 window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;window.BNBootFail("Error: "+((r&&r.message)||r||"unhandled rejection"));});
-setTimeout(function(){var s=document.getElementById("cl_status");if(!window.BNBooted&&s&&/Checking this browser/.test(s.textContent)){
-s.textContent=window.BNSerialOK?"Plug in your BLACKOUT.NETWORK device.":"Chat live on the online relay.";
-var p=document.getElementById("cl_plug");if(p&&window.BNSerialOK)p.hidden=false;window.BNBootFail("Startup took too long; reload the page if a button does nothing.");}},4000);
-})();'''
+setTimeout(function(){if(!window.BNBooted)window.BNBootFail("Startup took too long; reload the page if a button does nothing.");},4000);
+})();"""
 
 
 def _read_static(name):
@@ -124,46 +121,94 @@ def _inline_css():
     return "<style>" + _read_static("app.css").replace("</", "<\\/") + "</style>"
 
 
+_SVG = {
+    "gear": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    "compose": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M17.5 3.5l3 3L12 15l-4 1 1-4z"/></svg>',
+    "search": '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    "back": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "info": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.2" fill="currentColor"/></svg>',
+    "up": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "close": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+}
+
+
 def _lab_page():
+    S = _SVG
     return (
         '<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         '<meta name="robots" content="noindex, nofollow">'
-        '<title>Comms Lab | BLACKOUT.NETWORK</title>'
+        '<title>Messages | BLACKOUT.NETWORK</title>'
         '<meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">'
         + _inline_css() +
         '</head><body class="cl-body">'
-        '<div class="cl-app" id="cl_app" data-view="boot">'
-        '<header class="cl-top"><a class="cl-brand" href="/">BLACKOUT.NETWORK</a><span class="cl-tag">Comms Lab v1.0</span></header>'
-        # connect view
-        '<section class="cl-view cl-connect" id="cl_connect" aria-live="polite">'
-        '<div class="cl-hero"><p class="cl-k">BLACKOUT.NETWORK</p><h1>Comms</h1>'
-        '<p class="cl-status" id="cl_status">Checking this browser…</p>'
-        '<div class="cl-bar" id="cl_bar" hidden><div class="cl-bar-fill" id="cl_bar_fill"></div></div>'
-        '<div class="cl-actions">'
-        '<button class="cl-btn cl-pri" id="cl_plug" type="button" hidden>Plug In &amp; Connect Device</button>'
-        '<button class="cl-btn cl-sec" id="cl_relay" type="button">Open Comms (Online Relay)</button>'
+        '<div class="cl-app" id="cl_app" data-pane="list">'
+        # ---- sidebar (conversations)
+        '<aside class="cl-side" id="cl_side" aria-label="Messages">'
+        '<div class="cl-tool">'
+        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button>'
+        '<div class="cl-ttl"><span class="cl-eyebrow">BLACKOUT.NETWORK</span><h1>Messages</h1></div>'
+        '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button>'
         '</div>'
-        '<p class="cl-note" id="cl_note">Plug in your device over USB. Chrome asks once to confirm the port—after that it’s automatic.</p>'
-        '<p class="cl-log" id="cl_log"></p>'
-        '</div></section>'
-        # messaging view
-        '<section class="cl-view cl-msg" id="cl_msg" hidden>'
-        '<div class="cl-mbar">'
-        '<button class="cl-name" id="cl_name" type="button" title="Rename this device">Comms</button>'
-        '<span class="cl-pill cl-mode" id="cl_mode"><i class="cl-dot"></i><span id="cl_mode_t">ONLINE RELAY</span></span>'
-        '<span class="cl-pill cl-radio" id="cl_radio" hidden><i class="cl-dot"></i><span id="cl_radio_t">RADIO READY · 915 MHz</span></span>'
-        '<span class="cl-pill cl-fw" id="cl_fw" hidden>v1.0.0</span>'
-        '<span class="cl-sp"></span>'
-        '<button class="cl-btn cl-sec cl-sm" id="cl_room" type="button" title="Change channel">Channel</button>'
-        '<button class="cl-btn cl-sec cl-sm" id="cl_disc" type="button">Disconnect</button>'
-        '</div>'
-        '<p class="cl-chan" id="cl_chan"></p>'
+        '<div class="cl-search">' + S["search"] + '<input id="cl_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
+        '<div class="cl-pins" id="cl_pins" hidden></div>'
+        '<ul class="cl-list" id="cl_list"></ul>'
+        '<p class="cl-empty" id="cl_empty" hidden></p>'
+        '</aside>'
+        # ---- thread
+        '<main class="cl-thread" id="cl_thread">'
+        '<header class="cl-thead" id="cl_thead">'
+        '<button class="cl-ic cl-back" id="cl_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
+        '<div class="cl-tc"><span class="cl-av cl-av-t" id="cl_tav" aria-hidden="true"></span>'
+        '<div class="cl-tt"><span class="cl-to">To:</span><b class="cl-tn" id="cl_tname"></b><span class="cl-stat" id="cl_tstat"></span></div></div>'
+        '<button class="cl-ic" id="cl_info" type="button" aria-label="Details" title="Details">' + S["info"] + '</button>'
+        '</header>'
+        '<header class="cl-thead cl-tonew" id="cl_tonew" hidden>'
+        '<button class="cl-ic cl-back" id="cl_to_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
+        '<label class="cl-to" for="cl_to">To:</label>'
+        '<input class="cl-toin" id="cl_to" type="text" placeholder="Name or invite code" aria-label="To" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120">'
+        '<button class="cl-btn cl-pri cl-sm" id="cl_to_go" type="button">Start</button>'
+        '<button class="cl-ic" id="cl_to_x" type="button" aria-label="Cancel" title="Cancel">' + S["close"] + '</button>'
+        '</header>'
+        '<p class="cl-toerr" id="cl_toerr" hidden></p>'
         '<ol class="cl-feed" id="cl_feed" aria-live="polite"></ol>'
         '<form class="cl-comp" id="cl_comp" autocomplete="off">'
-        '<input class="cl-in" id="cl_in" type="text" maxlength="180" placeholder="Message" enterkeyhint="send" aria-label="Message">'
-        '<button class="cl-btn cl-pri cl-send" id="cl_send" type="submit">Send</button>'
-        '</form></section>'
+        '<textarea class="cl-in" id="cl_in" rows="1" maxlength="180" placeholder="Message" enterkeyhint="send" aria-label="Message"></textarea>'
+        '<button class="cl-send" id="cl_send" type="submit" aria-label="Send" title="Send">' + S["up"] + '</button>'
+        '</form>'
+        '</main>'
+        # ---- banner (device setup progress)
+        '<div class="cl-banner" id="cl_banner" hidden role="status"><span class="cl-banner-t" id="cl_banner_t"></span>'
+        '<div class="cl-bar" id="cl_bar" hidden><div class="cl-bar-fill" id="cl_bar_fill"></div></div>'
+        '<button class="cl-btn cl-sm" id="cl_banner_go" type="button">Details</button></div>'
+        # ---- settings sheet
+        '<div class="cl-bg" id="cl_sheet_set" hidden><section class="cl-sheet" role="dialog" aria-modal="true" aria-labelledby="cl_set_h">'
+        '<header class="cl-sh"><h2 id="cl_set_h">Settings</h2><button class="cl-btn cl-pri cl-sm" id="cl_set_done" type="button">Done</button></header>'
+        '<div class="cl-sb">'
+        '<div class="cl-grp"><label class="cl-lbl" for="cl_name_in">Your Name</label><div class="cl-rowf"><input class="cl-fld" id="cl_name_in" type="text" maxlength="24" autocomplete="off" spellcheck="false"><button class="cl-btn cl-sm" id="cl_name_save" type="button">Save</button></div></div>'
+        '<div class="cl-grp"><div class="cl-rowf cl-split"><span class="cl-lbl">Sound Effects</span><button class="cl-btn cl-tg" id="cl_snd" type="button" role="switch" aria-checked="true" aria-label="Sound Effects">On</button></div></div>'
+        '<div class="cl-grp"><span class="cl-lbl">Hardware Device</span>'
+        '<p class="cl-status" id="cl_status">Checking this browser…</p>'
+        '<button class="cl-btn cl-pri cl-wide" id="cl_plug" type="button" hidden>Plug In &amp; Connect Device</button>'
+        '<button class="cl-btn cl-wide" id="cl_unplug" type="button" hidden>Disconnect Device</button>'
+        '<p class="cl-note" id="cl_note"></p><p class="cl-dev" id="cl_dev" hidden></p><p class="cl-log" id="cl_log"></p></div>'
+        '<div class="cl-grp"><span class="cl-lbl">About Device</span>'
+        '<div class="cl-nodew"><div class="cl-qr" id="cl_qr" aria-label="QR code for this device"></div>'
+        '<div class="cl-nodet"><span class="cl-k">Node ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span></div></div>'
+        '<div class="cl-rowf cl-split"><span class="cl-note cl-note0" id="cl_disc_n"></span><button class="cl-btn cl-tg" id="cl_disc" type="button" role="switch" aria-checked="true" aria-label="Discoverable or Private">Discoverable</button></div></div>'
+        '</div></section></div>'
+        # ---- conversation details sheet
+        '<div class="cl-bg" id="cl_sheet_info" hidden><section class="cl-sheet" role="dialog" aria-modal="true" aria-labelledby="cl_info_h">'
+        '<header class="cl-sh"><h2 id="cl_info_h">Details</h2><button class="cl-btn cl-pri cl-sm" id="cl_info_done" type="button">Done</button></header>'
+        '<div class="cl-sb"><div class="cl-idh"><span class="cl-av cl-av-lg" id="cl_iav" aria-hidden="true"></span><b id="cl_iname"></b></div>'
+        '<div class="cl-grp"><label class="cl-lbl" for="cl_ren_in">Name</label><div class="cl-rowf"><input class="cl-fld" id="cl_ren_in" type="text" maxlength="40" autocomplete="off" spellcheck="false"><button class="cl-btn cl-sm" id="cl_ren_save" type="button">Save</button></div></div>'
+        '<div class="cl-grp cl-acts">'
+        '<button class="cl-btn cl-wide" id="cl_pin" type="button">Pin</button>'
+        '<button class="cl-btn cl-wide" id="cl_copy_code" type="button">Copy Invite Code</button>'
+        '<button class="cl-btn cl-wide" id="cl_copy_link" type="button">Copy Invite Link</button>'
+        '<button class="cl-btn cl-wide" id="cl_clear" type="button">Clear Messages</button>'
+        '<button class="cl-btn cl-wide cl-danger" id="cl_del" type="button">Delete Conversation</button>'
+        '</div></div></section></div>'
         '</div>'
         + _inline_js() +
         '</body></html>'
@@ -266,6 +311,34 @@ def relay_poll(qs, ip=None):
     return 200, {"events": ev, "last_id": last, "epoch": _EPOCH}
 
 
+RELAY_MAX_POLL_ROOMS = 24
+
+
+def relay_poll_many(qs, ip=None):
+    """One request for several rooms: ?r=<room>:<after>&r=... -> {"epoch", "rooms": {room: {"events", "last_id"}}}."""
+    raw = (qs or {}).get("r") or []
+    if not isinstance(raw, list): raw = [raw]
+    want = []
+    for item in raw[:RELAY_MAX_POLL_ROOMS]:
+        room, _, a = str(item).partition(":")
+        if not _ROOM_RE.match(room): return 400, {"error": "bad room"}
+        try: after = max(0, int(a or 0))
+        except ValueError: after = 0
+        want.append((room, after))
+    if not want: return 400, {"error": "no rooms"}
+    if ip and _limited("poll", ip, RELAY_POLL_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 5}
+    out = {}
+    with _lock:
+        for room, after in want:
+            r = _rooms.get(room)
+            if r is None:
+                out[room] = {"events": [], "last_id": 0}; continue
+            last = r["seq"]
+            if after > last: after = 0
+            out[room] = {"events": [dict(x) for x in r["items"] if x["id"] > after], "last_id": last}
+    return 200, {"rooms": out, "epoch": _EPOCH}
+
+
 def _reset_relay():   # tests
     with _lock:
         _rooms.clear(); _hits.clear()
@@ -277,6 +350,11 @@ def handle_get(path, qs, headers=None):
         return 200, _page(), "text/html"
     if p == "/comms/lab":
         return 200, _lab_page(), "text/html", dict(NO_STORE)
+    if p in ("/api/comms/relay/poll_many", "/comms/relay/poll_many"):
+        h = headers or {}
+        ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
+        code, body = relay_poll_many(qs, ip=ip)
+        return code, body, "application/json", dict(NO_STORE)
     if p in ("/api/comms/relay/poll", "/comms/relay/poll"):
         h = headers or {}
         ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
