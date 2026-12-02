@@ -559,7 +559,9 @@ function critLive(it){return critStamp(it)>=(CRIT_BOOT-CRIT_SKEW)}
 var CRIT_AUDIO_URL="/audio/crit-alert-defcon.mp3?v=2";
 var CRIT_AUD={ac:null,buf:null,ab:null,src:null,el:null,unlocked:0,loading:0,raf:0};
 var CRIT_RED_A=[255,30,30],CRIT_RED_B=[224,18,18]; /* #ff1e1e <-> #e01212, always R>=224 */
-function critMuted(){return !!(W.BN_CRIT_OFF||W.BN_CRIT_MUTE)}
+function critMuted(){try{if(W.BN_CRIT_OFF||W.BN_CRIT_MUTE)return true;
+    var a=W.localStorage&&localStorage.getItem("bn_wire_sound");if(a==="0"||a==="off")return true;
+    if(W.localStorage&&localStorage.getItem("bn_wire_mute")==="1")return true;}catch(e){}return false}
 function critCtx(){
   try{
     if(CRIT_AUD.ac)return CRIT_AUD.ac;
@@ -765,10 +767,12 @@ W.bnCritAudioState=function(){var el=CRIT_AUD.el,src=CRIT_AUD.src;return{unlocke
 W.bnCritTest=function(rk,id,extra){var it={id:id||("crit-test-"+Date.now()),r:rk,fs:new Date().toISOString(),_qa:1};if(extra){for(var k in extra)if(Object.prototype.hasOwnProperty.call(extra,k))it[k]=extra[k]}critFlash(it);return!!document.getElementById("tl_crit")};
 
 
-function arrive(arr){
+function arrive(arr,silent){
   if(!arr||!arr.length)return 0;
   if(hold()){heldArr=heldArr.concat(arr);return 0}  /* Nov 25 (pt1918u): never shift rows under a finger or an open drawer */
   var fresh=arr.filter(function(it){return !seen[it.id]&&!queued[it.id]});if(!fresh.length)return 0;
+  /* Matt t257u: same 1-2-3 new-content chime as the Heat Map, only on live pushes (poll / SSE / scan-bar), never on first paint or a manual refresh. */
+  if(!silent&&W.BNWireSound&&BNWireSound.arriveChime)BNWireSound.arriveChime();
   fresh.forEach(critFlash);
   var quiet=fresh.filter(function(it){return !trulyNew(it)});
   if(quiet.length){fresh=fresh.filter(trulyNew);
@@ -840,7 +844,7 @@ function refresh(){
     var n=0;
     var realNew=newer.filter(trulyNew);
     if(newer.length){
-      n=arrive(newer);
+      n=arrive(newer,true);
       realNew.forEach(function(it){NEW[it.id]=NEW[it.id]||Date.now();GLOW[it.id]=Date.now()});
       if(n<realNew.length)n=realNew.length;
     }
@@ -1321,6 +1325,36 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   W.BN_PTR_PLAY=function(k){wake();play(STEMS[k]?k:"dn",false)}; /* swap/test hook: BN_PTR_PLAY("w1"|"w2"|"w3"|"dn") */
   W.BN_PTR_CTX=function(){return AU.ac}; /* QA hook */
   W.BN_PTR_AU=function(){return {state:AU.ac&&AU.ac.state,src:AU.src,recreated:AU.recreated,plays:AU.plays,missed:AU.missed,queued:AU.q.length,voices:AU.voices.length,keep:!!AU.keep,locked:!!(AU.ac&&AU.ac.state!=="running"),idle:!!AU.idle,session:(navigator.audioSession&&navigator.audioSession.type)||"n/a"}};
+  /* Matt t257u: one-tap Sound / Mute, same keys the Heat Map writes (bn_wire_sound, bn_wire_mute). Mute stops every playing tone at once, including the critical-alert DEFCON stem. */
+  function stopAll(){
+    AU.q=[];
+    var c=AU.ac;
+    AU.voices.slice().forEach(function(v){try{if(c){v.g.gain.cancelScheduledValues(c.currentTime);v.g.gain.value=0;v.s.stop(0)}else v.s.stop(0)}catch(e){}});
+    AU.voices=[];
+    keepAlive(false);
+    try{if(AU.ac&&AU.ac.state==="running")AU.ac.suspend();AU.idle=1}catch(e){}
+    if(typeof critStopTone==="function")critStopTone();
+  }
+  function setMuted(on){
+    try{if(on){localStorage.setItem("bn_wire_sound","0");localStorage.setItem("bn_wire_mute","1")}
+      else{localStorage.setItem("bn_wire_sound","1");localStorage.setItem("bn_wire_mute","0")}}catch(e){}
+    if(on)stopAll();else{AU.idle=0;wake();prefetch()}
+  }
+  var chimeAt=0;
+  function arriveChime(){
+    if(muted())return false;
+    var now=Date.now();if(now-chimeAt<800)return false;chimeAt=now;
+    wake();
+    var c=AU.ac;
+    if(c&&c.state==="running"){
+      ["w1","w2","w3"].forEach(function(k,i){var at=c.currentTime+i*0.14;start(k,c,Math.max(c.currentTime,at))});
+      return true;
+    }
+    ["w1","w2","w3"].forEach(function(k,i){setTimeout(function(){play(k,false)},i*140)});
+    return true;
+  }
+  W.BN_PTR_STOP=stopAll;
+  W.BNWireSound={muted:muted,setMuted:setMuted,wake:wake,play:function(k){wake();return play(STEMS[k]?k:"dn",false)},stopAll:stopAll,arriveChime:arriveChime};
   /* ----- state, springs, placement */
   var y=0,v=0,tgt=0,K=190,C=15,FL=0,raf=0,last=0,live=0,busy=0,pulling=0,armed=0,nat=0,state="idle",fingerV=0,sess=0,off=0,rp=null,pend=0;
   function say(t){sr.textContent="";setTimeout(function(){sr.textContent=t},30)}
@@ -1503,6 +1537,68 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     }).observe(bRef,{attributes:true,attributeFilter:["class"]});
   }
 })();
+/* Matt t257u: Sound / Muted pill. Uses the pull-to-refresh audio engine when it is present so /wire shares one AudioContext;
+   if PTR is disabled, a slim copy of the same 1-2-3 Deep Tactile Radar stems still powers the pill and live-arrival chime. */
+(function(){
+  function keysMuted(){
+    try{
+      if(W.BN_PTR_MUTE)return true;
+      var a=W.localStorage&&localStorage.getItem("bn_wire_sound");if(a==="0"||a==="off")return true;
+      if(W.localStorage&&localStorage.getItem("bn_wire_mute")==="1")return true;
+    }catch(e){}
+    return false;
+  }
+  if(!W.BNWireSound){
+    var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
+    var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]};
+    var AU={ac:null,buf:{},src:{},voices:[],q:[],idle:0,plays:0,chimeAt:0};
+    function muted(){return keysMuted()}
+    function synth(c,k){
+      var p=SYN[k],sr=c.sampleRate||44100,n=Math.round(p[2]*sr),b=c.createBuffer(1,n,sr),o=b.getChannelData(0);
+      var dn=k==="dn",tau=dn?.075:.032,pk=dn?.09:.045,dec=dn?.123:.08,ph=0,m=0,i,t,f,a,s;
+      for(i=0;i<n;i++){t=i/sr;f=p[1]+(p[0]-p[1])*Math.exp(-t/tau);ph+=6.283185307*f/sr;
+        a=(1-Math.exp(-t/.008))*(t<pk?1:Math.exp(-(t-pk)/dec))*Math.min(1,(p[2]-t)/.025);
+        s=a*(Math.sin(ph)+.3*Math.sin(2*ph)+.1*Math.sin(3*ph));o[i]=s;if(s>m)m=s;else if(-s>m)m=-s}
+      if(m>0){var g=p[3]/m;for(i=0;i<n;i++)o[i]*=g}return b;
+    }
+    function synthAll(c){Object.keys(STEMS).forEach(function(k){if(!AU.buf[k]){try{AU.buf[k]=synth(c,k);AU.src[k]="synth"}catch(e){}}})}
+    function ctx(){try{if(AU.ac&&AU.ac.state!=="closed")return AU.ac;var AC=W.AudioContext||W.webkitAudioContext;if(!AC)return null;
+      var c=AU.ac=new AC();AU.buf={};AU.src={};AU.voices=[];synthAll(c);return c}catch(e){return null}}
+    function kick(c){try{var z=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=z;s.connect(c.destination);s.start(0)}catch(e){}}
+    function resume(c){try{var p=c.resume();if(p&&p.then)p.catch(function(){})}catch(e){}}
+    function wake(){if(muted())return null;var c=ctx();if(!c)return null;if(c.state!=="running"){AU.idle=0;resume(c);kick(c)}return c}
+    ["touchstart","touchend","pointerdown","pointerup","mousedown","click","keydown"].forEach(function(ev){d.addEventListener(ev,function(){try{wake()}catch(e){}},{passive:true,capture:true})});
+    function start(k,c,when){try{var b=AU.buf[k];if(!b){synthAll(c);b=AU.buf[k]}var s=c.createBufferSource(),g=c.createGain();s.buffer=b;s.connect(g);g.connect(c.destination);
+      var v={s:s,g:g,k:k};AU.voices.push(v);s.onended=function(){var i=AU.voices.indexOf(v);if(i>=0)AU.voices.splice(i,1)};s.start(when);AU.plays++;return true}catch(e){return false}}
+    function play(k){if(muted())return false;var c=wake()||ctx();if(!c)return false;if(c.state!=="running"){AU.q.push({k:k,t0:Date.now()});return false}return start(k,c,c.currentTime)}
+    function stopAll(){AU.q=[];AU.voices.slice().forEach(function(v){try{v.g.gain.value=0;v.s.stop(0)}catch(e){}});AU.voices=[];
+      try{if(AU.ac&&AU.ac.state==="running")AU.ac.suspend();AU.idle=1}catch(e){}if(typeof critStopTone==="function")critStopTone()}
+    function setMuted(on){try{if(on){localStorage.setItem("bn_wire_sound","0");localStorage.setItem("bn_wire_mute","1")}
+      else{localStorage.setItem("bn_wire_sound","1");localStorage.setItem("bn_wire_mute","0")}}catch(e){}
+      if(on)stopAll();else{AU.idle=0;wake()}}
+    function arriveChime(){if(muted())return false;var now=Date.now();if(now-AU.chimeAt<800)return false;AU.chimeAt=now;wake();
+      var c=AU.ac;if(c&&c.state==="running"){["w1","w2","w3"].forEach(function(k,i){start(k,c,c.currentTime+i*0.14)});return true}
+      ["w1","w2","w3"].forEach(function(k,i){setTimeout(function(){play(k)},i*140)});return true}
+    W.BNWireSound={muted:muted,setMuted:setMuted,wake:wake,play:play,stopAll:stopAll,arriveChime:arriveChime};
+  }
+  function paintSound(){
+    var eng=W.BNWireSound,on=eng?!eng.muted():true,b=$("tl_soundb");if(!b)return;
+    b.setAttribute("aria-pressed",String(on));
+    b.setAttribute("aria-label",on?"Sound is on. Tap to mute":"Sound is muted. Tap to turn it on");
+    var lab=b.querySelector(".tl-snd-lab");if(lab)lab.textContent=on?"Sound":"Muted";
+  }
+  function setSound(on){if(W.BNWireSound)W.BNWireSound.setMuted(!on);paintSound()}
+  if(W.BNWireSound&&!W.BNWireSound._painted){
+    var _set=W.BNWireSound.setMuted;
+    W.BNWireSound.setMuted=function(on){_set(on);paintSound()};
+    W.BNWireSound._painted=1;
+  }
+  var btn=$("tl_soundb");
+  if(btn)btn.addEventListener("click",function(){if(W.BNWireSound&&W.BNWireSound.wake)W.BNWireSound.wake();setSound(W.BNWireSound?W.BNWireSound.muted():false)});
+  paintSound();
+  W.addEventListener("storage",function(e){if(!e||(e.key!=="bn_wire_sound"&&e.key!=="bn_wire_mute"&&e.key!=null))return;paintSound()});
+  W.BN_TL_SOUND=function(){return W.BNWireSound?{muted:W.BNWireSound.muted(),el:$("tl_soundb")&&$("tl_soundb").getAttribute("aria-pressed")}:null};
+})();
 /* keep the controls under the site bar (the bar stays put on this page) */
 function syncBar(){d.documentElement.style.setProperty("--tl-bar",barH()+"px");d.documentElement.style.setProperty("--tl-ctl",ctl.offsetHeight+"px")}
 /* The site bar is 56px + its own height of env(safe-area-inset-top) and that inset changes without a window resize (Safari bars collapsing, rotation,
@@ -1530,7 +1626,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   frame();
   setTimeout(function(){if(CRIT._page||items.length)critArm();else{CRIT._page=1;if(CRIT._pool)critArm()}},2500);
 }
-W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,critAudio:W.bnCritAudioState,state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
+W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,critAudio:W.bnCritAudioState,sound:function(){return W.BNWireSound?{muted:W.BNWireSound.muted()}:null},state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
 /* Nov 27 2026 (Matt 11:30 PM ET: the Wire loads slowly): never wait on web fonts for the first request; heal() fixes heights once they land */
 var booted=0;function boot1(){if(booted)return;booted=1;boot()}
 if(d.fonts&&d.fonts.ready){d.fonts.ready.then(function(){boot1();heal()});setTimeout(boot1,600)}else boot1();
