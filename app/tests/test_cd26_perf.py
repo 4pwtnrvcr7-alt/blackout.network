@@ -27,3 +27,50 @@ class TestProf(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestQueryCache(unittest.TestCase):
+    def test_reuse_until_file_changes(self):
+        import tempfile, sqlite3, wire_timeline as W
+        d = tempfile.mkdtemp(); p = os.path.join(d, "x.db")
+        c = sqlite3.connect(p); c.execute("CREATE TABLE t(a)"); c.execute("INSERT INTO t VALUES(1)"); c.commit(); c.close()
+        calls = {"n": 0}
+        def run():
+            calls["n"] += 1
+            k = sqlite3.connect(p)
+            try: return k.execute("SELECT a FROM t").fetchall()
+            finally: k.close()
+        old = W._QC_MAX; W._QC_MAX = 40
+        try:
+            self.assertEqual(W._qcached(p, "SELECT a FROM t", [], run), [(1,)])
+            self.assertEqual(W._qcached(p, "SELECT a FROM t", [], run), [(1,)])
+            self.assertEqual(calls["n"], 1)
+            time.sleep(0.02)
+            c = sqlite3.connect(p); c.execute("INSERT INTO t VALUES(2)"); c.commit(); c.close()
+            self.assertEqual(sorted(W._qcached(p, "SELECT a FROM t", [], run)), [(1,), (2,)])
+            self.assertEqual(calls["n"], 2)
+            W._QC_MAX = 0
+            W._qcached(p, "SELECT a FROM t", [], run); self.assertEqual(calls["n"], 3)
+        finally:
+            W._QC_MAX = old
+
+
+class TestWriterSchemaOnce(unittest.TestCase):
+    def test_schema_rerun_for_new_file(self):
+        import tempfile, story_writer as SW
+        d = tempfile.mkdtemp(); p = os.path.join(d, "w.db")
+        real = SW.cfg
+        SW.cfg = lambda: dict(real(), db=p)
+        try:
+            k = SW.db(); k.execute("SELECT * FROM held").fetchall(); k.close()
+            k = SW.db(); k.execute("SELECT * FROM ready").fetchall(); k.close()
+            os.unlink(p)
+            k = SW.db(); k.execute("SELECT * FROM held").fetchall(); k.close()     # recreated file gets its tables again
+        finally:
+            SW.cfg = real
+
+
+class TestArchiveIndex(unittest.TestCase):
+    def test_build_declares_display_time_index(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "archive_wire.py")).read()
+        self.assertIn("CREATE INDEX ix_a_at ON stories({_AT}, id)", src)
