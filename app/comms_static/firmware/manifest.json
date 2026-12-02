@@ -1,0 +1,80 @@
+{
+  "brand": "BLACKOUT.NETWORK",
+  "product": "Comms",
+  "version": "1.0.0",
+  "protocol": "BN1",
+  "baud": 115200,
+  "radio": {
+    "freq_mhz": 915.0,
+    "bw_khz": 125,
+    "sf": 9,
+    "cr": "4/7",
+    "sync_word": "0x34",
+    "tx_dbm": 20
+  },
+  "nrf52_usb_vids": [
+    "0x239A",
+    "0x1915"
+  ],
+  "targets": [
+    {
+      "id": "xiao_esp32s3",
+      "name": "Seeed XIAO ESP32-S3 + Wio-SX1262",
+      "chip": "ESP32-S3",
+      "radio": "SX1262",
+      "usb": [
+        {
+          "vid": "0x303A",
+          "pid": "0x1001"
+        }
+      ],
+      "version": "1.0.0",
+      "offset": "0x0",
+      "file": "bn-comms-1.0.0-xiao_esp32s3.bin",
+      "url": "/api/comms/firmware/bn-comms-1.0.0-xiao_esp32s3.bin",
+      "size": 401168,
+      "sha256": "9b01d41348217f88f3f914c19e7931fc121c9d05e3fa46419268f5d60a89cd41"
+    },
+    {
+      "id": "heltec_v3",
+      "name": "Heltec WiFi LoRa 32 V3",
+      "chip": "ESP32-S3",
+      "radio": "SX1262",
+      "usb": [
+        {
+          "vid": "0x10C4",
+          "pid": "0xEA60"
+        }
+      ],
+      "version": "1.0.0",
+      "offset": "0x0",
+      "file": "bn-comms-1.0.0-heltec_v3.bin",
+      "url": "/api/comms/firmware/bn-comms-1.0.0-heltec_v3.bin",
+      "size": 406000,
+      "sha256": "d690f872f4780b61d99c90c99eaeeb7230f8335f0037a77114c6d98292e6e770"
+    },
+    {
+      "id": "esp32_generic",
+      "name": "Generic ESP32 LoRa board (SX1276 or SX1262)",
+      "chip": "ESP32",
+      "radio": "SX1276/SX1262",
+      "usb": [
+        {
+          "vid": "0x1A86"
+        },
+        {
+          "vid": "0x10C4"
+        },
+        {
+          "vid": "0x0403"
+        }
+      ],
+      "version": "1.0.0",
+      "offset": "0x0",
+      "file": "bn-comms-1.0.0-esp32_generic.bin",
+      "url": "/api/comms/firmware/bn-comms-1.0.0-esp32_generic.bin",
+      "size": 434192,
+      "sha256": "30b5ee8aa229d7ca729bb6cce84b36da3ee4ea1ef16855cb5b3498ceee38a765"
+    }
+  ]
+}
