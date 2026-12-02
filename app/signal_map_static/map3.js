@@ -216,7 +216,7 @@
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
     ldSet(0.2, "Map engine online");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
@@ -234,8 +234,8 @@
         "heatmap-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 0, 9, 2, 16, 4, 28, 7, 50, 10, 72],
         "heatmap-opacity": HEAT_OP(),
         "heatmap-color": HEAT_RAMP } }, before);
-      map.addLayer({ id: "rad-f", type: "fill", source: "rad", paint: { "fill-color": "rgba(240,240,250,0.04)" } }, before);
-      map.addLayer({ id: "rad-l", type: "line", source: "rad", paint: { "line-color": "rgba(240,240,250,0.55)", "line-width": 1.4, "line-dasharray": [2, 2] } }, before);
+      map.addLayer({ id: "rad-f", type: "fill", source: "rad", filter: ["==", ["get", "kind"], "fill"], paint: { "fill-color": "rgba(240,240,250,0.04)", "fill-antialias": true } }, before);
+      map.addLayer({ id: "rad-l", type: "line", source: "rad", filter: ["==", ["get", "kind"], "line"], paint: { "line-color": "rgba(240,240,250,0.55)", "line-width": 1.4, "line-dasharray": [2, 2], "line-join": "round", "line-cap": "round" } }, before);
       /* clusters */
       map.addLayer({ id: "cl-h", type: "circle", source: "pts", filter: ["has", "point_count"], paint: {
         "circle-color": sevX(["get", "mx"]), "circle-opacity": ["case", [">=", ["get", "mx"], 9], 0.34, 0.2], "circle-blur": 0.6,
@@ -397,10 +397,14 @@
     return "rgb(" + out[0] + "," + out[1] + "," + out[2] + ")";
   }
   function poleData(date) {
-    function ring(a, b) { return [[-180, a], [180, a], [180, b], [-180, b], [-180, a]]; }
-    return { type: "FeatureCollection", features: [
-      { type: "Feature", properties: { c: poleCol(1, date) }, geometry: { type: "Polygon", coordinates: [ring(85, 89.99)] } },
-      { type: "Feature", properties: { c: poleCol(-1, date) }, geometry: { type: "Polygon", coordinates: [ring(-89.99, -85)] } }] };
+    /* Dec 2 2026 (Matt t366u): a 4-corner ±180 rectangle collapses on the globe (the antimeridian edges are the same meridian) and leaves a pie-slice gap at the pole. Fan each cap from the pole around a densely sampled parallel so the disc is a complete 360°. */
+    function cap(sign, col) {
+      var lat0 = sign > 0 ? 85 : -85, pole = sign > 0 ? 90 : -90, n = 72, ring = [[0, pole]], i, lon;
+      for (i = 0; i <= n; i++) { lon = -180 + (360 * i / n); if (i === n) lon = -180; ring.push([lon, lat0]); }
+      ring.push([0, pole]);
+      return { type: "Feature", properties: { c: col }, geometry: { type: "Polygon", coordinates: [ring] } };
+    }
+    return { type: "FeatureCollection", features: [cap(1, poleCol(1, date)), cap(-1, poleCol(-1, date))] };
   }
   /* Day/Night ON also lights the basemap itself like the Earth from space (blue ocean, light land, white ice); OFF puts the clean dark globe back exactly. */
   var TONES = [["bg", "background-color", "#151a27", "#8d9a8e"], ["water", "fill-color", "#04060b", "#1f5fa8"], ["water", "fill-opacity", null, 1], ["ice", "fill-color", "#1a1f2b", "#eef4fa"],
@@ -796,15 +800,74 @@
       st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply();
       try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "filter", content_category: key === "k" ? (TL[v] || v || "") : "", content_region: key === "g" ? (RL[v] || v || "") : "" }); } catch (e2) {} });
   }
-  function circle(lat, lon, mi) {
-    var pts = [], R = 3958.8, p = Math.PI / 180, dr = mi / R;
-    for (var i = 0; i <= 96; i++) { var b = (i / 96) * 2 * Math.PI, la = Math.asin(Math.sin(lat * p) * Math.cos(dr) + Math.cos(lat * p) * Math.sin(dr) * Math.cos(b));
-      var lo = lon * p + Math.atan2(Math.sin(b) * Math.sin(dr) * Math.cos(lat * p), Math.cos(dr) - Math.sin(lat * p) * Math.sin(la)); pts.push([lo / p, la / p]); }
-    return { type: "Feature", geometry: { type: "Polygon", coordinates: [pts] }, properties: {} };
+  function wrapLon(lon) { lon = ((lon + 540) % 360) - 180; return lon === 180 ? -180 : lon; }
+  function closeRing(pts) {
+    if (!pts.length) return pts;
+    var a = pts[0], b = pts[pts.length - 1];
+    if (a[0] !== b[0] || a[1] !== b[1]) pts.push(a.slice()); else pts[pts.length - 1] = a.slice();
+    return pts;
   }
+  function destPt(lat, lon, brg, dr) {
+    var p = Math.PI / 180, sinLat = Math.sin(lat * p), cosLat = Math.cos(lat * p), sinDr = Math.sin(dr), cosDr = Math.cos(dr);
+    var la = Math.asin(Math.max(-1, Math.min(1, sinLat * cosDr + cosLat * sinDr * Math.cos(brg))));
+    var lo = lon * p + Math.atan2(Math.sin(brg) * sinDr * cosLat, cosDr - sinLat * Math.sin(la));
+    return [lo / p, la / p];
+  }
+  function circleRim(lat, lon, mi, n) {
+    n = n || 128;
+    var R = 3958.8, dr = Math.min(Math.PI - 1e-6, mi / R), pts = [], i, brg, pt, lo, d;
+    for (i = 0; i <= n; i++) {
+      brg = (i === n) ? 0 : (i / n) * 2 * Math.PI;
+      pt = destPt(lat, lon, brg, dr);
+      lo = pt[0]; d = lo - lon;
+      while (d > 180) { lo -= 360; d -= 360; }
+      while (d < -180) { lo += 360; d += 360; }
+      pts.push([lo, pt[1]]);
+    }
+    return closeRing(pts);
+  }
+  function cutRingAtSeam(pts, seam) {
+    var a = [], b = [], i, p, q, t, y, po, qo;
+    function over(pt) { return seam === 180 ? pt[0] > 180 : pt[0] < -180; }
+    function clip(pt) { return [wrapLon(pt[0]), pt[1]]; }
+    for (i = 0; i < pts.length - 1; i++) {
+      p = pts[i]; q = pts[i + 1]; po = over(p); qo = over(q);
+      (po ? b : a).push(clip(p));
+      if (po !== qo) {
+        t = (seam - p[0]) / (q[0] - p[0]); y = p[1] + t * (q[1] - p[1]);
+        a.push([seam, y]); b.push([seam === 180 ? -180 : 180, y]);
+      }
+    }
+    closeRing(a); closeRing(b);
+    return [a, b].filter(function (r) { return r.length >= 4; });
+  }
+  /* Dec 2 2026 (Matt t366u): geodesic location-radius disc as a complete 360° polygon (exact first=last close, lon unwrapped from the centre, antimeridian split, asin clamped). Fill and outline are separate features so a dateline cut never draws a spoke from the centre. */
+  function circleFeatures(lat, lon, mi) {
+    var rim = circleRim(lat, lon, mi, 128), minL = Infinity, maxL = -Infinity, i, rings, fills;
+    for (i = 0; i < rim.length; i++) { if (rim[i][0] < minL) minL = rim[i][0]; if (rim[i][0] > maxL) maxL = rim[i][0]; }
+    if (minL >= -180 && maxL <= 180) rings = [rim];
+    else rings = cutRingAtSeam(rim, maxL > 180 ? 180 : -180);
+    fills = rings.map(function (ring) { return { type: "Feature", properties: { kind: "fill" }, geometry: { type: "Polygon", coordinates: [ring] } }; });
+    var lineGeoms = [];
+    rings.forEach(function (ring) {
+      var arc = [ring[0].slice()];
+      for (i = 1; i < ring.length; i++) {
+        if (Math.abs(ring[i][0]) === 180 && Math.abs(ring[i - 1][0]) === 180 && ring[i][0] !== ring[i - 1][0]) {
+          if (arc.length > 1) lineGeoms.push(arc);
+          arc = [ring[i].slice()];
+        } else arc.push(ring[i].slice());
+      }
+      if (arc.length > 1) lineGeoms.push(arc);
+    });
+    var lineFeat = lineGeoms.length === 1
+      ? { type: "Feature", properties: { kind: "line" }, geometry: { type: "LineString", coordinates: lineGeoms[0] } }
+      : { type: "Feature", properties: { kind: "line" }, geometry: { type: "MultiLineString", coordinates: lineGeoms } };
+    return fills.concat([lineFeat]);
+  }
+  function circle(lat, lon, mi) { return circleFeatures(lat, lon, mi)[0]; }
   function drawRad(fly) {
     if (!ready) return;
-    map.getSource("rad").setData({ type: "FeatureCollection", features: st.loc ? [circle(st.loc.lat, st.loc.lon, st.rad)] : [] });
+    map.getSource("rad").setData({ type: "FeatureCollection", features: st.loc ? circleFeatures(st.loc.lat, st.loc.lon, st.rad) : [] });
     if (st.loc && fly) { var z = Math.max(3, Math.min(11, 9.6 - Math.log2(st.rad / 10))); userTouched(); map.flyTo({ center: [st.loc.lon, st.loc.lat], zoom: z, duration: reduce ? 0 : 2200, essential: true }); }
   }
   function setPanel(open) {
