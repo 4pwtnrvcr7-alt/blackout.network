@@ -410,7 +410,7 @@ def render(cid, since=""):
             + (f' · {S.E(loc)}' if loc else "") + '</p>'
             + g_ppl + g_share + upd + report + breakdown + (g_short if report else (g_short or g_loc))
             + vhtml + elec
-            + '<div class="bng-inline-slot" data-src="inline_story"><p><a class="btn p" href="/newsletter?utm_source=site&amp;utm_medium=inline&amp;utm_campaign=story">Get the free 7 AM / 7 PM brief</a></p></div>'
+            + '<div class="bng-inline-slot" data-src="inline_story"><p><a class="bng-btn bng-p btn p" href="/newsletter?utm_source=site&amp;utm_medium=inline&amp;utm_campaign=story">Get the free 7 AM / 7 PM brief</a></p></div>'
             + '<details class="card bnt-sacc"><summary><h2>How confident are we?</h2></summary><p>'
             + S.E(f"{eff} independent source{'' if eff == 1 else 's'}" + (f", including official sources: {', '.join(officials[:6])}." if officials else ". No official source yet."))
             + (' Ranks come from published rules.</p></details>' if _scoring_off() else ' Ranks come from published rules; see <a href="/scoring">How we score</a>.</p></details>')

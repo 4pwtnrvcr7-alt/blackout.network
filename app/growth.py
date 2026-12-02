@@ -9,7 +9,7 @@ Routes (addons.py):
   /api/growth/data            {shorts: {cluster_id: {yt, x, title}}, figures: [...]} for the enhancer
 Data: social_shorts.json (box -> Render sync, written by /workspace/launch/growth/shorts_map.py), figures_photos.json.
 Reads blackout.db read-only. Never touches scanner.py, scoring, push.py, jets.py or config.json. No cookies, no trackers."""
-import os, re, json, time, sqlite3, html
+import os, re, json, time, sqlite3, html, base64
 BASE = os.path.dirname(os.path.abspath(__file__))
 ST = os.path.join(BASE, "growth_static")
 SITE = "https://blackout.network"; BRAND = "BLACKOUT.NETWORK"
@@ -189,7 +189,8 @@ def locator_html(lat, lon, label=""):
     except Exception: return ""
     x = (lon + 180) / 360; y = (90 - lat) / 180
     return (f'<figure class="bng-loc bng-loc-lg" style="--fx:{x:.4f};--fy:{y:.4f}" role="img" aria-label="Locator map: {E(label or "event location")}">'
-            f'<span class="bng-map"></span><span class="bng-dot"></span><figcaption>{E(label)}<small>Map: Natural Earth (public domain)</small></figcaption></figure>')
+            f'<img class="bng-map" src="/api/growth/world.webp" alt="" width="1600" height="800" decoding="async">'
+            f'<span class="bng-dot"></span><figcaption>{E(label)}<small>Map: Natural Earth (public domain)</small></figcaption></figure>')
 
 def share_html(url, text, campaign="story", intent=None):
     from urllib.parse import quote
@@ -247,8 +248,19 @@ def home_ld():
 def home_ld_tag():
     return ('<script type="application/ld+json">' + json.dumps(home_ld(), ensure_ascii=False).replace("</", "<\\/") + "</script>").encode()
 
+_FILE_CACHE = {}
 def _file(name, ctype):
-    with open(os.path.join(ST, name), "rb") as f: return 200, f.read(), ctype
+    # Prefer name.b64 when present (GitHub push_files cannot take binaries; same pattern as og_files.py).
+    if name in _FILE_CACHE:
+        return 200, _FILE_CACHE[name], ctype
+    st = os.path.join(ST, name)
+    b64 = st + ".b64"
+    if os.path.isfile(b64):
+        with open(b64, "rb") as f: body = base64.b64decode(f.read())
+    else:
+        with open(st, "rb") as f: body = f.read()
+    _FILE_CACHE[name] = body
+    return 200, body, ctype
 
 def handle_get(path, qs):
     if path == "/robots.txt": return 200, ROBOTS.encode(), "text/plain; charset=utf-8"
