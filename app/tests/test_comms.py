@@ -374,6 +374,14 @@ class CommsLabMessagesLayout(unittest.TestCase):
         self.assertIn("BNFlash.flash(port, status, bar, log)", app)
         self.assertIn("navigator.serial.requestPort()", app)
 
+    def test_no_markup_the_site_rewriters_touch_inside_inline_js(self):
+        # server.py's perf_load.rewrite() regex-edits every "<img ...>" / "<video ...>" it sees in text/html (adds loading="lazy" /
+        # preload), which corrupts a JS string literal and kills the whole inline script (found live, Dec 2 2026).
+        html = comms.handle_get("/comms/lab", {})[1]
+        self.assertIsNone(re.search(r"<img\b|<video\b", html, re.I))
+        import perf_load
+        self.assertEqual(perf_load.rewrite(html.encode("utf-8")), html.encode("utf-8"))
+
     def test_lab_hidden_everything(self):
         r = comms.handle_get("/comms/lab", {})
         self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
