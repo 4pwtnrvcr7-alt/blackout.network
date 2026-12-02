@@ -5,12 +5,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import wire_hub_sources as WS
 
 BAN_HOST = re.compile(r"(^|\.)((t\.me)|(telegram\.)|(youtube\.com)|(youtu\.be)|(news\.google\.)|(timesnownews\.)|(timesnow\.))", re.I)
-KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", "kev", "tsunami", "bsky", "rss"}
+KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", "kev", "tsunami", "bsky", "rss", "sfpd", "dallaspd"}   # CD-30: police dispatch
 
 class Catalog(unittest.TestCase):
     def test_count_and_unique(self):
         self.assertGreaterEqual(len(WS.S), 600)
-        self.assertLessEqual(len(WS.S), 800)
+        self.assertLessEqual(len(WS.S), 950)   # Dec 2 2026 CD-30: +120 crime-coverage feeds
         ids = [s["id"] for s in WS.S]
         urls = [s["url"] for s in WS.S]
         self.assertEqual(len(ids), len(set(ids)))

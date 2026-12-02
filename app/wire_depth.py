@@ -431,7 +431,7 @@ def catalog():
     except Exception:
         extra = []
     for s in list(WS.S) + extra + _structured():
-        if s["kind"] not in kinds or s["kind"] == "seattle":
+        if s["kind"] not in kinds or s["kind"] in ("seattle", "sfpd", "dallaspd"):   # live dispatch feeds stay live-only (CD-30)
             continue
         u = s["url"]
         if u in seen:
