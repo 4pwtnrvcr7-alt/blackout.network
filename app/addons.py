@@ -100,7 +100,8 @@ ROUTES = {
     "/vsubs": "video_subs",
     "/api/search": "search",
     "/newsletter": "newsletter",
-    "/comms": "comms",            # pt2031u: Comms coming-soon lander (newsletter signup, source=comms)
+    "/comms": "comms",            # pt2031u: Comms coming-soon lander (newsletter signup, source=comms); /comms/lab = hidden v1.0 test
+    "/api/comms": "comms",        # Comms Lab v1.0: /api/comms/<asset>, /api/comms/firmware/*, /api/comms/relay/{send,poll}
     "/credits": "theme",            # Nov 17 (Matt 12:07): shared Image credits page fed from theme.CREDITS_LEDGER
     "/bnt": "theme",                # Nov 17 2026 new theme: /bnt/<css|js|json>, /bnt/media/<clip> (Range), /bnt/credits.txt (theme.py)
     "/api/intro": "intro_sx",      # Nov 28 2026: /api/intro/live (read-only strips for the "/" panels) + intro.css / intro.js (intro_sx.py)
