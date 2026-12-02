@@ -326,3 +326,94 @@ body.m3-pon .m3-keyrow,body.m3-pon .m3-key{opacity:0;pointer-events:none}
 .m3-me b{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.85);animation:m3me 2s ease-out infinite}
 @keyframes m3me{0%{transform:scale(.7);opacity:.9}100%{transform:scale(3.2);opacity:0}}
 @media (prefers-reduced-motion:reduce){.m3-me b{animation:none;opacity:.5}.m3-here.busy svg{animation:none}}
+
+/* ---------- Dec 1 2026 (Matt t213u) ---------- */
+/* the Wire's scanning bar, directly above the Filters row (same pill as /wire #tl_hb). Everything under it moves down by its height. */
+:root{--m3-hb:50px;--m3-top0:calc(64px + env(safe-area-inset-top));--m3-top:calc(var(--m3-top0) + var(--m3-hb))}
+@media (max-width:699px){:root{--m3-top0:calc(58px + env(safe-area-inset-top));--m3-top:calc(var(--m3-top0) + var(--m3-hb))}}
+body.m3-nohb{--m3-top:var(--m3-top0)}
+.m3-hbw{position:fixed;z-index:20;top:calc(var(--m3-top0) + 2px);left:calc(14px + env(safe-area-inset-left));right:calc(14px + env(safe-area-inset-right));pointer-events:none}
+@media (max-width:699px){.m3-hbw{left:10px;right:10px}}
+.m3-hbw [hidden]{display:none}
+#m3_hb{all:unset;position:relative;overflow:hidden;isolation:isolate;box-sizing:border-box;display:block;height:40px;max-width:980px;margin:0 auto;min-width:0;cursor:default;
+  border:1px solid rgba(255,255,255,.55);border-radius:9999px;background:rgba(8,10,18,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;
+  font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%;pointer-events:auto}
+#m3_hb[hidden]{display:none}
+#m3_hb .m3-hb-fill{position:absolute;inset:0;background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);z-index:0;pointer-events:none;
+  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+#m3_hb .m3-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
+#m3_hb .m3-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
+#m3_hb .m3-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;transition:opacity .2s}
+#m3_hb .m3-hb-pc{flex:none;font:inherit;font-variant-numeric:tabular-nums}
+#m3_hb[data-stage="pushed"]{border-color:#fff}
+#m3_hb .m3-hb-live{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 0 0 currentColor;animation:m3-hb-pulse 1.6s ease-out infinite}
+#m3_hb .m3-hb-fill::after{content:"";position:absolute;inset:0 auto 0 0;width:42%;pointer-events:none;background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,.32) 48%,transparent 100%);animation:m3-hb-sweep 2.4s linear infinite}
+@keyframes m3-hb-pulse{0%{box-shadow:0 0 0 0 currentColor;opacity:1}70%{box-shadow:0 0 0 6px transparent;opacity:.85}100%{box-shadow:0 0 0 0 transparent;opacity:1}}
+@keyframes m3-hb-sweep{0%{transform:translateX(-90%)}100%{transform:translateX(280%)}}
+@media (max-width:520px){#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{padding:0 14px;gap:8px}}
+@media (prefers-reduced-motion:reduce){#m3_hb .m3-hb-fill,#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{transition:none}#m3_hb .m3-hb-live,#m3_hb .m3-hb-fill::after{animation:none}}
+
+/* rail: Auto-follow in its own high-visibility accent, and slide-out names */
+.m3-b{position:relative;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.m3-follow[aria-pressed=true]{background:#19E3A6;border-color:#19E3A6;box-shadow:0 0 0 3px rgba(25,227,166,.28),0 0 18px rgba(25,227,166,.45)}
+.m3-follow[aria-pressed=true] svg{stroke:#03140e;fill:#03140e;opacity:1}
+.m3-follow[aria-pressed=false] svg{opacity:.8}
+.m3-lblb{width:42px;height:30px;border-radius:99px}
+.m3-lblb .m3-q{font:700 14px/1 var(--bnt-hd,Montserrat,sans-serif);color:#F0F0FA}
+.m3-lblb[aria-expanded=true]{background:#F0F0FA}.m3-lblb[aria-expanded=true] .m3-q{color:#05060a}
+.m3-bl{position:absolute;right:calc(100% + 8px);top:50%;transform:translate(8px,-50%);opacity:0;pointer-events:none;white-space:nowrap;padding:5px 9px;border-radius:8px;
+  background:rgba(8,10,18,.9);border:1px solid rgba(240,240,250,.2);color:#F0F0FA;font:600 11.5px/1.1 var(--bnt-tx,Inter,sans-serif);letter-spacing:.02em;transition:opacity .18s,transform .18s}
+.m3-ctl.lbl .m3-bl{opacity:1;transform:translate(0,-50%)}
+.m3-rlbl{position:fixed;z-index:22;right:0;top:0;transform:translateY(-50%);opacity:0;pointer-events:none;padding:5px 9px;border-radius:8px;background:rgba(8,10,18,.9);border:1px solid rgba(240,240,250,.2);color:#F0F0FA;
+  font:600 11.5px/1.1 var(--bnt-tx,Inter,sans-serif);transition:opacity .18s}
+body.m3-lbl .m3-rlbl{opacity:1}
+@media (hover:hover) and (pointer:fine){.m3-b:hover .m3-bl{opacity:1;transform:translate(0,-50%)}}
+
+/* KEY always on top of the map chrome so the first tap lands on it */
+.m3-keyrow{z-index:31}.m3-key{z-index:32}
+.m3-keybtn{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.m3-toast[hidden],.m3-card[hidden],.m3-tip[hidden]{display:none!important}
+
+/* severity scale in the Key */
+.m3-kp.sv{border:2px solid rgba(255,255,255,.85)}
+.m3-kp.s0{background:#4FA8D8}.m3-kp.s1{background:#F2A93B}.m3-kp.s2{background:#FF5A2C}.m3-kp.s3{background:#FF1F4D;box-shadow:0 0 0 3px rgba(255,31,77,.35),0 0 10px rgba(255,31,77,.7)}
+.m3-kp.ex{background:#F2A93B}.m3-kp.hl{border-color:#FF5A2C}
+.m3-kc{border-width:2px}.m3-kc.c0{border-color:#F2A93B}.m3-kc.c3{border-color:#FF1F4D;box-shadow:0 0 0 4px rgba(255,31,77,.25)}
+.m3-ramp{background:linear-gradient(90deg,rgba(79,168,216,.35),#4FA8D8 22%,#F2A93B 42%,#FF5A2C 64%,#FF1F4D 84%,#FF1F4D)!important;height:10px}
+.m3-key .m3-rl span{flex:1;text-align:center}.m3-key .m3-rl span:first-child{text-align:left}.m3-key .m3-rl span:last-child{text-align:right}
+.m3-kf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(240,240,250,.1);font-size:11.5px;color:rgba(240,240,250,.6)}
+
+/* 0..10 severity pills */
+.m3-sevp{display:grid;grid-template-columns:repeat(11,1fr);gap:4px;margin-top:8px}
+.m3-sp{all:unset;box-sizing:border-box;text-align:center;height:30px;border-radius:8px;cursor:pointer;font:700 12px/30px var(--bnt-tx,Inter,sans-serif);color:#F0F0FA;
+  background:rgba(240,240,250,.05);border:1.5px solid var(--c);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.m3-sp[aria-pressed=true]{background:var(--c);color:#05060a;box-shadow:0 0 10px color-mix(in srgb,var(--c) 60%,transparent)}
+.m3-sp:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+@media (max-width:380px){.m3-sevp{gap:3px}.m3-sp{font-size:11px}}
+.m3-seg button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media (hover:none){.m3-seg button:hover{color:rgba(240,240,250,.75)}.m3-seg button[aria-pressed=true]:hover{color:#05060a}}
+.m3-c.m3-zero:not([aria-pressed=true]),.m3-allon .m3-c.m3-zero:not([aria-pressed=true]){opacity:.72}
+
+/* Santa (Easter egg) */
+.m3-santa{all:unset;box-sizing:border-box;flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;cursor:pointer;border:1px solid rgba(240,240,250,.14);background:rgba(240,240,250,.04)}
+.m3-santa svg{width:17px;height:17px;fill:none;stroke:rgba(240,240,250,.55);stroke-width:1.7;stroke-linecap:round}
+.m3-santa.m3-dec{border-color:rgba(159,196,255,.55)}.m3-santa.m3-dec svg{stroke:#cfe2ff}
+.m3-santa[aria-pressed=true]{background:#cfe2ff;border-color:#cfe2ff}.m3-santa[aria-pressed=true] svg{stroke:#05060a}
+.m3-santa:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+.m3-santab{position:fixed;z-index:21;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:16px;
+  background:rgba(8,10,18,.88);border:1px solid rgba(159,196,255,.55);color:#F0F0FA;box-shadow:0 0 22px rgba(159,196,255,.25);max-width:calc(100vw - 28px)}
+.m3-santab[hidden]{display:none}
+.m3-santab .m3-sbx{display:flex;flex-direction:column;gap:3px;min-width:0}.m3-santab b{font:700 11.5px/1.2 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.m3-santab em{font-style:normal;font-size:12px;color:rgba(240,240,250,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m3-sleigh{width:54px;height:27px;filter:drop-shadow(0 0 6px rgba(159,196,255,.9))}.m3-sleigh svg{width:100%;height:100%}
+
+/* themes: the map is re-coloured in JS; the controls keep their dark glass so they read on every map. A few edges are firmed up. */
+body.m3-th-light .m3-pill,body.m3-th-light .m3-b,body.m3-th-light .m3-keybtn,body.m3-th-day .m3-pill,body.m3-th-day .m3-b,body.m3-th-day .m3-keybtn{background:rgba(8,10,18,.82);border-color:rgba(8,10,18,.9)}
+body.m3-th-light .m3-jump,body.m3-th-day .m3-jump{background:rgba(8,10,18,.8)}
+body.m3-th-hc .m3-pill,body.m3-th-hc .m3-b,body.m3-th-hc .m3-keybtn{background:#000;border:1.5px solid #fff}
+body.m3-th-hc .m3-b svg{stroke:#fff;stroke-width:2.2}
+body.m3-th-hc .m3-follow[aria-pressed=true]{background:#19E3A6}
+body.m3-th-light .m3-map,body.m3-th-light{background:#f3f4f6}
+@media (max-width:699px){.m3-bl{font-size:11px;padding:4px 8px}
+ .m3-proj .m3-bl{top:calc(100% - 4px);right:calc(100% + 8px);transform:translateY(4px)}.m3-ctl.lbl .m3-proj .m3-bl{transform:none}}

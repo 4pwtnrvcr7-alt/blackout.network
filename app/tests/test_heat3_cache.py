@@ -137,7 +137,7 @@ class Client(unittest.TestCase):
     def test_warming_never_shows_false_zero(self):
         self.assertIn('warming ? "…" : "0"', self.js); self.assertIn("Warming up the live Wire", self.js)
     def test_key_button_matches_the_rendered_pins(self):
-        for k in ('id="m3_keybtn" aria-expanded="false"', 'class="m3-kc c2"', "Red ring", "Hollow ring", "Fewer, calmer"): self.assertIn(k, self.py)
+        for k in ('id="m3_keybtn" aria-expanded="false"', 'class="m3-kc c3"', "Critical 9 to 10", "Hollow ring", "Low 0 to 3"): self.assertIn(k, self.py)
         for k in ("setKey", '"aria-expanded", String(open)'): self.assertIn(k, self.js)
         self.assertIn('RED = "#FF4D4F", ELEV = "#C9CDD3", CALM = "#6B7076"', self.js)      # the key's ring colours are these three
     def test_card_links_to_our_story_page_and_posts_on_x(self):
@@ -253,3 +253,86 @@ class LocateClient(unittest.TestCase):
         self.assertNotIn("setTimeout(function () { navigator", blk)
         for k in ("Location access denied", "Couldn't get your location", "m3-me"):
             self.assertIn(k, self.JS)
+
+
+import re
+
+class T213(unittest.TestCase):
+    """Matt t213u: scanning bar, Follow + rail labels, Filters (20 types, 100 mi, 0..10 pills, independent layers, crisp lights), KEY first tap,
+    severity scale, themes, iOS-safe sounds synced to Follow, Santa Easter egg."""
+    @classmethod
+    def setUpClass(cls):
+        import heat3
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cls.js = open(os.path.join(base, "signal_map_static", "map3.js")).read()
+        cls.css = open(os.path.join(base, "signal_map_static", "map3.css")).read()
+        cls.html = heat3.page({})
+    def test_scanning_bar_above_filters(self):
+        h = self.html
+        self.assertIn('id="m3_hb"', h); self.assertLess(h.index('id="m3_hb"'), h.index('id="m3_fbtn"'))
+        for k in ('id="m3_hb_a"', 'id="m3_hb_b"', "m3-hb-fill", "m3-hb-pc"): self.assertIn(k, h)
+        self.assertIn('"/api/wire_tl/pipe?_="', self.js); self.assertIn("hbPaint", self.js)
+        self.assertIn("linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%)", self.css)
+    def test_all_twenty_wire_types(self):
+        import wire_timeline as WT
+        keys = re.findall(r'class="m3-c[^"]*" data-k="([^"]+)"', self.html)
+        self.assertEqual(len(keys), 20); self.assertEqual(keys, [k for k, _, _ in WT.CATS])
+    def test_radius_defaults_to_100(self):
+        m = re.search(r'id="m3_rad".*?</div>', self.html).group(0)
+        self.assertIn('data-v="100" aria-pressed="true"', m); self.assertEqual(m.count('aria-pressed="true"'), 1)
+        self.assertIn("rad: 100,", self.js)
+    def test_severity_presets_and_pills(self):
+        m = re.search(r'id="m3_sev".*?</div>', self.html).group(0)
+        for v in ('data-v=""', 'data-v="0-3"', 'data-v="4-6"', 'data-v="7-10"'): self.assertIn(v, m)
+        pills = re.findall(r'class="m3-sp" data-s="(\d+)" aria-pressed="false" style="--c:(#[0-9A-F]{6})"', self.html)
+        self.assertEqual([int(p[0]) for p in pills], list(range(11)))
+        cols = [p[1] for p in pills]
+        self.assertEqual(set(cols[:4]), {"#4FA8D8"}); self.assertEqual(set(cols[4:7]), {"#F2A93B"}); self.assertEqual(set(cols[7:9]), {"#FF5A2C"}); self.assertEqual(set(cols[9:]), {"#FF1F4D"})
+        self.assertIn("st.sevs[Math.max(0, Math.min(10, Math.round(o.r)))]", self.js); self.assertNotIn('type="range"', self.html)
+    def test_independent_layer_toggles(self):
+        self.assertNotIn('seg("m3_lyr", null, true)', self.js)
+        self.assertIn("st[k] = !st[k]; b.setAttribute(\"aria-pressed\", String(st[k]))", self.js)
+        self.assertIn('vis("heat", st.heat)', self.js); self.assertIn("PIN_LAYERS.forEach(function (l) { vis(l, st.pins); })", self.js)
+        self.assertIn("map.triggerRepaint()", self.js)
+    def test_city_lights_stay_sharp_zoomed_in(self):
+        for k in ('id: "lights-roads"', 'id: "lights-glow"', 'id: "lights-urban"'): self.assertIn(k, self.js)
+        self.assertNotIn('"raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 3.5, 0.85, 5.5, 0.35, 7.5, 0]', self.js)
+    def test_key_first_tap(self):
+        self.assertIn('tap1($("m3_keybtn")', self.js); self.assertIn('el.addEventListener("pointerup"', self.js)
+        self.assertIn(".m3-keyrow{z-index:31}", self.css)
+    def test_severity_scale_everywhere(self):
+        self.assertIn('SEV = { low: "#4FA8D8", mid: "#F2A93B", high: "#FF5A2C", crit: "#FF1F4D" }', self.js)
+        self.assertIn('["step", get, SEV.low, 4, SEV.mid, 7, SEV.high, 9, SEV.crit]', self.js)
+        self.assertIn('"heatmap-color": HEAT_RAMP', self.js); self.assertNotIn("rgba(255,238,232,0.96)", self.js)     # the old ramp ended in white
+        r = re.search(r"var HEAT_RAMP = (.*?);\n", self.js, re.S).group(1)
+        self.assertLess(r.index("79,168,216"), r.index("242,169,59")); self.assertLess(r.index("242,169,59"), r.index("255,90,44")); self.assertLess(r.index("255,90,44"), r.index("255,31,77"))
+        for k in ("Low 0 to 3", "Mid 4 to 6", "High 7 to 8", "Critical 9 to 10"): self.assertIn(k, self.html)
+    def test_themes(self):
+        for t in ("dark", "light", "hc", "day"): self.assertIn('data-t="%s"' % t, self.html)
+        self.assertIn('d.body.classList.toggle("m3-th-" + x, x === t)', self.js)
+        for t in ("light", "hc", "day"): self.assertIn("body.m3-th-" + t, self.css)
+        for t in ("dark:", "light:", "hc:", "day:"): self.assertIn("    " + t, self.js)
+        self.assertIn('localStorage.setItem("bn_map_theme", t)', self.js); self.assertIn("applyTheme(st.theme)", self.js)
+    def test_rail_follow_and_labels(self):
+        h = self.html
+        self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_lblb"', h)
+        for lab in ("2D / 3D", "Zoom In", "Zoom Out", "My Location", "North", "Auto-Follow", "Refresh"): self.assertIn(">%s</span>" % lab, h)
+        self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_lblb"'))
+        self.assertIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
+        self.assertIn("BN_M3_LBL_MS || 5000", self.js)
+    def test_refresh_sound(self):
+        self.assertIn('MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); }', self.js)
+        for k in ('ptr-womp-down', 'navigator.audioSession', 'S.type = "playback"', '"bn_wire_sound"', '"bn_wire_mute"', "IDLE_MS"): self.assertIn(k, self.js)
+    def test_follow_audio_synced_to_flight(self):
+        self.assertIn("LEAD_MS = 420, FLY_MS = 2600", self.js)
+        self.assertIn("duration: FLY_MS, essential: true", self.js)
+        self.assertIn("glide(c, base + lead, base + lead + D)", self.js)
+        self.assertIn('MA.stopGlide(); openFollowed();', self.js)
+        self.assertIn("exponentialRampToValueAtTime(0.0001, t1)", self.js)
+    def test_santa_easter_egg(self):
+        self.assertEqual(self.html.count('class="m3-santa"'), 2)
+        self.assertIn("NORAD Santa Tracker · Easter Egg", self.html)
+        for k in ("function setSanta", "santaMk.remove()", 'map.removeSource("santa")', "getMonth() === 11"): self.assertIn(k, self.js)
+    def test_no_emoji_or_secret(self):
+        for s in (self.html, self.js, self.css):
+            self.assertIsNone(re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2744]", s)); self.assertNotIn("BN_PV_TOKEN", s)

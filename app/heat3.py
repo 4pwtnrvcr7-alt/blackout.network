@@ -365,6 +365,10 @@ def page(qs):
     rbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if gc is not None and not gc.get(k) else ""}" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}">{num(None if gc is None else gc.get(k, 0))}</em></button>' for k, lab in regs)
     cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
+    SEVC = ["#4FA8D8"] * 4 + ["#F2A93B"] * 3 + ["#FF5A2C"] * 2 + ["#FF1F4D"] * 2
+    sev_pills = "".join(f'<button type="button" class="m3-sp" data-s="{i}" aria-pressed="false" style="--c:{SEVC[i]}" aria-label="Severity {i}">{i}</button>' for i in range(11))
+    santa_btn = ('<button type="button" class="m3-santa" aria-pressed="false" aria-label="NORAD Santa Tracker (Easter egg)" title="NORAD Santa Tracker">'
+                 + ico('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>') + '</button>')
     ktypes = "".join(f'<li><i style="background:{E(col)}"></i>{E(lab)}</li>' for k, lab, col in types)
     return f'''<!doctype html><html lang="en" class="m3-root"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
@@ -386,46 +390,56 @@ def page(qs):
 <h1 class="m3-vh">Heat Map</h1>
 <div id="m3_map" class="m3-map" role="region" aria-label="3D globe of located Wire stories. Drag to spin, pinch or scroll to zoom, tap a pin for the story."></div>
 <div class="m3-veil" id="m3_veil" role="status" aria-live="polite"><div class="m3-ld"><div class="m3-lg" aria-hidden="true"><i class="m3-ring"></i><i class="m3-ring r2"></i><i class="m3-ring r3"></i><div class="m3-orb"><b class="m3-sweep"></b></div><div class="m3-orbit"><i></i></div><div class="m3-orbit o2"><i></i></div></div><p id="m3_vl">Linking to the Wire</p><div class="m3-lb" id="m3_vbar" role="progressbar" aria-label="Loading the last 24 hours" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8"><i id="m3_vb"></i></div><small id="m3_vs">Last 24 hours of signals</small></div></div>
+<div class="m3-hbw" id="m3_hbw"><div class="m3-hb" id="m3_hb" role="status" aria-live="polite" aria-label="Wire scanner" data-stage="" style="--p:10%"><i class="m3-hb-fill" aria-hidden="true"></i><span class="m3-hb-a" id="m3_hb_a"><span class="m3-hb-t"><i class="m3-hb-live" aria-hidden="true"></i>Connecting to the Wire</span><b class="m3-hb-pc">10%</b></span><span class="m3-hb-b" id="m3_hb_b" aria-hidden="true"><span class="m3-hb-t"><i class="m3-hb-live" aria-hidden="true"></i>Connecting to the Wire</span><b class="m3-hb-pc">10%</b></span></div></div>
 <div class="m3-bar" id="m3_bar">
  <button type="button" class="m3-pill m3-fbtn" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<span>Filters</span><b id="m3_fn" hidden>0</b></button>
  <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
  {ref_btn}
+ <span class="m3-rlbl" aria-hidden="true">Refresh</span>
 </div>
 <div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
 <section class="m3-key" id="m3_key" hidden role="region" aria-label="Map key">
  <div class="m3-kh"><b>Key</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close the key">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <p class="m3-kt">Severity (pins, bubbles and heat glow)</p>
+ <ul class="m3-kl m3-ksev" id="m3_ksev">
+  <li><i class="m3-kp sv s0"></i><span><b>Low 0 to 3</b> steel blue</span></li>
+  <li><i class="m3-kp sv s1"></i><span><b>Mid 4 to 6</b> amber</span></li>
+  <li><i class="m3-kp sv s2"></i><span><b>High 7 to 8</b> orange-red</span></li>
+  <li><i class="m3-kp sv s3"></i><span><b>Critical 9 to 10</b> crimson with a halo</span></li>
+ </ul>
  <p class="m3-kt">Pins</p>
  <ul class="m3-kl">
-  <li><i class="m3-kp ex"></i><span><b>Solid dot</b> an exact place. Its fill colour is the Type (list below)</span></li>
+  <li><i class="m3-kp ex"></i><span><b>Solid dot</b> an exact place, filled with its severity colour</span></li>
   <li><i class="m3-kp hl"></i><span><b>Hollow ring</b> a country or state level place, not an exact spot</span></li>
-  <li><i class="m3-kp ex"></i><span><b>White ring</b> severity 0 to 6</span></li>
-  <li><i class="m3-kp ex hi"></i><span><b>Red ring</b> severity 7 to 10 (red is used for nothing else)</span></li>
  </ul>
  <p class="m3-kt">Numbered bubbles (several stories close together)</p>
  <ul class="m3-kl">
-  <li><i class="m3-kc c0">12</i><span>Grey ring: every story inside is severity 0 to 3</span></li>
-  <li><i class="m3-kc c1">12</i><span>Light ring: the highest inside is severity 4 to 6</span></li>
-  <li><i class="m3-kc c2">12</i><span>Red ring: at least one inside is severity 7 to 10</span></li>
+  <li><i class="m3-kc c0">12</i><span>The ring takes the colour of the highest severity inside</span></li>
+  <li><i class="m3-kc c3">12</i><span>Crimson ring and halo: at least one story inside is 9 or 10</span></li>
  </ul>
  <p class="m3-kt">Heat glow</p>
- <div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Fewer, calmer</span><span>More, higher severity</span></div>
+ <div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Low</span><span>Mid</span><span>High</span><span>Critical</span></div>
  <p class="m3-kt">Day/Night (Layers, off by default)</p>
  <ul class="m3-kl">
   <li><i class="m3-ks d"></i><span><b>Bright, blue and light</b> the sun is up</span></li>
   <li><i class="m3-ks t"></i><span><b>Thin blue band</b> dawn or dusk along the terminator</span></li>
   <li><i class="m3-ks n"></i><span><b>Dark</b> night</span></li>
  </ul>
- <p class="m3-kt">Types</p>
+ <p class="m3-kt">Types (filter chips and story cards)</p>
  <ul class="m3-kt2">{ktypes}</ul>
+ <div class="m3-kf"><span>Theme and Auto-follow live in Filters.</span>{santa_btn}</div>
 </section>
+<div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
 <div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
 <div class="m3-ctl" id="m3_ctl">
- <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span></button>
- <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}</button>
- <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}</button>
- <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}</button>
- <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b></button>
- <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}</button>
+ <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span><span class="m3-bl" aria-hidden="true">2D / 3D</span></button>
+ <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom In</span></button>
+ <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
+ <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
+ <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
+ <button type="button" class="m3-b m3-follow" id="m3_followb" aria-label="Auto-follow new threats" aria-pressed="false" title="Auto-follow">{ico('<path d="M12 3l7 18-7-4-7 4z"/>')}<span class="m3-bl" aria-hidden="true">Auto-Follow</span></button>
+ <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
 </div>
 <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
  <button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin Am.</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button><button type="button" data-j="world">Whole globe</button>
@@ -441,18 +455,21 @@ def page(qs):
  <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All regions</button></p><div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
  <p class="m3-l">Location</p>
  <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">SET</button></form>
- <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25" aria-pressed="true">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100">100 mi</button></div>
+ <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100" aria-pressed="true">100 mi</button></div>
  <p class="m3-msg" id="m3_locmsg" hidden></p>
  <p class="m3-l">Time</p>
  <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="1h">1 hour</button><button type="button" data-v="6h">6 hours</button><button type="button" data-v="24h" aria-pressed="true">24 hours</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="30d">30 days</button><button type="button" data-v="all">All</button></div>
  <p class="m3-l">Severity</p>
  <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
+ <div class="m3-sevp" id="m3_sevp" role="group" aria-label="Exact severity, pick one or more">{sev_pills}</div>
+ <p class="m3-l">Map theme</p>
+ <div class="m3-seg" id="m3_theme" role="group" aria-label="Map theme"><button type="button" data-t="dark" aria-pressed="true">Dark</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="hc" aria-pressed="false">Contrast</button><button type="button" data-t="day" aria-pressed="false">Day</button></div>
  <p class="m3-l">Layers</p>
  <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button></div>
  <div class="m3-leg">
- <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Red is reserved for severity 7–10. Every colour and symbol is explained under the Key button on the map.</p></div>
+ <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Colours follow severity: steel blue 0–3, amber 4–6, orange-red 7–8, crimson 9–10. Every colour and symbol is explained under the Key button on the map.</p></div>
  </div>
- <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
+ <div class="m3-pf">{santa_btn}<button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
 <div class="m3-tip" id="m3_tip" hidden></div>
 <aside class="m3-card" id="m3_card" hidden aria-live="polite"></aside>
