@@ -48,6 +48,8 @@ class Ownership(unittest.TestCase):
 class WorkerSources(unittest.TestCase):
     def test_blocked_sources_removed(self):   # fresh interpreter: the worker's sys.path must win over an already-imported scanner
         import subprocess
+        if "Fake" in getattr(subprocess.Popen, "__name__", ""):
+            self.skipTest("render_app imported earlier in this run (it fakes subprocess); run this module on its own")
         code = """
 import scanner_worker as W
 sc = W.load_scanner()
