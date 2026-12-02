@@ -36,9 +36,14 @@ def meta(html, key):
 
 class Files(unittest.TestCase):
     def test_exactly_the_ten_approved_cards_exist(self):
-        self.assertEqual(sorted(os.listdir(OI.OG_DIR)), sorted(APPROVED.values()))   # nothing else, no uncircled variants
-        self.assertEqual(sorted(OI.all_files()), sorted(APPROVED.values()))
-        for f in UNCIRCLED: self.assertFalse(os.path.exists(os.path.join(OI.OG_DIR, f)), f)
+        names = sorted(os.listdir(OI.OG_DIR))
+        expected_jpg = sorted(APPROVED.values())
+        expected_b64 = [f + ".b64" for f in expected_jpg]
+        self.assertTrue(names == expected_jpg or names == expected_b64, names)   # raw jpeg or .jpg.b64; nothing else
+        self.assertEqual(sorted(OI.all_files()), expected_jpg)
+        for f in UNCIRCLED:
+            self.assertFalse(os.path.exists(os.path.join(OI.OG_DIR, f)), f)
+            self.assertFalse(os.path.exists(os.path.join(OI.OG_DIR, f + ".b64")), f)
 
     def test_cards_map_matches_approval(self):
         self.assertEqual({s: fs for s, fs in OI.CARDS.items()}, {s: (f,) for s, f in APPROVED.items()})
@@ -47,18 +52,21 @@ class Files(unittest.TestCase):
         self.assertEqual(OI.default_url(), card_url("default"))
 
     def test_every_card_is_1200x630_jpeg(self):
+        import og_files as OF
         for f in APPROVED.values():
-            p = os.path.join(OI.OG_DIR, f)
             with self.subTest(f=f):
-                im = Image.open(p)
+                body = OF.read_card(f)
+                self.assertIsNotNone(body, f)
+                im = Image.open(io.BytesIO(body))
                 self.assertEqual((im.format, im.size), ("JPEG", (1200, 630)))
-                self.assertLess(os.path.getsize(p), 260 * 1024)   # small enough that iMessage / X crawlers never time out
-                self.assertGreater(os.path.getsize(p), 40 * 1024)
+                self.assertLess(len(body), 260 * 1024)   # small enough that iMessage / X crawlers never time out
+                self.assertGreater(len(body), 40 * 1024)
                 self.assertFalse(im.info.get("exif") or im.info.get("icc_profile") or im.info.get("xmp"), "no metadata in exported cards")
 
     def test_cards_sit_on_the_dark_floor(self):
+        import og_files as OF
         for f in APPROVED.values():
-            im = Image.open(os.path.join(OI.OG_DIR, f)).convert("RGB")
+            im = Image.open(io.BytesIO(OF.read_card(f))).convert("RGB")
             for box in ((10, 10, 200, 60), (10, 560, 300, 620)):   # top-left and bottom-left corners stay pure #0A0A0B
                 px = list(im.crop(box).getdata())
                 avg = [sum(p[i] for p in px) / len(px) for i in range(3)]
@@ -205,7 +213,8 @@ class Server(unittest.TestCase):
             self.assertEqual(st, 200, f); self.assertEqual(hd["content-type"], "image/jpeg", f)
             self.assertIn("max-age=86400", hd["cache-control"], f); self.assertNotIn("no-store", hd["cache-control"], f)
             self.assertEqual(int(hd["content-length"]), len(b)); im = Image.open(io.BytesIO(b)); self.assertEqual((im.format, im.size), ("JPEG", (1200, 630)), f)
-            with open(os.path.join(OI.OG_DIR, f), "rb") as fh: self.assertEqual(fh.read(), b)
+            import og_files as OF
+            self.assertEqual(OF.read_card(f), b)
             st2, hd2, b2 = self.get(url, headers={"Accept": "image/*", "If-None-Match": hd["etag"]})
             self.assertEqual((st2, b2), (304, b""), f)
 
@@ -214,6 +223,29 @@ class Server(unittest.TestCase):
                                                               "/static/og/%2e%2e/server.py", "/static/og/home-02.jpg.b64"]:
             st, _, b = self.get(p, headers={"Accept": "image/*"}); self.assertIn(st, (403, 404), p)
             self.assertNotIn(b"import ", b[:200], p)
+
+    def test_b64_fallback_decodes_all_ten_and_caches(self):
+        import og_files as OF
+        OF._CACHE.clear()
+        for f in APPROVED.values():
+            a = OF.read_card(f)
+            b = OF.read_card(f)
+            self.assertIsNotNone(a, f)
+            self.assertIs(a, b, f)   # in-memory cache, no re-decode
+            im = Image.open(io.BytesIO(a))
+            self.assertEqual((im.format, im.size), ("JPEG", (1200, 630)), f)
+        st, body, name = OF.handle_get("/static/og/home-02.jpg", {})
+        self.assertEqual((st, name), (200, "home-02.jpg"))
+        self.assertEqual(body, OF.read_card("home-02.jpg"))
+
+    def test_unapproved_names_are_404(self):
+        import og_files as OF
+        for name in list(UNCIRCLED) + ["nope-01.jpg", "home-02.png", "home-02.jpg.b64", "../server.py", ""]:
+            self.assertIsNone(OF.read_card(name), name)
+            st, body, n = OF.handle_get("/static/og/" + name, {})
+            self.assertEqual(st, 404, name)
+            self.assertEqual(body, {"error": "not found"})
+            self.assertIsNone(n)
 
     def test_other_pages_keep_their_tags(self):
         st, hd, b = self.get("/privacy"); head = b.decode("utf-8", "replace").split("</head>")[0]
