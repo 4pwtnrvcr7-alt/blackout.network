@@ -315,10 +315,13 @@ class T213(unittest.TestCase):
         self.assertIn('localStorage.setItem("bn_map_theme", t)', self.js); self.assertIn("applyTheme(st.theme)", self.js)
     def test_rail_follow_and_labels(self):
         h = self.html
-        self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_lblb"', h)
-        for lab in ("2D / 3D", "Zoom In", "Zoom Out", "My Location", "North", "Auto-Follow", "Refresh"): self.assertIn(">%s</span>" % lab, h)
-        self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_lblb"'))
-        self.assertIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
+        self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_lblb"', h); self.assertIn('id="m3_soundb"', h)
+        for lab in ("2D / 3D", "Zoom In", "Zoom Out", "My Location", "North", "Refresh"): self.assertIn(">%s</span>" % lab, h)
+        self.assertNotIn("Auto-Follow", h)          # t238u: Follow left the rail; it is a HUD pill beside Key
+        self.assertLess(h.index('id="m3_keybtn"'), h.index('id="m3_followb"'))
+        self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_soundb"'))
+        self.assertLess(h.index('id="m3_soundb"'), h.index('id="m3_lblb"'))
+        self.assertNotIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
         self.assertIn("BN_M3_LBL_MS || 5000", self.js)
     def test_refresh_sound(self):
         self.assertIn('MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); }', self.js)
@@ -429,3 +432,41 @@ class T214(unittest.TestCase):
     def test_hb_never_freezes(self):
         j = self.js()
         self.assertIn("ac.abort()", j); self.assertIn('W.addEventListener("pageshow", hbWake)', j)
+
+
+class T238(unittest.TestCase):
+    """Matt t238u / t241u: Live Follow and Sound are dark-glass HUD pills beside Key, not a bright-green rail button."""
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    def setUp(self):
+        self.html = open(os.path.join(self.ROOT, "heat3.py")).read()
+        self.js = open(os.path.join(self.ROOT, "signal_map_static", "map3.js")).read()
+        self.css = open(os.path.join(self.ROOT, "signal_map_static", "map3.css")).read()
+    def test_follow_is_dark_glass_hud_pill(self):
+        h, c = self.html, self.css
+        self.assertIn('class="m3-pill m3-flw"', h)
+        self.assertIn('role="switch"', h)
+        self.assertIn('id="m3_followb"', h)
+        self.assertNotIn('class="m3-b m3-follow"', h)
+        self.assertNotIn("#19E3A6;border-color:#19E3A6;box-shadow:0 0 0 3px", c)
+        self.assertIn(".m3-flw,.m3-snd{", c)
+        self.assertIn("border-radius:9999px", c[c.index(".m3-flw,.m3-snd{"):c.index(".m3-flw,.m3-snd{")+400])
+        self.assertIn(".m3-flw-dot{", c)
+        self.assertIn(".m3-flw[aria-checked=false] .m3-flw-dot{", c)
+        self.assertIn(".m3-flw-pre{display:none}", c)     # compact "Follow" on a phone
+        self.assertIn('localStorage.getItem("bn_map_follow") !== "0"', self.js)
+    def test_sound_mute_pill(self):
+        h, j, c = self.html, self.js, self.css
+        self.assertIn('id="m3_soundb"', h)
+        self.assertIn('class="m3-pill m3-snd"', h)
+        self.assertIn('aria-pressed="true"', h)            # sound on by default
+        self.assertIn("m3-snd-on", h); self.assertIn("m3-snd-off", h)
+        self.assertIn("Sound is on. Tap to mute", h)
+        self.assertIn("function setSound(on)", j)
+        self.assertIn('localStorage.setItem("bn_wire_sound", "0")', j)
+        self.assertIn('localStorage.setItem("bn_wire_mute", "1")', j)
+        self.assertIn('localStorage.setItem("bn_wire_sound", "1")', j)
+        self.assertIn("MA.setMuted", j)
+        self.assertIn(".m3-snd[aria-pressed=false] .m3-snd-off{display:block}", c)
+        self.assertIn("height:44px;min-height:44px", c)
+    def test_crit_tone_respects_user_mute(self):
+        self.assertIn("MA.muted&&MA.muted()", self.js)

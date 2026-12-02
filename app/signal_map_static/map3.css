@@ -298,7 +298,7 @@ body.m3-pon .m3-keyrow,body.m3-pon .m3-key{opacity:0;pointer-events:none}
 .m3-keybtn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
 .m3-keybtn[aria-expanded=true]{background:#F0F0FA;color:#05060a}.m3-keybtn[aria-expanded=true] svg{transform:rotate(180deg)}
 .m3-keybtn:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
-.m3-key{position:fixed;z-index:22;left:calc(14px + env(safe-area-inset-left));top:calc(var(--m3-top) + 88px);width:min(344px,calc(100vw - 28px));max-height:calc(100vh - var(--m3-top) - 170px);overflow:auto;box-sizing:border-box;padding:14px 16px 16px;border-radius:16px;
+.m3-key{position:fixed;z-index:22;left:calc(14px + env(safe-area-inset-left));top:calc(var(--m3-top) + 50px + var(--m3-keyh, 40px) + 8px);width:min(344px,calc(100vw - 28px));max-height:calc(100vh - var(--m3-top) - 170px);overflow:auto;box-sizing:border-box;padding:14px 16px 16px;border-radius:16px;
  -webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2);background:rgba(8,10,18,.9);border:1px solid rgba(240,240,250,.16);color:#F0F0FA;font:400 12.5px/1.35 var(--bnt-tx,Inter,sans-serif)}
 .m3-key[hidden]{display:none}
 .m3-kh{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}.m3-kh b{font:700 12px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.16em;text-transform:uppercase}
@@ -354,11 +354,8 @@ body.m3-nohb{--m3-top:var(--m3-top0)}
 @media (max-width:520px){#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{padding:0 14px;gap:8px}}
 @media (prefers-reduced-motion:reduce){#m3_hb .m3-hb-fill,#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{transition:none}#m3_hb .m3-hb-live,#m3_hb .m3-hb-fill::after{animation:none}}
 
-/* rail: Auto-follow in its own high-visibility accent, and slide-out names */
+/* rail: slide-out names */
 .m3-b{position:relative;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-.m3-follow[aria-pressed=true]{background:#19E3A6;border-color:#19E3A6;box-shadow:0 0 0 3px rgba(25,227,166,.28),0 0 18px rgba(25,227,166,.45)}
-.m3-follow[aria-pressed=true] svg{stroke:#03140e;fill:#03140e;opacity:1}
-.m3-follow[aria-pressed=false] svg{opacity:.8}
 .m3-lblb{width:42px;height:30px;border-radius:99px}
 .m3-lblb .m3-q{font:700 14px/1 var(--bnt-hd,Montserrat,sans-serif);color:#F0F0FA}
 .m3-lblb[aria-expanded=true]{background:#F0F0FA}.m3-lblb[aria-expanded=true] .m3-q{color:#05060a}
@@ -413,7 +410,6 @@ body.m3-th-light .m3-pill,body.m3-th-light .m3-b,body.m3-th-light .m3-keybtn,bod
 body.m3-th-light .m3-jump,body.m3-th-day .m3-jump{background:rgba(8,10,18,.8)}
 body.m3-th-hc .m3-pill,body.m3-th-hc .m3-b,body.m3-th-hc .m3-keybtn{background:#000;border:1.5px solid #fff}
 body.m3-th-hc .m3-b svg{stroke:#fff;stroke-width:2.2}
-body.m3-th-hc .m3-follow[aria-pressed=true]{background:#19E3A6}
 body.m3-th-light .m3-map,body.m3-th-light{background:#f3f4f6}
 @media (max-width:699px){.m3-bl{font-size:11px;padding:4px 8px}
  .m3-proj .m3-bl{top:calc(100% - 4px);right:calc(100% + 8px);transform:translateY(4px)}.m3-ctl.lbl .m3-proj .m3-bl{transform:none}}
@@ -479,3 +475,37 @@ body.m3-th-hc .m3-card .m3-zoomto,body.m3-th-hc .m3-card .m3-post{border:2px sol
 @media (prefers-reduced-motion:reduce){.m3-bar .bn-ref.busy svg,.m3-bar .bn-ref.is-filling svg{animation:none!important}}
 html:not(#bn_m3):not(#bn_m3b) body.m3 .bn-burger{border-radius:9999px!important}   /* outranks sitenav's :is(#w2_open,…) square reset, on the map only */
 @media (max-width:430px){.m3-bar{gap:6px}.m3-bar .m3-fbtn{padding:0 11px}.m3-bar .m3-stat{padding:0 10px;gap:6px}}
+
+/* ===== Dec 2 2026, Matt t238u / t241u: Live Follow + Sound as dark-glass HUD pills beside Key ===== */
+.m3-keyrow{flex-wrap:nowrap;min-width:0}
+.m3-flw,.m3-snd{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:9999px;
+  font:700 11px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.1em;text-transform:uppercase;color:#F0F0FA;
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);background:rgba(8,10,18,.72);border:1px solid rgba(240,240,250,.14);
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;white-space:nowrap}
+.m3-flw:focus-visible,.m3-snd:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+.m3-flw-dot{flex:none;width:7px;height:7px;border-radius:50%;box-sizing:border-box;background:#19E3A6;box-shadow:0 0 0 0 rgba(25,227,166,.8);animation:m3-flw-pulse 1.8s ease-out infinite}
+.m3-flw[aria-checked=false]{color:rgba(240,240,250,.55);border-color:rgba(240,240,250,.1)}
+.m3-flw[aria-checked=false] .m3-flw-dot{background:transparent;border:1.5px solid rgba(240,240,250,.35);box-shadow:none;animation:none}
+.m3-flw[aria-checked=true]{border-color:rgba(25,227,166,.4);box-shadow:inset 0 0 0 1px rgba(25,227,166,.12)}
+.m3-snd svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.m3-snd .m3-snd-off{display:none}
+.m3-snd[aria-pressed=false]{color:rgba(240,240,250,.55);border-color:rgba(240,240,250,.1)}
+.m3-snd[aria-pressed=false] .m3-snd-on{display:none}
+.m3-snd[aria-pressed=false] .m3-snd-off{display:block}
+@keyframes m3-flw-pulse{0%{box-shadow:0 0 0 0 rgba(25,227,166,.7)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.m3-flw-dot{animation:none}}
+@media (max-width:768px){
+  .m3-flw,.m3-snd{height:44px;min-height:44px;padding:0 13px}
+  .m3-flw-pre{display:none}
+}
+@media (max-width:430px){
+  .m3-keyrow{gap:6px;left:10px}
+  .m3-flw,.m3-snd{padding:0 11px;letter-spacing:.08em}
+}
+body.m3-th-light .m3-flw,body.m3-th-light .m3-snd,body.m3-th-day .m3-flw,body.m3-th-day .m3-snd{background:rgba(8,10,18,.82);border-color:rgba(8,10,18,.9)}
+body.m3-th-hc .m3-flw,body.m3-th-hc .m3-snd{background:#000;border:1.5px solid #fff;color:#fff}
+body.m3-th-hc .m3-flw[aria-checked=true]{border-color:#19E3A6;box-shadow:none}
+body.m3-th-hc .m3-flw[aria-checked=false],body.m3-th-hc .m3-snd[aria-pressed=false]{border-color:rgba(255,255,255,.45);color:rgba(255,255,255,.7)}
+
+.m3-keybtn{height:40px}
+@media (max-width:768px){.m3-keybtn{height:44px;min-height:44px;padding:0 13px 0 15px}}
