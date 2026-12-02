@@ -86,3 +86,69 @@ def settle(body):
 def cold():
     """A body to serve at once when this process has none (cold start / new worker), or None."""
     return load() if on() else None
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Deploy seed (Dec 1 2026, Matt t181u "Nothing is loading"). A fresh Render instance starts with an empty Wire (the box pushes the Wire DB in over
+# the first ~5 minutes), so for that long /map answered 40 s late with 200 pins instead of 1,300. The new instance asks the instance that is still
+# serving (the public URL points at the old one until the switch-over) for its finished payload and serves it, merged with whatever it has built
+# itself, until its own Wire is back. The asked side only answers when it is itself healthy (>= SEED_MIN rows), so an instance never seeds from itself.
+SEED_MIN = 1000
+SEED = {"cols": None, "rows": None, "at": 0.0, "ver": 0}
+_SL = threading.Lock()
+
+def seed_get():
+    with _SL:
+        if SEED["rows"] and time.time() - SEED["at"] < MAX_AGE: return SEED["cols"], SEED["rows"], SEED["ver"]
+    return None
+
+def seed_set(cols, rows):
+    with _SL:
+        SEED["cols"], SEED["rows"], SEED["at"], SEED["ver"] = cols, rows, time.time(), SEED["ver"] + 1
+
+def seed_version():
+    with _SL: return SEED["ver"] if SEED["rows"] else 0
+
+def merge_seed(v, cols):
+    """v = converted payload dict (rows in `cols`). When it holds far fewer rows than the seed, return a copy of v whose rows are the seed's
+    plus any of v's own rows the seed lacks (newer stories). Otherwise v unchanged."""
+    s = seed_get()
+    if not s or not on(): return v
+    scols, srows, _ = s
+    if scols != cols or len(v.get("rows") or []) >= KEEP_RATIO * len(srows): return v
+    seen = {r[0] for r in srows}
+    extra = [r for r in v["rows"] if r[0] not in seen]
+    out = dict(v); out["rows"] = list(srows) + extra; out["seeded"] = True
+    return out
+
+def _local_rows():
+    try:
+        import signal_map
+        b = signal_map._HEAT.get("v")
+        return len((b or {}).get("rows") or [])
+    except Exception: return 0
+
+def _seed_run():
+    import urllib.request
+    base = (os.environ.get("BN_MAP3_SEED_URL") or os.environ.get("BN_HANDOFF_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "https://blackout.network").rstrip("/")
+    try:       # warm this process's own cache first (the first cold build is the slow one), so the first visitor never pays for it
+        import signal_map, heat3
+        signal_map.heat_payload(); heat3.payload({})
+    except Exception as ex: print("heat3 seed prime:", str(ex)[:160], flush=True)
+    t0 = time.time()
+    while time.time() - t0 < 1800:
+        if _local_rows() >= SEED_MIN * 2: return
+        try:
+            req = urllib.request.Request(base + "/api/signal/map3?win=all&seed=1", headers={"User-Agent": "bn-map3-seed/1.0", "Accept-Encoding": "identity"})
+            with urllib.request.urlopen(req, timeout=150) as r: j = json.loads(r.read())
+            # a newer instance answers {"seed": 1, ...} (or {"seed": 0} when it is itself empty); an older one ignores "seed" and sends the plain all-window payload
+            if (j.get("seed") or "seed" not in j) and not (j.get("counts") or {}).get("warming") and len(j.get("rows") or []) >= SEED_MIN:
+                seed_set(j["cols"], j["rows"]); print("heat3 seed: %d rows from %s" % (len(j["rows"]), base), flush=True); return
+        except Exception as ex:
+            print("heat3 seed try:", str(ex)[:120], flush=True)
+        time.sleep(8)
+
+def start_seed():
+    """Called once from signal_map at import. Only on Render (or when BN_MAP3_SEED_URL is set); never in tests."""
+    if not on() or not (os.environ.get("RENDER") or os.environ.get("BN_MAP3_SEED_URL")): return False
+    threading.Thread(target=_seed_run, name="heat3_seed", daemon=True).start()
+    return True

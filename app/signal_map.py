@@ -747,6 +747,8 @@ def handle_get(path, qs):
 try:
     import heat3_hist as _heat3_hist
     _heat3_hist.start()      # preview-only HTTP backfill; on live main this is a no-op (no self-request loop)
+    import heat3_cache as _h3c
+    _h3c.start_seed()        # Dec 1 2026 (t181u): a new Render instance asks the still-serving one for its finished rows (see heat3_cache)
 except Exception as _h3_ex:
     print("heat3_hist start:", _h3_ex, flush=True)
 
