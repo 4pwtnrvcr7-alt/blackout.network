@@ -422,7 +422,7 @@ body.m3-th-light .m3-map,body.m3-th-light{background:#f3f4f6}
 /* every control on the map is a full pill (or a circle when it is square). Site-wide resets that square buttons are overridden here only. */
 body.m3 button,body.m3 [role=button],body.m3 [role=switch],body.m3 summary,body.m3 .m3-pill,body.m3 .m3-b,body.m3 .m3-read,body.m3 .m3-post,
 body.m3 .m3-zoomto,body.m3 .m3-sb,body.m3 .m3-keybtn,body.m3 .bn-ref,body.m3 #bnm_ref,body.m3 .bn-ib,body.m3 .m3-c,body.m3 .m3-seg button,
-body.m3 .m3-jump button,body.m3 .m3-x{border-radius:9999px!important}
+body.m3 .m3-jump button,body.m3 .m3-x,body.m3 .m3-hideall,body.m3 .m3-showall{border-radius:9999px!important}
 body.m3 .m3-seg{border-radius:9999px}
 body.m3 .m3-seg.m3-time,body.m3 #m3_lyr{border-radius:24px}
 
@@ -509,3 +509,25 @@ body.m3-th-hc .m3-flw[aria-checked=false],body.m3-th-hc .m3-snd[aria-pressed=fal
 
 .m3-keybtn{height:40px}
 @media (max-width:768px){.m3-keybtn{height:44px;min-height:44px;padding:0 13px 0 15px}}
+
+/* Hide all / Show all (Matt t298u). Keeps the site header and main menu; hides map chrome. */
+.m3-hideall,.m3-showall{cursor:pointer;border-radius:9999px}
+.m3-hideall svg,.m3-showall svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.m3-showall{position:fixed;z-index:22;top:calc(var(--m3-top0) + 8px);left:calc(14px + env(safe-area-inset-left,0px));
+  opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-8px);
+  transition:opacity .28s ease,transform .28s ease,visibility 0s linear .28s}
+html.m3-ui-off{--m3-top:var(--m3-top0)}
+html.m3-ui-off .m3-showall{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .28s ease,transform .28s ease,visibility 0s linear 0s}
+html.m3-ui-off .m3-bar,html.m3-ui-off .m3-keyrow,html.m3-ui-off .m3-key,html.m3-ui-off .m3-ctl,html.m3-ui-off .m3-jump,
+html.m3-ui-off .m3-panel,html.m3-ui-off .m3-card,html.m3-ui-off .m3-hbw,html.m3-ui-off .m3-santab,html.m3-ui-off .m3-toast,html.m3-ui-off .m3-tip{
+  opacity:0!important;pointer-events:none!important;visibility:hidden!important;
+  transition:opacity .28s ease,transform .28s ease,visibility 0s linear .28s}
+@media (max-width:699px){.m3-showall{left:calc(10px + env(safe-area-inset-left,0px))}}
+@media (max-width:430px){.m3-hideall{padding:0 11px}.m3-showall{padding:0 12px}}
+@media (max-width:360px){.m3-hideall-all{display:none}}
+@media (prefers-reduced-motion:reduce){
+  .m3-showall,html.m3-ui-off .m3-showall,
+  html.m3-ui-off .m3-bar,html.m3-ui-off .m3-keyrow,html.m3-ui-off .m3-key,html.m3-ui-off .m3-ctl,html.m3-ui-off .m3-jump,
+  html.m3-ui-off .m3-panel,html.m3-ui-off .m3-card,html.m3-ui-off .m3-hbw,html.m3-ui-off .m3-santab,html.m3-ui-off .m3-toast,html.m3-ui-off .m3-tip{
+    transition:none}
+}
