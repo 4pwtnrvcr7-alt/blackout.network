@@ -159,6 +159,15 @@ def _disk_status():
     except Exception:
         return {"on": False}
 
+def _permalinks_status():
+    """CD-29: durable permalink ledger counts for /healthz (rows, hub rows, wanted ids, rescued, last cycle)."""
+    try:
+        import wire_permalinks
+        st = wire_permalinks.status()
+        return {k: st.get(k) for k in ("alive", "rows", "hub_rows", "wanted", "rescued", "sweeps", "last_cycle", "err")}
+    except Exception:
+        return {"alive": False}
+
 def has_data(): return os.path.exists(os.path.join(BASE, "blackout.db"))
 
 # ---------- auth ----------
@@ -773,8 +782,18 @@ def _handoff():
                 story_writer.mark_ledger_untrusted(reason=detail or "handoff gave_up")
             except Exception:
                 traceback.print_exc()
+    owned_only = False
     while time.time() - t0 < HANDOFF_WAIT_S:
-        if SYNC["pushes"] and has_data(): return _done("superseded", "the box sync filled this instance first")
+        if SYNC["pushes"] and has_data():
+            # Dec 2 2026 (CD-29): a box / scanner-worker push only replaces the bulk files (blackout.db, geo.db). It must not cancel the
+            # Render-owned DBs (wire_hub.db, wire_permalinks.db, story_writer.db, cards.db ...): on Dec 2 02:52 UTC that early return
+            # booted an empty wire_hub.db and every hub story tweeted before then 404'd. Keep asking the old instance for "owned".
+            if os.environ.get("BN_HANDOFF_OWNED_AFTER_PUSH", "1") == "0" or "owned" in done_parts:
+                return _done("superseded", "the box sync filled this instance first")
+            if not owned_only:
+                print("deploy handoff: bulk filled by a push; still fetching the Render-owned DBs from the old instance", flush=True)
+            owned_only = True
+            done_parts.setdefault("bulk", 0)
         try:
             code, body = _peer_get("/healthz", int(os.environ.get("BN_HANDOFF_PEER_HEALTHZ_S", "30")))
             try: info = json.loads(body or b"{}")
@@ -782,7 +801,7 @@ def _handoff():
             if info.get("boot_id") == BOOT_ID:              # Render routed us to ourselves: not a miss, just ask again
                 time.sleep(1); continue
             if info.get("boot_id") and info.get("has_data"):
-                if HANDOFF["peer_boot"] != info["boot_id"]: done_parts = {}
+                if HANDOFF["peer_boot"] != info["boot_id"]: done_parts = {"bulk": 0} if owned_only else {}
                 HANDOFF["peer_boot"] = info["boot_id"]
                 for part, tmo in (("bulk", 300), ("owned", int(os.environ.get("BN_HANDOFF_OWNED_S", "300")))):
                     if part in done_parts: continue
@@ -808,6 +827,8 @@ def _handoff():
                     if part not in done_parts: raise RuntimeError(f"export {part}: never reached the old instance")
                 HANDOFF["files"] = sum(done_parts.values()); _refresh_state()
                 _seed_wire_lastgood()
+                if owned_only and has_data():
+                    return _done("superseded", f"push filled bulk; {HANDOFF['files']} Render-owned files from instance {HANDOFF['peer_boot']}")
                 if has_data(): return _done("done", f"{HANDOFF['files']} files from instance {HANDOFF['peer_boot']}")
                 raise RuntimeError("export had no blackout.db")
             misses += 1; HANDOFF["detail"] = f"no live peer with data (HTTP {code})"
@@ -820,8 +841,12 @@ def _handoff():
                 time.sleep(2)
                 continue
             misses += 1
-        if misses >= HANDOFF_NOPEER_TRIES: return _done("gave_up", HANDOFF["detail"])
+        if misses >= HANDOFF_NOPEER_TRIES:
+            if owned_only: return _done("superseded", "the box sync filled this instance first; Render-owned DBs not reached: " + str(HANDOFF["detail"]))
+            return _done("gave_up", HANDOFF["detail"])
         time.sleep(10)
+    if owned_only:
+        return _done("superseded", "the box sync filled this instance first; Render-owned DBs not reached: timeout " + str(HANDOFF["detail"]))
     _done("gave_up", "timeout: " + str(HANDOFF["detail"]))
 
 def _seed_wire_lastgood():
@@ -939,7 +964,7 @@ class RH(server.H):
                 ps = share_card.photo_status() or {}
             except Exception:
                 ps = {}
-            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(),
+            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(), "permalinks": _permalinks_status(),
                                                  "wire": BOOT_WARM["wire"], "og": BOOT_WARM["og"],
                                                  "photo_q": int(ps.get("depth") or 0), "photo_last": ps.get("last") or "",
                                                  "photo_worker": bool(ps.get("worker")),
@@ -1248,6 +1273,23 @@ if __name__ == "__main__":
                     traceback.print_exc()
                 time.sleep(30)
         threading.Thread(target=_hub_wait, name="bn-wire-hub-wait", daemon=True).start()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 2 2026 (CD-29): durable /wire/<id> permalink ledger (wire_permalinks.py). Starts after the handoff settles (so a handed-over
+        # wire_permalinks.db is installed first), then backfills every hub + scanner story each minute. Kill switch: BN_PERMALINKS=0.
+        def _permalinks_wait():
+            t0 = time.time()
+            while HANDOFF.get("state") == "pending" and time.time() - t0 < 600:
+                time.sleep(3)
+            import wire_permalinks
+            print(f"permalinks: on={wire_permalinks.on()} handoff={HANDOFF.get('state')}", flush=True)
+            while True:
+                try:
+                    wire_permalinks.start()
+                except Exception:
+                    traceback.print_exc()
+                time.sleep(60)
+        threading.Thread(target=_permalinks_wait, name="bn-permalinks-wait", daemon=True).start()
     except Exception:
         traceback.print_exc()
     try:   # Dec 1 2026 (Matt pt157u "It's a ghost town"): Wire filter depth store (wire_depth.py) - its own wire_depth_data/wire_depth.db,

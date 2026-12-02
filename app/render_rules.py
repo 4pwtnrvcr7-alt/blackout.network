@@ -34,6 +34,7 @@ if "xtags.db" not in RENDER_OWNED: RENDER_OWNED.append("xtags.db")   # Nov 25 20
 if "cards.db" not in RENDER_OWNED: RENDER_OWNED.append("cards.db")   # Nov 25 2026: story photo cards (story_photo.py) survive deploys via the handoff
 if "wire_lastgood.db" not in RENDER_OWNED: RENDER_OWNED.append("wire_lastgood.db")   # Nov 29 2026: the Wire's last good first page (wire_timeline.py) survives deploys via the handoff, so /wire is never empty after a restart
 if "wire_hub.db" not in RENDER_OWNED: RENDER_OWNED.append("wire_hub.db")   # Nov 30 2026: the cloud wire hub's own stories (wire_hub.py) survive deploys via the handoff; Mac pushes never carry it
+if "wire_permalinks.db" not in RENDER_OWNED: RENDER_OWNED.append("wire_permalinks.db")   # Dec 2 2026 (CD-29): durable /wire/<id> permalink ledger (wire_permalinks.py), never pruned; survives deploys via the handoff
 
 # Box -> Render live data. Top-level *.db (snapshotted read-only), selected JSON state and generated media dirs.
 SYNC_DIRS = ["snapshots", "static/vsubs", "video_subs", "static/social", "data"]   # static/social: story thumbnails (t303); data: design v3 Wire band files (top_of_mind.json, whats_coming.json)
