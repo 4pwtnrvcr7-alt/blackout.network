@@ -29,6 +29,17 @@ class ScanBarNoFrameLoop(unittest.TestCase):
         self.assertIn('if (pv !== hbPW) { hbPW = pv; el.style.setProperty("--p", pv); }', MAP_JS)
         self.assertIn("if (pc !== hbPcW) { hbPcW = pc;", MAP_JS)
 
+    def test_live_pulse_ring_not_clipped_by_label_overflow(self):
+        # Matt t354u: overflow:hidden on the 11px-tall label cropped the 6px box-shadow pulse into a D.
+        # 8px padding on left/top/bottom clears the ring; matching negative margin keeps the 40px bar and ellipsis unmoved.
+        bodies = re.findall(r"#tl_hb \.tl-hb-t\{([^}]*)\}", WIRE_CSS)
+        body = " ".join(bodies)
+        self.assertIn("overflow:hidden", body)
+        self.assertIn("text-overflow:ellipsis", body)
+        self.assertIn("padding:8px 0 8px 8px", body)
+        self.assertIn("margin:-8px 0 -8px -8px", body)
+        self.assertRegex(WIRE_CSS, r"#tl_hb\{[^}]*height:40px")
+
     def test_css_eases_the_fill_with_the_server_eta(self):
         for css, sel in ((WIRE_CSS, "#tl_hb"), (MAP_CSS, "#m3_hb")):
             self.assertEqual(css.count("transition:clip-path var(--hb-dur,.9s)"), 2, sel)

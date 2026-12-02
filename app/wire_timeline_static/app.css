@@ -274,7 +274,8 @@ body.tl{background:#000}
   white-space:nowrap;pointer-events:none;transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #tl_hb .tl-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
-#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
+#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;
+  padding:8px 0 8px 8px;margin:-8px 0 -8px -8px}  /* Dec 2 2026 (Matt t354u): 8px inset so the 6px live-pulse ring is not clipped by overflow:hidden; negative margin keeps the 40px bar and ellipsis unmoved */
 #tl_hb .tl-hb-pc{position:static;margin:0;color:inherit;letter-spacing:inherit;flex:none;font:inherit;font-variant-numeric:tabular-nums}
 #tl_hb[data-stage="pushed"]{border-color:#fff}
 #tl_hb.swap .tl-hb-t{opacity:.35}
