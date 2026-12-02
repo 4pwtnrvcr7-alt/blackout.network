@@ -5,23 +5,72 @@
   var FW = "1.0.0", HINT_BOOT = "If it does not connect, hold the BOOT button while plugging the device in, then try again.";
   var CODE_RE = /^BN-[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/;
   var S = { link: null, dev: null, busy: false, phase: "idle", convs: [], msgs: {}, rooms: {}, active: null, compose: false, q: "",
-            pendingRadio: [], recent: {}, fresh: {}, sheet: null, sound: true, disc: true, confirmDel: false, bannerT: 0 };
+            pendingRadio: [], recent: {}, fresh: {}, sheet: null, sound: true, disc: true, confirmDel: false, bannerT: 0,
+            prof: null, ident: null, signKey: null, contacts: {}, onb: false, pendingJoin: "", pend: {} };
+  var te = new TextEncoder(), td = new TextDecoder(), HIST_MAX = 3000, PHOTO_MAX = 21800, PBKDF_ITER = 150000;
   var app = $("cl_app");
 
-  /* ---------------- storage ---------------- */
+  /* ---------------- storage: IndexedDB "bn_comms_v1" (profile, identity, conversations, messages, contacts) ---------------- */
   function lget(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
   function lset(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  function saveConvs() { lset("bnc_convs", S.convs); }
-  function msgsOf(id) { if (!S.msgs[id]) S.msgs[id] = lget("bnc_m_" + id, []); return S.msgs[id]; }
-  function saveMsgs(id) { lset("bnc_m_" + id, msgsOf(id).slice(-100)); }
+  var STORES = ["profile", "identity", "conversations", "messages", "contacts"], KP = { conversations: "id", messages: "k", contacts: "uh" };
+  var DB = { db: null, mem: {}, kind: "none" };
+  function idbOpen() {
+    return new Promise(function (res, rej) {
+      var q, done = false;
+      try { q = indexedDB.open("bn_comms_v1", 1); } catch (e) { rej(e); return; }
+      var tm = setTimeout(function () { if (!done) { done = true; rej(new Error("storage timeout")); } }, 2500);
+      q.onupgradeneeded = function () {
+        var d = q.result; d.createObjectStore("profile"); d.createObjectStore("identity");
+        d.createObjectStore("conversations", { keyPath: "id" });
+        d.createObjectStore("messages", { keyPath: "k" }).createIndex("cid", "cid");
+        d.createObjectStore("contacts", { keyPath: "uh" });
+      };
+      q.onsuccess = function () { clearTimeout(tm); if (done) { try { q.result.close(); } catch (e) {} return; } done = true; res(q.result); };
+      q.onerror = function () { clearTimeout(tm); if (!done) { done = true; rej(q.error || new Error("storage error")); } };
+      q.onblocked = function () { clearTimeout(tm); if (!done) { done = true; rej(new Error("storage blocked")); } };
+    });
+  }
+  async function storeOpen() {
+    try { DB.db = await idbOpen(); DB.kind = "indexeddb"; }
+    catch (e) { console.warn(e); DB.db = null; DB.kind = "fallback"; }
+  }
+  function mem(store) { if (!DB.mem[store]) DB.mem[store] = lget("bnc_fb_" + store, {}); return DB.mem[store]; }
+  function memSave(store) { lset("bnc_fb_" + store, DB.mem[store]); }
+  function dbReq(store, mode, fn) {
+    return new Promise(function (res, rej) {
+      var t = DB.db.transaction(store, mode), r = fn(t.objectStore(store));
+      t.oncomplete = function () { res(r ? r.result : undefined); };
+      t.onerror = t.onabort = function () { rej(t.error || new Error("storage error")); };
+    });
+  }
+  function dbGet(store, key) { if (!DB.db) return Promise.resolve(mem(store)[key]); return dbReq(store, "readonly", function (o) { return o.get(key); }); }
+  function dbAll(store) { if (!DB.db) { var m = mem(store); return Promise.resolve(Object.keys(m).map(function (k) { return m[k]; })); } return dbReq(store, "readonly", function (o) { return o.getAll(); }); }
+  function dbPut(store, val, key) {
+    if (!DB.db) { mem(store)[key != null ? key : val[KP[store]]] = val; memSave(store); return Promise.resolve(); }
+    return dbReq(store, "readwrite", function (o) { return key != null ? o.put(val, key) : o.put(val); });
+  }
+  function dbDel(store, key) { if (!DB.db) { delete mem(store)[key]; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.delete(key); }); }
+  function dbClear(store) { if (!DB.db) { DB.mem[store] = {}; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.clear(); }); }
+  function dbDelMsgs(cid) {
+    if (!DB.db) { var m = mem("messages"); Object.keys(m).forEach(function (k) { if (m[k].cid === cid) delete m[k]; }); memSave("messages"); return Promise.resolve(); }
+    return new Promise(function (res, rej) {
+      var t = DB.db.transaction("messages", "readwrite"), o = t.objectStore("messages"), q = o.index("cid").openKeyCursor(IDBKeyRange.only(cid));
+      q.onsuccess = function () { var c = q.result; if (c) { o.delete(c.primaryKey); c.continue(); } };
+      t.oncomplete = function () { res(); }; t.onerror = t.onabort = function () { rej(t.error); };
+    });
+  }
+  function quiet(p) { return p && p.catch ? p.catch(function (e) { console.warn(e); }) : p; }
+  function msgKey(cid, m) { return cid + "|" + String(m.ts || 0).padStart(14, "0") + "|" + (m.mid || ""); }
+  function putMsg(cid, m) { var r = {}; for (var k in m) r[k] = m[k]; r.cid = cid; r.k = msgKey(cid, m); quiet(dbPut("messages", r)); }
+  function saveConvs() { S.convs.forEach(function (c) { quiet(dbPut("conversations", c)); }); }
+  function saveProfile() { if (S.prof) quiet(dbPut("profile", S.prof, "me")); }
+  function msgsOf(id) { if (!S.msgs[id]) S.msgs[id] = []; return S.msgs[id]; }
   function conv(id) { for (var i = 0; i < S.convs.length; i++) if (S.convs[i].id === id) return S.convs[i]; return null; }
   function isDesktop() { return window.matchMedia("(min-width: 761px)").matches; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function myName() {
-    if (S.dev && S.dev.name) return S.dev.name;
-    try { var n = localStorage.getItem("bnc_name"); if (n) return n; n = "Guest-" + BNRelay.sid().slice(0, 4).toUpperCase(); localStorage.setItem("bnc_name", n); return n; } catch (e) { return "Guest"; }
-  }
-  function nodeId() { return S.dev && S.dev.node_id ? String(S.dev.node_id) : "!" + BNRelay.sid(); }
+  function myName() { return S.prof ? (S.prof.nickname || S.prof.handle) : "Guest-" + BNRelay.sid().slice(0, 4).toUpperCase(); }
+  function nodeId() { return S.dev && S.dev.node_id ? String(S.dev.node_id) : "!" + (S.prof ? S.prof.sid : BNRelay.sid()); }
 
   /* ---------------- time ---------------- */
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -80,7 +129,23 @@
     return (w.length > 1 ? w[0].charAt(0) + w[1].charAt(0) : w[0].charAt(0)).toUpperCase();
   }
   function shade(c) { var h = 0, s = c.id; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; var g = 58 + (h % 60); return "linear-gradient(180deg,rgb(" + (g + 40) + "," + (g + 40) + "," + (g + 44) + "),rgb(" + g + "," + g + "," + (g + 4) + "))"; }
-  function paintAv(el, c) { el.textContent = mono(c); el.style.background = c.def ? "linear-gradient(180deg,#fff,#c9c9cd)" : shade(c); el.style.color = c.def ? "#000" : "#fff"; }
+  function convAv(c) {
+    if (!c || c.def || c.kind === "group") return "";
+    var a = msgsOf(c.id);
+    for (var i = a.length - 1; i >= 0; i--) if (a[i].dir === "in" && a[i].uh && S.contacts[a[i].uh] && S.contacts[a[i].uh].av) return S.contacts[a[i].uh].av;
+    return "";
+  }
+  function validAv(v) { return typeof v === "string" && v.length < 24000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]{20,}$/.test(v); }
+  function paintAv(el, c) {
+    var av = c.av !== undefined ? c.av : convAv(c);
+    el.textContent = "";
+    if (av && validAv(av)) {
+      el.style.background = "#1c1c1e"; el.style.color = "#fff";
+      var im = document.createElement("img"); im.alt = ""; im.draggable = false; im.src = av; el.appendChild(im);
+      return;
+    }
+    el.textContent = mono(c); el.style.background = c.def ? "linear-gradient(180deg,#fff,#c9c9cd)" : shade(c); el.style.color = c.def ? "#000" : "#fff";
+  }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
 
   /* ---------------- conversation data ---------------- */
@@ -106,7 +171,8 @@
     var c = { id: o.id || BNRelay.newId(), name: o.name, code: BNRelay.norm(o.code), kind: o.kind || "direct", pinned: !!o.pinned, read: o.read || 0, def: !!o.def, created: Date.now() };
     S.convs.push(c); saveConvs(); trackConv(c); return c;
   }
-  async function trackConv(c) {
+  function trackConv(c) { var p = trackConv2(c); S.pend[c.id] = p; return p; }
+  async function trackConv2(c) {
     if (!(window.crypto && crypto.subtle)) return;
     try {
       var R = await BNRelay.open(c.code); S.rooms[c.id] = R;
@@ -117,15 +183,15 @@
     var a = msgsOf(cid);
     if (m.mid) { for (var i = a.length - 1; i >= 0; i--) if (a[i].mid === m.mid) return null; }
     a.push(m); a.sort(function (x, y) { return x.ts - y.ts; });
-    if (a.length > 100) a.splice(0, a.length - 100);
-    saveMsgs(cid); S.fresh[m.mid || ""] = live ? 1 : 0;
+    if (a.length > HIST_MAX) a.splice(0, a.length - HIST_MAX).forEach(function (o) { quiet(dbDel("messages", msgKey(cid, o))); });
+    putMsg(cid, m); S.fresh[m.mid || ""] = live ? 1 : 0;
     if (cid === S.active) { if (viewing(cid)) markRead(cid); renderFeed(); }
     renderList();
     return m;
   }
   function patchMsg(cid, mid, f) {
     var a = msgsOf(cid);
-    for (var i = a.length - 1; i >= 0; i--) if (a[i].mid === mid) { f(a[i]); saveMsgs(cid); if (cid === S.active) renderFeed(); renderList(); return; }
+    for (var i = a.length - 1; i >= 0; i--) if (a[i].mid === mid) { f(a[i]); putMsg(cid, a[i]); if (cid === S.active) renderFeed(); renderList(); return; }
   }
   function dupKey(node, text) { return (node || "?") + "|" + text; }
   function sawRecently(k) { var t = S.recent[k]; return t && Date.now() - t < 120000; }
@@ -175,6 +241,7 @@
     $("cl_tname").textContent = c.name; $("cl_tstat").textContent = statusText(c);
     $("cl_tstat").setAttribute("data-s", BNRelay.online() ? "on" : (S.link ? "radio" : "off"));
   }
+  function who(m) { return m.uh || m.name || ""; }
   function renderFeed() {
     var feed = $("cl_feed"), c = conv(S.active);
     var atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
@@ -186,10 +253,11 @@
     for (i = 0; i < a.length; i++) {
       var m = a[i], p = a[i - 1], n = a[i + 1];
       if (!p || m.ts - p.ts > 15 * 60000 || dayDiff(m.ts) !== dayDiff(p.ts)) feed.appendChild(el("li", "cl-ts", stamp(m.ts)));
-      var first = !p || p.dir !== m.dir || m.ts - p.ts > 15 * 60000 || (m.dir === "in" && p.name !== m.name);
-      var last = !n || n.dir !== m.dir || n.ts - m.ts > 15 * 60000 || (m.dir === "in" && n.name !== m.name);
-      var li = el("li", "cl-m " + (m.dir === "out" ? "cl-out" : "cl-inc") + (first ? " is-first" : "") + (last ? " is-last" : ""));
-      if (m.dir === "in" && first && grp) li.appendChild(el("span", "cl-who", m.name || "Unknown"));
+      var first = !p || p.dir !== m.dir || m.ts - p.ts > 15 * 60000 || (m.dir === "in" && who(p) !== who(m));
+      var last = !n || n.dir !== m.dir || n.ts - m.ts > 15 * 60000 || (m.dir === "in" && who(n) !== who(m));
+      var li = el("li", "cl-m " + (m.dir === "out" ? "cl-out" : "cl-inc") + (first ? " is-first" : "") + (last ? " is-last" : "") + (m.dir === "in" && grp ? " cl-g" : ""));
+      if (m.dir === "in" && first && grp) { var wl = el("span", "cl-who", m.name || "Unknown"); if (m.uh && m.uh.split("#")[0] !== m.name) wl.appendChild(el("i", "", " \u00b7 " + m.uh)); li.appendChild(wl); }
+      if (m.dir === "in" && grp && last) { var sa = el("span", "cl-av cl-av-s"); paintAv(sa, { id: m.uh || m.name || "?", name: m.name, av: m.uh && S.contacts[m.uh] ? S.contacts[m.uh].av || "" : "" }); li.appendChild(sa); }
       var b = el("div", "cl-bub" + (last ? " tail" : "") + (S.fresh[m.mid || ""] ? " pop" : ""), m.text);
       li.appendChild(b); feed.appendChild(li);
       if (i === lastOut) feed.appendChild(el("li", "cl-dlv", label(m)));
@@ -255,15 +323,18 @@
     }
     if (online) {
       var R = S.rooms[cid], disc = S.disc;
-      try { if (!R) throw new Error("not ready"); await BNRelay.send(R, { v: 1, mid: mid, name: myName(), text: text, node: disc && S.dev ? S.dev.node_id : null, ts: ts }); patchMsg(cid, mid, function (m) { m.on = "ok"; }); }
+      if (!R && S.pend[cid]) { try { await S.pend[cid]; } catch (e) {} R = S.rooms[cid]; }
+      try { if (!R) throw new Error("not ready"); await BNRelay.send(R, await signedPayload({ v: 2, mid: mid, name: myName(), text: text, node: disc && S.dev ? S.dev.node_id : null, ts: ts })); patchMsg(cid, mid, function (m) { m.on = "ok"; }); }
       catch (e) { patchMsg(cid, mid, function (m) { m.on = "fail"; }); }
     }
   }
-  function onIncoming(cid, m, hist) {
+  async function onIncoming(cid, m, hist) {
     if (!m || typeof m.text !== "string") return;
     if (m._sid === BNRelay.sid() || (m.mid && msgsOf(cid).some(function (x) { return x.mid === m.mid; }))) return;
     var k = dupKey(m.node, m.text); if (m.node && sawRecently(k) && !hist) return; if (m.node) remember(k);
-    var ok = addMsg(cid, { mid: m.mid || ("r" + m._ts + (m._sid || "")), dir: "in", name: String(m.name || "Unknown").slice(0, 32), text: m.text.slice(0, 500), ts: m._ts || m.ts || Date.now() }, !hist);
+    var uh = await verifyMsg(m);
+    if (uh) learnContact(uh, m);
+    var ok = addMsg(cid, { mid: m.mid || ("r" + m._ts + (m._sid || "")), dir: "in", name: String(m.name || "Unknown").slice(0, 32), uh: uh, text: m.text.slice(0, 500), ts: m._ts || m.ts || Date.now() }, !hist);
     if (ok && !hist) { play("received"); notifyTitle(); }
   }
   function onDevice(m) {
@@ -284,6 +355,129 @@
     clearTimeout(tTimer);
   }
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { document.title = baseTitle; if (S.active) { markRead(S.active); renderList(); } } });
+
+  /* ---------------- identity: a key made on this device; its short tag makes "name#TAG" unique with no server ---------------- */
+  var A32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", vkeys = {};
+  function b64(u8) { var s = "", i = 0; for (; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function unb64(t) { var b = atob(t), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function hasCrypto() { return !!(window.crypto && crypto.subtle); }
+  async function tagFor(x, y) {
+    var h = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode("BLACKOUT.NETWORK/comms/v1/tag|" + x + "." + y)));
+    var bits = (h[0] << 12) | (h[1] << 4) | (h[2] >> 4), t = "";
+    for (var i = 3; i >= 0; i--) t += A32.charAt((bits >> (i * 5)) & 31);
+    return t;
+  }
+  async function ensureIdentity() {
+    var id = await dbGet("identity", "me");
+    if (!(id && id.jwk && id.jwk.d && id.x && id.y)) {
+      var kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+      var j = await crypto.subtle.exportKey("jwk", kp.privateKey);
+      id = { jwk: { kty: j.kty, crv: j.crv, x: j.x, y: j.y, d: j.d, ext: true }, x: j.x, y: j.y, created: Date.now() };
+      await dbPut("identity", id, "me");
+    }
+    S.signKey = await crypto.subtle.importKey("jwk", id.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    id.tag = await tagFor(id.x, id.y); S.ident = id;
+    return id;
+  }
+  function signStr(m) { return ["bn1", m.mid, m.ts, m.text, m.uh, m.name, m.av || ""].join("|"); }
+  async function signedPayload(base) {
+    if (!(S.prof && S.ident && S.signKey)) return base;
+    base.uh = S.prof.uniqueHandle;
+    if (S.prof.avatarDataUrl && S.prof.avatarDataUrl.length < PHOTO_MAX) base.av = S.prof.avatarDataUrl;
+    base.pk = { x: S.ident.x, y: S.ident.y };
+    base.sig = b64(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, S.signKey, te.encode(signStr(base)))));
+    return base;
+  }
+  async function verifyMsg(m) {
+    try {
+      if (!(m.sig && m.pk && typeof m.pk.x === "string" && typeof m.pk.y === "string" && typeof m.uh === "string" && hasCrypto())) return "";
+      var mm = /^([a-z0-9_.-]{1,20})#([0-9A-HJKMNP-TV-Z]{4})$/.exec(m.uh);
+      if (!mm || (await tagFor(m.pk.x, m.pk.y)) !== mm[2]) return "";
+      var c = S.contacts[m.uh]; if (c && c.x && c.x !== m.pk.x) return "";
+      var ck = m.pk.x + "." + m.pk.y, key = vkeys[ck];
+      if (!key) key = vkeys[ck] = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: m.pk.x, y: m.pk.y, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      return (await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, unb64(m.sig), te.encode(signStr(m)))) ? m.uh : "";
+    } catch (e) { return ""; }
+  }
+  function learnContact(uh, m) {
+    var c = S.contacts[uh] || { uh: uh, x: m.pk.x, name: "", av: "" }, nm = String(m.name || "").slice(0, 32), av = validAv(m.av) ? m.av : c.av || "";
+    var changed = !S.contacts[uh] || c.name !== nm || c.av !== av;
+    c.name = nm; c.av = av; c.seen = Date.now(); S.contacts[uh] = c;
+    if (changed) { quiet(dbPut("contacts", c)); if (S.active) { renderFeed(); renderHead(); } renderList(); }
+  }
+  function normHandle(v) { return String(v || "").toLowerCase().replace(/\s+/g, "_").replace(/[^a-z0-9_.-]/g, "").slice(0, 20); }
+  function cleanNick(v) { return String(v || "").replace(/[|\n\r\t]/g, " ").replace(/\s+/g, " ").trim().slice(0, 24); }
+
+  /* ---------------- photo: pick, centre-crop, shrink to 160x160 ---------------- */
+  function processPhoto(file) {
+    return new Promise(function (res, rej) {
+      if (!file) { rej(new Error("no photo")); return; }
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, h = im.naturalHeight, n = Math.min(w, h);
+          if (!n) throw new Error("empty");
+          var cv = document.createElement("canvas"); cv.width = 160; cv.height = 160;
+          var cx = cv.getContext("2d"); cx.fillStyle = "#000"; cx.fillRect(0, 0, 160, 160);
+          cx.drawImage(im, (w - n) / 2, (h - n) / 2, n, n, 0, 0, 160, 160);
+          var q = 0.8, d = cv.toDataURL("image/jpeg", q);
+          while (d.length > 20000 && q > 0.25) { q -= 0.1; d = cv.toDataURL("image/jpeg", q); }
+          URL.revokeObjectURL(url); res(d);
+        } catch (e) { URL.revokeObjectURL(url); rej(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error("bad photo")); };
+      im.src = url;
+    });
+  }
+
+  /* ---------------- encrypted backup (.blackout): PBKDF2-SHA256 150,000 + AES-GCM-256, all in this browser ---------------- */
+  async function backupKey(pass, salt, iter, use) {
+    var base = await crypto.subtle.importKey("raw", te.encode(pass), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: iter }, base, { name: "AES-GCM", length: 256 }, false, [use]);
+  }
+  function snapshot() {
+    var msgs = [];
+    S.convs.forEach(function (c) { msgsOf(c.id).forEach(function (m) { var r = {}; for (var k in m) r[k] = m[k]; r.cid = c.id; r.k = msgKey(c.id, m); msgs.push(r); }); });
+    return { v: 1, created: Date.now(), profile: S.prof, identity: { jwk: S.ident.jwk, x: S.ident.x, y: S.ident.y, created: S.ident.created || 0 },
+             conversations: S.convs, messages: msgs, contacts: Object.keys(S.contacts).map(function (k) { return S.contacts[k]; }) };
+  }
+  async function sealBackup(pass) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    var key = await backupKey(pass, salt, PBKDF_ITER, "encrypt");
+    var ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, te.encode(JSON.stringify(snapshot()))));
+    return JSON.stringify({ app: "BLACKOUT.NETWORK Messages backup", v: 1, kdf: "PBKDF2-SHA256", iter: PBKDF_ITER, cipher: "AES-GCM-256", salt: b64(salt), iv: b64(iv), data: b64(ct) });
+  }
+  async function openBackup(text, pass) {
+    var f; try { f = JSON.parse(text); } catch (e) { throw new Error("file"); }
+    if (!f || f.app !== "BLACKOUT.NETWORK Messages backup" || f.v !== 1 || !f.salt || !f.iv || !f.data || !(f.iter >= 1000 && f.iter <= 1000000)) throw new Error("file");
+    var snap;
+    try {
+      var key = await backupKey(pass, unb64(f.salt), f.iter, "decrypt");
+      snap = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(f.iv) }, key, unb64(f.data))));
+    } catch (e) { throw new Error("pass"); }
+    var P = snap && snap.profile, I = snap && snap.identity;
+    if (!(P && /^[a-z0-9_.-]{1,20}$/.test(P.handle || "") && I && I.jwk && I.jwk.d && Array.isArray(snap.conversations) && Array.isArray(snap.messages))) throw new Error("file");
+    return snap;
+  }
+  function today() { var d = new Date(), z = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); }
+  function download(name, text) {
+    var u = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" })), a = document.createElement("a");
+    a.href = u; a.download = name; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
+  }
+  async function applySnapshot(snap) {
+    await Promise.all(STORES.map(dbClear));
+    await dbPut("profile", snap.profile, "me"); await dbPut("identity", snap.identity, "me");
+    for (var i = 0; i < snap.conversations.length; i++) { var c = snap.conversations[i]; if (c && c.id && c.name && c.code) await dbPut("conversations", c); }
+    for (var j = 0; j < snap.messages.length; j++) { var m = snap.messages[j]; if (m && m.cid && m.k) await dbPut("messages", m); }
+    for (var q = 0; q < (snap.contacts || []).length; q++) { var ct = snap.contacts[q]; if (ct && ct.uh) await dbPut("contacts", ct); }
+    BNRelay.setSid(snap.profile.sid);
+    Object.keys(S.rooms).forEach(function (id) { try { BNRelay.untrack(S.rooms[id]); } catch (e) {} });
+    BNRelay.reset(); S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
+    await loadState();
+    closeSheet(); hideOnboarding(); app.setAttribute("data-pane", "list");
+    await enterApp();
+  }
 
   /* ---------------- device sheet pieces ---------------- */
   function status(t) { $("cl_status").textContent = t; $("cl_banner_t").textContent = t; }
@@ -325,13 +519,18 @@
       note.textContent = "USB setup and auto-flashing use Chrome or Edge on a Mac or PC" + (ios ? "; iPhone and iPad browsers do not allow web pages to talk to USB devices yet" : "") + ". Messages work everywhere.";
     }
   }
+  function paintProfile() {
+    var P = S.prof; if (!P) return;
+    paintAv($("cl_pav"), { id: "me", name: myName(), av: P.avatarDataUrl || "" });
+    $("cl_pphoto").textContent = P.avatarDataUrl ? "Change Photo" : "Add Photo"; $("cl_pphoto_rm").hidden = !P.avatarDataUrl;
+    $("cl_name_in").value = P.handle; $("cl_nick_in").value = P.nickname || ""; $("cl_uid").textContent = P.uniqueHandle; $("cl_prof_msg").textContent = "";
+  }
   function paintSettings() {
-    $("cl_name_in").value = myName();
     var sn = $("cl_snd"); sn.textContent = S.sound ? "On" : "Off"; sn.setAttribute("aria-checked", String(S.sound));
     var ds = $("cl_disc"); ds.textContent = S.disc ? "Discoverable" : "Private"; ds.setAttribute("aria-checked", String(S.disc));
-    $("cl_disc_n").textContent = S.disc ? "Discoverable: your node ID is shared with messages you send." : "Private: your node ID is left out of messages you send.";
+    $("cl_disc_n").textContent = S.disc ? "Discoverable: your device ID is shared with messages you send." : "Private: your device ID is left out of messages you send.";
     var id = nodeId(); $("cl_node").textContent = id; $("cl_node_s").textContent = S.link ? "Your connected device" : "This browser \u00b7 no device connected";
-    try { $("cl_qr").innerHTML = qrSvg("bn:node:" + id); } catch (e) { $("cl_qr").textContent = ""; }
+    try { $("cl_qr").innerHTML = qrSvg("bn:id:" + id); } catch (e) { $("cl_qr").textContent = ""; }
     paintHardware();
   }
   function paintAll() { renderHead(); renderList(); paintBadges(); if (S.sheet === "set") paintSettings(); }
@@ -340,7 +539,7 @@
   function openSheet(which) {
     closeSheet(); S.sheet = which; S.confirmDel = false;
     var id = which === "set" ? "cl_sheet_set" : "cl_sheet_info";
-    if (which === "set") paintSettings(); else paintInfo();
+    if (which === "set") { paintProfile(); bkReset(); paintSettings(); } else paintInfo();
     $(id).hidden = false; app.classList.add("has-sheet");
     setTimeout(function () { var f = $(id).querySelector("button.cl-pri"); if (f) f.focus({ preventScroll: true }); }, 30);
   }
@@ -363,6 +562,7 @@
   function attach(link, ready) {
     S.link = link; S.dev = ready; S.phase = "ready"; link.on(onDevice);
     bar(null); log(""); status("Device ready."); banner(true, 3500); paintAll(); paintHardware();
+    if (S.prof && (!ready || ready.name !== myName())) { try { link.send({ cmd: "set_name", name: myName() }).catch(function () {}); } catch (e) {} }
     renderList(); renderHead();
   }
   async function tryOpen(port, ms) {
@@ -419,16 +619,117 @@
   }
 
   /* ---------------- boot ---------------- */
-  function loadConvs() {
-    S.convs = lget("bnc_convs", []);
-    if (!Array.isArray(S.convs)) S.convs = [];
-    S.convs = S.convs.filter(function (c) { return c && c.id && c.name && c.code; });
+  async function migrateLegacy() {
+    if ((await dbAll("conversations")).length || (await dbGet("profile", "me"))) return;
+    var old = lget("bnc_convs", []);
+    if (!Array.isArray(old)) return;
+    for (var i = 0; i < old.length; i++) {
+      var c = old[i]; if (!(c && c.id && c.name && c.code)) continue;
+      await dbPut("conversations", c);
+      var ms = lget("bnc_m_" + c.id, []);
+      if (Array.isArray(ms)) for (var j = 0; j < ms.length; j++) if (ms[j] && ms[j].mid && ms[j].text != null) { var r = {}; for (var k in ms[j]) r[k] = ms[j][k]; r.cid = c.id; r.k = msgKey(c.id, r); await dbPut("messages", r); }
+    }
+  }
+  async function loadState() {
+    S.prof = (await dbGet("profile", "me")) || null;
+    S.convs = (await dbAll("conversations")).filter(function (c) { return c && c.id && c.name && c.code; });
+    S.msgs = {}; S.contacts = {};
+    (await dbAll("messages")).forEach(function (r) { var cid = r.cid; delete r.cid; delete r.k; (S.msgs[cid] = S.msgs[cid] || []).push(r); });
+    Object.keys(S.msgs).forEach(function (id) { S.msgs[id].sort(function (x, y) { return x.ts - y.ts; }); });
+    (await dbAll("contacts")).forEach(function (c) { if (c && c.uh) S.contacts[c.uh] = c; });
     if (!S.convs.some(function (c) { return c.def; })) {
       S.convs.unshift({ id: "default", name: "BLACKOUT.NETWORK", code: BNRelay.DEFAULT, kind: "group", pinned: false, read: 0, def: true, created: Date.now() });
       var old = ""; try { old = localStorage.getItem("bnc_room") || ""; } catch (e) {}
       if (old && BNRelay.norm(old) !== BNRelay.DEFAULT) S.convs.push({ id: BNRelay.newId(), name: old.slice(0, 40), code: BNRelay.norm(old), kind: "group", pinned: false, read: 0, def: false, created: Date.now() });
+      saveConvs();
     }
-    saveConvs();
+    if (hasCrypto()) await ensureIdentity();
+    if (S.prof) {
+      S.sound = S.prof.soundOn !== false; S.disc = S.prof.discoverable !== false;
+      if (S.ident && S.prof.tag !== S.ident.tag) { S.prof.tag = S.ident.tag; S.prof.uniqueHandle = S.prof.handle + "#" + S.ident.tag; saveProfile(); }
+      if (S.prof.sid !== BNRelay.sid()) BNRelay.setSid(S.prof.sid);
+    }
+  }
+  async function enterApp() {
+    hideOnboarding(); renderList(); paintHardware(); renderHead(); renderFeed();
+    if (isDesktop() && S.convs.length) { S.active = sorted()[0].id; renderHead(); renderFeed(); renderList(); if (viewing(S.active)) markRead(S.active); }
+    if (hasCrypto()) {
+      BNRelay.start(function () { renderHead(); });
+      await Promise.all(S.convs.map(trackConv));
+    }
+    if (S.pendingJoin) { var j = S.pendingJoin; S.pendingJoin = ""; createFromTo(j); }
+  }
+
+  /* ---------------- first-visit set up ---------------- */
+  var ONB = { av: "" };
+  function showOnboarding() {
+    S.onb = true; ONB.av = ""; $("cl_onb").hidden = false; $("cl_side").inert = true; $("cl_thread").inert = true;
+    var legacy = ""; try { legacy = localStorage.getItem("bnc_name") || ""; } catch (e) {}
+    if (legacy && !/^Guest/.test(legacy)) $("onb_name").value = normHandle(legacy);
+    paintOnb();
+    if (isDesktop()) setTimeout(function () { $("onb_name").focus(); }, 40);
+  }
+  function hideOnboarding() { S.onb = false; $("cl_onb").hidden = true; $("cl_side").inert = false; $("cl_thread").inert = false; }
+  function paintOnb() {
+    var h = normHandle($("onb_name").value), tag = S.ident ? S.ident.tag : "", p = $("onb_id");
+    p.textContent = "Your unique ID: "; var b = el("b", h ? "" : "is-ph", (h || "yourname") + "#" + tag); p.appendChild(b);
+    $("onb_go").disabled = !h || !S.ident;
+    paintAv($("onb_av"), { id: "me", name: h || "?", av: ONB.av });
+    if (!ONB.av) { $("onb_av").textContent = ""; $("onb_av").appendChild(el("span", "cl-avt", "Add Photo")); $("onb_av").style.background = ""; $("onb_av").style.color = ""; }
+    $("onb_rm").hidden = !ONB.av;
+  }
+  async function startMessaging() {
+    var h = normHandle($("onb_name").value); if (!h || !S.ident) return;
+    var sid = BNRelay.sid();
+    S.prof = { handle: h, tag: S.ident.tag, uniqueHandle: h + "#" + S.ident.tag, nickname: cleanNick($("onb_nick").value), avatarDataUrl: ONB.av || "",
+               nodeId: "!" + sid, sid: sid, discoverable: S.disc, soundOn: S.sound, createdAt: Date.now() };
+    await dbPut("profile", S.prof, "me");
+    unlock(); await enterApp();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  }
+  async function pickPhoto(file, apply, msgEl) {
+    if (!file) return;
+    var d = "";
+    try { d = await processPhoto(file); if (msgEl) msgEl.textContent = ""; }
+    catch (e) { d = ""; }
+    if (d) apply(d);
+    else if (msgEl) msgEl.textContent = "That photo could not be opened. Try a different one.";
+  }
+
+  /* ---------------- backup: save / restore ---------------- */
+  var BK = { mode: "", file: null, where: "set" };
+  function bkMsg(t) { var m = BK.where === "onb" ? $("onb_msg") : $("cl_bk_msg"); m.textContent = t || ""; }
+  function bkReset() { BK.mode = ""; BK.file = null; $("cl_bk_panel").hidden = true; $("cl_bk_pw").value = ""; $("cl_bk_msg").textContent = ""; }
+  function bkOpen(where, mode) {
+    BK.where = where; BK.mode = mode; bkMsg("");
+    if (where === "onb") { $("onb_panel").hidden = false; $("onb_pw").value = ""; setTimeout(function () { $("onb_pw").focus(); }, 30); return; }
+    $("cl_bk_panel").hidden = false; $("cl_bk_pw").value = "";
+    $("cl_bk_lbl").textContent = mode === "save" ? "Pick a passcode to lock your backup" : "Enter your backup passcode";
+    $("cl_bk_go").textContent = mode === "save" ? "Save" : "Restore";
+    setTimeout(function () { $("cl_bk_pw").focus(); }, 30);
+  }
+  async function bkGo(where) {
+    var pw = $(where === "onb" ? "onb_pw" : "cl_bk_pw").value; BK.where = where;
+    if (!pw || pw.length < 6) { bkMsg("Use at least 6 characters."); return; }
+    if (!hasCrypto()) { bkMsg("This browser cannot make a secure backup."); return; }
+    try {
+      if (BK.mode === "save") {
+        bkMsg("Locking your backup\u2026");
+        download("blackout-backup-" + today() + ".blackout", await sealBackup(pw));
+        $("cl_bk_panel").hidden = true; $("cl_bk_pw").value = "";
+        bkMsg("Backup saved. Keep the file somewhere safe, and remember your passcode.");
+      } else {
+        if (!BK.file) { bkMsg("Choose a backup file first."); return; }
+        bkMsg("Restoring\u2026");
+        var snap = await openBackup(await BK.file.text(), pw);
+        await applySnapshot(snap);
+        BK.file = null; $("onb_panel").hidden = true; $("onb_pw").value = ""; $("onb_msg").textContent = "";
+        bkMsg(""); $("cl_bk_msg").textContent = "Restored.";
+      }
+    } catch (e) {
+      console.warn(e);
+      bkMsg(e && e.message === "pass" ? "That passcode did not work. Try again." : e && e.message === "file" ? "That file is not a BLACKOUT.NETWORK backup." : "Something went wrong. Please try again.");
+    }
   }
   function bind() {
     $("cl_set").addEventListener("click", function () { openSheet("set"); });
@@ -451,14 +752,48 @@
     inp.addEventListener("input", grow);
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("cl_comp").requestSubmit ? $("cl_comp").requestSubmit() : $("cl_send").click(); } });
     $("cl_comp").addEventListener("submit", function (e) { e.preventDefault(); var t = inp.value; inp.value = ""; grow(); send(t); inp.focus(); });
-    $("cl_name_save").addEventListener("click", async function () {
-      var v = $("cl_name_in").value.replace(/[|\n\r]/g, " ").trim().slice(0, 24); if (!v) return;
-      try { localStorage.setItem("bnc_name", v); } catch (e) {}
-      if (S.link) { try { await S.link.send({ cmd: "set_name", name: v }); } catch (e) {} }
-      this.textContent = "Saved"; var b = this; setTimeout(function () { b.textContent = "Save"; }, 1400); paintSettings();
+    $("cl_prof_save").addEventListener("click", async function () {
+      var P = S.prof; if (!P) return;
+      var h = normHandle($("cl_name_in").value), msg = $("cl_prof_msg");
+      if (!h) { msg.textContent = "Type a name first."; return; }
+      P.handle = h; P.uniqueHandle = h + "#" + P.tag; P.nickname = cleanNick($("cl_nick_in").value); saveProfile();
+      if (S.link) { try { await S.link.send({ cmd: "set_name", name: myName() }); } catch (e) {} }
+      paintProfile(); msg.textContent = "Saved";
     });
-    $("cl_snd").addEventListener("click", function () { S.sound = !S.sound; lset("bnc_sound", S.sound ? 1 : 0); paintSettings(); unlock(); if (S.sound) play("received"); });
-    $("cl_disc").addEventListener("click", function () { S.disc = !S.disc; lset("bnc_disc", S.disc ? 1 : 0); paintSettings(); });
+    $("cl_uid_copy").addEventListener("click", function () { if (S.prof) copy(S.prof.uniqueHandle, this, "Copy"); });
+    function choosePhoto() { $("cl_pfile").click(); }
+    $("cl_pav").addEventListener("click", choosePhoto); $("cl_pphoto").addEventListener("click", choosePhoto);
+    $("cl_pfile").addEventListener("change", function () {
+      var f = this.files && this.files[0]; this.value = "";
+      pickPhoto(f, function (d) { S.prof.avatarDataUrl = d; saveProfile(); paintProfile(); $("cl_prof_msg").textContent = "Photo saved"; }, $("cl_prof_msg"));
+    });
+    $("cl_pphoto_rm").addEventListener("click", function () { S.prof.avatarDataUrl = ""; saveProfile(); paintProfile(); $("cl_prof_msg").textContent = "Photo removed"; });
+    $("cl_bk_save").addEventListener("click", function () { bkOpen("set", "save"); });
+    $("cl_bk_restore").addEventListener("click", function () { BK.where = "set"; BK.mode = "restore"; $("bk_file").click(); });
+    $("cl_bk_go").addEventListener("click", function () { bkGo("set"); });
+    $("cl_bk_cancel").addEventListener("click", bkReset);
+    $("cl_bk_pw").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); bkGo("set"); } });
+    $("bk_file").addEventListener("change", function () {
+      var f = this.files && this.files[0]; this.value = ""; if (!f) return;
+      BK.file = f; bkOpen(BK.where, "restore");
+    });
+    $("cl_snd").addEventListener("click", function () { S.sound = !S.sound; if (S.prof) { S.prof.soundOn = S.sound; saveProfile(); } paintSettings(); unlock(); if (S.sound) play("received"); });
+    $("cl_disc").addEventListener("click", function () { S.disc = !S.disc; if (S.prof) { S.prof.discoverable = S.disc; saveProfile(); } paintSettings(); });
+    /* first-visit set up */
+    $("onb_name").addEventListener("input", paintOnb);
+    $("onb_name").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("onb_nick").focus(); } });
+    $("onb_nick").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (!$("onb_go").disabled) startMessaging(); } });
+    $("onb_av").addEventListener("click", function () { $("onb_file").click(); });
+    $("onb_file").addEventListener("change", function () {
+      var f = this.files && this.files[0]; this.value = "";
+      pickPhoto(f, function (d) { ONB.av = d; paintOnb(); }, $("onb_msg"));
+    });
+    $("onb_rm").addEventListener("click", function () { ONB.av = ""; paintOnb(); });
+    $("onb_go").addEventListener("click", startMessaging);
+    $("onb_restore").addEventListener("click", function () { BK.where = "onb"; BK.mode = "restore"; $("onb_msg").textContent = ""; $("bk_file").click(); });
+    $("onb_pw_go").addEventListener("click", function () { bkGo("onb"); });
+    $("onb_pw").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); bkGo("onb"); } });
+    $("onb_pw_cancel").addEventListener("click", function () { BK.file = null; $("onb_panel").hidden = true; $("onb_pw").value = ""; $("onb_msg").textContent = ""; });
     $("cl_unplug").addEventListener("click", disconnect);
     $("cl_plug").addEventListener("click", async function () {
       try { var p = await navigator.serial.requestPort(); closeSheet(); pipeline(p); }
@@ -472,14 +807,14 @@
     $("cl_copy_code").addEventListener("click", function () { var c = conv(S.active); if (c) copy(c.code, this, "Copy Invite Code"); });
     $("cl_copy_link").addEventListener("click", function () { var c = conv(S.active); if (c) copy(inviteLink(c), this, "Copy Invite Link"); });
     $("cl_clear").addEventListener("click", function () {
-      var c = conv(S.active); if (!c) return; S.msgs[c.id] = []; saveMsgs(c.id); c.read = Date.now(); saveConvs(); renderFeed(); renderList(); closeSheet();
+      var c = conv(S.active); if (!c) return; S.msgs[c.id] = []; quiet(dbDelMsgs(c.id)); c.read = Date.now(); saveConvs(); renderFeed(); renderList(); closeSheet();
     });
     $("cl_del").addEventListener("click", function () {
       var c = conv(S.active); if (!c || c.def) return;
       if (!S.confirmDel) { S.confirmDel = true; paintInfo(); return; }
       var R = S.rooms[c.id]; if (R) BNRelay.untrack(R); delete S.rooms[c.id];
       S.convs = S.convs.filter(function (x) { return x.id !== c.id; }); saveConvs();
-      try { localStorage.removeItem("bnc_m_" + c.id); } catch (e) {} delete S.msgs[c.id];
+      quiet(dbDel("conversations", c.id)); quiet(dbDelMsgs(c.id)); delete S.msgs[c.id];
       closeSheet(); S.active = null; if (isDesktop() && S.convs.length) select(sorted()[0].id); else showList();
     });
     window.addEventListener("resize", function () { if (isDesktop()) { app.setAttribute("data-pane", "list"); if (!S.active && S.convs.length && !S.compose) select(sorted()[0].id); } });
@@ -489,17 +824,16 @@
     catch (e) { console.warn(e); window.BNBooted = true; if (window.BNBootFail) window.BNBootFail("Startup error: " + (e && e.message ? e.message : e)); }
   }
   async function boot() {
-    S.sound = lget("bnc_sound", 1) !== 0; S.disc = lget("bnc_disc", 1) !== 0;
-    loadConvs(); bind();
+    S.sound = lget("bnc_sound", 1) !== 0; S.disc = lget("bnc_disc", 1) !== 0;   /* only seeds first-visit defaults; the profile owns these afterwards */
+    window.BNComms = { send: send, state: S, play: play };
+    await storeOpen(); await migrateLegacy(); await loadState();
+    bind();
     var hashStr = (location.hash || "").indexOf("#join=") === 0 ? location.hash : "";
-    paintHardware(); renderList();
-    if (isDesktop() && S.convs.length) { S.active = sorted()[0].id; renderHead(); renderFeed(); renderList(); if (viewing(S.active)) markRead(S.active); }
+    if (hashStr) { try { history.replaceState(null, "", location.pathname); } catch (e) {} S.pendingJoin = hashStr; }
+    paintHardware();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     window.BNBooted = true;
-    if (window.crypto && crypto.subtle) {
-      BNRelay.start(function () { renderHead(); });
-      await Promise.all(S.convs.map(trackConv));
-    }
-    if (hashStr) { try { history.replaceState(null, "", location.pathname); } catch (e) {} createFromTo(hashStr); }
+    if (S.prof) await enterApp(); else showOnboarding();
     if (window.BNSerialOK) try {
       navigator.serial.addEventListener("connect", function (e) { pipeline(e.target || e.port); });
       navigator.serial.addEventListener("disconnect", function (e) {
@@ -508,7 +842,6 @@
       });
       try { var ports = await navigator.serial.getPorts(); if (ports.length) pipeline(ports[0]); } catch (e) {}
     } catch (e) { console.warn(e); }
-    window.BNComms = { send: send, state: S, play: play };
   }
   if ($("cl_app")) start(); else document.addEventListener("DOMContentLoaded", start);   /* inlined after the markup: boot now */
 })();
