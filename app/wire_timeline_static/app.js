@@ -124,9 +124,11 @@ function tv(it){
   return it}
 function trFlush(){TRT=0;if(TRB||!TRQ.length)return;
   if(TRL!=="en"&&TRW[TRL]){trBrowser();return}
-  var lang=TRL,batch=TRQ.splice(0,40),body={to:lang,items:batch.map(function(x,i){return{id:"i"+i,h:x.S.h,s:x.S.s,d:x.S.d}})};
+  var lang=TRL,batch=[],sz=0;  /* the server reads at most 64 KB of body; stay well under it */
+  while(TRQ.length&&batch.length<40){var n=JSON.stringify(TRQ[0].S).length+24;if(batch.length&&sz+n>30000)break;sz+=n;batch.push(TRQ.shift())}
+  var body={to:lang,items:batch.map(function(x,i){return{id:"i"+i,h:x.S.h,s:x.S.s,d:x.S.d}})};
   TRB=1;fetch("/api/translate/wire",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
-  .then(function(r){if(r.status===429)throw 429;return r.ok?r.json():null}).then(function(j){
+  .then(function(r){if(r.status===429)throw 429;if(!r.ok)throw r.status;return r.json()}).then(function(j){
     if(!j||lang!==TRL)return;var ch=[],retry=[];
     if(j.browser){TRW[lang]=Date.now();setTimeout(function(){delete TRW[lang]},6e5)}
     batch.forEach(function(x,i){var o=j.out&&j.out["i"+i];
@@ -135,7 +137,7 @@ function trFlush(){TRT=0;if(TRB||!TRQ.length)return;
       else{TRN[x.k]=(TRN[x.k]||0)+1;retry.push(x)}});
     if(ch.length)trPaint(ch);
     if(retry.length)setTimeout(function(){if(lang!==TRL)return;retry.forEach(function(x){if((TRN[x.k]||0)<8)TRQ.push(x)});if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)},2500);
-  }).catch(function(e){batch.forEach(function(x){TRN[x.k]=(TRN[x.k]||0)+(e===429?3:1)});setTimeout(function(){batch.forEach(function(x){delete TRQd[x.k]})},e===429?60000:8000)})
+  }).catch(function(e){batch.forEach(function(x){TRN[x.k]=(TRN[x.k]||0)+(e===429?3:1)});setTimeout(function(){if(lang!==TRL)return;batch.forEach(function(x){if((TRN[x.k]||0)<8)TRQ.push(x);else delete TRQd[x.k]});if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)},e===429?60000:4000)})
   .then(function(){TRB=0;if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)})}
 var TRLS="bn.wire.tr.v1",TRS=null,TRX=0;
 function trH(s){var h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)+s.length}

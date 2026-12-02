@@ -860,7 +860,7 @@ class H(BaseHTTPRequestHandler):
         except Exception: pass
         return super().end_headers()
     def body(self):
-        n = min(int(self.headers.get("Content-Length") or 0), 2_000_000 if self.path.startswith("/api/reports/") else 16000 if self.path.startswith("/api/report") else 10000)
+        n = min(int(self.headers.get("Content-Length") or 0), 2_000_000 if self.path.startswith("/api/reports/") else 16000 if self.path.startswith("/api/report") else 64000 if self.path.startswith("/api/translate/wire") else 10000)
         self._raw = self.rfile.read(n)   # kept for add-ons that accept form posts (newsletter: no-JS forms, RFC 8058 one-click unsubscribe)
         try: return json.loads(self._raw or b"{}")
         except Exception: return {}
