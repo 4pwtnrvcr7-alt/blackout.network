@@ -270,11 +270,11 @@ def _strong(t):
 import war_cue as _WAR
 _WARW = re.compile(r"missile|airstrike|air strike|drone|shelling|troops|\bwar\b|invasion|militar|army|frontline|ceasefire|hezbollah|hamas|houthi|\bidf\b|navy|naval|blockade|boat strike|insurgen|militant|rebel|jihad|russian forces|ukrainian forces|forces attack|artillery|bombardment|warship|fighter jet", re.I)
 def _cat_for(title, base):
-    """Nov 30 10:20 PM ET: title rules first (a feed's default tag no longer labels a bear attack or a choking death as conflict)."""
+    """Nov 30 10:20 PM ET: title rules first (a feed's default tag no longer labels a bear attack or a choking death as conflict).
+    Dec 2 2026 (CD-27): official and beat politics/people feeds keep their tag when the title is not a more specific type."""
     hit = _cat_title(title)
     if hit: return hit
     if base == "war/conflict" and not _WARW.search(title or ""): return ""
-    if base == "political": return ""
     return base or ""
 
 def _cat_title(title):
@@ -310,6 +310,13 @@ def _cat_title(title):
                  r"moord|doodgeschoten|steekpartij|schietpartij|overval|aangehouden|politie|skjuten|skottlossning|knivhuggen|\brån\b|gripen|polisen", t, re.I):
         return "crime"
     if re.search(r"\bfires?\b|blaze|explosi|gas leak|chemical|spill|collapse", t, re.I): return "wreck" if re.search(r"explosi|collapse|spill|gas leak", t, re.I) else "natural disaster"
+    # Dec 2 2026 (CD-27): official actions, briefings and named-figure moves from general desks.
+    if re.search(r"executive order|presidential (?:memorandum|action|proclamation)|white house|"
+                 r"prime minister|secretary of (?:state|defense|defence|the treasury|homeland)|"
+                 r"attorney general|first lady|cabinet (?:secretary|minister|meeting)|"
+                 r"state department|pentagon briefing|nato summit|signed into law|"
+                 r"federal register|house speaker|majority leader", t, re.I):
+        return "political"
     return ""
 
 def _news_rank(t):

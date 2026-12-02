@@ -1325,6 +1325,24 @@ def _related(r, limit=5):
         k.close()
     return out
 
+def _implication(category, title, official=False):
+    """Plain-English line on what an official political or figures development implies. None = use the default dek."""
+    c = (category or "").lower()
+    t = title or ""
+    political = c in ("political", "politics", "people", "gov", "government", "figures") or official
+    if not political:
+        return None
+    if re.search(r"executive order|presidential memorandum|presidential proclamation", t, re.I):
+        return "A signed presidential action can take effect immediately and may later be challenged in court or reversed."
+    if re.search(r"8-K|Form 4|SEC |EDGAR|regulatory filing", t, re.I):
+        return "A regulatory filing is a legal disclosure; investors and counterparties often move on what it says."
+    if re.search(r"briefing|remarks|speech|statement", t, re.I):
+        return "An official statement sets the public record for what this government or leader says they will do."
+    if c in ("people", "figures"):
+        return "A public move by a closely watched figure can shift policy, markets or diplomacy, depending on what follows."
+    return "This official development can change policy, legal exposure, markets or diplomacy, depending on how it is carried out."
+
+
 def build_template(r, al):
     """Neutral wire write-up from scanner data only. No invented facts, quotes or numbers."""
     title = _plain(r.get("title") or "Story")
@@ -1424,7 +1442,7 @@ def build_template(r, al):
     body = "\n\n".join(paras)
     dek = (what[:180] if what and _norm(what) != _norm(title) else (f"A {lab.lower()}-risk story{where_bit}, from the reports we track." + (f" Logged {first}." if first else "")))
     dek = _plain(dek, 240)
-    why = dek
+    why = _implication(r.get("category") or "", title, bool(officials)) or dek
     analysis = (" ".join(know[:2]) + " " + " ".join(dont[:2])).strip() or "We are working only from the reports logged for this story."
     rank_why = f"This is in the {lab.lower()} band on our 0–10 scale, based on the reach and confirmation of the reports we have."
     if n_fam < 2:

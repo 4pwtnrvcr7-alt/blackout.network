@@ -23,7 +23,21 @@ OFFICIAL = re.compile(r"(^|\.)(weather\.gov|usgs\.gov|fema\.gov|noaa\.gov|who\.i
                       r"seismicportal\.eu|gfz\.de|gfz-potsdam\.de|sismologia\.cl|check-for-flooding\.service\.gov\.uk|meteo\.dz|ecdc\.europa\.eu|"
                       r"emsc-csem\.org|jma\.go\.jp|ncsc\.gov\.uk|cert\.europa\.eu|ready\.gov|nhc\.noaa\.gov|tsunami\.gov|volcano\.si\.edu|"
                       r"metoffice\.gov\.uk|bom\.gov\.au|dwd\.de|meteoalarm\.org|reliefweb\.int|wikipedia\.org|gunviolencearchive\.org|"
-                      r"msrc\.microsoft\.com)$", re.I)
+                      r"msrc\.microsoft\.com|"
+                      # Dec 2 2026 (CD-27): official executive, cabinet, legislature, filings, and foreign leader hosts
+                      r"whitehouse\.gov|state\.gov|defense\.gov|treasury\.gov|justice\.gov|dhs\.gov|va\.gov|ustr\.gov|"
+                      r"federalregister\.gov|congress\.gov|senate\.gov|house\.gov|speaker\.gov|supremecourt\.gov|sec\.gov|"
+                      r"af\.mil|marines\.mil|spaceforce\.mil|navy\.mil|army\.mil|odni\.gov|"
+                      r"pm\.gc\.ca|pm\.gov\.au|gov\.uk|governo\.it|gov\.br|thepresidency\.gov\.za|gov\.za|"
+                      r"president\.go\.ke|beehive\.govt\.nz|setkab\.go\.id|un\.org|europa\.eu|ecb\.europa\.eu)$", re.I)
+
+# Official government / leader actions that belong on the Wire even when they are not a disaster or crime.
+GOV_ACTION = re.compile(
+    r"executive order|presidential (?:memorandum|action|proclamation|directive)|white house|"
+    r"prime minister|secretary of (?:state|defense|defence|the treasury|homeland)|attorney general|"
+    r"first lady|cabinet (?:secretary|minister|meeting|reshuffle)|state department|"
+    r"pentagon briefing|nato (?:summit|secretary general)|signed into law|federal register|"
+    r"house speaker|majority leader|press briefing|official statement|sanction", re.I)
 
 HARD = re.compile(
     r"\b(review|recensione|reseña|critique|trailer|teaser|gameplay|obituary|obituaries|podcast|episode|webinar|course|curriculum|"
@@ -70,7 +84,7 @@ THREAT = re.compile(
     r"\b(prices?|sales|stocks?|shares|markets?|oil|gold|bitcoin|crypto|rates?|inflation|gdp|unemployment)\b.*\b(falls?|fell|drops?|plunges?|slumps?|surges?|soars?|tumbles?|jumps?)\b|"
     r"recession|inflation|rate hike|rate cut|"
     r"\b(iran|israel|gaza|west bank|ukraine|russia|kremlin|north korea|pyongyang|taiwan|syria|yemen|sudan|lebanon|hezbollah|houthis?|"
-    r"nato|pentagon|beijing|south china sea|kashmir|sahel)\b|"
+    r"nato|pentagon|beijing|south china sea|kashmir|sahel|white house|executive order|prime minister|first lady|secretary of state)\b|"
     # es / pt / it
     r"ataque|atentado|terremoto|sismo|tsunami|muert|morto|mort[io]\b|herid|ferit|explos|incendi|inundac|inonda|huracán|furacão|tormenta|tempesta|"
     r"alerta|allerta|guerra|prisi[oó]n|pris[aã]o|detenid|arrestat|secuestr|tiroteo|desastre|"
@@ -121,7 +135,10 @@ def offtopic(title, category="", rank=0, hosts=()):
         return "not cyber news"
     if official:
         return None
-    if not THREAT.search(t):
+    cat = str(category or "").lower()
+    if cat in ("political", "politics", "people", "gov", "government", "figures") and GOV_ACTION.search(t):
+        return None
+    if not THREAT.search(t) and not GOV_ACTION.search(t):
         return "no threat in headline"
     return None
 
