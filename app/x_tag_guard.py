@@ -22,8 +22,47 @@ COMPOUND_ALLOW = {
     "NewJersey", "NewMexico", "NewHampshire", "NewOrleans", "NewDelhi",
     "SanDiego", "SanAntonio", "SanJose", "TelAviv", "CapeTown", "SierraLeone",
     "SriLanka", "CostaRica", "ElSalvador", "BuenosAires",
+    # US states / DC / territories and Canadian provinces (Matt t340u-t342u: always the full name, never CO/AK)
+    "NorthCarolina", "NorthDakota", "SouthCarolina", "SouthDakota", "RhodeIsland", "WestVirginia",
+    "AmericanSamoa", "USVirginIslands", "VirginIslands", "WashingtonDC",
+    "BritishColumbia", "NewBrunswick", "NovaScotia", "PrinceEdwardIsland",
+    "BajaCalifornia", "NuevoLeon", "QuintanaRoo", "SaoPaulo", "RioDeJaneiro",
+    "NorthernIreland", "NewSouthWales", "WesternAustralia", "SouthAustralia",
+    "DominicanRepublic", "BurkinaFaso", "IvoryCoast", "SouthSudan", "NorthMacedonia",
+    "SaltLakeCity", "KansasCity", "MexicoCity", "SolomonIslands", "PapuaNewGuinea",
+    "WesternSahara",
 }
 COMPOUND_ALLOW_L = {t.lower(): t for t in COMPOUND_ALLOW}
+
+# Finance / crypto vocabulary people actually search on X (Matt pt320u-pt321u): legal even when it joins 2-3 words
+# (#CryptoNews, #InterestRates, #BankOfAmerica, #GoldmanSachs). Still letters/digits only and <= 18 characters.
+try:
+    import finance_tags as _FT
+    FINANCE_ALLOW_L = {t.lower(): t for t in _FT.FINANCE_TAG_ALLOW if len(t) <= MAX_LEN}
+except Exception:                                          # never let a finance table problem break every poster
+    _FT = None
+    FINANCE_ALLOW_L = {}
+
+# $CASHTAGS: uppercase $ + 1-6 letters ($BTC, $AAPL, $C). Never a dollar amount ($100, $5bn, US$500), never a domain.
+CASHTAG_RX = re.compile(r"^\$[A-Z]{1,6}$")
+CASHTAG_IN_TEXT = re.compile(r"(?<![\w$])\$([A-Za-z]{1,6})(?:[._][A-Za-z]{1,2})?(?![\w])")
+
+
+def ok_cashtag(tok: str) -> bool:
+    return bool(CASHTAG_RX.match(tok or ""))
+
+
+def normalize_cashtag(tok: str) -> str | None:
+    """'$btc' / 'BTC' / '$BTC' -> '$BTC'; None for '$100', '$BRK.B', 'reuters.com' or anything else."""
+    s = str(tok or "").strip()
+    if not s: return None
+    s = "$" + s.lstrip("$").upper()
+    return s if ok_cashtag(s) else None
+
+
+def count_cashtags(text: str) -> int:
+    """Distinct cashtags X would see in a post (X self-serve API allows at most ONE per post)."""
+    return len({m.group(0).upper() for m in CASHTAG_IN_TEXT.finditer(str(text or ""))})
 
 # Two-word phrases in running text that should become an allowlisted compound.
 _PHRASE_TO_COMPOUND = {
@@ -42,6 +81,15 @@ _PHRASE_TO_COMPOUND = {
     "san antonio": "SanAntonio", "san jose": "SanJose", "tel aviv": "TelAviv",
     "cape town": "CapeTown", "sri lanka": "SriLanka", "costa rica": "CostaRica",
     "el salvador": "ElSalvador", "buenos aires": "BuenosAires", "sierra leone": "SierraLeone",
+    "north carolina": "NorthCarolina", "north dakota": "NorthDakota",
+    "south carolina": "SouthCarolina", "south dakota": "SouthDakota",
+    "rhode island": "RhodeIsland", "west virginia": "WestVirginia",
+    "washington dc": "WashingtonDC", "washington d.c.": "WashingtonDC",
+    "british columbia": "BritishColumbia", "new brunswick": "NewBrunswick",
+    "nova scotia": "NovaScotia", "prince edward island": "PrinceEdwardIsland",
+    "baja california": "BajaCalifornia", "salt lake city": "SaltLakeCity",
+    "kansas city": "KansasCity", "mexico city": "MexicoCity",
+    "american samoa": "AmericanSamoa", "papua new guinea": "PapuaNewGuinea",
 }
 
 _STOP = {
@@ -93,9 +141,48 @@ def is_compound_camel(tag: str) -> bool:
     return True
 
 
+def _place_compound_ok(s: str, words: list[str] | None = None) -> bool:
+    """True for allowlisted place compounds, XxxCounty / XxxParish / XxxBorough, or 2-word LandmarkRidge names."""
+    s = (s or "").lstrip("#")
+    if not s or len(s) > MAX_LEN:
+        return False
+    if s.lower() in COMPOUND_ALLOW_L:
+        return True
+    words = words if words is not None else camel_words(s)
+    if not (2 <= len(words) <= 3):
+        return False
+    last = words[-1].lower()
+    if last in {"county", "parish", "borough"}:
+        return True
+    if len(words) == 2 and last in {"ridge", "range", "valley", "peak", "mountain", "island", "basin", "plateau", "state"}:
+        return True
+    return False
+
+
 def allowed_compound(tag: str) -> bool:
     s = (tag or "").lstrip("#")
-    return s.lower() in COMPOUND_ALLOW_L
+    return s.lower() in COMPOUND_ALLOW_L or _place_compound_ok(s)
+
+
+def ok_place_tag(tag: str) -> bool:
+    """Location tags may be 2-word city names (DatuPiang) that ok_tag would otherwise reject."""
+    s = (tag or "").lstrip("#")
+    if ok_tag(s):
+        return True
+    try:
+        import location_tags as LT
+        return bool(LT._legal(s))
+    except Exception:
+        return False
+
+
+def ensure_location_tags(tags, label="", title="", body="", keep=0, max_hashtags=7):
+    """Deterministic post-processor: inject City, full State/Province, Country, and every discussed place."""
+    try:
+        import location_tags as LT
+        return LT.ensure_location_tags(tags, label, title, body, keep=keep, max_hashtags=max_hashtags)
+    except Exception:
+        return list(tags or [])
 
 
 def ok_tag(tag: str) -> bool:
@@ -107,7 +194,11 @@ def ok_tag(tag: str) -> bool:
         return False
     if s.lower() in ALWAYS_BAN:
         return False
+    if s.lower() in FINANCE_ALLOW_L:                       # curated finance tags: exact canonical spelling only
+        return s == FINANCE_ALLOW_L[s.lower()]
     words = camel_words(s)
+    if _place_compound_ok(s, words):
+        return s[0].isupper()
     if len(words) >= 3:                                    # never a smashed zone/agency slug (#WesternUSArcticOffshore)
         return False
     # clean CamelCase / proper capitalization: start with a capital, or a known all-caps acronym. Never #latest.
@@ -128,7 +219,9 @@ def normalize_one(tag: str) -> str | None:
     if s.lower() in ALWAYS_BAN:
         return None
     # canonicalize allowlisted compounds
-    if s.lower() in COMPOUND_ALLOW_L:
+    if s.lower() in FINANCE_ALLOW_L:
+        s = FINANCE_ALLOW_L[s.lower()]
+    elif s.lower() in COMPOUND_ALLOW_L:
         s = COMPOUND_ALLOW_L[s.lower()]
     elif s.isupper() and s in _ACRO_OK:
         pass
@@ -150,6 +243,8 @@ def explode(tag_or_phrase: str) -> list[str]:
     # Only treat as a single token when the input had no spaces/punctuation.
     # "Christmas tree" must not collapse to the illegal mashup #Christmastree.
     compact = re.sub(r"[^A-Za-z0-9]", "", raw)
+    if compact.lower() in FINANCE_ALLOW_L and compact == raw.replace("#", ""):
+        return [FINANCE_ALLOW_L[compact.lower()]]
     if compact == raw.replace("#","") and ok_tag(compact):
         n = normalize_one(compact)
         return [n] if n else []

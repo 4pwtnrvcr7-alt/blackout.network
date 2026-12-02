@@ -3,7 +3,7 @@
   app/growth_static/world.webp   2:1 equirectangular dark locator base map (Natural Earth, public domain) used for Wire thumbnails
   app/static/pwa/icon-og-v2-1200x630.png (+ legacy name icon-og-1200x630.png)  branded Open Graph / Twitter card image (all pages),
   with the logo V2-final tile (tools/logo_v2_assets.py; needs cairosvg, run with /workspace/.brandenv/bin/python)"""
-import json, sys, os
+import json, sys, os, base64
 from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0, '/workspace/launch/brand'); import bn_signal as B
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,13 +18,25 @@ def world(W, H, bg, land, line, ox=0, oy=0, img=None):
         pts = [(ox + (x + 180) / 360 * W, oy + (90 - y) / 180 * H) for x, y in ring]
         if len(pts) > 2: d.polygon(pts, fill=land, outline=line)
     return im
-# 1) locator base map 1600x800 (cropped by CSS around the event)
-m = world(1600, 800, (12, 15, 20), (30, 36, 45), (52, 60, 72))
-d = ImageDraw.Draw(m)
-for x in range(0, 1600, 1600 // 24): d.line([(x, 0), (x, 800)], fill=(17, 21, 27))
-for y in range(0, 800, 800 // 12): d.line([(0, y), (1600, y)], fill=(17, 21, 27))
-m = world(1600, 800, None, (30, 36, 45), (58, 66, 80), img=m)
-m.save(f'{ROOT}/app/growth_static/world.webp', 'WEBP', quality=78, method=6)
+# 1) locator base map 1600x800 (CSS-cropped around the event). Land/coast/admin1
+#    contrast must stay readable when zoomed (260%/400%) around an interior city
+#    such as Montréal on the #0c0f14 card (the previous 1.7:1 palette looked blank).
+OCEAN, LAND, COAST, ADMIN1 = (14, 18, 24), (112, 124, 144), (186, 196, 210), (168, 178, 194)
+m = world(1600, 800, OCEAN, LAND, None)
+def _rings(path):
+    for f in json.load(open(path))['features']:
+        g = f.get('geometry') or {}
+        for poly in (g['coordinates'] if g.get('type') == 'MultiPolygon' else [g['coordinates']] if g.get('type') == 'Polygon' else []):
+            if poly and poly[0] and len(poly[0]) > 2: yield poly[0]
+def _stroke(im, path, color, width=1):
+    d = ImageDraw.Draw(im)
+    for ring in _rings(path):
+        pts = [((x + 180) / 360 * 1600, (90 - y) / 180 * 800) for x, y, *_ in ring]
+        if len(pts) > 1: d.line(pts + [pts[0]], fill=color, width=width)
+_stroke(m, '/workspace/geodata/ne_50m_admin_1_states_provinces.geojson', ADMIN1)
+_stroke(m, '/workspace/geodata/ne_50m_admin_0_countries.geojson', COAST)
+m.save(f'{ROOT}/app/growth_static/world.webp', 'WEBP', quality=86, method=6)
+open(f'{ROOT}/app/growth_static/world.webp.b64', 'wb').write(base64.b64encode(open(f'{ROOT}/app/growth_static/world.webp', 'rb').read()))
 # 2) OG image 1200x630
 W, H = 1200, 630
 og = Image.new('RGB', (W, H), B.BG if hasattr(B, 'BG') else (11, 13, 16))

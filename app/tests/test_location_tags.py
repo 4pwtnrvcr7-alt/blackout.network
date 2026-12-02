@@ -1,0 +1,211 @@
+"""City + full state/province + country + all discussed locations (Matt t340u-t342u, Dec 2 2026).
+
+The live @BLKOUTNTW NWS post for Pueblo, CO shipped #Pueblo #Monument #USA and dropped #Colorado
+because (1) 2-letter abbreviations were not expanded on every poster path, (2) a warning-zone
+location label with digits short-circuited the title/body scan, and (3) generic / extra place
+tags could crowd the state out of the 3-tag location cap. These tests lock the fix.
+"""
+import os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import location_tags as LT
+import x_tag_guard as XG
+import wire_tags as W
+import wire_x_poster as WX
+import eq_x_poster as E
+import ufo_x_poster as U
+
+PUEBLO_TEXT = ("The National Weather Service in Pueblo, CO issued a winter storm warning for "
+               "Northern El Paso County/Monument Ridge/Rampart Range Below 7500 Ft, USA.")
+PUEBLO_ZONE = "Northern El Paso County/Monument Ridge/Rampart Range Below 7500 Ft, USA"
+
+
+def low(xs):
+    return {x.lstrip("#").lower() for x in xs}
+
+
+class PuebloColoradoRegression(unittest.TestCase):
+    """The exact NWS copy Matt caught on X: #Colorado must always be present."""
+
+    def test_extract_from_copy_alone(self):
+        tags = LT.extract("", PUEBLO_TEXT, "")
+        for want in ("Pueblo", "Colorado", "USA"):
+            self.assertIn(want, tags, tags)
+        self.assertNotIn("CO", tags)
+        self.assertIn("ElPasoCounty", tags)
+        self.assertTrue("MonumentRidge" in tags or "Monument" in tags, tags)
+
+    def test_extract_from_zone_label_plus_copy(self):
+        tags = LT.extract(PUEBLO_ZONE, PUEBLO_TEXT, "")
+        self.assertEqual(tags[:3], ["Pueblo", "Colorado", "USA"], tags)
+        self.assertIn("ElPasoCounty", tags)
+        self.assertIn("MonumentRidge", tags)
+
+    def test_wire_build_with_zone_label_still_has_colorado(self):
+        tg = W.build(PUEBLO_TEXT, "", "weather", PUEBLO_ZONE, "na")
+        self.assertIn("#Pueblo", tg); self.assertIn("#Colorado", tg); self.assertIn("#USA", tg)
+        self.assertGreaterEqual(len(tg), 5); self.assertLessEqual(len(tg), 7)
+        self.assertNotIn("#Latest", tg); self.assertNotIn("#Listed", tg)
+        self.assertNotIn("#CO", tg)
+
+    def test_wire_x_injects_colorado_when_stale_tags_dropped_it(self):
+        it = {"h": PUEBLO_TEXT, "s": PUEBLO_TEXT, "d": "", "k": "weather", "loc": PUEBLO_ZONE, "g": "na",
+              "tg": ["#Pueblo", "#Monument", "#USA", "#SevereWeather", "#NWS", "#WeatherAlert"]}
+        tg = WX.hashtags(it)
+        self.assertEqual(tg[:3], ["#Pueblo", "#Colorado", "#USA"], tg)
+        self.assertIn("#ElPasoCounty", tg)
+        self.assertTrue(5 <= len(tg) <= 7, tg)
+        for t in tg:
+            self.assertTrue(XG.ok_tag(t.lstrip("#")) or XG.ok_place_tag(t.lstrip("#")), t)
+
+    def test_ensure_never_emits_two_letter_state_code(self):
+        tg = LT.ensure_location_tags(["#Pueblo", "#CO", "#USA", "#News", "#Alert"], "Pueblo, CO", PUEBLO_TEXT, "")
+        self.assertIn("#Colorado", tg)
+        self.assertNotIn("#CO", tg)
+
+
+class AbbreviationsAndCountries(unittest.TestCase):
+    def test_all_fifty_states_and_dc_and_territories_expand(self):
+        # a representative city + every 2-letter code in a comma context
+        for code, tag in LT.US_STATES.items():
+            loc = "Springfield, %s" % code
+            # DC / territories have their own implied country still USA
+            got = LT.extract(loc, "", "")
+            self.assertIn(tag, got, (code, tag, got))
+            self.assertIn("USA", got, (code, got))
+            self.assertNotIn(code, got) if code not in {"DC"} else True
+
+    def test_canadian_provinces(self):
+        cases = {"ON": "Ontario", "BC": "BritishColumbia", "MB": "Manitoba", "AB": "Alberta",
+                 "QC": "Quebec", "NS": "NovaScotia", "NB": "NewBrunswick", "SK": "Saskatchewan",
+                 "PE": "PrinceEdwardIsland", "NL": "Newfoundland", "NT": "NWT", "NU": "Nunavut", "YT": "Yukon"}
+        for code, tag in cases.items():
+            got = LT.extract("Townsville, %s" % code, "", "")
+            self.assertIn(tag, got, (code, got))
+            self.assertIn("Canada", got, (code, got))
+            self.assertNotIn(code, got)
+
+    def test_full_state_names_and_country_aliases(self):
+        self.assertEqual(LT.extract("", "Wildfire forces evacuations across California", "")[:2], ["California", "USA"])
+        self.assertIn("USA", LT.extract("", "A storm in the United States", ""))
+        self.assertIn("USA", LT.extract("", "The U.S. issued an alert", ""))
+        self.assertIn("UK", LT.extract("United Kingdom", "Floods hit parts of Britain", ""))
+
+    def test_us_city_state_without_country_implies_usa(self):
+        self.assertEqual(LT.extract("", "A fire in Dayton, OH burned overnight", "")[:3], ["Dayton", "Ohio", "USA"])
+        self.assertEqual(LT.extract("Fairbanks, AK", "", "")[:3], ["Fairbanks", "Alaska", "USA"])
+
+    def test_international_city_country(self):
+        self.assertEqual(LT.extract("Paris, France", "Protests in Paris, France", "")[:2], ["Paris", "France"])
+        self.assertEqual(LT.extract("", "Strong earthquake shakes Tokyo", "")[:2], ["Tokyo", "Japan"])
+        self.assertEqual(LT.extract("15 km WSW of Mamurras, Albania", "", "")[:2], ["Mamurras", "Albania"])
+
+    def test_two_cities_in_different_states(self):
+        tags = LT.extract("", "Storms hit Denver, CO and Austin, TX on Tuesday", "")
+        self.assertIn("Denver", tags); self.assertIn("Colorado", tags)
+        self.assertIn("Austin", tags); self.assertIn("Texas", tags)
+        self.assertIn("USA", tags)
+        # city, state, country lead; the other city/state follow
+        self.assertEqual(tags[:3], ["Denver", "Colorado", "USA"])
+
+    def test_ufo_and_eq_posters_expand_abbreviations(self):
+        self.assertEqual(U.location_hashtags("Pueblo, CO")[:3], ["Pueblo", "Colorado", "USA"])
+        self.assertEqual(U.location_hashtags("Lancaster, PA, USA")[:3], ["Lancaster", "Pennsylvania", "USA"])
+        self.assertEqual(E.place_hashtags("22 km SE of Tonopah, NV"), ["Tonopah", "Nevada", "USA"])
+        self.assertEqual(E.place_hashtags("33 km WSW of Nanwalek, Alaska"), ["Nanwalek", "Alaska", "USA"])
+        self.assertEqual(E.place_hashtags("Off West Coast of Sumatra, Indonesia"), ["Sumatra", "Indonesia"])
+
+
+class FalsePositiveGuards(unittest.TestCase):
+    def test_common_english_words_are_not_states(self):
+        text = ("Come in or meet me here, hi ok oh la de pa ma mo id al went home. "
+                "It is ok if he or she can come in with me. "
+                "Tell us about the report, or maybe not.")
+        self.assertEqual(LT.extract("", text, "please check in with me or him"), [])
+
+    def test_uppercase_conjunctions_without_city_comma_context_do_not_match(self):
+        # bare OR / IN / ME / HI in running text, no "City, XX" pattern
+        tags = LT.extract("", "WARNING OR ADVISORY remains in effect. ME too. HI there.", "IN theory this is fine.")
+        for bad in ("Oregon", "Indiana", "Maine", "Hawaii"):
+            self.assertNotIn(bad, tags, tags)
+
+    def test_real_ambiguous_abbreviations_still_match_with_comma_or_in_city(self):
+        self.assertEqual(LT.extract("", "Flooding in Portland, OR forced closures", "")[:3], ["Portland", "Oregon", "USA"])
+        self.assertIn("Indiana", LT.extract("", "A derailment in Indianapolis, IN closed the line", ""))
+        self.assertIn("Maine", LT.extract("", "Storms reach Portland, ME overnight", ""))
+        self.assertIn("Louisiana", LT.extract("New Orleans, LA, USA", "", ""))
+
+
+class GuardAndBudget(unittest.TestCase):
+    def test_zone_slugs_still_rejected_but_place_compounds_allowed(self):
+        for t in ("WesternUSArcticOffshore", "NationalWeatherService", "CoastalUnitedStates"):
+            self.assertFalse(XG.ok_tag(t), t)
+        for t in ("NorthCarolina", "WestVirginia", "WashingtonDC", "BritishColumbia",
+                  "ElPasoCounty", "MonumentRidge", "RampartRange", "PrinceEdwardIsland"):
+            self.assertTrue(XG.ok_tag(t), t)
+            self.assertLessEqual(len(t), 18, t)
+        self.assertFalse(XG.ok_tag("DistrictOfColumbia"))   # 19 chars; canonical tag is #DC
+        self.assertTrue(XG.ok_tag("DC"))
+
+    def test_ensure_puts_city_state_country_first_and_keeps_finance_tokens(self):
+        tg = LT.ensure_location_tags(
+            ["#Bitcoin", "$BTC", "#Crypto", "#CryptoNews", "#Pueblo", "#USA", "#News"],
+            "Pueblo, CO", PUEBLO_TEXT, "", keep=4, max_hashtags=7)
+        self.assertEqual(tg[:4], ["#Bitcoin", "$BTC", "#Crypto", "#CryptoNews"])
+        self.assertEqual(tg[4:7], ["#Pueblo", "#Colorado", "#USA"])
+        self.assertEqual(sum(1 for t in tg if t.startswith("$")), 1)
+        self.assertLessEqual(sum(1 for t in tg if t.startswith("#")), 7)
+
+    def test_generic_fillers_never_crowd_out_core_locations(self):
+        tg = LT.ensure_location_tags(
+            ["#News", "#Alert", "#Headlines", "#WorldNews", "#BreakingNews"],
+            "Pueblo, CO", PUEBLO_TEXT, "")
+        # core locations lead; fillers may remain only if there is room
+        self.assertEqual(tg[:3], ["#Pueblo", "#Colorado", "#USA"])
+        self.assertLessEqual(len([t for t in tg if t.startswith("#")]), 7)
+
+    def test_no_latest_or_listed(self):
+        tg = LT.ensure_location_tags(["#Latest", "#Listed", "#Pueblo", "#News", "#Alert"], "Pueblo, CO", PUEBLO_TEXT, "")
+        self.assertNotIn("#Latest", tg); self.assertNotIn("#Listed", tg)
+        self.assertIn("#Colorado", tg)
+
+
+class WireAndPosters(unittest.TestCase):
+    def test_fairbanks_rebuild_still_recovers_alaska_and_arctic(self):
+        it = {"k": "weather", "loc": "Western US Arctic Offshore, Alaska, USA",
+              "h": "Heavy Freezing Spray Warning issued for Western US Arctic Offshore",
+              "s": "The National Weather Service in Fairbanks AK issued a Heavy Freezing Spray Warning",
+              "tg": ["#WesternUSArcticOffshore", "#SevereWeather", "#NWS", "#WeatherAlert",
+                     "#Weather", "#NationalWeatherService", "#StormWatch"]}
+        tg = WX.hashtags(it)
+        for want in ("#Alaska", "#Fairbanks", "#Arctic"):
+            self.assertIn(want, tg, tg)
+        self.assertNotIn("#WesternUSArcticOffshore", tg)
+        self.assertNotIn("#NationalWeatherService", tg)
+        self.assertIn("#USA", tg)
+        self.assertTrue(5 <= len(tg) <= 7, tg)
+
+    def test_wire_attach_patches_stale_tags_missing_the_state(self):
+        it = {"id": "h-pueblo", "h": PUEBLO_TEXT, "s": "", "d": "", "k": "weather", "loc": "Pueblo, CO", "g": "na", "a": 0,
+              "tg": ["#Pueblo", "#USA", "#SevereWeather", "#NWS", "#WeatherAlert"],
+              "xu": "https://x.com/intent/post?text=x&url=y&hashtags=Pueblo,USA,SevereWeather,NWS,WeatherAlert"}
+        W.attach(it)
+        self.assertIn("#Colorado", it["tg"])
+        self.assertIn("#Pueblo", it["tg"])
+        self.assertGreaterEqual(len(it["tg"]), 5)
+
+    def test_ufo_post_carries_full_state(self):
+        t = U.build_text("Glowing orb hovers over Lancaster", "Lancaster, PA, USA")
+        self.assertIn("#Lancaster", t); self.assertIn("#Pennsylvania", t); self.assertIn("#USA", t)
+        self.assertNotIn("#PA", t.replace("#Pennsylvania", ""))
+
+    def test_eq_post_nanwalek_still_legal(self):
+        ev = {"id": "x", "mag": 5.2, "place": "33 km WSW of Nanwalek, Alaska", "time": 1764641847000,
+              "lat": 59.24, "lon": -152.47, "depth_km": 69.7, "felt": 858, "cdi": 4.0, "mmi": None,
+              "tsunami": 0, "alert": None, "net": "USGS"}
+        t = E.build_text(ev)
+        self.assertIn("#Nanwalek", t); self.assertIn("#Alaska", t); self.assertIn("#USA", t)
+        self.assertIn("#Earthquake", t)
+
+
+if __name__ == "__main__":
+    unittest.main()

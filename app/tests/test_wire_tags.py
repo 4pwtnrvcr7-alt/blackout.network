@@ -99,12 +99,13 @@ class Location(unittest.TestCase):
 
     def test_distance_prefix_and_dc(self):
         self.assertEqual(names(W.build("M4.5 quake", "", "quake", "15 km WSW of Mamurras, Albania", "eu"))[:2], ["Mamurras", "Albania"])
-        self.assertEqual(names(W.build("Protest", "", "unrest", "Washington, DC, USA", "na"))[:2], ["WashingtonDC", "USA"])
+        self.assertEqual(names(W.build("Protest", "", "unrest", "Washington, DC, USA", "na"))[:3], ["WashingtonDC", "DC", "USA"])
 
-    def test_never_more_than_three_location_tags(self):
+    def test_overlong_region_is_dropped_not_posted(self):
         tg = names(W.build("Story", "", "crime", "Datu Piang, Autonomous Region in Muslim Mindanao, Philippines", "as"))
         self.assertEqual(tg[:2], ["DatuPiang", "Philippines"])
         self.assertEqual(tg[2], "Crime")
+        self.assertFalse(any("Autonomous" in t or "Mindanao" in t or len(t) > 18 for t in tg), tg)
 
 class Subject(unittest.TestCase):
     def test_category_maps_to_subject(self):

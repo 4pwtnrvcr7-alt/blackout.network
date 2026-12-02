@@ -154,7 +154,7 @@ class Paging(unittest.TestCase):
         self.assertIn("Clear all", html)
         self.assertIn("ZIP or place", html)
         self.assertIn("aria-label=\"Location\"", html)
-        self.assertIn("aria-label=\"Severity\"", html)
+        self.assertIn('id="tl_rkf" role="group" aria-label="Rank, 0 to 10. Pick any mix"', html)   # Dec 2 2026: 0-10 multi-select
         self.assertIn("aria-label=\"Type\"", html)
         css=open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.css"), encoding="utf-8").read()
         shared=open(os.path.join(os.path.dirname(W.__file__), "static", "bn-refresh.css"), encoding="utf-8").read()
@@ -443,7 +443,7 @@ class Paging(unittest.TestCase):
         self.assertIn("function seenAt", js)
         self.assertIn("function seenAt(it){return it.t}", js)
         self.assertIn("items.sort(function(a,b){return a.t<b.t?1", js)   # live arrivals keep the one display-time order
-        self.assertIn('sev="+encodeURIComponent(F.sev)', js)
+        self.assertIn('ranks="+encodeURIComponent(F.sev)', js)
         self.assertIn('cats="+encodeURIComponent', js)
         self.assertIn("reset();scrollToList();loadOlder()", js)
         self.assertIn("botEnd&&(Q||active())", js)
@@ -564,7 +564,7 @@ class MajorAlertGlow(unittest.TestCase):
         self.assertIn('9:"Critical"', self.js)
         self.assertIn('10:"Catastrophic"', self.js)
         self.assertIn('return r>=7?"rh"', self.js)
-        self.assertIn('F.sev==="hi"&&!(r>=7&&r<=10)', self.js)
+        self.assertIn('if(F.sev){var r=rkDisp(it.r);if(r==null||!rkSet()[r])return false}', self.js)   # Dec 2 2026: 0-10 multi-select
 
     def test_js_marks_rows_rank_7_and_up(self):
         self.assertIn('+(r.it.r>=7?" major":"")', self.js)

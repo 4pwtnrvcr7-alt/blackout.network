@@ -7,7 +7,7 @@ var $=function(id){return d.getElementById(id)};
 var list=$("tl_list"),foot=$("tl_foot"),ctl=$("tl_ctl"),pill=$("tl_now"),stat=$("tl_stat"),qIn=$("tl_q"),qX=$("tl_qx"),
     bCond=$("tl_cond"),bWhen=$("tl_when"),jump=$("tl_jump"),jq=$("tl_jq"),dIn=$("tl_date"),bTop=$("tl_top"),bClear=$("tl_clear"),
     bFilt=$("tl_filt"),sheet=$("tl_sheet"),chipsC=$("tl_chips_c"),chipsR=$("tl_chips_r"),badge=$("tl_fbadge"),
-    locF=$("tl_locf"),locIn=$("tl_loc"),locLab=$("tl_loclab"),radBox=$("tl_rad"),timeBox=$("tl_time"),sevBox=$("tl_sev"),
+    locF=$("tl_locf"),locIn=$("tl_loc"),locLab=$("tl_loclab"),radBox=$("tl_rad"),timeBox=$("tl_time"),
     bar=$("w2_bar"),bRef=$("tl_ref"),bNew=$("tl_new"),elUpd=$("tl_upd");
 if(!list)return;
 var CAT={},REG={};CFG.cats.forEach(function(c){CAT[c.k]=c});CFG.regions.forEach(function(r){REG[r.k]=r});
@@ -15,7 +15,10 @@ var DAYH=60,BUF=1.25,DBG={};
 /* ---------- state */
 var items=[],seen={},rows=[],rendered=new Map(),Hc={},He={},exp=new Set();
 var topCur=null,topEnd=true,botCur=null,botEnd=false,loading={o:0,n:0},gen=0;
-var F={cats:new Set(),regs:new Set(),time:"",sev:"",loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
+/* Dec 2 2026 (Matt pt338u): every shared filter (Type, Region, Time, Rank) restores from the page URL, same keys as the Heat Map. */
+var U0=W.BNFilterURL?W.BNFilterURL.read():{types:[],regions:[],time:"",ranks:[]},okC={},okR={};
+(CFG.cats||[]).forEach(function(c){okC[c.k]=1});(CFG.regions||[]).forEach(function(r){okR[r.k]=1});
+var F={cats:new Set(U0.types.filter(function(k){return okC[k]})),regs:new Set(U0.regions.filter(function(k){return okR[k]})),time:U0.time==="all"?"":U0.time,sev:U0.ranks.join(","),loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
 var NEW={},UPD={},GLOW={},SCANMSG="",pending=0,pollT=0,POLL=12000;
 var SEEN_KEY="bn.wire.ref.v1";
 /* Nov 27 2026 (Matt 11:09 PM ET: NEW on stories he had already seen). NEW now means: the id is not one this browser has already
@@ -48,14 +51,21 @@ function hl(s){s=esc(s);return qRx?s.replace(qRx,"<mark>$1</mark>"):s}
 function rkc(r){var n=rkDisp(r);if(n==null)return"rn";return n>=7?"rh":"r"+n}
 var RN={0:"Noise",1:"Low",2:"Low",3:"Minor",4:"Elevated",5:"Notable",6:"Serious",7:"Major",8:"Severe",9:"Critical",10:"Catastrophic"};
 function ticks(r){var n=rkDisp(r),h="";for(var i=1;i<=10;i++)h+='<i class="'+(n!=null&&i<=n?(n>=7?"on hot":"on"):"")+'"></i>';return'<span class="tl-ticks" aria-hidden="true">'+h+"</span>"}
+/* Dec 2 2026 (Matt pt328u): F.sev is the 0-10 multi-select as a canonical list ("2,8,10"), "" = every rank. */
+var RKS={},RKK=null;function rkSet(){if(RKK!==F.sev){RKK=F.sev;RKS={};String(F.sev||"").split(",").forEach(function(x){if(x!=="")RKS[+x]=1})}return RKS}
+function rkArr(){return F.sev?String(F.sev).split(",").map(Number):[]}
+/* time chip token -> earliest allowed ms: 1h, 6h, 24h, 7d, 30d (a bare number is days) */
+function tCut(t){var m=String(t).match(/^(\d+(?:\.\d+)?)([hd])?$/);if(!m)return 0;return Date.now()-(+m[1])*(m[2]==="h"?36e5:864e5)}
+var TLAB={"1h":"1 hour","6h":"6 hours","today":"Today","24h":"24 hours","7d":"7 days","30d":"30 days","1":"24 hours","7":"7 days","30":"30 days"};
+function writeURL(){if(W.BNFilterURL)W.BNFilterURL.write({types:Array.from(F.cats),regions:Array.from(F.regs),time:F.time||"all",ranks:rkArr()},"all")}
 function nFilt(){return F.cats.size+F.regs.size+(F.time?1:0)+(F.sev?1:0)+(F.loc?1:0)}
 function active(){return nFilt()>0}
 function miles(a,b,c,d){var p=Math.PI/180,x=0.5-Math.cos((c-a)*p)/2+Math.cos(a*p)*Math.cos(c*p)*(1-Math.cos((d-b)*p))/2;return 3958.8*2*Math.asin(Math.sqrt(Math.max(0,x)))}
 function match(it){
   if(F.cats.size&&!F.cats.has(it.k))return false;
   if(F.regs.size&&!F.regs.has(it.g))return false;
-  if(F.sev){var r=rkDisp(it.r);if(r==null)r=-1;if(F.sev==="lo"&&!(r>=0&&r<=3))return false;if(F.sev==="mid"&&!(r>=4&&r<=6))return false;if(F.sev==="hi"&&!(r>=7&&r<=10))return false}
-  if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<Date.now()-Number(F.time)*864e5)return false}
+  if(F.sev){var r=rkDisp(it.r);if(r==null||!rkSet()[r])return false}
+  if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<tCut(F.time))return false}
   if(F.loc){if(it.crime)return true;if(it.lat==null||it.lon==null)return false;if(miles(F.loc.lat,F.loc.lon,it.lat,it.lon)>F.loc.r)return false}
   return true;
 }
@@ -343,7 +353,7 @@ function api(qs,tries){
     throw err;
   });
 }
-function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("sev="+encodeURIComponent(F.sev));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
+function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("ranks="+encodeURIComponent(F.sev).replace(/%2C/g,","));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
 function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}if(typeof critRemember==="function")critRemember(it)});measure(fresh,false);
   if(where==="top"){items=fresh.concat(items);items.sort(function(a,b){return a.t<b.t?1:a.t>b.t?-1:a.id<b.id?1:a.id>b.id?-1:0})}else items=items.concat(fresh);return fresh.length}
 function lim(){return botCur?40:80}
@@ -365,9 +375,11 @@ function loadOlder(){
     botCur=j.next;botEnd=!!j.end;if(!items.length&&j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}
     add(j.items,"bot");rebuild();layout();render();if(!loadSeen()||!loadSeen().top)saveSeen();
     loadErr=0;
-    if(items.length){if(first0)lgSave(j);dropBoot()}else{lgPaint();retryBoot()}
+    /* Dec 2 2026 (pt328u QA): an empty filtered page (e.g. only Rank 0, scan budget hit before a match) keeps paging via check();
+       it must never paint the cached unfiltered last-good page under the filter. */
+    if(items.length){if(first0)lgSave(j);dropBoot()}else if(!active()&&!Q){lgPaint();retryBoot()}
     CRIT._page=1;if(CRIT._pool)critArm();
-  }).catch(function(){lgPaint();retryBoot();if(items.length)loadErr=1}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
+  }).catch(function(){if(!active()&&!Q){lgPaint();retryBoot()}else if(g===gen)setTimeout(function(){if(g===gen&&!items.length){botEnd=false;loadOlder()}},2000);if(items.length)loadErr=1}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
 }
 /* Nov 28 2026 (Matt 12:24 AM ET: "greeted with live data, no more loading time"): the server already painted the newest rows into #tl_ssr
    and embedded the same rows as BN_TL_BOOT. They become this list's first page with no request; the flow markup is swapped for the
@@ -494,7 +506,7 @@ function startPipe(){
 /* Nov 30 2026 (Matt pt83u): single bar = the hub publisher's real stage for the next story (/api/wire_tl/pipe, polled every 1.2 s).
    No timers invent progress: the fill and the text are exactly what the server reports. When the server reports a new release
    (seq/last_id changed, stage "pushed" = 100%) the page pulls the top of the Wire right away so that story drops in. */
-var hbT=0,hbSeq=null,hbLast=null,hbCur=0,hbFrom=0,hbTgt=0,hbT0=0,hbEta=900,hbRAF=0,hbScan=0;W.BN_HB_LOG=[];
+var hbT=0,hbSeq=null,hbLast=null,hbCur=0,hbTgt=0,hbEta=900,hbScan=0,hbPW="",hbPcW="",hbDurW="";W.BN_HB_LOG=[];
 function hbSetText(s){
   var el=$("tl_hb");if(!el||!s||!s.text)return;
   el.setAttribute("data-stage",s.stage||"");
@@ -503,47 +515,48 @@ function hbSetText(s){
   ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var t=x.querySelector(".tl-hb-t");if(!t)return;
     if((t.getAttribute("data-tx")||"")!==txt){t.setAttribute("data-tx",txt);t.innerHTML=dot+txt.replace(/&/g,"&amp;").replace(/</g,"&lt;");}});
 }
-function hbSetP(p01){
+/* Dec 2 2026 (Matt t333u: /wire and the Heat Map crashed and reloaded every 20-30 min on iPhone/iPad). The bar used to be eased in JS:
+   every animation frame (about 55 a second, all the time, because a poll lands every 0.8-1.2 s) it rewrote --p and the % label. Each write
+   restarted the .9 s clip-path transition on three layers and replaced the label's text node, which woke every document-wide
+   MutationObserver (link guard x2, growth, report, icons): about 120 timers and 80 frames a second for the life of the tab. WebKit
+   could not keep up (memory saw-toothed +100 MB a minute). Now --p, the ease time and the % label are written only when they change
+   (once per poll at most) and the fill eases on the compositor: transition clip-path var(--hb-dur) = the server's eta. */
+function hbSetP(p01,ms){
   var el=$("tl_hb");if(!el)return;
-  var p=Math.max(0,Math.min(1,p01))*100;
-  el.style.setProperty("--p",p.toFixed(1)+"%");
-  var pc=Math.round(p)+"%";
-  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var b=x.querySelector(".tl-hb-pc");if(b)b.textContent=pc});
+  var p=Math.max(0,Math.min(1,p01))*100,pv=p.toFixed(1)+"%",pc=Math.round(p)+"%",dur=Math.max(0,Math.round(ms==null?900:ms))+"ms";
+  if(dur!==hbDurW){hbDurW=dur;el.style.setProperty("--hb-dur",dur)}
+  if(pv!==hbPW){hbPW=pv;el.style.setProperty("--p",pv)}
+  if(pc!==hbPcW){hbPcW=pc;["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var b=x.querySelector(".tl-hb-pc");if(b&&b.textContent!==pc)b.textContent=pc})}
 }
-function hbAnim(ts){
-  var u=hbEta>0?Math.min(1,(ts-hbT0)/hbEta):1;
-  var e=u*u*(3-2*u);
-  hbCur=hbFrom+(hbTgt-hbFrom)*e;
-  hbSetP(hbCur);
-  if(u<1){hbRAF=requestAnimationFrame(hbAnim)}else hbRAF=0;
-}
+function hbAnim(ms){hbCur=hbTgt;hbSetP(hbTgt,ms==null?hbEta:ms)}   /* one write; the CSS transition does the easing (no per-frame loop) */
 function hbPaint(s){
   var el=$("tl_hb");if(!el||!s||!s.text)return;
   var p=Math.max(0,Math.min(1,Number(s.p)||0));
   var nxt=s.p_next!=null?Math.max(0,Math.min(1,Number(s.p_next))):p;
-  /* A new cycle restarts near 10%; snap down. Publish stages and a rising fill ease forward. */
-  if(p+0.04<hbCur&&p<0.35){hbCur=p}
-  hbFrom=hbCur;hbTgt=Math.max(p,nxt);hbT0=(W.performance&&performance.now)?performance.now():Date.now();
+  /* A new cycle restarts near 10%: snap down quickly. Publish stages and a rising fill ease forward over the server's eta. */
+  var snap=p+0.04<hbCur&&p<0.35;
+  hbTgt=Math.max(p,nxt);
   hbEta=Math.max(700,Math.min(4000,((s.eta_s!=null&&s.eta_s>0)?s.eta_s:1.1)*1000));
   hbSetText(s);hbScan=s.scanning?1:0;
-  if(!hbRAF)hbRAF=requestAnimationFrame(hbAnim);
+  hbAnim(snap?250:hbEta);
 }
 function hbPoll(){
   clearTimeout(hbT);
   if(!$("tl_hb"))return;
   if(d.hidden){hbT=setTimeout(hbPoll,4000);return}
-  fetch("/api/wire_tl/pipe?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){
+  var ac=W.AbortController?new AbortController():null,kill=setTimeout(function(){if(ac)ac.abort()},5000);
+  fetch("/api/wire_tl/pipe?_="+Date.now(),{credentials:"same-origin",cache:"no-store",signal:ac?ac.signal:undefined}).then(function(r){return r.ok?r.json():null}).then(function(s){
     if(s&&s.stage&&s.stage!=="off"){
       hbPaint(s);
       if(hbSeq!=null&&s.seq>hbSeq&&s.last_id&&s.last_id!==hbLast){
-        var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);
+        var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);if(W.BN_HB_LOG.length>60)W.BN_HB_LOG.splice(0,W.BN_HB_LOG.length-60);
         if(s.item&&s.item.id===id&&!qp()&&topEnd){arrive([s.item]);ev.direct=true;ev.inserted=!!(seen[id]||queued[id]);ev.inserted_at=new Date().toISOString()}
         var tries=0;if(!ev.inserted)(function pull(){pollNewer(false).then(function(){ev.inserted=!!(seen[id]||queued[id]);ev.inserted_at=new Date().toISOString();ev.tries=++tries;
           if(!seen[id]&&tries<10)setTimeout(pull,1000)})})();
       }
       hbSeq=s.seq;hbLast=s.last_id;
     }
-  }).catch(function(){}).then(function(){hbT=setTimeout(hbPoll,hbScan?800:1200)});
+  }).catch(function(){}).then(function(){clearTimeout(kill);hbT=setTimeout(hbPoll,hbScan?800:1200)});
 }
 function scrollToKey(key){
   var r=null;for(var i=0;i<rows.length;i++)if(rows[i].key===key){r=rows[i];break}
@@ -1017,8 +1030,8 @@ function loadedMatch(){var n=0,a=0;for(var i=0;i<items.length;i++){a++;if(match(
 function filtNames(){
   var names=[];F.cats.forEach(function(k){names.push((CAT[k]||{}).label)});F.regs.forEach(function(k){names.push((REG[k]||{}).label)});
   if(F.loc)names.push(F.loc.label+" · "+F.loc.r+" mi");
-  if(F.time)names.push(F.time==="today"?"Today":F.time==="1"?"24 hours":F.time+" days");
-  if(F.sev)names.push({lo:"Rank 0–3",mid:"Rank 4–6",hi:"Rank 7–10"}[F.sev]);
+  if(F.time)names.push(TLAB[F.time]||F.time);
+  if(F.sev)names.push(W.BNRankFilter?W.BNRankFilter.label(rkArr()):"Rank "+F.sev);
   return names;
 }
 function status(){
@@ -1063,6 +1076,10 @@ function applyPool(){
   if(F.cats.size||F.regs.size)return false;
   if(!POOL||!POOL.items||!POOL.items.length)return false;
   var arr=POOL.items.filter(function(it){return match(it)&&qMatch(it)});
+  /* Dec 2 2026 (pt328u): the pool is the newest ~300 rows plus a deeper high-rank scan. A mix like 0 + 9 must stop at the
+     "all" scan's edge and keep paging from there, or the rank-0 rows between that edge and the old 9s would be skipped. */
+  var hiOnly=!!F.sev&&rkArr().every(function(r){return r>=7}),PE=(hiOnly?POOL.edge_hi:POOL.edge_all)||"";
+  if(PE){var pe=PE.split("|"),pt=pe[0],pid=pe[1]||"";arr=arr.filter(function(it){return it.t>pt||(it.t===pt&&String(it.id)>=pid)})}
   if(!arr.length&&!(active()||Q))return false;
   gen++;FLOOR=null;dropSsr();dropBoot();
   items=[];seen={};rows=[];rendered.forEach(function(n){n.remove()});rendered.clear();exp.clear();
@@ -1073,6 +1090,7 @@ function applyPool(){
     add(arr,"bot");
     botEnd=arr.length>=250?false:!!(active()||Q);
   }
+  if(PE&&(active()||Q)){botCur=PE;botEnd=false}
   rebuild();layout();render();footState();status();stamp();
   /* If this filter has fewer than 200 in the preloaded union, fetch older archive rows in the background
      without wiping the list (footer then reads "Loading older signals", never "Loading the timeline"). */
@@ -1080,7 +1098,7 @@ function applyPool(){
   return true;
 }
 function setFilter(fn){
-  fn();
+  fn();writeURL();
   if(!active()&&condensed){condensed=false;bCond.setAttribute("aria-pressed","false");bCond.querySelector(".tl-cl").textContent="Condense"}
   syncChips();
   if(applyPool()){scrollToList();return}
@@ -1088,8 +1106,10 @@ function setFilter(fn){
 }
 function syncChips(){
   if(sheet)sheet.querySelectorAll("#tl_chips_c .tl-chip, #tl_chips_r .tl-chip").forEach(function(b){var on=(b.dataset.g==="c"?F.cats:F.regs).has(b.dataset.k);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
-  if(timeBox)timeBox.querySelectorAll(".tl-chip").forEach(function(b){var on=String(b.dataset.t||"")===String(F.time||"");b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
-  if(sevBox)sevBox.querySelectorAll(".tl-chip").forEach(function(b){var on=String(b.dataset.s||"")===String(F.sev||"");b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
+  if(timeBox)timeBox.querySelectorAll(".tl-chip").forEach(function(b){var t=b.dataset.t||"all",on=t==="all"?!F.time:t===F.time;b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
+  var aT=$("tl_alltypes"),aR=$("tl_allregs");if(aT)aT.setAttribute("aria-pressed",F.cats.size?"false":"true");if(aR)aR.setAttribute("aria-pressed",F.regs.size?"false":"true");
+  if(chipsC)chipsC.classList.toggle("tl-allon",!F.cats.size);if(chipsR)chipsR.classList.toggle("tl-allon",!F.regs.size);
+  if(RKF&&RKF.get().join(",")!==String(F.sev||""))RKF.set(rkArr(),true);
   if(radBox)radBox.querySelectorAll(".tl-chip").forEach(function(b){var on=Number(b.dataset.r)===(F.loc?F.loc.r:F.r);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
 }
 function openSheet(on){if(!sheet)return;sheet.hidden=!on;bFilt.setAttribute("aria-expanded",on?"true":"false");if(on)openJump(false);status();syncBar()}
@@ -1098,14 +1118,18 @@ function clearFilters(refetch){
   if(locIn)locIn.value="";if(locLab){locLab.hidden=true;locLab.textContent=""}
   crimeItems=[];
 }
-if(sheet)sheet.addEventListener("click",function(e){var b=e.target.closest(".tl-chip");if(!b)return;
+if(sheet)sheet.addEventListener("click",function(e){var mn=e.target.closest(".tl-mini");if(mn){setFilter(function(){(mn.id==="tl_alltypes"?F.cats:F.regs).clear()});return}
+  var b=e.target.closest(".tl-chip");if(!b)return;
   if(b.closest("#tl_chips_c")||b.closest("#tl_chips_r")){var S=b.dataset.g==="c"?F.cats:F.regs,k=b.dataset.k;setFilter(function(){S.has(k)?S.delete(k):S.add(k)});return}
-  if(b.closest("#tl_time")){var t=b.dataset.t||"";setFilter(function(){F.time=(F.time===t?"":t)});return}
-  if(b.closest("#tl_sev")){var s=b.dataset.s||"";setFilter(function(){F.sev=(F.sev===s?"":s)});return}
+  if(b.closest("#tl_time")){var t=b.dataset.t==="all"?"":(b.dataset.t||"");setFilter(function(){F.time=(F.time===t?"":t)});return}
   if(b.closest("#tl_rad")){F.r=Number(b.dataset.r)||25;if(F.loc){F.loc.r=F.r;syncChips();status();reset();scrollToList();loadOlder();loadCrime()}else syncChips()}
 });
+/* Dec 2 2026 (Matt pt328u): colour-coded 0-10 rank pills (shared with the Heat Map). With All on, tapping 7 shows only 7;
+   tap 8 and 9 to add them; tap a lit rank to drop it; the last one off returns to All. Kept in the URL as ?ranks=. */
+var RKF=W.BNRankFilter?W.BNRankFilter.mount($("tl_rkf"),{value:rkArr(),url:false,onChange:function(a){setFilter(function(){F.sev=a.join(",")})}}):null;
 if(bFilt)bFilt.addEventListener("click",function(){openSheet(sheet.hidden)});
 bClear.addEventListener("click",function(){clearFilters(false)});
+syncChips();
 var bFclear=$("tl_fclear");if(bFclear)bFclear.addEventListener("click",function(){clearFilters(false)});
 function setLocLab(ok,msg){if(!locLab)return;locLab.hidden=!msg;locLab.textContent=msg||"";locLab.classList.toggle("err",!ok)}
 function applyPlace(p,r){
@@ -1700,7 +1724,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   fetch("/api/wire_tl/meta?_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){return r.json()}).then(function(m){meta=m;total=m.total||0;buildJump();status()}).catch(function(){buildJump()});
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
-  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
+  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(active()){dropSsr();dropBoot();loadOlder();status()}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
   loadPool();
   startPipe();hbPoll();
   startPoll();

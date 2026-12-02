@@ -72,6 +72,7 @@ STATUS = {"enabled": None, "mode": None, "creds": None, "xai_key": None, "min_ra
           "dry_run_logged": 0, "skipped": 0, "errors": 0, "ai_writeups": 0, "template_writeups": 0, "xai_usd_today": 0.0,
           "last_poll_utc": None, "last_post_utc": None, "last_error": None}
 _LK = threading.Lock()
+AI_EXTRA = {}                           # id(item) -> (model finance hashtags, model cashtag) from the last ai_body call (validated in finance_tags)
 
 
 def _log(msg):
@@ -274,11 +275,19 @@ def x_len(t):
     return n
 
 
+_CASH_ANY = re.compile(r"(?<![\w$])\$([A-Za-z]{1,6})(?:[._][A-Za-z]{1,2})?(?![\w])")     # X's own cashtag shape ($100 is not one)
+
+
 def text_ok(t, max_chars):
+    """No link, fits, signed off; 5-8 tags in total (5-7 hashtags, or 4-7 plus the ONE $CASHTAG X's self-serve API allows)."""
     if not t or has_link(t) or x_len(t) > max_chars: return False
     if not t.rstrip().endswith(SIGNOFF): return False
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
-    return 5 <= len(tags) <= 7
+    raw = {m.group(0) for m in _CASH_ANY.finditer(t)}
+    cash = {c.upper() for c in raw}
+    if len(cash) > 1: return False                                   # X self-serve API: at most ONE cashtag per post (else 403)
+    if raw and not all(re.fullmatch(r"\$[A-Z]{1,6}", c) for c in raw): return False
+    return 5 <= len(tags) + len(cash) <= 8 and len(tags) <= 7 and len(tags) >= (4 if cash else 5)
 
 
 # ------------------------------------------------------------------ text building
@@ -333,16 +342,70 @@ def header(it):
     return f"{head} \u2014 {loc}" if loc else head
 
 
-def _guard_ok(tag):
-    """Matt's hard hashtag guard (t119u-t121u): single words or allowlisted two-word compounds, <= 18 chars. Never #WesternUSArcticOffshore."""
+def _guard_ok(tag, place=False):
+    """Matt's hard hashtag guard (t119u-t121u): single words or allowlisted two-word compounds, <= 18 chars. Never #WesternUSArcticOffshore.
+    Location tags may also be legal 2-word city names / XxxCounty compounds (Matt t340u-t342u)."""
+    body = (tag or "").lstrip("#")
     try:
         import x_tag_guard as XG
-        return XG.ok_tag(tag.lstrip("#"))
+        if XG.ok_tag(body):
+            return True
+        if place:
+            return bool(XG.ok_place_tag(body))
+        return False
     except Exception:
-        return len(tag) <= 19
+        return 2 <= len(body) <= 18
 
 
-def hashtags(it, entities=()):
+def _finance():
+    try:
+        import finance_tags as FT
+        return FT
+    except Exception:
+        return None
+
+
+def tag_plan(it, entities=(), llm_tags=(), llm_cashtag=None):
+    """(tags, n_required). Finance / crypto stories (Matt pt320u-pt321u, any category) get the finance plan merged in front of the
+    story tags: coin hashtags + its one $TICKER + #Crypto #CryptoNews #Cryptocurrency, or company / bank tag + $TICKER + granular
+    market tags. The first n_required tokens are never trimmed. Everything else: the unchanged 5-7 story tags, n_required 0."""
+    base = _base_hashtags(it, entities)
+    FT = _finance()
+    if not FT: return base, 0
+    try:
+        fin = FT.plan(it.get("h") or "", " ".join(str(it.get(k) or "") for k in ("s", "d")), it.get("k") or "", llm_tags, llm_cashtag)
+        if not fin: return base, 0
+        frag = set()                                                      # "#Santa" from "Santa Clara": a half place name, never a tag
+        for part in re.split(r"[,/]", str(it.get("loc") or "")):
+            w = re.findall(r"[A-Za-z]+", part)
+            if len(w) >= 2: frag |= {"#" + x.lower() for x in w}
+        base = [t for t in base if t.lower() not in frag]
+        tags, n_req = FT.merge(fin, base)
+        try:
+            import location_tags as LT
+            tags = LT.ensure_location_tags(tags, it.get("loc") or "", it.get("h") or "",
+                                           " ".join(str(it.get(k) or "") for k in ("s", "d")), keep=n_req, max_hashtags=7)
+        except Exception:
+            pass
+        place = set()
+        try:
+            import location_tags as LT
+            place = {("#" + t).lower() for t in LT.extract(it.get("loc") or "", it.get("h") or "", " ".join(str(it.get(k) or "") for k in ("s", "d")))}
+        except Exception:
+            pass
+        tags = [t for t in tags if (t.startswith("$") and re.fullmatch(r"\$[A-Z]{1,6}", t)) or (t.startswith("#") and _guard_ok(t, place=t.lower() in place))]
+        if sum(1 for t in tags if t.startswith("#")) < 4: return base, 0
+        return tags, min(n_req, len(tags))
+    except Exception as ex:
+        _log(f"finance tags skipped: {type(ex).__name__}")
+        return base, 0
+
+
+def hashtags(it, entities=(), llm_tags=(), llm_cashtag=None):
+    return tag_plan(it, entities, llm_tags, llm_cashtag)[0]
+
+
+def _base_hashtags(it, entities=()):
     """5 to 7 tags, location -> subject -> people / orgs -> viral SEO (wire_tags order), validated + hard-guarded, no duplicates."""
     try:
         import wire_tags as WT
@@ -354,25 +417,43 @@ def hashtags(it, entities=()):
         base = list(it.get("tg") or [])
         valid = lambda t: bool(re.fullmatch(r"#[A-Za-z][A-Za-z0-9]{1,29}", t or ""))
         pascal = lambda s: "".join(w[:1].upper() + w[1:] for w in re.findall(r"[A-Za-z0-9]+", s or ""))
+    place = set()
+    try:
+        import location_tags as LT
+        place = {("#" + t).lower() for t in LT.extract(it.get("loc") or "", it.get("h") or "", " ".join(str(it.get(k) or "") for k in ("s", "d")))}
+    except Exception:
+        LT = None
     out, seen, dropped = [], set(), 0
     for t in base:
         t = "#" + str(t).lstrip("#")
-        if valid(t) and _guard_ok(t) and t.lower() not in seen and not has_link(t[1:].replace("_", " ")):
+        ok = _guard_ok(t, place=t.lower() in place)
+        if valid(t) and ok and t.lower() not in seen and not has_link(t[1:].replace("_", " ")):
             seen.add(t.lower()); out.append(t)
-        elif valid(t) and not _guard_ok(t): dropped += 1
-    if dropped:                                           # an over-long location tag was refused: rebuild from the place string + named cities in the copy
-        blob = " ".join(x for x in ((it.get("loc") or ""), place_label(it), it.get("h") or "", it.get("s") or "", it.get("d") or "") if x)
-        found, have = [], set()
-        def add(tag):
-            if tag and tag.lower() not in have: have.add(tag.lower()); found.append(tag)
-        for m in re.finditer(r"\b(?:in|near|at)\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b", blob):
-            add(X._place_tag(m.group(1)))                                 # named cities in the copy first (Fairbanks)
-        for tag in X.place_hashtags(it.get("loc") or place_label(it) or "", 3):
-            add(tag)
-        if len(found) > 3:                                                # drop the generic country tag before a real city
-            found = [x for x in found if x.lower() != "usa"] or found
-        locs = ["#" + x for x in found[:3]]
-        out = [x for x in locs if x.lower() not in seen and not seen.add(x.lower())] + out
+        elif valid(t) and not ok: dropped += 1
+    # Always inject City, full State/Province, Country, and every discussed place (Matt t340u-t342u).
+    # Covers the case where stored tg / a zone label dropped #Colorado from "Pueblo, CO".
+    if LT is not None:
+        out = LT.ensure_location_tags(out, it.get("loc") or "", it.get("h") or "",
+                                      " ".join(str(it.get(k) or "") for k in ("s", "d")), max_hashtags=7)
+        seen = {t.lower() for t in out}
+        place = {("#" + t).lower() for t in LT.extract(it.get("loc") or "", it.get("h") or "", " ".join(str(it.get(k) or "") for k in ("s", "d")))}
+    else:
+        # fallback: previous rebuild from the place string + named cities in the copy
+        if dropped:
+            blob = " ".join(x for x in (place_label(it), it.get("h") or "", it.get("s") or "", it.get("d") or "") if x)
+            found, have = [], set()
+            def add(tag):
+                if tag and tag.lower() not in have: have.add(tag.lower()); found.append(tag)
+            for m in re.finditer(r"\b(?:in|near|at)\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b", blob):
+                add(X._place_tag(m.group(1)))
+            for tag in X.place_hashtags(place_label(it) or "", 3):
+                add(tag)
+            if len(found) > 3:
+                found = [x for x in found if x.lower() != "usa"] or found
+            locs = ["#" + x for x in found[:3]]
+            out = [x for x in locs if x.lower() not in seen and not seen.add(x.lower())] + out
+    out = [t for t in out if t.startswith("#") and t.lower() not in {"#latest", "#listed", "#notlisted"}]
+    seen = {t.lower() for t in out}
     for e in list(entities)[:2]:                          # named people / orgs the model found in the story (grounded below)
         t = "#" + (pascal(e) or "")
         if valid(t) and _guard_ok(t) and t.lower() not in seen and len(out) < 7:
@@ -384,17 +465,22 @@ def hashtags(it, entities=()):
 
 
 def assemble(head, body, tags):
+    body = _CASH_ANY.sub(lambda m: m.group(0)[1:], body or "")       # the post's ONE cashtag lives in the tag line, never in the copy
     return f"{head}\n\n{body}\n\n{' '.join(tags)}\n\n{SIGNOFF}"
 
 
-def fit(head, body_sents, tags, max_chars):
-    """Drop write-up sentences from the end, then hashtags (never below 5), until the post fits. None when even that fails."""
+def fit(head, body_sents, tags, max_chars, keep=0):
+    """Drop write-up sentences from the end, then hashtags (never below 5, never one of the first `keep` required finance tokens),
+    until the post fits. None when even that fails."""
     sents, tg = list(body_sents), list(tags)
     while True:
         t = assemble(head, " ".join(sents), tg)
         if x_len(t) <= max_chars: return t
         if len(sents) > 1: sents.pop(); continue
-        if len(tg) > 5: tg.pop(-2 if len(tg) > 1 else -1); continue
+        if len(tg) > max(5, keep):
+            if keep: tg.pop(-1)                              # finance plan: optional tags are already in priority order
+            else: tg.pop(-2 if len(tg) > 1 else -1)
+            continue
         s = sents[0] if sents else ""
         room = max_chars - (x_len(t) - x_len(s)) - 1
         if room < 40: return None
@@ -426,10 +512,21 @@ def template_body(it):
 _SYS = ("You write short, factual alert posts for BLACKOUT.NETWORK, a global threat-monitoring news wire, in the crisp tone of a wire "
         "service. Use ONLY facts stated in the STORY fields the user sends: never add names, numbers, dates, places, causes or quotes that "
         "are not there, never speculate. Write {n} complete sentences (at most {chars} characters in total) that explain what happened, "
-        "where, who is involved and the key figures, attributing claims (\"according to ...\", \"officials said\"). Plain text only: no "
+        "where (name every city, the full state or province — never a 2-letter abbreviation like CO or AK; write Colorado, Alaska — "
+        "the country, and every other location the story names), who is involved and the key figures, attributing claims (\"according to ...\", \"officials said\"). Plain text only: no "
         "hashtags, no emoji, no @mentions, no URLs, no website or domain names (never write anything like name.com), no headline, no "
-        "category label, no sign-off. Answer with ONLY a JSON object: {{\"body\": \"<the sentences>\", \"entities\": [\"<up to 2 public "
-        "figures or organisations named in the story, exactly as written there>\"]}}")
+        "category label, no sign-off, no $ cashtags in the body (write company or coin names). Location hashtags (city, the full "
+        "state or province, country, and every place named in the story) are attached by the system — never invent a 2-letter state "
+        "tag like #CO; Pueblo, CO becomes #Pueblo #Colorado #USA. If, and only if, the story is about "
+        "cryptocurrency, stocks, banks, a company's shares, the Fed or central banks, rates, inflation, bonds, commodities, housing or "
+        "any other finance topic, also give the granular hashtags real people type into X search to find it: the specific coin, company, "
+        "bank or asset by name (#Bitcoin, #Ethereum, #Nvidia, #JPMorgan, #FederalReserve, #Gold) and the exact angle (#Earnings, "
+        "#InterestRates, #Inflation, #OilPrices, #HousingMarket, #CryptoHack, #BankRun), single words or standard two-word CamelCase "
+        "only, never generic filler; and the single most important $TICKER cashtag for the coin, company, bank, ETF or index proxy "
+        "named in the story ($BTC, $ETH, $SOL, $AAPL, $NVDA, $JPM, $BAC, $SPY, $GLD), uppercase, only when it is unambiguous (never a "
+        "dollar amount). Otherwise leave both empty. Answer with ONLY a JSON object: {{\"body\": \"<the sentences>\", \"entities\": "
+        "[\"<up to 2 public figures or organisations named in the story, exactly as written there>\"], \"hashtags\": [\"<0 to 4 "
+        "finance search hashtags>\"], \"cashtag\": \"<one $TICKER or empty>\"}}")
 
 
 def _xai_today(st):
@@ -495,6 +592,9 @@ def ai_body(it, budget, c, st, opener=None):
             x["fails"] = x.get("fails", 0) + 1; return None
         srcs = " ".join(str(it.get(k) or "") for k in ("h", "s", "d")).lower()
         ents = [clean(e) for e in (j.get("entities") or []) if isinstance(e, str) and clean(e) and clean(e).lower() in srcs][:2]
+        ltags = [str(t) for t in (j.get("hashtags") or []) if isinstance(t, str)][:4] if isinstance(j.get("hashtags"), list) else []
+        lcash = j.get("cashtag") if isinstance(j.get("cashtag"), str) else None
+        AI_EXTRA[id(it)] = (ltags, lcash)
         return [s for s in re.split(r"(?<=[.!?])\s+", body) if s], ents
     except Exception as ex:
         x["fails"] = x.get("fails", 0) + 1; STATUS["last_error"] = f"xai: {type(ex).__name__}"[:200]
@@ -504,15 +604,18 @@ def ai_body(it, budget, c, st, opener=None):
 def compose(it, c, st, max_chars=None, opener=None):
     """(text, how) for one Wire item: how is 'ai' or 'template'. text is None when nothing safe could be built."""
     max_chars = max_chars or c["max_chars"]
-    head = clean(header(it)); tags_plain = hashtags(it)
+    head = clean(header(it)); tags_plain, keep_plain = tag_plan(it)
     fixed = x_len(assemble(head, "", tags_plain))
     budget = min(max_chars - fixed, 420)
+    AI_EXTRA.pop(id(it), None)
     got = ai_body(it, budget, c, st, opener=opener) if budget >= 60 else None
     if got:
         sents, ents = got
-        t = fit(head, sents, hashtags(it, ents), max_chars)
+        ltags, lcash = AI_EXTRA.pop(id(it), ((), None))
+        tags_ai, keep_ai = tag_plan(it, ents, ltags, lcash)
+        t = fit(head, sents, tags_ai, max_chars, keep_ai)
         if t and text_ok(t, max_chars): return t, "ai"
-    t = fit(head, template_body(it), tags_plain, max_chars)
+    t = fit(head, template_body(it), tags_plain, max_chars, keep_plain)
     if t and text_ok(t, max_chars): return t, "template"
     return None, "none"
 
