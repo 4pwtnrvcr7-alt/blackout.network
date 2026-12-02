@@ -20,12 +20,14 @@ Rules this module enforces (tests/test_eq_x_poster.py):
   * First boot (no state file) seeds every quake currently listed by every reachable network as already seen and posts nothing, so a
     deploy never back-floods @BlkoutNtw. A network that is unreachable at first boot, or newly added to an old state file, is seeded
     the first time it answers. State is a small JSON file; a restart can skip a quake but can never double post.
+  * Cards: five square 1024x1024 cards (eq_x_assets/earthquake-x-card-1..5.jpg.b64, one shared overlay) rotate round-robin; the next-card
+    index is persisted in the state file (card_idx) so a restart never resets to card 1. A failed post does not advance the rotation.
   * Fully isolated: runs in its own daemon thread, every call wrapped in try/except, nothing here touches the scanner, push or DBs.
   * Missing credentials -> clean dry run (logs the exact text that would be posted). Secrets are never logged.
 
 Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (3.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
 EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_NETWORKS (all; comma list of USGS,EMSC,GEOFON,INGV,JMA,GEONET,GA) |
-EQ_X_STATE (path) | EQ_X_IMAGE (path)
+EQ_X_STATE (path) | EQ_X_CARD_PATH or EQ_X_IMAGE (path: use this ONE image for every post, no rotation)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token
 X_USER_ACCESS_TOKEN (scopes tweet.write, media.write)."""
 import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.parse, uuid
@@ -70,7 +72,8 @@ def cfg(env=None):
             "max_per_poll": int(f("EQ_X_MAX_PER_POLL", "5")), "max_per_day": int(f("EQ_X_MAX_PER_DAY", "60")),
             "nets": [x.strip().upper() for x in str(e.get("EQ_X_NETWORKS") or "").split(",") if x.strip()],
             "state": e.get("EQ_X_STATE") or os.path.join(HERE, "eq_x_state.json"),
-            "image": e.get("EQ_X_IMAGE") or os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg")}
+            "image": e.get("EQ_X_IMAGE") or os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg"),
+            "custom_image": e.get("EQ_X_CARD_PATH") or e.get("EQ_X_IMAGE") or None}      # explicit path = backwards compatible single card
 
 
 def creds(env=None):
@@ -218,23 +221,50 @@ def is_duplicate(ev, records):
     return False
 
 
-def ensure_image(path):
-    """The card ships in the repo as text base64 (earthquake-x-card.jpg.b64, so it can travel through any git tooling); decode it
-    to disk once. Returns the path to a real JPEG on local disk (zero external fetch)."""
-    src = os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg.b64")
+N_CARDS = 5
+
+
+def card_default_path(i):
+    return os.path.join(HERE, "eq_x_assets", f"earthquake-x-card-{i + 1}.jpg")
+
+
+def _materialise(path, src, default_path):
     raw = None
     if os.path.exists(path) and os.path.getsize(path) > 1000:
-        if os.path.abspath(path) != os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg"): return path      # a custom EQ_X_IMAGE
-        raw = base64.b64decode(open(src).read())
-        if open(path, "rb").read() == raw: return path       # the bundled card on disk is current; a stale older card is rewritten below
-    raw = raw or base64.b64decode(open(src).read())
-    for p in (path, os.path.join(__import__("tempfile").gettempdir(), "earthquake-x-card.jpg")):
+        if os.path.abspath(path) != default_path: return path      # a custom path from the environment
+        with open(src) as f: raw = base64.b64decode(f.read())
+        with open(path, "rb") as f: same = f.read() == raw
+        if same: return path             # the bundled card on disk is current; a stale older card is rewritten below
+    if raw is None:
+        with open(src) as f: raw = base64.b64decode(f.read())
+    for p in (path, os.path.join(__import__("tempfile").gettempdir(), os.path.basename(default_path))):
         try:
             with open(p, "wb") as f: f.write(raw)
             return p
         except OSError:
             continue
     raise OSError("cannot materialise the card image")
+
+
+def ensure_image(path):
+    """Legacy single card (earthquake-x-card.jpg.b64): decode to disk once. Returns the path to a real JPEG on local disk."""
+    return _materialise(path, os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg.b64"), os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg"))
+
+
+def ensure_card(i):
+    """Rotation card i (0-based): earthquake-x-card-{i+1}.jpg.b64 decoded to local disk (zero external fetch)."""
+    i %= N_CARDS
+    return _materialise(card_default_path(i), os.path.join(HERE, "eq_x_assets", f"earthquake-x-card-{i + 1}.jpg.b64"), card_default_path(i))
+
+
+def pick_card(c, st):
+    """(index, path) of the card for the next post: the persisted round-robin index, or the one explicit EQ_X_CARD_PATH / EQ_X_IMAGE (index -1)."""
+    try:
+        if c.get("custom_image"): return -1, ensure_image(c["custom_image"])
+        i = int(st.get("card_idx") or 0) % N_CARDS
+        return i, ensure_card(i)
+    except (OSError, ValueError) as ex:
+        raise Failed(f"card image: {ex}")
 
 
 def load_state(path):
@@ -598,13 +628,16 @@ def poll_once(requests=None, env=None, now=None, events=None):
             if not known: st["events"].append(rec)
             rec["status"] = "pending"; save_state(c["state"], st)   # write-ahead: a crash after this point can never re-post
             try:
-                mid = upload_image(requests, kind, cr, ensure_image(c["image"]))
+                ci, cpath = pick_card(c, st)
+                mid = upload_image(requests, kind, cr, cpath)
                 pid = create_post(requests, kind, cr, text, mid)
-                rec["status"] = "posted"; rec["ts"] = int(time.time()); rec["post_id"] = pid
+                rec["status"] = "posted"; rec["ts"] = int(time.time()); rec["post_id"] = pid; rec["card"] = ci + 1
+                if ci >= 0: st["card_idx"] = (ci + 1) % N_CARDS          # persisted in the state file: restarts continue the rotation
                 out["posted"].append(pid); STATUS["posted"] += 1; sent_today += 1; n_poll += 1
-                _log(f"posted {net} {e['id']} M{e['mag']:.1f} -> post {pid}")
+                _log(f"posted {net} {e['id']} M{e['mag']:.1f} card {ci + 1}/{N_CARDS} -> post {pid}")
             except Ambiguous as ex:
                 rec["status"] = "unknown"; STATUS["errors"] += 1; STATUS["last_error"] = f"create: {ex}"[:200]
+                if ci >= 0: st["card_idx"] = (ci + 1) % N_CARDS
                 _log(f"create-post outcome unknown for {net} {e['id']} ({ex}); not retrying so it cannot double post")
             except Failed as ex:
                 rec["tries"] += 1; rec["status"] = "failed"; out["failed"].append(str(ex)[:200])
@@ -625,7 +658,12 @@ def loop():
     _log(f"init enabled={c['enabled']} min_mag={c['min_mag']} dry_run_env={c['dry_run']} creds={kind or 'none'} "
          f"-> {'LIVE' if (kind and not c['dry_run']) else 'DRY RUN (no posts)'} min_age_min={c['min_age_min']:g} poll={c['poll_s']}s "
          f"networks={'|'.join(nets)}")
-    try: _log(f"card image ready: {os.path.getsize(ensure_image(c['image']))} bytes")
+    try:
+        if c["custom_image"]: _log(f"card image ready: {os.path.getsize(pick_card(c, {})[1])} bytes (single custom card, no rotation)")
+        else:
+            sizes = [os.path.getsize(ensure_card(i)) for i in range(N_CARDS)]
+            nxt = (load_state(c["state"]) or {}).get("card_idx") or 0
+            _log(f"cards ready: {N_CARDS} square cards, bytes " + " ".join(f"{i + 1}:{n}" for i, n in enumerate(sizes)) + f"; rotation next=card {nxt % N_CARDS + 1}")
     except Exception as ex: _log(f"card image problem: {ex}")
     if not c["enabled"]: return
     while True:
