@@ -180,7 +180,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
@@ -496,10 +496,12 @@
     return '<div class="m3-tt"><span class="m3-sev ' + band(o.r) + '">' + o.r + '</span><span class="m3-cat"><i style="background:' + esc(TC[o.k]) + '"></i>' + esc(TL[o.k] || "Other") + "</span></div>" +
       "<b>" + esc(o.h) + '</b><p class="m3-tl">' + esc(o.loc) + " · " + esc(ago(o.t)) + "</p>";
   }
+  /* same fallback link /wire uses (wire_timeline_static/app.js xIntent): full headline + our story page; the server's tagged link replaces it */
+  function xIntent(o) { return "https://x.com/intent/post?text=" + encodeURIComponent(String(o.h || "").slice(0, 240)) + "&url=" + encodeURIComponent("https://blackout.network/wire/" + o.id + "?s=x"); }
   var group = [], gi = 0;
   function openCard(list, i) {
     group = list; gi = i || 0; var o = group[gi]; if (!o) return; hideTip();
-    var c = $("m3_card"), href = /^https?:\/\//i.test(o.u || "") ? o.u : "/wire";
+    var c = $("m3_card"), href = "/wire/" + encodeURIComponent(o.id);   /* Matt t181u: our own write-up page, never the outside source (the source stays listed on that page) */
     var nav = group.length > 1 ? '<div class="m3-step"><button type="button" class="m3-sb" data-s="-1" aria-label="Previous story">&#8249;</button><span>' + (gi + 1) + " of " + group.length + ' here</span><button type="button" class="m3-sb" data-s="1" aria-label="Next story">&#8250;</button></div>' : "";
     c.innerHTML = '<div class="m3-grab" aria-hidden="true"></div><button type="button" class="m3-x m3-cx" aria-label="Close">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
       '<div class="m3-tt"><span class="m3-sev ' + band(o.r) + '" title="Severity ' + o.r + ' of 10">' + o.r + '<small>/10</small></span><span class="m3-cat"><i style="background:' + esc(TC[o.k]) + '"></i>' + esc(TL[o.k] || "Other") + "</span>" +
@@ -507,11 +509,15 @@
       '<h2 class="m3-h">' + esc(o.h) + "</h2>" + '<p class="m3-s" id="m3_sum">' + esc(o.s || "") + "</p>" +
       '<dl class="m3-meta"><div><dt>Location</dt><dd>' + esc(o.loc) + (o.approx ? ' <em>(' + esc((o.prec || "area").toLowerCase()) + " level)</em>" : "") + "</dd></div>" +
       "<div><dt>Time</dt><dd>" + esc(et(o.t)) + " · " + esc(ago(o.t)) + "</dd></div><div><dt>Source</dt><dd>" + esc(o.src || "—") + "</dd></div></dl>" +
-      '<div class="m3-act"><a class="m3-read" href="' + esc(href) + '"' + (href !== "/wire" ? ' target="_blank" rel="noopener"' : "") + ">Read the full story<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M7 17L17 7M9 7h8v8\"/></svg></a>" +
-      '<button type="button" class="m3-zoomto">Zoom here</button></div>' + nav;
+      '<div class="m3-act"><a class="m3-read" href="' + esc(href) + '">Read full story<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
+      '<button type="button" class="m3-zoomto">Zoom here</button></div>' +
+      '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a>' + nav;
     c.hidden = false; requestAnimationFrame(function () { c.classList.add("on"); });
-    if (!o.s) fetch("/api/signal/map3/item?id=" + encodeURIComponent(o.id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-      if (j && (j.s || j.d) && group[gi] === o) { o.s = j.s || j.d; var e = $("m3_sum"); if (e) e.textContent = o.s; } }).catch(function () {});
+    /* the summary and the 5-hashtag Post on X link come from the same server code /wire uses; until they arrive the pill already opens X with the full headline and our story link */
+    if (!o.s || !o.xu) fetch("/api/signal/map3/item?id=" + encodeURIComponent(o.id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || group[gi] !== o) return;
+      if (j.s || j.d) { o.s = o.s || j.s || j.d; var e = $("m3_sum"); if (e) e.textContent = o.s; }
+      if (j.xu) { o.xu = j.xu; var a = $("m3_post"); if (a) a.href = j.xu; } }).catch(function () {});
     c.querySelector(".m3-cx").onclick = closeCard;
     c.querySelector(".m3-zoomto").onclick = function () { userTouched(); map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), o.approx ? 5 : 10), duration: 1600, essential: true }); };
     c.querySelectorAll(".m3-sb").forEach(function (b) { b.onclick = function () { var n = (gi + (+b.getAttribute("data-s")) + group.length) % group.length; openCard(group, n); }; });

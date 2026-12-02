@@ -140,6 +140,12 @@ class Client(unittest.TestCase):
         for k in ('id="m3_keybtn" aria-expanded="false"', 'class="m3-kc c2"', "Red ring", "Hollow ring", "Fewer, calmer"): self.assertIn(k, self.py)
         for k in ("setKey", '"aria-expanded", String(open)'): self.assertIn(k, self.js)
         self.assertIn('RED = "#FF4D4F", ELEV = "#C9CDD3", CALM = "#6B7076"', self.js)      # the key's ring colours are these three
+    def test_card_links_to_our_story_page_and_posts_on_x(self):
+        self.assertIn('"/wire/" + encodeURIComponent(o.id)', self.js); self.assertIn("Read full story", self.js)
+        self.assertNotIn("Read the full story", self.js)
+        self.assertIn('class="m3-post" id="m3_post"', self.js); self.assertIn("x.com/intent/post?text=", self.js)
+        self.assertIn("https://blackout.network/wire/", self.js); self.assertIn("j.xu", self.js)
+        self.assertIn('"xu": xu', self.py)
     def test_day_night_paints_both_halves(self):
         for k in ("twilight", "specular", "frameSun", "Math.sinh", "m3_sunkey"): self.assertIn(k, self.js)
         self.assertIn("sun: false", self.js)        # still OFF by default
