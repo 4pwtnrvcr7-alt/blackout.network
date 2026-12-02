@@ -336,6 +336,13 @@ COUNTRY.update({
     "Canada PM news": "CA",
 })
 
+# Dec 2 2026 (Matt t287u): homes of the global UFO / UAP feeds (wire_hub_sources ufo_*). CTX only disambiguates a place named in the text;
+# COUNTRY is the fallback label for an outlet that only covers its own country.
+CTX.update({"NewsNation UFOs": "US", "New York Post UFOs": "US", "MUFON": "US", "UFOnut": "US", "The Black Vault": "US", "Sol Foundation": "US",
+            "Metro UFOs": "GB", "Metro Aliens": "GB", "Express UFOs": "GB", "The Guardian UFOs": "GB",
+            "Revista UFO Brasil": "BR", "UfoItalia": "IT", "Skandinavisk UFO Information": "DK", "The Oz Files": "AU"})
+COUNTRY.update({"Ovnis.com.mx": "MX"})
+
 def source_home(name):
     """{'cc', 'a1', 'a1s', 'city', 'mode'} for a hub source name, or {}. a1 = the market's own state; a1s = every state it covers."""
     n = (name or "").strip()

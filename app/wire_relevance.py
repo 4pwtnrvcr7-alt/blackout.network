@@ -108,6 +108,15 @@ THREAT = re.compile(
     r"einbruch|festnahme|tatverdächtig|vergewaltig|brandstift|omicidio|uccis|accoltell|sparator|rapina|carabinieri|moord|doodgeschoten|"
     r"steekpartij|schietpartij|overval|aangehouden|skjuten|skottlossning|knivhugg|\brån\b|gripen|sprängning)", re.I)
 
+# Dec 2 2026 (Matt t287u): UFO / UAP beat. Strong UFO-specific terms only ("alien" alone is immigration, "UAP" alone can be the
+# United Australia Party). Used by the cloud hub to gate mixed (general science / news) UFO tag feeds and to label general-news UFO stories.
+UAP_RX = re.compile(
+    r"(\bufos?\b|\bufology\b|\bufologist\w*|\buaps?\b(?!.{0,40}\b(?:party|palmer|election|candidate|senate|seat)\b)|\bovnis?\b|\bnlo\b|\bufo\b|"
+    r"unidentified (?:flying|aerial|anomalous)|anomalous (?:aerial|phenomen\w*)|flying saucers?|flying disc|extraterrestrial\w*|extraterrestre|"
+    r"\baaro\b|\balien (?:craft|ship|spacecraft|abduction|life|visitors?|encounter|contact|sighting|technology|bod(?:y|ies))|\baliens?\b.{0,30}\b(?:sighting|spotted|visit|craft|UFO)|"
+    r"\bnon-?human (?:intelligence|craft|origin)|\bnhi\b|tic[- ]tac|skinwalker|roswell|area 51|crop circles?|\bufo\b|"
+    r"\u30e6\u30fc\u30a8\u30d5\u30aa\u30fc|\u672a\u78ba\u8a8d\u98db\u884c|\u98db\u789f|\u98de\u78df|\ube44\ud589\uccb4|\u041d\u041b\u041e)", re.I)
+
 def offtopic(title, category="", rank=0, hosts=()):
     if not on():
         return None
@@ -136,6 +145,8 @@ def offtopic(title, category="", rank=0, hosts=()):
     if official:
         return None
     cat = str(category or "").lower()
+    if cat == "ufo/uap":
+        return None          # a dedicated beat: no threat word needed (mixed feeds are gated by UAP_RX in the hub)
     if cat in ("political", "politics", "people", "gov", "government", "figures") and GOV_ACTION.search(t):
         return None
     if not THREAT.search(t) and not GOV_ACTION.search(t):

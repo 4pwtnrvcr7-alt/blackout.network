@@ -272,6 +272,7 @@ _WARW = re.compile(r"missile|airstrike|air strike|drone|shelling|troops|\bwar\b|
 def _cat_for(title, base):
     """Nov 30 10:20 PM ET: title rules first (a feed's default tag no longer labels a bear attack or a choking death as conflict).
     Dec 2 2026 (CD-27): official and beat politics/people feeds keep their tag when the title is not a more specific type."""
+    if base == "ufo/uap": return base        # Dec 2 2026 (Matt t287u): a UFO / UAP beat feed keeps its tag ("storm", "drone" in a sighting headline)
     hit = _cat_title(title)
     if hit: return hit
     if base == "war/conflict" and not _WARW.search(title or ""): return ""
@@ -279,6 +280,11 @@ def _cat_for(title, base):
 
 def _cat_title(title):
     t = title
+    try:
+        import wire_relevance as _WR
+        if _WR.UAP_RX.search(t or ""): return "ufo/uap"   # Dec 2 2026 (Matt t287u): UFO / UAP stories from any feed land in the UFO / UAP type
+    except Exception:
+        pass
     if re.search(r"geomagnetic|solar flare|solar storm|coronal|radio blackout|space weather|\bCME\b|sunspot|solar wind", t, re.I):
         return "space weather"
     t = _wx_text(t)
@@ -872,6 +878,13 @@ def _ingest_source(src, c, now, recent, res):
         cat = _cat_for(title, src["cat"]) if not official or not src["cat"] else src["cat"]
         if src["kind"] == "seattle": cat = "crime" if re.search(r"shooting|stabbing", title, re.I) else ("wreck" if re.search(r"motor vehicle|mvi", title, re.I) else "natural disaster" if re.search(r"fire", title, re.I) else "")
         host = _host(it.get("link")) or _host(src["url"])
+        if (src.get("cat") or "") == "ufo/uap" and not official and src.get("pure") != 2:
+            try:
+                import wire_relevance as _WR
+                if not _WR.UAP_RX.search(title):          # mixed science / news / paranormal feed: only the UFO / UAP stories
+                    _rej("not UFO/UAP (mixed feed)"); continue
+            except Exception:
+                pass
         why = _reject(title, cat, rank, [host, _host(src["url"])], official, src.get("name") or "")
         if why:
             _rej(why); continue
@@ -1270,7 +1283,7 @@ def release_due(now=None):
             PIPE.update(stage="verified", ts=now)
             return []
         if PIPE["stage"] == "verified" and frac >= STAGE_AT and now - PIPE.get("ts", 0) >= DWELL_S:
-            cat = _cat_for(row["title"], "") if row.get("confidence") != "High" else (row.get("category") or "")
+            cat = _cat_for(row["title"], "ufo/uap" if row.get("category") == "ufo/uap" else "") if row.get("confidence") != "High" else (row.get("category") or "")
             if row.get("confidence") != "High" and cat != (row.get("category") or ""):
                 row["category"] = cat
                 with c: c.execute("UPDATE hub_queue SET row=? WHERE cid=?", (json.dumps(row), cid))

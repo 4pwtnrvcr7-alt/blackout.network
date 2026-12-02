@@ -1183,4 +1183,43 @@ _a("cd35w2_ne_le_sahel", "rss", "https://www.lesahel.org/feed/", 900, "", False,
 _a("cd35w2_ne_anp_niger", "rss", "https://www.anp.ne/feed", 900, "", True, "Agence Nigerienne de Presse", "af")
 _a("cd35w2_sc_sbc_seychelles", "rss", "https://www.sbc.sc/feed/", 900, "", False, "Seychelles Broadcasting Corporation", "af")
 
+# ---- Dec 2 2026 (Matt t287u): global UFO / UAP coverage. Before: one live UFO feed (Liberation Times). Every row below was fetched live
+# Dec 2 2026 with the hub user agent (HTTP 200, parses as RSS/Atom, newest entry within 90 days). pure=2: a dedicated UFO / UAP outlet,
+# every story is on topic. No pure flag: a mixed science / news / paranormal feed, only headlines with a UFO / UAP term pass (wire_relevance.UAP_RX).
+def _u(id, url, name, region, every=900, pure=2):
+    _a("ufo_" + id, "rss", url, every, "ufo/uap", False, name, region)
+    if pure: S[-1]["pure"] = pure
+for _s in S:
+    if _s["id"] == "liberationtimes": _s["pure"] = 2
+# sighting reports and dedicated UFO / UAP news (worldwide)
+_u("sightingsdaily", "https://www.ufosightingsdaily.com/feeds/posts/default", "UFO Sightings Daily", "gl", 600)
+_u("latestsightings", "https://www.latest-ufo-sightings.net/feed", "Latest UFO Sightings", "gl", 600)
+_u("chronicles", "https://www.theufochronicles.com/feeds/posts/default", "UFO Chronicles", "gl", 600)
+_u("blackvault", "https://www.theblackvault.com/documentarchive/feed/", "The Black Vault", "na", 900, 0)
+_u("mufon", "https://mufon.com/feed/", "MUFON", "na")
+_u("ufonut", "https://www.ufonut.com/feed", "UFOnut", "na")
+_u("inexplicata", "https://inexplicata.blogspot.com/feeds/posts/default", "Inexplicata", "gl", 900, 0)
+_u("solfoundation", "https://thesolfoundation.org/feed/", "Sol Foundation", "na", 900, 0)
+# national and international outlets' UFO / UAP topic feeds
+_u("newsnation", "https://www.newsnationnow.com/space/ufo/feed/", "NewsNation UFOs", "na", 600)
+_u("nypost", "https://nypost.com/tag/ufos/feed/", "New York Post UFOs", "na", 600)
+_u("metro_ufos", "https://metro.co.uk/tag/ufos/feed/", "Metro UFOs", "eu", 600)
+_u("metro_aliens", "https://metro.co.uk/tag/aliens/feed/", "Metro Aliens", "eu", 900, 0)
+_u("express", "https://www.express.co.uk/latest/ufo?service=rss", "Express UFOs", "eu", 900, 0)
+_u("guardian", "https://www.theguardian.com/world/ufos/rss", "The Guardian UFOs", "eu", 900, 0)
+_u("vice", "https://www.vice.com/en/topic/ufos/rss", "VICE UFOs", "gl", 900)
+_u("dailygrail", "https://www.dailygrail.com/tag/ufos/feed/", "The Daily Grail UFOs", "oc", 900, 0)
+# regional UFO / UAP outlets: Latin America, Europe, Asia-Pacific
+_u("br_revistaufo", "https://ufo.com.br/feed", "Revista UFO Brasil", "la", 900)
+_u("mx_ovnis", "https://www.ovnis.com.mx/feed", "Ovnis.com.mx", "la", 900)
+_u("it_ufoitalia", "https://www.ufoitalia.it/feed", "UfoItalia", "eu", 900)
+_u("dk_ufo", "https://ufo.dk/feed", "Skandinavisk UFO Information", "eu", 900)
+_u("au_ozfiles", "https://theozfiles.blogspot.com/feeds/posts/default", "The Oz Files", "oc", 900)
+# mixed feeds, gated to UFO / UAP headlines
+_u("space_uap", "https://www.space.com/feeds/tag/uap", "Space.com UAP", "gl", 900, 0)
+_u("space_aliens", "https://www.space.com/feeds/tag/aliens", "Space.com Aliens", "gl", 900, 0)
+_u("livescience_aliens", "https://www.livescience.com/feeds/tag/aliens", "Live Science Aliens", "gl", 900, 0)
+_u("mx_mnd_ufo", "https://www.mexiconewsdaily.com/?s=ufo&feed=rss2", "Mexico News Daily", "la", 900, 0)
+_u("gt_prensalibre_ovni", "https://www.prensalibre.com/?s=ovni&feed=rss2", "Prensa Libre Guatemala", "la", 900, 0)
+
 _fill_regions()
