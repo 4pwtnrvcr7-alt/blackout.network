@@ -948,6 +948,12 @@ class RH(server.H):
     def ip(self):
         return self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
     def do_GET(self):
+        try:
+            import bot_shield
+            if bot_shield.enforce(self):
+                return
+        except Exception:
+            pass
         path = self.path.split("?", 1)[0]
         try:
             import sitenav_ui
@@ -1057,6 +1063,12 @@ class RH(server.H):
             if b is not None: return self.send(200, b, "application/json; charset=utf-8")
         return super().do_GET()
     def do_POST(self):
+        try:
+            import bot_shield
+            if bot_shield.enforce(self):
+                return
+        except Exception:
+            pass
         path = self.path.split("?", 1)[0]
         if path == "/test/ingest" or path == "/test/ingest/":
             import wire2_test; return wire2_test.handle_post(self, path)

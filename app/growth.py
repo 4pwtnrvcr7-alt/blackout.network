@@ -127,14 +127,19 @@ def news_sitemap():
         return "\n".join(x).encode()
     return _cached("nsm", 300, build)
 
-# seo/batch-1: every crawler is allowed, including AI search and training crawlers named explicitly. A crawler that matches a
-# named group ignores the "*" group, so each group repeats the same private-path disallows.
-_PRIVATE = ["/test", "/internal/", "/api/reports/", "/newsletter/confirm", "/newsletter/manage", "/newsletter/unsubscribe", "/report-status", "/alerts/"]
-_BOTS = ["*", "Googlebot", "Bingbot", "GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "PerplexityBot", "Google-Extended",
-         "Applebot-Extended", "CCBot"]
-ROBOTS = ("# BLACKOUT.NETWORK crawl rules. All crawlers are welcome, including AI search and training crawlers.\n"
-          "# Site summary for AI tools: " + SITE + "/llms.txt\n\n"
-          + "\n".join("User-agent: " + b + "\nAllow: /\n" + "".join("Disallow: " + d + "\n" for d in _PRIVATE) for b in _BOTS)
+# Matt t251u: search engines and social-card bots are welcome. AI training / bulk scrapers
+# are disallowed. A crawler that matches a named group ignores the "*" group, so allowed
+# groups repeat the private-path disallows (including /api/).
+_PRIVATE = ["/test", "/internal/", "/api/", "/api/reports/", "/newsletter/confirm", "/newsletter/manage", "/newsletter/unsubscribe", "/report-status", "/alerts/"]
+_ALLOW_BOTS = ["*", "Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "Twitterbot", "facebookexternalhit", "LinkedInBot", "Discordbot", "Slackbot"]
+_DENY_BOTS = ["GPTBot", "CCBot", "Bytespider", "ClaudeBot", "Amazonbot", "AhrefsBot", "SemrushBot", "MJ12bot", "DotBot", "PetalBot",
+              "BLEXBot", "DataForSeoBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Google-Extended", "Applebot-Extended"]
+ROBOTS = ("# BLACKOUT.NETWORK crawl rules.\n"
+          "# Search engines and social preview bots are welcome. AI training and bulk scrapers are not.\n"
+          "# Site summary: " + SITE + "/llms.txt\n\n"
+          + "\n".join("User-agent: " + b + "\nAllow: /\n" + "".join("Disallow: " + d + "\n" for d in _PRIVATE) for b in _ALLOW_BOTS)
+          + "\n"
+          + "\n".join("User-agent: " + b + "\nDisallow: /\n" for b in _DENY_BOTS)
           + f"\nSitemap: {SITE}/sitemap.xml\nSitemap: {SITE}/news-sitemap.xml\n")
 
 # seo/batch-1: /llms.txt (llmstxt.org format): a short, factual summary of the site for AI tools, in the organization's voice.
