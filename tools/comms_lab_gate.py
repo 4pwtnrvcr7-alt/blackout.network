@@ -96,6 +96,8 @@ with sync_playwright() as p:
     check("desktop_divider_1px_222", lay["divider"].startswith("1px") and "rgb(34, 34, 34)" in lay["divider"], lay["divider"])
     check("desktop_toolbar_and_to_bar", lay["hdrBtns"] == ["Settings", "New Message"] and lay["toVis"] and lay["to"] == "To:" and lay["search"] == "Search" and lay["ph"] == "Message" and lay["name"] == "BLACKOUT.NETWORK", lay)
     words_ok(pg, "desktop"); pills_ok(pg, "desktop")
+    tt = pg.evaluate("(() => { const h = document.querySelector('.cl-ttl h1'); return [h.textContent, getComputedStyle(h).textTransform, getComputedStyle(h).letterSpacing]; })()")
+    check("title_is_Messages_not_uppercased", tt[0] == "Messages" and tt[1] == "none" and tt[2] in ("normal", "-0.17px"), tt)
     # Settings / Device sheet
     open_settings(pg)
     s = settings_state(pg)
