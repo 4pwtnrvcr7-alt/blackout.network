@@ -90,7 +90,7 @@ class ShareLogoSeverity(unittest.TestCase):
             self.assertNotIn("share-logo", html)
             self.assertNotIn("/og/wire/", html)
             self.assertIn('property="og:image:width" content="1200"', html)
-            self.assertIn('property="og:image:height" content="1200"', html)
+            self.assertIn('property="og:image:height" content="630"', html)
 
     def test_site_page_uses_topic_catalog(self):
         import topic_og
