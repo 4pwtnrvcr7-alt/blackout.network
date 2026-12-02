@@ -185,6 +185,7 @@ def payload(qs=None):
         else: v = None
     if v is None:
         v = convert(body); older = None
+        v["warming"] = body.get("source") != "wire"      # Dec 1 2026 (t180u): the located-only fallback is a warming-up Wire, not "0 signals"
         if H:
             try: v, older = H.merge(v)
             except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
@@ -221,9 +222,9 @@ def payload(qs=None):
                 rows.append(list(r)); seen.add(r[0])
     tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows))
     if _first(qs, "v") and _first(qs, "v") == tok:
-        return {"same": True, "v": tok, "win": win, "counts": dict(v.get("counts") or {}, mapped=len(rows))}
+        return {"same": True, "v": tok, "win": win, "counts": dict(v.get("counts") or {}, mapped=len(rows), warming=bool(v.get("warming")))}
     out = dict(v); out["rows"] = rows; out["v"] = tok; out["win"] = win
-    out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win)
+    out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win, warming=bool(v.get("warming")))
     return out
 
 def item(qs):
@@ -254,6 +255,26 @@ def _regions():
     try: return list(WT.REGIONS)
     except Exception: return [("gl", "Global")]
 
+def _page_counts():
+    """(type counts, region counts, total) of the last 24 h from the converted payload this process already holds (or the shared last-good copy,
+    converted in the background); (None, None, None) while there is nothing yet - the chips then say "…" and the first read fills them."""
+    with _LK: v = _C.get("v")
+    if v is None:
+        def prime():
+            try: payload({})
+            except Exception as ex: print("heat3 prime:", str(ex)[:160], flush=True)
+        threading.Thread(target=prime, name="heat3_prime", daemon=True).start()
+        return None, None, None
+    try:
+        ix = {c: i for i, c in enumerate(v["cols"])}
+        cut = _since("24h")
+        tc, gc, n = {}, {}, 0
+        for r in _rows_since(v["rows"], v["cols"], cut):
+            tc[r[ix["k"]]] = tc.get(r[ix["k"]], 0) + 1; gc[r[ix["g"]]] = gc.get(r[ix["g"]], 0) + 1; n += 1
+        return tc, None, n      # region counts are re-derived in the browser (regLL for "gl"), so they stay "…" until the first read
+    except Exception:
+        return None, None, None
+
 def page(qs):
     import html as _h
     E = lambda s: _h.escape(str(s if s is not None else ""), quote=True)
@@ -271,9 +292,11 @@ def page(qs):
     title = "Heat Map | BLACKOUT.NETWORK"
     desc = "Live 3D globe of Wire stories that name a real place: every new story drops a pin where it happened. Filter by type, region, location, time and severity."
     types = _types(); regs = _regions()
-    tbtn = "".join(f'<button type="button" class="m3-c" data-k="{E(k)}" aria-pressed="false"><i style="background:{E(col)}"></i>{E(lab)}<em data-n="{E(k)}"></em></button>' for k, lab, col in types)
-    rbtn = "".join(f'<button type="button" class="m3-c" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}"></em></button>' for k, lab in regs)
-    cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs]}).replace("<", "\\u003c")
+    tc, gc, n24 = _page_counts()      # Dec 1 2026 (t180u): the Type and Region chips are painted with the live 24 h counts in the HTML itself
+    num = lambda n: "…" if n is None else f"{n:,}"
+    tbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if tc is not None and not tc.get(k) else ""}" data-k="{E(k)}" aria-pressed="false"><i style="background:{E(col)}"></i>{E(lab)}<em data-n="{E(k)}">{num(None if tc is None else tc.get(k, 0))}</em></button>' for k, lab, col in types)
+    rbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if gc is not None and not gc.get(k) else ""}" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}">{num(None if gc is None else gc.get(k, 0))}</em></button>' for k, lab in regs)
+    cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
     return f'''<!doctype html><html lang="en" class="m3-root"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
@@ -283,6 +306,7 @@ def page(qs):
 <meta property="og:image" content="https://blackout.network/img/share-logo-1200.png"><meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#05060a">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
+<link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}">
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
@@ -318,8 +342,8 @@ def page(qs):
  <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false"><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off · the map stays where you put it</em></span><i class="m3-knob" aria-hidden="true"></i></button>
  <label class="m3-l" for="m3_q">Search</label>
  <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Headline, summary, place or source" autocomplete="off" enterkeyhint="search"></div>
- <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k">All types</button></p><div class="m3-chips" id="m3_types">{tbtn}</div>
- <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g">All regions</button></p><div class="m3-chips" id="m3_regs">{rbtn}</div>
+ <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All types</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
+ <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All regions</button></p><div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
  <p class="m3-l">Location</p>
  <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">SET</button></form>
  <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25" aria-pressed="true">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100">100 mi</button></div>
