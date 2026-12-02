@@ -239,6 +239,9 @@ class H(BaseHTTPRequestHandler):
         try:
             import eq_x_poster; d["eq_x"] = eq_x_poster.status()   # counts and mode only, never a credential
         except Exception: pass
+        try:
+            import ufo_x_poster; d["ufo_x"] = ufo_x_poster.status()
+        except Exception: pass
         b = json.dumps(d).encode()
         self.send_response(200 if ST["ok"] else 503); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -253,4 +256,8 @@ if __name__ == "__main__":
         import eq_x_poster; eq_x_poster.start()
     except Exception as _ex:
         print(f"eq_x poster not started: {_ex}", flush=True)
+    try:   # UFO / UAP -> X poster (Dec 2 2026): same isolation; reads the public UFO feeds itself, rotating 10-card set
+        import ufo_x_poster; ufo_x_poster.start()
+    except Exception as _ex:
+        print(f"ufo_x poster not started: {_ex}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), H).serve_forever()
