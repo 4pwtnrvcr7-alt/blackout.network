@@ -32,6 +32,41 @@ class MapRefreshMatchesWire(unittest.TestCase):
         self.assertNotRegex(MAP_CSS, r"#bnm_ref\{[^}]*font-size:10\.5px")
 
 
+
+class MapRefreshOpaqueOverGlobe(unittest.TestCase):
+    """Matt t378u: /map Refresh must be an opaque dark pill so labels/pings never bleed through."""
+
+    def test_map_refresh_has_opaque_dark_surface(self):
+        self.assertIn("background:#0c1018", MAP_CSS)
+        self.assertIn("background:rgba(12,16,24,.94)", MAP_CSS)
+        self.assertIn("backdrop-filter:blur(10px)", MAP_CSS)
+        self.assertIn("-webkit-backdrop-filter:blur(10px)", MAP_CSS)
+        # Hover and result states must not fall back to the shared transparent track.
+        self.assertIn("body.m3 #bnm_ref.busy:hover", MAP_CSS)
+        self.assertIn("body.m3 .m3-bar .bn-ref.is-filling:hover", MAP_CSS)
+        # The transparent hover from the shared sheet is overridden with the same opaque fill.
+        start = MAP_CSS.index("body.m3 .m3-bar .bn-ref:hover")
+        chunk = MAP_CSS[start:start + 500]
+        self.assertIn("background:rgba(16,22,32,.98)", chunk)
+        self.assertNotIn("background:transparent", chunk)
+        self.assertIn("#bnm_ref.is-result{background:#0c1018;background:rgba(12,16,24,.94)}", MAP_CSS.replace("\n", ""))
+
+    def test_map_refresh_icon_never_collides_with_percent(self):
+        self.assertIn("min-width:8.9rem", MAP_CSS)
+        self.assertIn("padding:0 16px", MAP_CSS)
+        self.assertIn("gap:10px", MAP_CSS)
+        self.assertIn("flex-shrink:0", MAP_CSS)
+        self.assertIn("#bnm_ref.busy>svg,#bnm_ref.is-filling>svg{display:none!important", MAP_CSS.replace("\n", "").replace("\n", ""))
+        # Still a full capsule, same 40px height as /wire (no 38px fork).
+        self.assertIn("border-radius:var(--bn-radius-pill, 9999px)", REF_CSS)
+
+    def test_map_refresh_fill_label_is_high_contrast(self):
+        self.assertIn("#bnm_ref .tl-ref-lab-b{color:#05060a}", MAP_CSS.replace("\n", ""))
+        # Shared dual-layer clip-path is still what paints the letters across the fill edge.
+        self.assertIn("clip-path:inset(0 0 0 var(--tl-ref-p))", REF_CSS)
+        self.assertIn("clip-path:inset(0 calc(100% - var(--tl-ref-p)) 0 0)", REF_CSS)
+
+
 class MapPingPillUnclipped(unittest.TestCase):
     def test_pulse_inset_matches_wire(self):
         for css, sel in (
