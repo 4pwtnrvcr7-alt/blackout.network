@@ -79,7 +79,7 @@ def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=N
     t = _title_tag(title); url = SITE + path
     try:
         import og, re as _re
-        m = _re.match(r"/wire/([0-9a-f]{16})", path or "")
+        m = _re.match(r"/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})", path or "")
         if m:
             # Pass story_id + category so og.tags can emit the approved topic catalog JPEG.
             meta = og.tags(title=t, desc=desc, url=url, story_id=m.group(1), rank=rank, category=category, og_type=og_type)
@@ -87,9 +87,9 @@ def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=N
             key = (path or "/").strip("/").split("/")[0] or "home"
             meta = og.tags(title=t, desc=desc, url=url, image=image, key=key, og_type=og_type)
     except Exception:
-        is_wire = bool(re.match(r"/wire/([0-9a-f]{16})", path or ""))
+        is_wire = bool(re.match(r"/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})", path or ""))
         if is_wire:
-            cid = re.match(r"/wire/([0-9a-f]{16})", path or "")
+            cid = re.match(r"/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})", path or "")
             try:
                 import topic_og
                 img = topic_og.story_image_url(cid.group(1) if cid else "", category=category, title=t)

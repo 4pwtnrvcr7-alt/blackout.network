@@ -188,6 +188,28 @@ class StoryHtml(unittest.TestCase):
         self.assertNotIn("share-logo", h2)
 
 
+
+    def test_h_prefix_permalinks_use_topic_catalog(self):
+        """Live Wire permalinks are /wire/h-<hex> (story.PATH_RE). site_page must
+        pass that id into og.tags so share tags are the topic catalog, not wire-02."""
+        cid = "h-b4bb63f073cfaf"
+        want = topic_og.story_image_url(cid, category="crime", title="Downtown shooting reported")
+        self.assertIn("/og/topic/crime/", want)
+        html = site_page.page("Downtown shooting reported", "d", "<p>x</p>",
+                              f"/wire/{cid}", category="crime").decode()
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertNotIn("share-logo-1200", html)
+        self.assertNotIn("wire-02", html)
+        # 16-char hex ids must keep working too
+        cid16 = "e2ca47e325c5b8e1"
+        want16 = topic_og.story_image_url(cid16, category="politics", title="Senate votes")
+        html16 = site_page.page("Senate votes", "d", "<p>x</p>",
+                                f"/wire/{cid16}", category="politics").decode()
+        self.assertIn(f'property="og:image" content="{want16}"', html16)
+        self.assertNotIn("wire-02", html16)
+
 class NoBLogoInSharingPages(unittest.TestCase):
     """Zero og:image / twitter:image / JSON-LD image references to the b logo in app/."""
 

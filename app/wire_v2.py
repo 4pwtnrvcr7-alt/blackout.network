@@ -180,7 +180,7 @@ WC_REF_JS = r"""
 def shell(title, desc, body, path, rank=None, noindex=False, category=None):
     try:
         import og, re as _re
-        m = _re.match(r"/wire/([0-9a-f]{16})", path or "")
+        m = _re.match(r"/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})", path or "")
         if m:
             meta = og.tags(title=title, desc=desc, url="https://blackout.network" + path,
                            story_id=m.group(1), rank=rank, category=category, og_type="article")
@@ -460,7 +460,7 @@ def handle(path, qs=None, headers=None):
     elif path in ("/wire", "/wire/"):
         key = "/wire"
     else:
-        m = re.match(r"^/wire/([0-9a-f]{16})/?$", path)
+        m = re.match(r"^/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})/?$", path)
         if not m or (qs or {}).get("since") or _qs_flag(qs, "full"): return None
         key = m.group(1)
     now = time.time()
