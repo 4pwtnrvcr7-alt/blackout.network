@@ -1,4 +1,4 @@
-"""Crawler-ready 1200x630 JPEG Open Graph cards from the approved topic catalog.
+"""Crawler-ready 1200x1200 (1:1, full-bleed) JPEG Open Graph cards from the approved topic catalog.
 
 Matt (Dec 2 2026, t360u-t363u): every /wire story share card must be the matching
 approved topic image, never the lowercase-b logo (share-logo-1200.png).
@@ -8,10 +8,10 @@ Catalog (shipped in this repo, so it is present on the Render web service):
   * quake / earthquake: eq_x_assets/earthquake-x-card-1..5.jpg.b64 (1024x1024)
   * uap / ufo: ufo_x_assets/ufo-x-card-<a,b,c,d,f,g,h,i,j,k>.jpg.b64 (1024x1024)
 
-The square catalog images are framed (contain, never a typography-cutting cover
-crop) onto the brand dark floor at exactly 1200x630 and served as image/jpeg
-under 500 KB. Rendered bytes are cached in an in-memory LRU so the endpoint is
-instant and adds zero repo bloat.
+The approved 1:1 catalog images are resized cleanly to exactly 1200x1200
+(full-bleed, zero margins, no letterboxing or pillarboxing) and served as
+image/jpeg under 500 KB. Rendered bytes are cached in an in-memory LRU so the
+endpoint is instant and adds zero repo bloat.
 
 URL:  /og/topic/<topic>/<NN>.jpg?v=<VERSION>
   topic  = one of the 20 keys below
@@ -34,8 +34,8 @@ from PIL import Image
 
 SITE = "https://blackout.network"
 HERE = Path(__file__).resolve().parent
-VERSION = "20261202t1"  # bust X / iMessage / Slack caches when framing changes
-WIDTH, HEIGHT, MIME = 1200, 630, "image/jpeg"
+VERSION = "20261202-1x1"  # bust X / iMessage / Slack caches when framing changes
+WIDTH, HEIGHT, MIME = 1200, 1200, "image/jpeg"
 MAX_BYTES = 500 * 1024
 FLOOR = (11, 13, 16)  # #0B0D10, same dark floor as the approved core-page cards
 URL_PREFIX = "/og/topic/"
@@ -248,20 +248,21 @@ def _read_source(path: str) -> bytes:
 
 
 def frame_jpeg(src: bytes, quality: int = JPEG_QUALITY) -> bytes:
-    """Contain-frame a catalog image onto a 1200x630 dark floor; return JPEG bytes < 500 KB.
+    """Resize a 1:1 catalog image to a full-bleed 1200x1200 JPEG, zero margins.
 
-    A cover crop would cut the topic title (upper left) and the blackout.network
-    wordmark (bottom) off the approved square cards, so we never cover-crop.
+    The approved topic cards are already square. We never letterbox, pillarbox,
+    or paint a dark floor around them. A non-square source is center-cropped to
+    a square first so the result stays 1:1 with no bars.
     """
     im = Image.open(io.BytesIO(src)).convert("RGB")
     w, h = im.size
+    if w != h:
+        side = min(w, h)
+        left, top = (w - side) // 2, (h - side) // 2
+        im = im.crop((left, top, left + side, top + side))
+        w = h = side
     if (w, h) != (WIDTH, HEIGHT):
-        scale = min(WIDTH / w, HEIGHT / h)
-        nw, nh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
-        fitted = im.resize((nw, nh), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGB", (WIDTH, HEIGHT), FLOOR)
-        canvas.paste(fitted, ((WIDTH - nw) // 2, (HEIGHT - nh) // 2))
-        im = canvas
+        im = im.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
     q = quality
     body = b""
     while q >= 60:
@@ -341,15 +342,15 @@ def handle_stream(path, qs, h):
 
 
 def jpeg_meta(url: str, alt: str = "BLACKOUT.NETWORK") -> str:
-    """og:image + twitter:image tags for an approved 1200x630 JPEG (summary_large_image)."""
+    """og:image + twitter:image tags. Topic-catalog URLs are 1200x1200; page cards stay 1200x630."""
     u = html.escape(str(url or ""), quote=True)
     a = html.escape(str(alt or "BLACKOUT.NETWORK"), quote=True)
     return (
         f'<meta property="og:image" content="{u}">'
         f'<meta property="og:image:secure_url" content="{u}">'
         f'<meta property="og:image:type" content="{MIME}">'
-        f'<meta property="og:image:width" content="{WIDTH}">'
-        f'<meta property="og:image:height" content="{HEIGHT}">'
+        f'<meta property="og:image:width" content="1200">'
+        f'<meta property="og:image:height" content="{1200 if "/og/topic/" in (url or "") else 630}">'
         f'<meta property="og:image:alt" content="{a}">'
         f'<meta name="twitter:card" content="summary_large_image">'
         f'<meta name="twitter:image" content="{u}">'
