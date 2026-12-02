@@ -2842,6 +2842,12 @@ def _ga4_nl(event_name, headers=None, ip="", campaign="", edition="", target_url
     """Fire-and-forget GA4 newsletter event. Never raises, never delays the response."""
     try:
         import ga4_security_telemetry as GT
+        try:
+            import usage_stats
+            if usage_stats.ga_skip_reason("", headers):
+                return
+        except Exception:
+            pass
         hdrs = {}
         if headers and hasattr(headers, "items"):
             hdrs = {str(k).lower(): ("" if v is None else str(v)) for k, v in headers.items()}

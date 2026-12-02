@@ -313,7 +313,10 @@ var gpc=navigator.globalPrivacyControl===true, dnt=navigator.doNotTrack==='1'||w
 function consent(){try{var c=JSON.parse(ls('bn_consent')||'null');if(!c||(c.choice!=='granted'&&c.choice!=='denied'))return null;
 if(c.policy_version!==PV||c.banner_version!==BV||!(Date.now()-Date.parse(c.timestamp)<MAXAGE))return null;return c;}catch(e){return null;}}
 function logConsent(choice){var c={choice:choice,timestamp:new Date().toISOString(),policy_version:PV,banner_version:BV,region:CR?'consent':'other'};ls('bn_consent',JSON.stringify(c));return c;}
-function why(){if(gpc)return 'gpc';if(dnt)return 'dnt';if(ls('bn_analytics')==='denied')return 'optout';
+function isStaff(){if(/[?&]internal=0(&|$)/.test(location.search))return false;
+if(window.BN_GA_SKIP==='internal'||window.BN_GA_SKIP==='internal_ip')return true;
+return (/(^|;\s*)bn_internal=1(;|$)/.test(document.cookie)||/[?&]internal=1(&|$)/.test(location.search)||/BlackoutNetwork-Internal/i.test(navigator.userAgent||''));}
+function why(){if(isStaff())return (window.BN_GA_SKIP==='internal_ip')?'internal_ip':'internal';if(gpc)return 'gpc';if(dnt)return 'dnt';if(ls('bn_analytics')==='denied')return 'optout';
 if(CR){var c=consent();if(!c)return 'consent_pending';if(c.choice!=='granted')return 'consent_denied';}return '';}
 var skip=why();window.BN_GA_SKIP=skip;window.BN_CONSENT_REGION=CR;
 gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:(CR||skip)?'denied':'granted',functionality_storage:'granted',security_storage:'granted'});
@@ -356,13 +359,12 @@ window.bnContentGroup=bnGroup;
 /* G-fixes-2: /crime titles echo the geocoder label ('Crime in <place>'), which for international or free-text lookups can be user-typed text,
    so /crime always reports a generic page_title. */
 function bnTitle(){return /^\/crime(\/|$)/.test(location.pathname)?'Crime lookup | BLACKOUT.NETWORK':document.title;}
-function bnLoadGA(){if(window.bnGALoaded||window.BN_GA_SKIP)return;window.bnGALoaded=true;var s=document.createElement('script');s.async=true;
+function bnLoadGA(){if(window.bnGALoaded||window.BN_GA_SKIP||isStaff())return;window.bnGALoaded=true;var s=document.createElement('script');s.async=true;
 s.src='https://www.googletagmanager.com/gtag/js?id='+BN_GA_ID;document.head.appendChild(s);gtag('js',new Date());
 var gc={page_title:bnTitle(),allow_google_signals:false,allow_ad_personalization_signals:false,cookie_expires:34128000,page_location:bnCleanUrl(location.href),content_group:bnGroup()};
 if(document.referrer)gc.page_referrer=bnCleanUrl(document.referrer);   /* G4: every referrer cleaned (same-site token pages included) */
-/* analytics 2026-11-01: staff/bot traffic -> traffic_type=internal (GA4 Admin > Data filters > Internal Traffic). Staff cookie bn_internal=1 is set by
-   any page opened with ?internal=1 (cleared by ?internal=0); our box tools send a User-Agent containing BlackoutNetwork-Internal. */
-if(!/[?&]internal=0(&|$)/.test(location.search)&&(/(^|;\s*)bn_internal=1(;|$)/.test(document.cookie)||/[?&]internal=1(&|$)/.test(location.search)||/BlackoutNetwork-Internal/i.test(navigator.userAgent||'')))gc.traffic_type='internal';
+/* CD-34: staff/QA (bn_internal=1, ?internal=1, BlackoutNetwork-Internal, or a trusted internal IP via window.BN_GA_SKIP)
+   never load gtag at all. traffic_type=internal was not suppressing Realtime, so those hits are skipped instead. */
 gtag('config',BN_GA_ID,gc);gtag('set',{page_title:bnTitle()});}
 /* Events (seo/batch-1, spec in ga4-events.md): sent only when GA is loaded and allowed. Nothing is queued while GA is skipped
    (EEA/UK/CH, Europe/ timezone, GPC, DNT, opt-out), and nothing that looks like an email or phone number is ever sent. */
@@ -486,11 +488,25 @@ def ga_region(country):
 # GA4 events on every page (no gtag request at all); BN_LEGAL_FOOTER_OFF=1 stops the injected Cookie Policy / Your Privacy Choices footer links.
 def _flag(name): return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
-def ga_head(b, country=None, ga=True):
+def ga_skip_reason(headers=None, path=""):
+    """'internal' / 'internal_ip' when this request must not load gtag, else ''."""
+    try:
+        import usage_stats
+        return usage_stats.ga_skip_reason(path or "", headers) or ""
+    except Exception:
+        return ""
+
+def ga_head(b, country=None, ga=True, headers=None, path=""):
     try:
         lo = b[:6000].lower(); h = lo.find(b"<head>")
         if h < 0 or b"<html" not in lo: return b
-        if ga and not _flag("BN_GA_OFF") and b"BN_GA_REGION" not in b[:60000]:
+        skip = ga_skip_reason(headers, path) if ga else ""
+        if skip and b"BN_GA_SKIP" not in b[:60000]:
+            # Decision lives on the HTML (no-store), not on cached /bn-ga.js.
+            tag = ("<script>window.BN_GA_SKIP=" + json.dumps(skip) + ";</script>").encode("utf-8")
+            m = re.search(rb"<meta charset=[^>]*>", b[:60000], re.I); i = m.end() if m and m.start() < b.lower().find(b"</head>") else h + 6
+            b = b[:i] + tag + b[i:]
+        elif ga and not skip and not _flag("BN_GA_OFF") and b"BN_GA_REGION" not in b[:60000]:
             tag = ("<script>window.BN_GA_REGION=" + json.dumps(ga_region(country)) + ";window.BN_POLICY_V=" + json.dumps(CONSENT_POLICY_VERSION) + ";</script>"
                    "<script src=\"/bn-ga.js?v=" + asset_version().decode() + "\" defer></script>"
                    "<script src=\"/bn-ga-events.js\" defer></script>").encode("utf-8")
@@ -751,7 +767,7 @@ class H(BaseHTTPRequestHandler):
             if ctype.startswith("text/html; "): b = apple_assets(b)   # apple_style_v1 on /midterms and /stats
             if ctype.startswith("text/html; "): b = theme_assets(b)   # Nov 17 push B: shared theme on "text/html; charset=utf-8" pages (/stats, /midterms, /mesh*)
             if ctype.startswith("text/html"): b = menu_fallback(b, self.path)   # Nov 17: menu on every full page
-            if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"))   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
+            if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"), headers=self.headers, path=self.path)   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
             if ctype.startswith("text/html"): b = credits_link(b, self.path)   # Nov 17 (Matt 12:07): "Image credits" footer link on every page
             if ctype.startswith("text/html"): b = hit_beacon(b)   # own visitor counter (public node only)
             if ctype.startswith("text/html"):
