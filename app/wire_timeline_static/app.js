@@ -15,7 +15,7 @@ var DAYH=60,BUF=1.25,DBG={};
 /* ---------- state */
 var items=[],seen={},rows=[],rendered=new Map(),Hc={},He={},exp=new Set();
 var topCur=null,topEnd=true,botCur=null,botEnd=false,loading={o:0,n:0},gen=0;
-var F={cats:new Set(),regs:new Set(),time:"",sev:"",loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
+var F={cats:new Set(),regs:new Set(),time:"",sev:(W.BNRankFilter?W.BNRankFilter.fromURL().join(","):""),loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
 var NEW={},UPD={},GLOW={},SCANMSG="",pending=0,pollT=0,POLL=12000;
 var SEEN_KEY="bn.wire.ref.v1";
 /* Nov 27 2026 (Matt 11:09 PM ET: NEW on stories he had already seen). NEW now means: the id is not one this browser has already
@@ -48,13 +48,16 @@ function hl(s){s=esc(s);return qRx?s.replace(qRx,"<mark>$1</mark>"):s}
 function rkc(r){var n=rkDisp(r);if(n==null)return"rn";return n>=7?"rh":"r"+n}
 var RN={0:"Noise",1:"Low",2:"Low",3:"Minor",4:"Elevated",5:"Notable",6:"Serious",7:"Major",8:"Severe",9:"Critical",10:"Catastrophic"};
 function ticks(r){var n=rkDisp(r),h="";for(var i=1;i<=10;i++)h+='<i class="'+(n!=null&&i<=n?(n>=7?"on hot":"on"):"")+'"></i>';return'<span class="tl-ticks" aria-hidden="true">'+h+"</span>"}
+/* Dec 2 2026 (Matt pt328u): F.sev is the 0-10 multi-select as a canonical list ("2,8,10"), "" = every rank. */
+var RKS={},RKK=null;function rkSet(){if(RKK!==F.sev){RKK=F.sev;RKS={};String(F.sev||"").split(",").forEach(function(x){if(x!=="")RKS[+x]=1})}return RKS}
+function rkArr(){return F.sev?String(F.sev).split(",").map(Number):[]}
 function nFilt(){return F.cats.size+F.regs.size+(F.time?1:0)+(F.sev?1:0)+(F.loc?1:0)}
 function active(){return nFilt()>0}
 function miles(a,b,c,d){var p=Math.PI/180,x=0.5-Math.cos((c-a)*p)/2+Math.cos(a*p)*Math.cos(c*p)*(1-Math.cos((d-b)*p))/2;return 3958.8*2*Math.asin(Math.sqrt(Math.max(0,x)))}
 function match(it){
   if(F.cats.size&&!F.cats.has(it.k))return false;
   if(F.regs.size&&!F.regs.has(it.g))return false;
-  if(F.sev){var r=rkDisp(it.r);if(r==null)r=-1;if(F.sev==="lo"&&!(r>=0&&r<=3))return false;if(F.sev==="mid"&&!(r>=4&&r<=6))return false;if(F.sev==="hi"&&!(r>=7&&r<=10))return false}
+  if(F.sev){var r=rkDisp(it.r);if(r==null||!rkSet()[r])return false}
   if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<Date.now()-Number(F.time)*864e5)return false}
   if(F.loc){if(it.crime)return true;if(it.lat==null||it.lon==null)return false;if(miles(F.loc.lat,F.loc.lon,it.lat,it.lon)>F.loc.r)return false}
   return true;
@@ -343,7 +346,7 @@ function api(qs,tries){
     throw err;
   });
 }
-function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("sev="+encodeURIComponent(F.sev));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
+function qp(){var p=[];if(Q)p.push("q="+encodeURIComponent(Q));if(F.loc){p.push("lat="+F.loc.lat);p.push("lon="+F.loc.lon);p.push("r="+F.loc.r)}if(F.sev)p.push("ranks="+encodeURIComponent(F.sev).replace(/%2C/g,","));if(F.cats.size)p.push("cats="+encodeURIComponent(Array.from(F.cats).join(",")));if(F.regs.size)p.push("regs="+encodeURIComponent(Array.from(F.regs).join(",")));if(F.time)p.push("time="+encodeURIComponent(F.time));return p.join("&")}
 function add(arr,where){var fresh=[];arr.forEach(function(it){if(!seen[it.id]){seen[it.id]=1;viewKnow(it.id);fresh.push(it)}if(typeof critRemember==="function")critRemember(it)});measure(fresh,false);
   if(where==="top"){items=fresh.concat(items);items.sort(function(a,b){return a.t<b.t?1:a.t>b.t?-1:a.id<b.id?1:a.id>b.id?-1:0})}else items=items.concat(fresh);return fresh.length}
 function lim(){return botCur?40:80}
@@ -365,9 +368,11 @@ function loadOlder(){
     botCur=j.next;botEnd=!!j.end;if(!items.length&&j.items[0]){topCur=j.items[0].t+"|"+j.items[0].id;topEnd=true}
     add(j.items,"bot");rebuild();layout();render();if(!loadSeen()||!loadSeen().top)saveSeen();
     loadErr=0;
-    if(items.length){if(first0)lgSave(j);dropBoot()}else{lgPaint();retryBoot()}
+    /* Dec 2 2026 (pt328u QA): an empty filtered page (e.g. only Rank 0, scan budget hit before a match) keeps paging via check();
+       it must never paint the cached unfiltered last-good page under the filter. */
+    if(items.length){if(first0)lgSave(j);dropBoot()}else if(!active()&&!Q){lgPaint();retryBoot()}
     CRIT._page=1;if(CRIT._pool)critArm();
-  }).catch(function(){lgPaint();retryBoot();if(items.length)loadErr=1}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
+  }).catch(function(){if(!active()&&!Q){lgPaint();retryBoot()}else if(g===gen)setTimeout(function(){if(g===gen&&!items.length){botEnd=false;loadOlder()}},2000);if(items.length)loadErr=1}).then(function(){if(g!==gen)return;loading.o=0;footState();status();stamp();check()});
 }
 /* Nov 28 2026 (Matt 12:24 AM ET: "greeted with live data, no more loading time"): the server already painted the newest rows into #tl_ssr
    and embedded the same rows as BN_TL_BOOT. They become this list's first page with no request; the flow markup is swapped for the
@@ -1018,7 +1023,7 @@ function filtNames(){
   var names=[];F.cats.forEach(function(k){names.push((CAT[k]||{}).label)});F.regs.forEach(function(k){names.push((REG[k]||{}).label)});
   if(F.loc)names.push(F.loc.label+" · "+F.loc.r+" mi");
   if(F.time)names.push(F.time==="today"?"Today":F.time==="1"?"24 hours":F.time+" days");
-  if(F.sev)names.push({lo:"Rank 0–3",mid:"Rank 4–6",hi:"Rank 7–10"}[F.sev]);
+  if(F.sev)names.push(W.BNRankFilter?W.BNRankFilter.label(rkArr()):"Rank "+F.sev);
   return names;
 }
 function status(){
@@ -1063,6 +1068,10 @@ function applyPool(){
   if(F.cats.size||F.regs.size)return false;
   if(!POOL||!POOL.items||!POOL.items.length)return false;
   var arr=POOL.items.filter(function(it){return match(it)&&qMatch(it)});
+  /* Dec 2 2026 (pt328u): the pool is the newest ~300 rows plus a deeper high-rank scan. A mix like 0 + 9 must stop at the
+     "all" scan's edge and keep paging from there, or the rank-0 rows between that edge and the old 9s would be skipped. */
+  var hiOnly=!!F.sev&&rkArr().every(function(r){return r>=7}),PE=(hiOnly?POOL.edge_hi:POOL.edge_all)||"";
+  if(PE){var pe=PE.split("|"),pt=pe[0],pid=pe[1]||"";arr=arr.filter(function(it){return it.t>pt||(it.t===pt&&String(it.id)>=pid)})}
   if(!arr.length&&!(active()||Q))return false;
   gen++;FLOOR=null;dropSsr();dropBoot();
   items=[];seen={};rows=[];rendered.forEach(function(n){n.remove()});rendered.clear();exp.clear();
@@ -1073,6 +1082,7 @@ function applyPool(){
     add(arr,"bot");
     botEnd=arr.length>=250?false:!!(active()||Q);
   }
+  if(PE&&(active()||Q)){botCur=PE;botEnd=false}
   rebuild();layout();render();footState();status();stamp();
   /* If this filter has fewer than 200 in the preloaded union, fetch older archive rows in the background
      without wiping the list (footer then reads "Loading older signals", never "Loading the timeline"). */
@@ -1089,7 +1099,7 @@ function setFilter(fn){
 function syncChips(){
   if(sheet)sheet.querySelectorAll("#tl_chips_c .tl-chip, #tl_chips_r .tl-chip").forEach(function(b){var on=(b.dataset.g==="c"?F.cats:F.regs).has(b.dataset.k);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
   if(timeBox)timeBox.querySelectorAll(".tl-chip").forEach(function(b){var on=String(b.dataset.t||"")===String(F.time||"");b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
-  if(sevBox)sevBox.querySelectorAll(".tl-chip").forEach(function(b){var on=String(b.dataset.s||"")===String(F.sev||"");b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
+  if(RKF&&RKF.get().join(",")!==String(F.sev||""))RKF.set(rkArr(),true);
   if(radBox)radBox.querySelectorAll(".tl-chip").forEach(function(b){var on=Number(b.dataset.r)===(F.loc?F.loc.r:F.r);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
 }
 function openSheet(on){if(!sheet)return;sheet.hidden=!on;bFilt.setAttribute("aria-expanded",on?"true":"false");if(on)openJump(false);status();syncBar()}
@@ -1104,6 +1114,9 @@ if(sheet)sheet.addEventListener("click",function(e){var b=e.target.closest(".tl-
   if(b.closest("#tl_sev")){var s=b.dataset.s||"";setFilter(function(){F.sev=(F.sev===s?"":s)});return}
   if(b.closest("#tl_rad")){F.r=Number(b.dataset.r)||25;if(F.loc){F.loc.r=F.r;syncChips();status();reset();scrollToList();loadOlder();loadCrime()}else syncChips()}
 });
+/* Dec 2 2026 (Matt pt328u): colour-coded 0-10 rank pills (shared with the Heat Map). With All on, tapping 7 shows only 7;
+   tap 8 and 9 to add them; tap a lit rank to drop it; the last one off returns to All. Kept in the URL as ?ranks=. */
+var RKF=W.BNRankFilter?W.BNRankFilter.mount($("tl_rkf"),{value:rkArr(),url:true,onChange:function(a){setFilter(function(){F.sev=a.join(",")})}}):null;
 if(bFilt)bFilt.addEventListener("click",function(){openSheet(sheet.hidden)});
 bClear.addEventListener("click",function(){clearFilters(false)});
 var bFclear=$("tl_fclear");if(bFclear)bFclear.addEventListener("click",function(){clearFilters(false)});
@@ -1700,7 +1713,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   fetch("/api/wire_tl/meta?_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){return r.json()}).then(function(m){meta=m;total=m.total||0;buildJump();status()}).catch(function(){buildJump()});
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
-  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
+  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(F.sev){dropSsr();dropBoot();loadOlder();status()}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
   loadPool();
   startPipe();hbPoll();
   startPoll();

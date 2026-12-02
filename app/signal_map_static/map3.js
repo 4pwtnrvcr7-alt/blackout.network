@@ -773,7 +773,6 @@
       if (multi) { st[b.getAttribute("data-v")] = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(st[b.getAttribute("data-v")])); layerVis(); if (b.getAttribute("data-v") === "sun" && st.sun) frameSun(); return; }
       $(id).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       st[key] = b.getAttribute("data-v"); if (key === "rad") { st.rad = +st.rad; drawRad(true); }
-      if (key === "sev") { st.sevs = {}; d.querySelectorAll("#m3_sevp button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); }
       apply(); });
   }
   function chips(id, attr, key) {
@@ -850,7 +849,7 @@
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
     d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
       d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
-    seg("m3_rad", "rad"); seg("m3_sev", "sev"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
+    seg("m3_rad", "rad"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
     $("m3_time").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-v]"); if (!b) return;
       st.time = b.getAttribute("data-v") || "24h";
@@ -866,9 +865,9 @@
         drawRad(true); apply(); if (small()) setPanel(false);
       }).catch(function () { m.textContent = "Location lookup failed. Try again."; }); });
     $("m3_clear").onclick = function () {
-      st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = "24h"; st.sev = ""; st.sevs = {}; d.querySelectorAll("#m3_sevp button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
+      st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = "24h"; st.sev = ""; st.sevs = {}; if (RKF) RKF.set([], true); $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
       d.querySelectorAll("#m3_types button,#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
-      [["m3_time", "24h"], ["m3_sev", ""]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
+      [["m3_time", "24h"]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
       drawRad(false); apply(); };
     $("m3_follow").onclick = function () { setFollow(!st.follow); };
     tap1($("m3_followb"), function () { setFollow(!st.follow); });
@@ -938,12 +937,15 @@
         if (k === "sun" && st.sun) frameSun();
         note({ heat: "Heat glow", pins: "Pins", lights: "City lights", sun: "Day/Night" }[k] + (st[k] ? " on" : " off")); }); });
   }
-  function sevPills() { var g = $("m3_sevp"); if (!g) return;
-    g.addEventListener("click", function (e) { var b = e.target.closest("button[data-s]"); if (!b) return; var v = +b.getAttribute("data-s");
-      st.sevs[v] = !st.sevs[v]; if (!st.sevs[v]) delete st.sevs[v]; b.setAttribute("aria-pressed", String(!!st.sevs[v]));
-      var any = anyOn(st.sevs); st.sev = "";
-      $("m3_sev").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(!any && x.getAttribute("data-v") === "")); });
-      apply(); });
+  /* Dec 2 2026 (Matt pt328u): the shared colour-coded 0-10 rank filter (same component, colours and taps as /wire).
+     With All on, tapping 7 shows only 7; tap 8 and 9 to add them; tap a lit rank to drop it; the last one off returns to All.
+     Pins, the heat glow, clusters and the counts all follow st.sevs through apply(). Kept in the URL as ?ranks=. */
+  var RKF = null;
+  function sevSet(a) { st.sevs = {}; (a || []).forEach(function (r) { st.sevs[r] = true; }); st.sev = ""; }
+  function sevPills() { var g = $("m3_rkf"); if (!g || !W.BNRankFilter) return;
+    var a0 = W.BNRankFilter.fromURL(); sevSet(a0);
+    RKF = W.BNRankFilter.mount(g, { value: a0, url: true, onChange: function (a) { sevSet(a); apply();
+      try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "rank_filter", content_category: a.join(",") || "all" }); } catch (e) {} } });
   }
   function paintFollow() {
     $("m3_follow").setAttribute("aria-checked", String(st.follow));
