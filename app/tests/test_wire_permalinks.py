@@ -55,6 +55,13 @@ class PermalinkTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("Testville", b)
 
+    def test_thread_target_passes_render_guard(self):
+        import inspect, re
+        src = inspect.getsource(self.WP.start)
+        name = re.search(r"target=(\w+)", src).group(1)
+        for w in ("loop", "harvest", "indexer"):
+            self.assertNotIn(w, name.lower())
+
     def test_pack_roundtrip(self):
         v = {"a": "é", "n": 1}
         self.assertEqual(self.WP._unpack(self.WP._pack(v)), v)
