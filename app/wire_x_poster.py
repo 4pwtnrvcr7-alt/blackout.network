@@ -2,8 +2,10 @@
 """BLACKOUT.NETWORK all-category /wire -> X auto-poster (Dec 2 2026, Matt t309u-t310u: "5 and up", 100 a day, our cards, no links).
 
 Every NEW Rank 5+ story on /wire in one of the 18 topic categories below becomes one X post: an alert header, a short grounded write-up
-(xAI grok-4.3, deterministic template fallback), 5 to 7 hashtags and the sign-off, with that category's approved 4096x4096 v2 card
-(wire_x_assets/<key>.jpg.b64, bundled in the image, decoded to local disk once, no external fetch).
+(xAI grok-4.3, deterministic template fallback), 5 to 7 hashtags and the sign-off, with one of that category's approved 4096x4096 cards
+(wire_x_assets/<key>.jpg.b64 = card 01, plus wire_x_assets/<key>/02..10.jpg.b64 for multi-card topics; bundled in the image, decoded
+to local disk when posted, no external fetch). Cards rotate round-robin per category; the next index per category is persisted in the
+state file (card_idx), so restarts never reset to card 1 and a category never repeats a card twice in a row.
 
   Covered (18): conflict politics scandal unrest crime deaths people patents disease weather wreck infra hazard space cyber markets faith other
   Never posted here: quake (eq_x_poster.py, M5.0+) and uap (ufo_x_poster.py), so nothing is ever double posted.
@@ -66,7 +68,7 @@ LABELS = {"conflict": "War & conflict", "politics": "Political", "scandal": "Sca
           "markets": "Finance", "faith": "Religion", "other": "Other"}
 
 STATUS = {"enabled": None, "mode": None, "creds": None, "xai_key": None, "min_rank": None, "max_per_day": None, "max_chars": None,
-          "cards_loaded": 0, "cards_ok": None, "seeded": None, "seed_count": 0, "polls": 0, "posted": 0, "posted_today": 0,
+          "cards_loaded": 0, "cards_ok": None, "card_categories": 0, "cards_per_category": {}, "seeded": None, "seed_count": 0, "polls": 0, "posted": 0, "posted_today": 0,
           "dry_run_logged": 0, "skipped": 0, "errors": 0, "ai_writeups": 0, "template_writeups": 0, "xai_usd_today": 0.0,
           "last_poll_utc": None, "last_post_utc": None, "last_error": None}
 _LK = threading.Lock()
@@ -122,17 +124,38 @@ def jpeg_size(raw):
     return None
 
 
-def card_bytes(key):
-    with open(os.path.join(ASSETS, f"{key}.jpg.b64")) as f: return base64.b64decode(f.read())
+def card_files(key, assets=None):
+    """Ordered card files for one category (Dec 2 2026, Matt pt315u "Push live on rotation").
+    Multi-card set: wire_x_assets/<key>/NN.jpg.b64 (02..10 for the Batch 1+2 topics). Card 01 is the approved v2 card at
+    wire_x_assets/<key>.jpg.b64 unless the folder carries its own 01. A category with no folder keeps its single card, so a new
+    batch drops in by adding the folder: no code change."""
+    a = assets or ASSETS
+    d = os.path.join(a, key)
+    sub = sorted(f for f in os.listdir(d) if f.endswith(".jpg.b64")) if os.path.isdir(d) else []
+    files = [os.path.join(d, f) for f in sub]
+    top = os.path.join(a, f"{key}.jpg.b64")
+    if os.path.exists(top) and "01.jpg.b64" not in sub: files.insert(0, top)
+    return files
 
 
-def card_path(key, image_dir=None):
-    """Decode wire_x_assets/<key>.jpg.b64 to a real JPEG on local disk once; returns its path (zero external fetch)."""
-    raw = card_bytes(key)
+def card_count(key, assets=None):
+    return len(card_files(key, assets))
+
+
+def card_bytes(key, idx=0, assets=None):
+    files = card_files(key, assets)
+    if not files: raise OSError(f"no card for {key}")
+    with open(files[idx % len(files)]) as f: return base64.b64decode(f.read())
+
+
+def card_path(key, image_dir=None, idx=0, assets=None):
+    """Decode one card of <key> (rotation index idx) to a real JPEG on local disk; returns its path (zero external fetch)."""
+    raw = card_bytes(key, idx, assets)
+    n = card_count(key, assets)
     for d in (image_dir or ASSETS, os.path.join(tempfile.gettempdir(), "wire_x_cards")):
         try:
             os.makedirs(d, exist_ok=True)
-            p = os.path.join(d, f"wire-x-{key}.jpg")
+            p = os.path.join(d, f"wire-x-{key}-{idx % n + 1:02d}.jpg")
             same = False
             if os.path.exists(p):
                 with open(p, "rb") as f: same = f.read() == raw
@@ -144,19 +167,43 @@ def card_path(key, image_dir=None):
     raise OSError("cannot materialise the card image")
 
 
-def check_cards(image_dir=None):
-    """{key: (w, h, bytes)} for every card that decodes to a 4096x4096 JPEG under 5 MB; problems listed separately."""
+def check_cards(image_dir=None, assets=None):
+    """{key: (w, h, bytes, n_cards)} when EVERY card of the category decodes to a 4096x4096 JPEG under 5 MB (bytes = largest);
+    problems listed separately. Checked in memory: nothing is written to disk at startup (a card materialises when it posts)."""
     ok, bad = {}, {}
     for k in CATS:
         try:
-            raw = card_bytes(k); wh = jpeg_size(raw)
-            if wh == (CARD_PX, CARD_PX) and len(raw) < MAX_BYTES:
-                card_path(k, image_dir); ok[k] = (wh[0], wh[1], len(raw))
-            else:
-                bad[k] = f"size={wh} bytes={len(raw)}"
+            n = card_count(k, assets)
+            if not n: bad[k] = "no card"; continue
+            big, probs = 0, []
+            for i in range(n):
+                raw = card_bytes(k, i, assets); wh = jpeg_size(raw)
+                if wh == (CARD_PX, CARD_PX) and len(raw) < MAX_BYTES: big = max(big, len(raw))
+                else: probs.append(f"#{i + 1} size={wh} bytes={len(raw)}")
+            if probs: bad[k] = "; ".join(probs)[:200]
+            else: ok[k] = (CARD_PX, CARD_PX, big, n)
         except Exception as ex:
             bad[k] = f"{type(ex).__name__}: {ex}"[:120]
     return ok, bad
+
+
+def pick_card(st, key, assets=None):
+    """Next card index for <key>: per-category round-robin persisted in the state file (card_idx), so restarts and deploys
+    continue the cycle, every card shows once per cycle, and a category never repeats the same card twice in a row (n > 1)."""
+    n = card_count(key, assets)
+    if n <= 0: raise OSError(f"no card for {key}")
+    return int((st.get("card_idx") or {}).get(key) or 0) % n, n
+
+
+def advance_card(st, key, idx, n):
+    st.setdefault("card_idx", {})[key] = (idx + 1) % max(1, n)
+
+
+def rotation_summary(ok):
+    multi = sum(1 for v in ok.values() if v[3] > 1)
+    total = sum(v[3] for v in ok.values())
+    multi_cards = sum(v[3] for v in ok.values() if v[3] > 1)
+    return f"{multi_cards}+{total - multi_cards}={total} cards across {len(ok)} categories ({multi} rotating, {len(ok) - multi} single)"
 
 
 # ------------------------------------------------------------------ the no-URL / no-domain guard
@@ -631,13 +678,14 @@ def poll_once(requests=None, env=None, now=None, items=None, opener=None):
                 remember(st, it, "badtext", now); out["skipped"] += 1; _log(f"refusing {it.get('id')}: no text passed the checks"); continue
             STATUS["ai_writeups" if how == "ai" else "template_writeups"] += 1
             if not live:
-                _log(f"DRY RUN ({STATUS['mode']}) would post {it.get('id')} [{it.get('k')} r{it.get('r')}] {how} card {it.get('k')}:\n{text}")
+                _log(f"DRY RUN ({STATUS['mode']}) would post {it.get('id')} [{it.get('k')} r{it.get('r')}] {how} card {it.get('k')} #{pick_card(st, it['k'])[0] + 1}/{card_count(it['k'])}:\n{text}")
                 remember(st, it, "dry", now); out["dry"].append(text); STATUS["dry_run_logged"] += 1; n_poll += 1
                 continue
             rec = remember(st, it, "pending", now)
             save_state(c["state"], st)                             # write-ahead: a crash after this point can never re-post
             try:
-                mid = X.upload_image(requests, kind, cr, card_path(it["k"], c["image_dir"]))
+                ci, cn = pick_card(st, it["k"])
+                mid = X.upload_image(requests, kind, cr, card_path(it["k"], c["image_dir"], ci))
                 try:
                     pid = X.create_post(requests, kind, cr, text, mid)
                 except X.Failed as ex:
@@ -646,11 +694,13 @@ def poll_once(requests=None, env=None, now=None, items=None, opener=None):
                     if not short: raise
                     _log(f"long text refused ({str(ex)[:80]}); retrying {it.get('id')} at <= 280")
                     text = short; pid = X.create_post(requests, kind, cr, text, mid)
-                rec.update(status="posted", post_id=pid, ts=int(now))
+                rec.update(status="posted", post_id=pid, ts=int(now), card=ci + 1)
+                advance_card(st, it["k"], ci, cn)                  # persisted: restarts continue the per-category rotation
                 out["posted"].append(pid); STATUS["posted"] += 1; n_poll += 1
                 STATUS["last_post_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-                _log(f"posted {it.get('id')} [{it.get('k')} r{it.get('r')}] {how} -> post {pid}")
+                _log(f"posted {it.get('id')} [{it.get('k')} r{it.get('r')}] {how} card {ci + 1}/{cn} -> post {pid}")
             except X.Ambiguous as ex:
+                advance_card(st, it["k"], ci, cn)
                 rec["status"] = "unknown"; STATUS["errors"] += 1; STATUS["last_error"] = f"create: {ex}"[:200]; n_poll += 1
                 _log(f"create-post outcome unknown for {it.get('id')} ({ex}); not retrying so it cannot double post")
             except X.Failed as ex:
@@ -676,14 +726,17 @@ def loop():
     c = cfg(); kind, _ = creds()
     ok, bad = check_cards(c["image_dir"])
     STATUS.update(enabled=c["enabled"], creds=kind or "none", xai_key=xai_key_set(), min_rank=c["min_rank"], max_per_day=c["max_per_day"],
-                  max_chars=c["max_chars"], cards_loaded=len(ok), cards_ok=not bad,
+                  max_chars=c["max_chars"], cards_loaded=sum(v[3] for v in ok.values()), cards_ok=not bad,
+                  card_categories=len(ok), cards_per_category={k: v[3] for k, v in ok.items()},
                   mode=("live-" + kind) if (kind and not c["dry_run"]) else "dry-run")
     _log(f"init enabled={c['enabled']} creds={kind or 'none'} -> {'LIVE' if (kind and not c['dry_run']) else 'DRY RUN (no posts)'} "
          f"min_rank={c['min_rank']} max_per_day={c['max_per_day']} max_per_hour={c['max_per_hour']} min_gap_s={int(c['min_gap_s'])} "
          f"max_chars={c['max_chars']} poll={c['poll_s']}s model={c['model']} xai_key={'set' if xai_key_set() else 'missing'} "
          f"xai_max_usd_day={c['xai_max_usd']:.2f} cats={len(c['cats'])} excluded={','.join(EXCLUDED)}")
-    _log(f"cards ready: {len(ok)}/{len(CATS)} at {CARD_PX}x{CARD_PX}, bytes {min(v[2] for v in ok.values()) if ok else 0}-"
+    nxt = (load_state(c["state"]) or {}).get("card_idx") or {}
+    _log(f"cards ready: {rotation_summary(ok)} ({len(ok)}/{len(CATS)} categories ok) at {CARD_PX}x{CARD_PX}, max bytes "
          f"{max(v[2] for v in ok.values()) if ok else 0}" + (f"; problems: {bad}" if bad else ""))
+    _log("cards per category: " + " ".join(f"{k}={v[3]}(next #{int(nxt.get(k) or 0) % v[3] + 1})" for k, v in ok.items()))
     if not c["enabled"]: return
     while True:
         try:
