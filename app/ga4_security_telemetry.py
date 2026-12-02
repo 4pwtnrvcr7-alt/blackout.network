@@ -1,8 +1,13 @@
-"""Server-side GA4 Measurement Protocol reporter (CD-32).
+"""Server-side GA4 Measurement Protocol reporter (CD-32, CD-34).
 
 Fire-and-forget: record_* never blocks a request. Events go on a bounded
 queue (max 512); a daemon worker posts them to GA4. If the queue is full
-or GA4_MP_API_SECRET is unset, the call is a clean no-op.
+or the matching API secret is unset, the call is a clean no-op.
+
+security_block events are never sent to the main property (GA4_MEASUREMENT_ID /
+G-KND6CPBB1X). They go to a dedicated property only when both
+GA4_SECURITY_MEASUREMENT_ID and GA4_SECURITY_MP_API_SECRET are set.
+record_newsletter_event still uses the main property.
 
 Never logs the API secret or raw IP. client_id is a daily salted SHA-256
 of ip+ua, not the raw values. ip_override is sent to GA4 only (so Realtime
@@ -58,8 +63,25 @@ def _secret():
     return (os.environ.get("GA4_MP_API_SECRET") or "").strip()
 
 
+def _security_meas_id():
+    return (os.environ.get("GA4_SECURITY_MEASUREMENT_ID") or "").strip()
+
+
+def _security_secret():
+    return (os.environ.get("GA4_SECURITY_MP_API_SECRET") or "").strip()
+
+
 def enabled():
+    """True when the main property can receive newsletter (human) events."""
     return bool(_secret() and _meas_id())
+
+
+def security_enabled():
+    """True when a dedicated security property is configured. Never falls back to the main property."""
+    return bool(_security_meas_id() and _security_secret())
+
+
+_logged_security_noop = False
 
 
 def _log_noop_once():
@@ -67,7 +89,18 @@ def _log_noop_once():
     if _logged_noop:
         return
     _logged_noop = True
-    log.info("GA4 Measurement Protocol disabled (GA4_MP_API_SECRET not set); security/newsletter events are a no-op")
+    log.info("GA4 Measurement Protocol disabled (GA4_MP_API_SECRET not set); newsletter events are a no-op")
+
+
+def _log_security_noop_once():
+    global _logged_security_noop
+    if _logged_security_noop:
+        return
+    _logged_security_noop = True
+    log.info(
+        "GA4 security_block MP disabled (GA4_SECURITY_MEASUREMENT_ID / GA4_SECURITY_MP_API_SECRET not set); "
+        "blocks are not sent to the main property"
+    )
 
 
 def _clip(v, n=100):
@@ -201,16 +234,25 @@ def build_mp_payload(event_name, params, *, ip="", ua="", country_code="", city=
     return body
 
 
-def _collect_url():
+def _collect_url(dest="main"):
     # Caller must never log this URL (it contains the secret).
-    q = urllib.parse.urlencode({"measurement_id": _meas_id(), "api_secret": _secret()})
+    if dest == "security":
+        mid, sec = _security_meas_id(), _security_secret()
+    else:
+        mid, sec = _meas_id(), _secret()
+    q = urllib.parse.urlencode({"measurement_id": mid, "api_secret": sec})
     return f"{MP_URL}?{q}"
 
 
-def _post(body):
+def _post(body, dest="main"):
+    if dest == "security":
+        if not security_enabled():
+            return
+    elif not enabled():
+        return
     data = json.dumps(body, separators=(",", ":")).encode("utf-8")
     req = urllib.request.Request(
-        _collect_url(),
+        _collect_url(dest),
         data=data,
         method="POST",
         headers={"Content-Type": "application/json"},
@@ -227,10 +269,15 @@ def _post(body):
 def _worker():
     while True:
         try:
-            body = _q.get()
-            if body is None:
+            item = _q.get()
+            if item is None:
                 continue
-            _post(body)
+            if isinstance(item, tuple):
+                body = item[0]
+                dest = item[1] if len(item) > 1 else "main"
+            else:
+                body, dest = item, "main"
+            _post(body, dest)
         except Exception:
             pass
 
@@ -246,15 +293,24 @@ def _ensure_worker():
         _worker_started = True
 
 
-def enqueue(body):
-    """Non-blocking put. Returns True if queued, False if dropped or disabled."""
-    if not enabled() or body is None:
-        if not enabled():
-            _log_noop_once()
+def enqueue(body, dest="main"):
+    """Non-blocking put. Returns True if queued, False if dropped or disabled.
+
+    dest='main' uses GA4_MEASUREMENT_ID (newsletter). dest='security' uses the
+    dedicated security property and never the main one.
+    """
+    if body is None:
+        return False
+    if dest == "security":
+        if not security_enabled():
+            _log_security_noop_once()
+            return False
+    elif not enabled():
+        _log_noop_once()
         return False
     _ensure_worker()
     try:
-        _q.put_nowait(body)
+        _q.put_nowait((body, dest))
         return True
     except queue.Full:
         return False
@@ -277,10 +333,13 @@ def record_security_block(
     region_id="",
     continent="",
 ):
-    """Queue a security_block event. Always returns immediately."""
+    """Queue a security_block event to the dedicated security property only.
+
+    Always returns immediately. Never sends to the main GA4 property.
+    """
     try:
-        if not enabled():
-            _log_noop_once()
+        if not security_enabled():
+            _log_security_noop_once()
             return False
         reason = _REASON.get((block_reason or "").strip().lower(), "") or _clip(block_reason, 40) or "unknown"
         path = _clip(target_path, 100) or "/"
@@ -316,7 +375,7 @@ def record_security_block(
             region=region,
             region_id=region_id,
         )
-        return enqueue(body)
+        return enqueue(body, dest="security")
     except Exception:
         return False
 
@@ -341,6 +400,14 @@ def record_newsletter_event(
         name = (event_name or "").strip()
         if name not in _NL_EVENTS:
             return False
+        try:
+            import usage_stats
+            if usage_stats.is_internal_ip(client_ip):
+                return False
+            if usage_stats.INTERNAL_UA.lower() in (user_agent or "").lower():
+                return False
+        except Exception:
+            pass
         params = {}
         if campaign:
             params["campaign"] = _sanitize_text(campaign, 80)
@@ -367,9 +434,10 @@ def record_newsletter_event(
 
 def reset_for_tests():
     """Drop queued work and attempt counters. Does not stop the daemon thread."""
-    global _logged_noop
+    global _logged_noop, _logged_security_noop
     reset_attempts()
     _logged_noop = False
+    _logged_security_noop = False
     if _q is not None:
         while True:
             try:

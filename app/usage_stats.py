@@ -11,7 +11,8 @@ Visitor counter fix (analytics, 2026-11-01):
   scanners, previews) never become "visitors". Hash = HMAC(daily random key, day|IP|User-Agent), first 8 bytes, memory only.
 - Internal traffic (our own bots, the owner, the team) is dropped before anything else and only counted in internal_requests:
   header X-BN-Internal equal to env BN_INTERNAL_TOKEN (check skipped when the env var is unset), a User-Agent containing
-  BlackoutNetwork-Internal, the staff cookie bn_internal=1 (set by /?internal=1, cleared by /?internal=0), or that query itself.
+  BlackoutNetwork-Internal, the staff cookie bn_internal=1 (set by /?internal=1, cleared by /?internal=0), that query itself,
+  or a Cloudflare-trusted CF-Connecting-IP listed in BN_INTERNAL_IPS (comma-separated).
 - Do Not Track / Global Privacy Control: not counted at all (unchanged).
 - export_state()/import_state(): today's key + visitor-hash set for the zero-downtime deploy handoff (render_app.py), so a
   visitor seen by the old instance is not counted again by the new one. Counters are NOT copied (the box sums segments)."""
@@ -89,8 +90,30 @@ def internal_cookie_header(path):
     if v == "0": return f"{INTERNAL_COOKIE}=; Max-Age=0; Path=/; Secure; SameSite=Lax"
     return None
 
+def internal_ips():
+    """Set of IPs listed in BN_INTERNAL_IPS (comma-separated). Empty when unset."""
+    raw = (os.environ.get("BN_INTERNAL_IPS") or "").strip()
+    return {p.strip() for p in raw.split(",") if p.strip()}
+
+
+def is_internal_ip(ip=""):
+    """True when ip is listed in BN_INTERNAL_IPS (exact string match after strip)."""
+    ip = (ip or "").strip()
+    return bool(ip) and ip in internal_ips()
+
+
+def trusted_internal_ip(headers=None):
+    """CF-Connecting-IP when it came through Cloudflare and is in BN_INTERNAL_IPS, else ''."""
+    try:
+        import bot_shield
+        ip = bot_shield.trusted_cf_connecting_ip(headers)
+    except Exception:
+        return ""
+    return ip if is_internal_ip(ip) else ""
+
+
 def internal_reason(path="", ua="", headers=None):
-    """Why a request is our own traffic ('header', 'ua', 'cookie', 'link'), or '' for public traffic."""
+    """Why a request is our own traffic ('header', 'ua', 'cookie', 'link', 'ip'), or '' for public traffic."""
     tok = os.environ.get(INTERNAL_ENV, "").strip()
     if tok:
         got = _h(headers, "X-BN-Internal").strip()
@@ -98,6 +121,28 @@ def internal_reason(path="", ua="", headers=None):
     if INTERNAL_UA.lower() in (ua or "").lower(): return "ua"
     if internal_query(path) is not None: return "link"
     if _INT_C.search(_h(headers, "Cookie")): return "cookie"
+    if trusted_internal_ip(headers): return "ip"
+    return ""
+
+
+def ga_skip_reason(path="", headers=None):
+    """Why gtag must not load: 'internal', 'internal_ip', or '' to allow analytics.
+
+    ?internal=0 clears staff mode for cookie/link, but a trusted internal IP or
+    the BlackoutNetwork-Internal UA still skip GA.
+    """
+    ua = _h(headers, "User-Agent")
+    if internal_query(path) == "0":
+        if INTERNAL_UA.lower() in ua.lower():
+            return "internal"
+        if trusted_internal_ip(headers):
+            return "internal_ip"
+        return ""
+    why = internal_reason(path, ua, headers)
+    if why == "ip":
+        return "internal_ip"
+    if why:
+        return "internal"
     return ""
 
 def _day(day):

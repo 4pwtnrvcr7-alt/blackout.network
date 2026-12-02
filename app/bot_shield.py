@@ -20,11 +20,14 @@ Geo-blocking uses IP geolocation. A VPN or mis-located IP can bypass it.
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
 from collections import deque
 from urllib.parse import unquote, urlparse
+
+log = logging.getLogger("bot_shield")
 
 # Default blocked ISO 3166-1 alpha-2 codes (Cloudflare CF-IPCountry).
 DEFAULT_COUNTRIES = ("CN", "RU", "KP", "IR")
@@ -152,6 +155,34 @@ def client_ip(headers, client_address=None):
     if not ip and client_address:
         ip = client_address[0] if isinstance(client_address, (tuple, list)) else str(client_address)
     return ip or ""
+
+
+def from_cloudflare(headers):
+    """True when the request carries real Cloudflare edge headers (apex+www are proxied).
+
+    A client that hits the origin directly can spoof CF-Connecting-IP; that is not
+    enough on its own. Cloudflare always sets CF-Ray as <hex>-<IATA> (e.g. 8c3d2f1a2b3c4d5e-MIA)
+    together with CF-Connecting-IP.
+    """
+    hdrs = headers if isinstance(headers, dict) and headers and all(isinstance(k, str) and k.islower() for k in headers) else _headers(headers)
+    ip = _h(hdrs, "CF-Connecting-IP")
+    ray = _h(hdrs, "CF-Ray")
+    if not ip or not ray or "-" not in ray:
+        return False
+    left, _, right = ray.rpartition("-")
+    if len(left) < 8 or len(right) != 3:
+        return False
+    if not left.isalnum() or not right.isalpha():
+        return False
+    return True
+
+
+def trusted_cf_connecting_ip(headers):
+    """Visitor IP from CF-Connecting-IP only when the request came through Cloudflare."""
+    if not from_cloudflare(headers):
+        return ""
+    hdrs = headers if isinstance(headers, dict) and headers and all(isinstance(k, str) and k.islower() for k in headers) else _headers(headers)
+    return _h(hdrs, "CF-Connecting-IP")
 
 
 def _ua(hdrs):
@@ -335,7 +366,8 @@ def decide(path, query="", headers=None, ip=""):
 
 
 def _record_block(decision, path, headers, ip, method):
-    """Fire-and-forget GA4 security_block. Never raises, never delays the response."""
+    """Log the block (no raw IP) and fire-and-forget a GA4 security_block when a
+    dedicated security property is configured. Never raises, never delays the response."""
     try:
         import ga4_security_telemetry as GT
         hdrs = _headers(headers)
@@ -345,6 +377,11 @@ def _record_block(decision, path, headers, ip, method):
         cc = _h(hdrs, "CF-IPCountry") or "unknown"
         ua = _ua(hdrs)
         status = int(decision.get("status") or 403)
+        reason = decision.get("reason") or "unknown"
+        try:
+            log.info("blocked %s %s reason=%s country=%s status=%s", method, path or "/", reason, cc, status)
+        except Exception:
+            pass
         GT.record_security_block(
             block_reason=decision.get("reason") or "",
             country_code=cc,
