@@ -1124,6 +1124,25 @@ def _writer_admin_ok(h):
     if given and hmac.compare_digest(given.encode(), server.passcode().encode()): return True
     _WFAIL[ip].append(t); return False
 
+def _map3_prewarm():
+    t0 = time.time()
+    while HANDOFF.get("state") == "pending" and time.time() - t0 < 600: time.sleep(2)
+    time.sleep(3)
+    out = {}
+    try:
+        import heat3_geo
+        t = time.time()
+        for lab in ("Phoenix, AZ, USA", "Cook County, IL, USA", "Texas, USA", "Ekiti State, Nigeria", "Lagos, Nigeria", "Japan"):
+            heat3_geo.resolve(lab)
+        out["geo_s"] = round(time.time() - t, 2)
+    except Exception as ex: out["geo_err"] = str(ex)[:120]
+    try:
+        import heat3
+        t = time.time(); heat3.payload({}); out["map3_s"] = round(time.time() - t, 2)
+        t = time.time(); heat3.live({"live": ["1"]}); out["live_s"] = round(time.time() - t, 2)
+    except Exception as ex: out["map3_err"] = str(ex)[:120]
+    print(f"map3 prewarm: {out} total {round(time.time() - t0, 1)} s after boot", flush=True)
+
 def _render_bg():
     while True:
         _refresh_state()
@@ -1157,6 +1176,11 @@ def wait_before_bind():
 if __name__ == "__main__":
     server.passcode()      # creates a random one if none was provided (admin then unusable until the box pushes the real one)
     port = int(os.environ.get("PORT", "10000"))
+    try:   # Dec 2 2026 (CD-26): per-thread CPU profile to the app log every 5 min (cpu_prof.py; read-only; BN_CPU_PROF=0 = off)
+        import cpu_prof
+        cpu_prof.start()
+    except Exception:
+        traceback.print_exc()
     if not SYNC_SECRET: print("WARNING: BN_SYNC_SECRET not set; the box cannot push data", flush=True)
     try:   # Nov 30 2026 (Matt t87u): 5 GB Render disk at /var/data. Restore the DB mirror BEFORE the handoff/readers start, then keep it
         # fresh in the background (disk_persist.py). No-op without a mounted disk (BN_DISK_PERSIST=0 = off).
@@ -1199,6 +1223,13 @@ if __name__ == "__main__":
     try:   # Nov 25 2026: start the one Wire warm thread (bn-wire-warm) at boot so the first /api/wire_tl is a cache hit
         import wire_timeline
         wire_timeline.start_warm()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 2 2026 (CD-26): the first /api/signal/map3 and ?live=1 after a deploy took 10.5 s / 21.9 s while the offline gazetteer
+        # (heat3_geo) loaded and the map rows were built inside a visitor's request. Build both once in the background right after boot.
+        # Kill switch: BN_MAP3_PREWARM=0.
+        if os.environ.get("BN_MAP3_PREWARM", "1") != "0":
+            threading.Thread(target=_map3_prewarm, name="bn-map3-prewarm", daemon=True).start()
     except Exception:
         traceback.print_exc()
     try:   # Nov 30 2026 (Matt): cloud wire hub (wire_hub.py) - own database wire_hub.db (Render-owned, carried by the deploy handoff);
