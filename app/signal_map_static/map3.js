@@ -198,7 +198,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3x = { live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
+    W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
     W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
     ldSet(0.2, "Map engine online");
@@ -900,13 +900,25 @@
       $("m3_sev").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(!any && x.getAttribute("data-v") === "")); });
       apply(); });
   }
-  function setFollow(on) { st.follow = !!on;
+  function paintFollow() {
     $("m3_follow").setAttribute("aria-checked", String(st.follow));
     $("m3_follow_s").textContent = st.follow ? "On · the map glides to each new pin and opens its story" : "Off · the map stays where you put it";
-    var b = $("m3_followb"); if (b) { b.setAttribute("aria-pressed", String(st.follow)); b.setAttribute("aria-label", st.follow ? "Auto-follow is on. Tap to turn it off" : "Auto-follow new threats"); }
-    try { localStorage.setItem("bn_map_follow", st.follow ? "1" : "0"); } catch (e) {}
-    note(st.follow ? "Auto-follow on" : "Auto-follow off");
+    var b = $("m3_followb"); if (!b) return;
+    b.setAttribute("aria-checked", String(st.follow));
+    b.setAttribute("aria-label", st.follow ? "Live Follow is on. Tap to turn it off" : "Live Follow is off. Tap to follow new threats");
   }
+  function setFollow(on) { st.follow = !!on; paintFollow();
+    try { localStorage.setItem("bn_map_follow", st.follow ? "1" : "0"); } catch (e) {}
+    note(st.follow ? "Live Follow on" : "Live Follow off");
+  }
+  /* Matt t241u: one-tap Sound / Mute, same keys /wire already honours (bn_wire_sound, bn_wire_mute), so the preference is shared. */
+  function paintSound() {
+    var on = !MA.muted(), b = $("m3_soundb"); if (!b) return;
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "Sound is on. Tap to mute" : "Sound is muted. Tap to turn it on");
+    var lab = b.querySelector(".m3-snd-lab"); if (lab) lab.textContent = on ? "Sound" : "Muted";
+  }
+  function setSound(on) { MA.setMuted(!on); paintSound(); note(on ? "Sound on" : "Sound muted"); }
   /* rail labels: a "?" at the foot of the rail slides a name out beside every button, then folds them away after 5 s or on the next tap */
   var lblT = 0;
   function setLabels(on) { st.labels = !!on; var c = $("m3_ctl"); if (!c) return; c.classList.toggle("lbl", st.labels); d.body.classList.toggle("m3-lbl", st.labels);
@@ -920,7 +932,9 @@
     d.addEventListener("pointerdown", function (e) { var t = e.target; if (st.labels && !(t && t.closest && t.closest("#m3_lblb"))) setTimeout(function () { setLabels(false); }, 120); }, true);
     /* Matt t219u: Auto-follow is on for a new visitor; turning it off is remembered ("0") */
     var f = true; try { f = localStorage.getItem("bn_map_follow") !== "0"; } catch (e) {}
-    if (f) { st.follow = true; $("m3_follow").setAttribute("aria-checked", "true"); $("m3_follow_s").textContent = "On · the map glides to each new pin and opens its story"; $("m3_followb").setAttribute("aria-pressed", "true"); }
+    st.follow = !!f; paintFollow();
+    paintSound();
+    tap1($("m3_soundb"), function () { setSound(MA.muted()); });   /* muted() is the current state; setSound(true) turns sound on */
   }
   /* themes: Dark (default), Light, High contrast, Day. Pins, heat, borders and labels are re-coloured for each; the controls keep their dark glass. */
   var LBL_A = { "road-lbl": 0.42, "lbl-country": 0.46, "lbl-state": 0.30, "lbl-city": 0.62, "lbl-town": 0.5, "lbl-village": 0.4 };
@@ -1091,9 +1105,19 @@
       if (now >= v.t1) return;
       try { v.g.gain.cancelScheduledValues(now); v.g.gain.setValueAtTime(Math.max(0.0001, v.g.gain.value), now); v.g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
         v.o.stop(now + 0.07); v.o2.stop(now + 0.07); } catch (e) {} }
+    function setMuted(on) {
+      try { if (on) { localStorage.setItem("bn_wire_sound", "0"); localStorage.setItem("bn_wire_mute", "1"); }
+        else { localStorage.setItem("bn_wire_sound", "1"); localStorage.setItem("bn_wire_mute", "0"); } } catch (e) {}
+      if (on) {
+        AU.q = []; stopGlide(true); keep(false);
+        AU.voices.slice().forEach(function (v) { try { v.g.gain.value = 0; v.s.stop(0); } catch (e) {} });
+        AU.voices = [];
+        try { if (AU.ac && AU.ac.state === "running") AU.ac.suspend(); AU.idle = 1; } catch (e) {}
+      } else { AU.idle = 0; wake(); prefetch(); }
+    }
     function info() { var c = AU.ac; return { state: c ? c.state : "none", src: AU.src, plays: AU.plays, queued: AU.q.length, muted: muted(), glide: !!AU.glide, keep: !!AU.keep,
       session: (navigator.audioSession && navigator.audioSession.type) || "n/a" }; }
-    return { wake: wake, play: play, keep: keep, followIn: followIn, stopGlide: function () { stopGlide(false); }, info: info, log: log };
+    return { wake: wake, play: play, keep: keep, followIn: followIn, stopGlide: function () { stopGlide(false); }, info: info, log: log, muted: muted, setMuted: setMuted };
   })();
 
   /* ---------- NORAD Santa Tracker, an Easter egg (snowflake in the Key and Filters footers, highlighted in December) ---------- */
@@ -1205,7 +1229,7 @@
   var CRIT_AUDIO_URL="/api/signal/crit-alert-defcon.mp3?v=2";
   var CRIT_AUD={ac:null,buf:null,ab:null,src:null,el:null,unlocked:0,loading:0,raf:0};
   var CRIT_RED_A=[255,30,30],CRIT_RED_B=[224,18,18];
-  function critMuted(){return !!(W.BN_CRIT_OFF||W.BN_CRIT_MUTE)}
+  function critMuted(){return !!(W.BN_CRIT_OFF||W.BN_CRIT_MUTE||(typeof MA!=='undefined'&&MA.muted&&MA.muted()))}
   function critCtx(){
     try{
       if(CRIT_AUD.ac)return CRIT_AUD.ac;

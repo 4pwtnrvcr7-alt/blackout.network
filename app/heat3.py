@@ -446,7 +446,9 @@ def page(qs):
  {ref_btn}
  <span class="m3-rlbl" aria-hidden="true">Refresh</span>
 </div>
-<div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+<div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+ <button type="button" class="m3-pill m3-flw" id="m3_followb" role="switch" aria-checked="true" aria-label="Live Follow is on. Tap to turn it off"><i class="m3-flw-dot" aria-hidden="true"></i><span class="m3-flw-lab"><span class="m3-flw-pre">Live </span>Follow</span></button>
+ <button type="button" class="m3-pill m3-snd" id="m3_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute"><svg class="m3-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="m3-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span class="m3-snd-lab">Sound</span></button></div>
 <section class="m3-key" id="m3_key" hidden role="region" aria-label="Map key">
  <div class="m3-kh"><b>Key</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close the key">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
  <div class="m3-kt" role="heading" aria-level="3">Severity (pins, bubbles and heat glow)</div>
@@ -487,7 +489,6 @@ def page(qs):
  <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
  <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
  <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-20 12 12)"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
- <button type="button" class="m3-b m3-follow" id="m3_followb" aria-label="Auto-follow new threats" aria-pressed="false" title="Auto-follow">{ico('<path d="M12 3l7 18-7-4-7 4z"/>')}<span class="m3-bl" aria-hidden="true">Auto-Follow</span></button>
  <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
 </div>
 <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
