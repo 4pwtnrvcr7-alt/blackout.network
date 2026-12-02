@@ -90,7 +90,9 @@
  function flags(root){(root||document).querySelectorAll(".card[data-cid],.tl-card[data-cid]").forEach(function(c){if(c.querySelector(":scope > .bnr-flag"))return;
   var t=c.querySelector("b"),b=el("button",{type:"button","class":"bnr-flag","aria-haspopup":"dialog",title:"Report a problem with this item","aria-label":"Report a problem with: "+clip(t?t.textContent:"this item",80)});
   b.innerHTML=FLAG;b.onclick=function(e){e.preventDefault();e.stopPropagation();open(itemFor(c),b)};c.classList.add("bnr-has-flag");c.appendChild(b)})}
- var pend=0;function sched(){if(pend)return;pend=setTimeout(function(){pend=0;flags()},150)}
+ /* t333u: only element additions can bring a new card; text-only changes (ticking labels) are ignored */
+ function elAdded(ms){if(!ms)return true;for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)if(a[j].nodeType===1)return true}return false}
+ var pend=0;function sched(ms){if(pend||!elAdded(ms))return;pend=setTimeout(function(){pend=0;flags()},150)}
  function init(){flags();new MutationObserver(sched).observe(document.body,{childList:true,subtree:true})}
  window.BNReport={open:open,ids:ids,last:function(){return LAST},_context:context};
  if(document.readyState=="loading")document.addEventListener("DOMContentLoaded",init);else init();

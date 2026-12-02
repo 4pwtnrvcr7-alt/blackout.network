@@ -10,7 +10,9 @@
    if(row&&row.querySelectorAll("a[href]").length===1&&(row.textContent||"").trim().length<=t.length+40){row.hidden=true;row.setAttribute("data-bn-dead-row","1")}
    else{var s=document.createElement("span");s.className="bn-dead-link";s.textContent=a.textContent;s.title="This link is offline";a.replaceWith(s)}}}
  function start(list){D=new Set(list||[]);if(!D.size)return;apply(document);var tm=0;
-  new MutationObserver(function(ms){clearTimeout(tm);tm=setTimeout(function(){apply(document)},250)}).observe(document.body,{childList:true,subtree:true})}
+  new MutationObserver(function(ms){if(!bnElAdded(ms))return;clearTimeout(tm);tm=setTimeout(function(){apply(document)},250)}).observe(document.body,{childList:true,subtree:true})}
+ /* Dec 2 2026 (t333u): text-only changes (a ticking % label, a clock) add no links, so they no longer wake the scan */
+ function bnElAdded(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)if(a[j].nodeType===1)return true}return false}
  function go(){try{var c=JSON.parse(sessionStorage.getItem(K)||"null");if(c&&Date.now()-c.t<36e5){start(c.u);return}}catch(e){}
   fetch("/api/linkcheck/dead").then(function(r){return r.ok?r.json():null}).then(function(j){if(!j)return;try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),u:j.urls||[]}))}catch(e){}start(j.urls)}).catch(function(){})}
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",go);else go()})();
@@ -32,5 +34,6 @@
    if(row&&row.querySelectorAll("a[href]").length===1&&(card||(row.textContent||"").trim().length<=t.length+40)){row.hidden=true;row.style.display="none";row.setAttribute("data-bn-off-row","1")}
    else if(a.classList.contains("bnt-btn")||a.classList.contains("w2-btn")||/btn|button|cta/.test(a.className||"")){a.hidden=true;a.style.display="none"}
    else{var s=document.createElement("span");s.className="bn-off-link";s.innerHTML=a.innerHTML;a.replaceWith(s)}}}
- function go(){apply(document);var tm=0;new MutationObserver(function(){if(tm)return;tm=setTimeout(function(){tm=0;apply(document)},200)}).observe(document.body,{childList:true,subtree:true})}   /* throttle, not debounce: pages that re-render all the time (/network) still get checked */
+ function bnElAdded(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)if(a[j].nodeType===1)return true}return false}
+ function go(){apply(document);var tm=0;new MutationObserver(function(ms){if(tm||!bnElAdded(ms))return;tm=setTimeout(function(){tm=0;apply(document)},200)}).observe(document.body,{childList:true,subtree:true})}   /* throttle, not debounce: pages that re-render all the time (/network) still get checked */
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",go);else go()})();
