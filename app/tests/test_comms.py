@@ -146,7 +146,7 @@ class CommsLab(unittest.TestCase):
 
     def test_relay_validation_and_limits(self):
         bad = [self.env(room="NOT-HEX"), self.env(room="ab"), self.env(sender_id="x"), self.env(sender_id="bad id!"),
-               self.env(iv=""), self.env(ct="A" * 3000), self.env(ct="<script>"), "notadict"]
+               self.env(iv=""), self.env(ct="A" * (comms.RELAY_MAX_CT + 1)), self.env(ct="<script>"), "notadict"]
         for d in bad:
             self.assertEqual(comms.relay_send(d, ip="2.2.2.2")[0], 400, d)
         for i in range(comms.RELAY_SEND_PER_MIN):
@@ -264,7 +264,7 @@ class CommsLabBootFix(unittest.TestCase):
 
 class CommsLabMessagesLayout(unittest.TestCase):
     """Dec 2 2026: /comms/lab mirrors Apple Messages (Matt t39u-t41u): no 'Channel' / 'Relay' / 'Mesh' anywhere users can see."""
-    BAD = re.compile(r"channel|relay|mesh", re.I)
+    BAD = re.compile(r"channel|relay|mesh|\bnodes?\b", re.I)
 
     def setUp(self):
         comms._reset_relay()
@@ -299,7 +299,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         m = self._markup()
         for needle in ('id="cl_side"', 'id="cl_thread"', 'id="cl_pins"', 'id="cl_list"', 'placeholder="Search"', 'placeholder="Message"',
                        'aria-label="New Message"', 'aria-label="Settings"', 'aria-label="Details"', 'class="cl-to">To:', 'id="cl_to"',
-                       "Your Name", "Hardware Device", "About Device", "Node ID", "Sound Effects", "Plug In &amp; Connect Device",
+                       "Profile", "Name", "Nickname (optional)", "Save Backup", "Restore Backup", "Backup &amp; Restore", "Hardware Device", "About Device", "Device ID", "Sound Effects", "Plug In &amp; Connect Device",
                        'id="cl_qr"', 'id="cl_disc"', 'id="cl_snd"', 'id="cl_pin"', "Copy Invite Code", "Clear Messages", "Delete Conversation"):
             self.assertIn(needle, m, needle)
         self.assertNotIn("Comms Lab", m)
@@ -387,3 +387,123 @@ class CommsLabMessagesLayout(unittest.TestCase):
         self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
         self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
         self.assertNotIn("googletagmanager", r[1])
+
+
+class CommsLabOnboarding(unittest.TestCase):
+    """Dec 2 2026 (Matt t52u-t57u): one-screen set up, name#TAG with no server, IndexedDB, encrypted .blackout backup, 'Node' banned in the UI."""
+    BAD = re.compile(r"channel|relay|mesh|meshtastic|\bnodes?\b", re.I)
+
+    def setUp(self):
+        comms._reset_relay()
+
+    def _read(self, n):
+        with open(os.path.join(HERE, "comms_static", n), encoding="utf-8") as fh:
+            return fh.read()
+
+    def _markup(self):
+        html = comms.handle_get("/comms/lab", {})[1]
+        return re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
+
+    def test_onboarding_markup_plain_language(self):
+        m = self._markup()
+        for needle in ('id="cl_onb"', "Set up Messages", "Everything stays on your device. No account needed.", 'aria-label="Add Photo"', 'accept="image/*"',
+                       'placeholder="Your name"', "Choose your name", "Your unique ID:", 'placeholder="Nickname (optional)"',
+                       "Shown to people you message. Can be anything.", ">Start Messaging</button>", ">Restore from Backup</button>",
+                       'accept=".blackout"', "Pick a passcode to lock your backup", "Enter your backup passcode"):
+            self.assertIn(needle, m, needle)
+        self.assertRegex(m, r'id="onb_go" type="button" disabled')           # disabled until a name is typed
+        self.assertIn("BLACKOUT.NETWORK", m)
+
+    def test_node_is_banned_in_visible_ui(self):
+        m = self._markup()
+        text = re.sub(r"<[^>]+>", " ", m)
+        self.assertIsNone(self.BAD.search(text), self.BAD.search(text))
+        for attr in re.findall(r'(?:placeholder|aria-label|title|alt|aria-labelledby|data-[a-z-]+)="([^"]*)"', m):
+            self.assertIsNone(self.BAD.search(attr), attr)
+        self.assertIn("Device ID", m)
+        js = self._read("app.js")
+        for lit in re.findall(r'"((?:[^"\\\n]|\\.)*)"', js):
+            if lit.startswith("/comms/") or lit.startswith("r="):
+                continue
+            self.assertIsNone(self.BAD.search(lit), lit)
+        self.assertIn("Discoverable: your device ID is shared with messages you send.", js)
+        self.assertIn("Private: your device ID is left out of messages you send.", js)
+        css = self._read("app.css")
+        self.assertIsNone(re.search(r"content:\s*\"[^\"]*\bnodes?\b", css, re.I))
+
+    def test_local_first_storage_contract(self):
+        js = self._read("app.js")
+        self.assertIn('indexedDB.open("bn_comms_v1", 1)', js)
+        for store in ("profile", "identity", "conversations", "messages", "contacts"):
+            self.assertIn('createObjectStore("%s"' % store, js)
+        self.assertIn("navigator.storage.persist", js)
+        for field in ("handle:", "tag:", "uniqueHandle:", "nickname:", "avatarDataUrl:", "nodeId:", "sid:", "discoverable:", "soundOn:", "createdAt:"):
+            self.assertIn(field, js, field)
+        self.assertIn('lget("bnc_convs", [])', js)                          # one-time localStorage migration
+        self.assertIn('"bnc_m_" + c.id', js)
+
+    def test_identity_and_unique_tag_are_zero_server(self):
+        js = self._read("app.js")
+        self.assertIn('namedCurve: "P-256"', js)
+        self.assertIn("0123456789ABCDEFGHJKMNPQRSTVWXYZ", js)               # 32 symbols x 4 chars = about a million tags per name
+        self.assertIn('"BLACKOUT.NETWORK/comms/v1/tag|"', js)
+        self.assertIn("crypto.subtle.sign", js)
+        self.assertIn("crypto.subtle.verify", js)
+        self.assertIn("PHOTO_MAX = 21800", js)                              # about 16 KB of image
+
+    def test_photo_is_cropped_to_160_jpeg_in_a_canvas(self):
+        js = self._read("app.js")
+        self.assertIn('document.createElement("canvas")', js)
+        self.assertIn("cv.width = 160; cv.height = 160", js)
+        self.assertIn('toDataURL("image/jpeg"', js)
+        self.assertIn("drawImage(im, (w - n) / 2, (h - n) / 2, n, n, 0, 0, 160, 160)", js)
+
+    def test_backup_crypto_is_pbkdf2_150k_and_aes_gcm_256(self):
+        js = self._read("app.js")
+        self.assertIn("PBKDF_ITER = 150000", js)
+        self.assertIn('name: "PBKDF2", hash: "SHA-256"', js)
+        self.assertIn('{ name: "AES-GCM", length: 256 }', js)
+        self.assertIn('"blackout-backup-" + today() + ".blackout"', js)
+        self.assertIn("That passcode did not work. Try again.", js)
+        self.assertIn("That file is not a BLACKOUT.NETWORK backup.", js)
+
+    def test_photo_never_a_literal_img_tag(self):
+        for n in ("app.js", "relay.js"):
+            self.assertIsNone(re.search(r"<img\b|<video\b", self._read(n), re.I), n)
+        self.assertIn('document.createElement("img")', self._read("app.js"))
+
+    def test_sealed_message_with_photo_fits_the_relay_limits(self):
+        one = {"room": CommsLab.ROOM, "sender_id": "abcd1234", "iv": base64.b64encode(os.urandom(12)).decode(),
+               "ct": base64.b64encode(os.urandom(23000)).decode()}          # ~31 KB: a 16 KB photo plus text, sealed
+        self.assertLess(len(one["ct"]), comms.RELAY_MAX_CT)
+        self.assertEqual(comms.relay_send(one, ip="6.6.6.6")[0], 200)
+        body = comms.relay_send(dict(one, ct="A" * (comms.RELAY_MAX_CT + 1)), ip="6.6.6.7")
+        self.assertEqual(body[0], 400)
+        srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+        self.assertIn('64000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 10000', srv)
+        self.assertGreater(64000, len(json.dumps(one)))
+
+    def test_room_memory_is_bounded_by_bytes(self):
+        big = base64.b64encode(os.urandom(28000)).decode()
+        for i in range(60):
+            code = comms.relay_send({"room": CommsLab.ROOM, "sender_id": "abcd1234", "iv": base64.b64encode(os.urandom(12)).decode(), "ct": big}, ip="10.1.%d.1" % i)[0]
+            self.assertEqual(code, 200)
+        r = comms._rooms[CommsLab.ROOM]
+        self.assertLessEqual(r["bytes"], comms.RELAY_MAX_ROOM_BYTES)
+        self.assertEqual(r["bytes"], sum(len(x["ct"]) + len(x["iv"]) for x in r["items"]))
+        self.assertEqual(r["seq"], 60)
+        code, body = comms.relay_poll({"room": [CommsLab.ROOM], "after": ["0"]})
+        self.assertEqual(body["events"][-1]["id"], 60)
+        self.assertLess(len(body["events"]), 60)
+        self.assertEqual(set(body["events"][0]), {"id", "ts", "sender_id", "iv", "ct"})
+
+    def test_lab_still_hidden_and_lander_untouched(self):
+        r = comms.handle_get("/comms/lab", {})
+        self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
+        self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
+        code, body, typ = comms.handle_get("/comms", {})
+        self.assertIn("<h1>Comms</h1>", body)
+        self.assertNotIn("comms/lab", body)
+        self.assertIsNone(re.search(r"<img\b|<video\b", r[1], re.I))
+        import perf_load
+        self.assertEqual(perf_load.rewrite(r[1].encode("utf-8")), r[1].encode("utf-8"))
