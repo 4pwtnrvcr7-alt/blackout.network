@@ -57,39 +57,57 @@ def _title_tag(title):
     t = title if BRAND in title else f"{title} | {BRAND}"
     return t
 
-def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=None, og_type="article", script=False, rank=None):
+def _fallback_meta(t, desc, url, og_type, img):
+    try:
+        import topic_og
+        return (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
+                f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}">'
+                + topic_og.jpeg_meta(img, t) +
+                f'<meta name="twitter:site" content="@BlkoutNtw">'
+                f'<meta name="twitter:title" content="{E(t)}"><meta name="twitter:description" content="{E(desc)}">')
+    except Exception:
+        eimg = E(img)
+        return (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
+                f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}"><meta property="og:image" content="{eimg}">'
+                f'<meta property="og:image:secure_url" content="{eimg}"><meta property="og:image:type" content="image/jpeg">'
+                f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(t)}">'
+                f'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:site" content="@BlkoutNtw">'
+                f'<meta name="twitter:title" content="{E(t)}"><meta name="twitter:description" content="{E(desc)}"><meta name="twitter:image" content="{eimg}">')
+
+
+def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=None, og_type="article", script=False, rank=None, category=None):
     t = _title_tag(title); url = SITE + path
     try:
         import og, re as _re
         m = _re.match(r"/wire/([0-9a-f]{16})", path or "")
         if m:
-            # Pass story_id, not a pre-built /og/wire/<id>.png URL, so og.tags can
-            # use the static logo when photo cards are off (or warm a card when on).
-            meta = og.tags(title=t, desc=desc, url=url, story_id=m.group(1), rank=rank, og_type=og_type)
+            # Pass story_id + category so og.tags can emit the approved topic catalog JPEG.
+            meta = og.tags(title=t, desc=desc, url=url, story_id=m.group(1), rank=rank, category=category, og_type=og_type)
         else:
             key = (path or "/").strip("/").split("/")[0] or "home"
-            img = image or og.image_url(key)
-            meta = og.tags(title=t, desc=desc, url=url, image=img, key=key, og_type=og_type)
+            meta = og.tags(title=t, desc=desc, url=url, image=image, key=key, og_type=og_type)
     except Exception:
         is_wire = bool(re.match(r"/wire/([0-9a-f]{16})", path or ""))
         if is_wire:
+            cid = re.match(r"/wire/([0-9a-f]{16})", path or "")
             try:
-                import og as _og
-                img = _og.story_share_image(rank)
+                import topic_og
+                img = topic_og.story_image_url(cid.group(1) if cid else "", category=category, title=t)
             except Exception:
-                img = f"{SITE}/img/share-logo-1200.png?v=b2"
-            meta = (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
-                    f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}"><meta property="og:image" content="{E(img)}">'
-                    f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200"><meta property="og:image:alt" content="{E(BRAND)}">'
-                    f'<meta name="twitter:card" content="summary"><meta name="twitter:site" content="@BlkoutNtw">'
-                    f'<meta name="twitter:title" content="{E(t)}"><meta name="twitter:description" content="{E(desc)}"><meta name="twitter:image" content="{E(img)}">')
+                try:
+                    import og_images
+                    img = og_images.card_url("wire")
+                except Exception:
+                    img = f"{SITE}/static/og/wire-02.jpg?v=20261202"
+            meta = _fallback_meta(t, desc, url, og_type, img)
         else:
-            img = f"{SITE}/img/share-logo-1200.png?v=b2"
-            meta = (f'<meta property="og:type" content="{og_type}"><meta property="og:site_name" content="{BRAND}"><meta property="og:title" content="{E(t)}">'
-                    f'<meta property="og:description" content="{E(desc)}"><meta property="og:url" content="{E(url)}"><meta property="og:image" content="{E(img)}">'
-                    f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200"><meta property="og:image:alt" content="{E(BRAND)}">'
-                    f'<meta name="twitter:card" content="summary"><meta name="twitter:site" content="@BlkoutNtw">'
-                    f'<meta name="twitter:title" content="{E(t)}"><meta name="twitter:description" content="{E(desc)}"><meta name="twitter:image" content="{E(img)}">')
+            try:
+                import og_images
+                key = (path or "/").strip("/").split("/")[0] or "home"
+                img = image if image and "share-logo" not in (image or "") else og_images.card_url(key)
+            except Exception:
+                img = f"{SITE}/static/og/default-02.jpg?v=20261202"
+            meta = _fallback_meta(t, desc, url, og_type, img)
     head = ((sitenav.UI.THEME_SCRIPT if sitenav is not None else "") + (sitenav.scroll_script() if sitenav is not None else "") + f'<title>{E(t)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="{E(url)}">'
             + meta + '<meta property="og:locale" content="en_US">'
             '<link rel="stylesheet" href="/sitenav.css"><script src="/sitenav.js" defer></script>')
