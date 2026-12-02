@@ -290,32 +290,15 @@ def _known_row(cid):
     return None, []
 
 def _archived(cid):
-    """CD-29 (Matt t235u): a permalink we cannot resolve (yet) never shows a dead "Page not found". A branded Archived Wire Signal page
-    (HTTP 200, noindex) with a pill button into the live Wire and the newest headlines; a hub id is queued for the feed self-heal."""
+    """Matt t249u: an unresolvable /wire/<id> never shows a dead page. Queue the hub id for the feed self-heal
+    (wire_permalinks.want), then 302 to the live Wire. Recovered and live stories still render as HTTP 200."""
     try:
         import wire_permalinks as WP
         WP.want(cid)
-        heads = WP.recent_headlines(6, exclude=cid)
     except Exception:
-        heads = []
-    lis = "".join(
-        f'<li class="aw-i"><a href="/wire/{S.E(h.get("cluster_id") or "")}"><span class="aw-h">{S.E(S.clean_title(h.get("title") or ""))}</span>'
-        + (f'<span class="aw-m">{S.E(h.get("location") or "")}</span>' if h.get("location") else "") + '</a></li>'
-        for h in heads if h.get("cluster_id"))
-    css = ('<style>.aw{max-width:720px}.aw-k{font:700 12px/1.2 var(--bn-font-ui,Montserrat,system-ui,sans-serif);letter-spacing:.14em;'
-           'text-transform:uppercase;color:var(--bn-muted,#8B95A3);margin:0 0 10px}.aw-btns{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 26px}'
-           '.aw-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;border-radius:9999px;'
-           'border:1px solid var(--bn-text,#E6E9EE);color:var(--bn-text,#E6E9EE);text-decoration:none;font:700 14px/1 var(--bn-font-ui,Montserrat,system-ui,sans-serif)}'
-           '.aw-btn.p{background:var(--bn-text,#E6E9EE);color:var(--bn-bg,#0B0D10)}.aw-l{list-style:none;padding:0;margin:0;border-top:1px solid var(--bn-line,#2A2F36)}'
-           '.aw-i a{display:flex;flex-direction:column;gap:2px;padding:14px 0;border-bottom:1px solid var(--bn-line,#2A2F36);color:inherit;text-decoration:none}'
-           '.aw-h{font-weight:600}.aw-m{font-size:13px;color:var(--bn-muted,#8B95A3)}</style>')
-    body = (css + '<div class="aw"><p class="crumb"><a href="/wire">The Wire</a> › Archived signal</p>'
-            '<p class="aw-k">Archived Wire signal</p><h1 class="t">This signal has moved into the archive</h1>'
-            '<p class="dek">The story behind this link was merged or retired as reports changed. The live, ranked feed carries everything we are tracking right now.</p>'
-            '<div class="aw-btns"><a class="aw-btn p" href="/wire">Open the live Wire</a><a class="aw-btn" href="/map">Open the Heat Map</a></div>'
-            + (f'<h2 class="aw-k">Latest on the Wire</h2><ul class="aw-l">{lis}</ul>' if lis else "") + '</div>')
-    return 200, S.page("Archived Wire signal", "This BLACKOUT.NETWORK signal is archived. The live, ranked feed is on The Wire.",
-                       body, f"/wire/{cid}", "threat", noindex=True)
+        pass
+    return 302, b"", "text/plain", {"Location": "/wire"}
+
 
 def render(cid, since=""):
     r, al = _known_row(cid)
@@ -566,13 +549,22 @@ def handle_get(path, qs, headers=None):
     hit = _C.get(key)
     if hit and hit[0] == mt and time.time() - hit[1] < 120: return hit[2], hit[3], "text/html"
     try:
-        code, body = render(m.group(1), since)
+        result = render(m.group(1), since)
     except Exception:
         import traceback; traceback.print_exc()
-        code, body = brief_page(m.group(1))
-    if len(_C) > 500: _C.clear()
-    _C[key] = (mt, time.time(), code, body)
-    return code, body, "text/html"
+        result = brief_page(m.group(1))
+    if not isinstance(result, (list, tuple)) or not result:
+        return 404, {"error": "not found"}
+    code = result[0]
+    body = result[1] if len(result) > 1 else b""
+    ctype = result[2] if len(result) > 2 else "text/html"
+    headers = result[3] if len(result) > 3 else None
+    if code == 200:   # never cache a 302: a later self-heal should be able to serve the recovered story at once
+        if len(_C) > 500: _C.clear()
+        _C[key] = (mt, time.time(), code, body)
+    if headers:
+        return code, body, ctype, headers
+    return code, body, ctype
 
 def _scoring_off():
     try:

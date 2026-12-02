@@ -71,7 +71,9 @@ class Page(unittest.TestCase):
         self.assertEqual(code2, 404)
         # A well-formed id still goes to story.py (not found without a live row is OK).
         r = story.handle_get("/wire/0123456789abcdef", {})
-        self.assertIn(r[0], (404, 503))  # 503 = warming up when blackout.db is absent
+        self.assertIn(r[0], (302, 404, 503))  # 302 to /wire (t249u); 503 = warming up when blackout.db is absent
+        if r[0] == 302:
+            self.assertEqual((r[3] if len(r) > 3 else {}).get("Location"), "/wire")
 
     def test_assets(self):
         code, body, ctype = wire_page.handle_get("/api/wire_page/app.js", {})

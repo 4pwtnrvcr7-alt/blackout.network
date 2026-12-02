@@ -851,11 +851,29 @@ class H(BaseHTTPRequestHandler):
 
     TAB_PATHS = set("wire noise thread broadcasts streams radio network grid ai solar midterms spacex figures preppers tips weather trends "
                     "politics gunlaws finance jets medical resources bushcraft intel ranked games government maps".split())
+    # Dec 2 2026 (Matt t249u): missing HTML pages 302 to /wire. Machine-readable paths stay a real 404.
+    _ASSET_EXT = re.compile(r"\.(?:js|css|png|jpe?g|webp|gif|svg|ico|json|xml|txt|map|woff2?|webmanifest)$", re.I)
+
+    def _keep_real_404(self, path):
+        """True when a missing path must stay HTTP 404: APIs, /static, asset files, or a client that only accepts JSON."""
+        p = (path or "").split("?", 1)[0]
+        if p.startswith(("/api/", "/internal/", "/static/")):
+            return True
+        rx = getattr(self, "_ASSET_EXT", None) or H._ASSET_EXT
+        if rx.search(p):
+            return True
+        headers = getattr(self, "headers", None)
+        accept = headers.get("Accept") if headers is not None and hasattr(headers, "get") else ""
+        types = [a.split(";", 1)[0].strip().lower() for a in (accept or "").split(",") if a.strip()]
+        return bool(types) and all(t == "application/json" for t in types)
+
     def not_found_page(self, path):
-        """t347: a dashboard tab name typed as a path (/maps) -> 302 to /#maps; any other unknown non-API path -> the HTML 404 page.
-        API / internal paths keep their JSON 404. Returns True if a response was sent."""
-        if path.startswith(("/api/", "/internal/")): return False
-        # /wire/<id> has its own story page (or a story-shaped 404). Never replace it with the generic "Page not found".
+        """t347: a dashboard tab name typed as a path (/maps) -> 302 to /#maps.
+        Matt t249u: any other unknown HTML page -> 302 to /wire. API / internal / static / asset paths and
+        JSON-only clients keep a real HTTP 404. /wire/<id> is left to story.py (which 302s unresolvable ids itself).
+        Returns True if a response was sent."""
+        if H._keep_real_404(self, path): return False
+        # /wire/<id> has its own story page (or a 302 to /wire from story._archived). Never replace it here.
         if re.match(r"^/wire/(?:[0-9a-f]{16}|h-[0-9a-f]{6,40})/?$", path or ""): return False   # CD-29: hub ids (h-...) too
         seg = path.strip("/").lower()
         if seg == "elon": seg = "figures"   # t353: the old Elon Musk tab is now Key Figures
@@ -880,9 +898,9 @@ class H(BaseHTTPRequestHandler):
                 pass
             self.send_response(302); self.send_header("Location", ("/live" if new_home_on() else "/") + ("?" + q if q else "") + "#" + seg); self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store"); self.end_headers(); return True
-        try:
-            import bn_extras; self.send(404, bn_extras.page_404(path), "text/html"); return True
-        except Exception: return False
+        # Matt t249u: people never land on a dead "Page not found". Send them to the live Wire.
+        self.send_response(302); self.send_header("Location", "/wire"); self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store"); self.end_headers(); return True
 
     def do_GET(self):
         u = urlparse(self.path); qs = parse_qs(u.query)

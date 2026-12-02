@@ -1,4 +1,4 @@
-"""CD-29 (Matt t235u): /wire/h-<id> permalinks never 404. Ledger survives a lost wire_hub.db; unknown ids get the Archived Wire signal page."""
+"""CD-29 / t249u: /wire/h-<id> permalinks never 404. Ledger survives a lost wire_hub.db; unknown ids 302 to /wire after being queued for self-heal."""
 import json, os, sqlite3, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,13 +30,11 @@ class PermalinkTests(unittest.TestCase):
             self.assertIn(word, b)
             self.assertIn('og:title', b)
 
-    def test_unknown_id_is_archived_page_not_404(self):
-        code, b = self.get("h-ffffffffffff01")
-        self.assertEqual(code, 200)
-        self.assertIn("Archived Wire signal", b)
-        self.assertIn("border-radius:9999px", b)
-        self.assertIn('href="/wire"', b)
-        self.assertNotIn("Page not found", b)
+    def test_unknown_id_redirects_to_wire_and_queues_repair(self):
+        self.story._C.clear()
+        r = self.story.handle_get("/wire/h-00000000000000", {})
+        self.assertEqual(r[0], 302)
+        self.assertEqual(r[3]["Location"], "/wire")
         self.assertGreaterEqual(self.WP.status().get("wanted", 0), 1)
 
     def test_hub_story_survives_lost_hub_db(self):
