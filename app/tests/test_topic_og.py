@@ -1,7 +1,7 @@
 """Approved topic-catalog OG cards for /wire stories (Matt, Dec 2 2026 t360u-t363u).
 
 Every one of the 20 Wire types maps to a catalog image served as HTTP 200
-image/jpeg 1200x630 under 500 KB. /wire/<id> HTML emits summary_large_image and
+image/jpeg 1200x1200 (1:1, full-bleed, no margins) under 500 KB. /wire/<id> HTML emits summary_large_image and
 the matching topic URL in og:image, twitter:image and JSON-LD image. No sharing
 page or template in app/ uses share-logo-1200.png or the b logo for OG/Twitter tags.
 
@@ -45,7 +45,7 @@ class CatalogAndEndpoint(unittest.TestCase):
             want = 5 if k == "quake" else 10
             self.assertEqual(n, want, k)
 
-    def test_all_20_topics_serve_1200x630_jpeg_under_500kb(self):
+    def test_all_20_topics_serve_1200x1200_jpeg_under_500kb(self):
         for k in TOPICS:
             with self.subTest(topic=k):
                 n = topic_og.variant_count(k)
@@ -58,10 +58,46 @@ class CatalogAndEndpoint(unittest.TestCase):
                     self.assertLessEqual(len(body), MAX, (k, i, len(body)))
                     fmt, size, mode = _jpeg(body)
                     self.assertEqual(fmt, "JPEG")
-                    self.assertEqual(size, (1200, 630))
+                    self.assertEqual(size, (1200, 1200))
                     self.assertEqual(mode, "RGB")
 
+    def test_topic_cards_are_full_bleed_1x1(self):
+        """Matt t369u: 1x1, no sidebars. A rendered crime card is exactly 1200x1200
+        RGB JPEG, and the version query busts the previous 1200x630 cache."""
+        self.assertEqual(topic_og.WIDTH, 1200)
+        self.assertEqual(topic_og.HEIGHT, 1200)
+        self.assertEqual(topic_og.VERSION, "20261202-1x1")
+        code, body, ct = topic_og.handle_get("/og/topic/crime/01.jpg")
+        self.assertEqual(code, 200)
+        self.assertEqual(ct, "image/jpeg")
+        self.assertLessEqual(len(body), MAX)
+        im = Image.open(io.BytesIO(body))
+        self.assertEqual(im.format, "JPEG")
+        self.assertEqual(im.size, (1200, 1200))
+        self.assertEqual(im.mode, "RGB")
+        self.assertEqual(im.size[0], im.size[1])
+        # image_url carries the cache-busting 1x1 version
+        url = topic_og.image_url("crime", 1)
+        self.assertIn("v=20261202-1x1", url)
+        out = Path("/tmp/live_qa_og_map/topic_crime_01_1x1.jpg")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(body)
+        # Meta tags for a story must advertise 1200x1200, not the 630 page-card height
+        html = og.tags(title="Crime reported", desc="d",
+                       url="https://blackout.network/wire/h-efce6c7b70e539",
+                       story_id="h-efce6c7b70e539", category="crime", og_type="article")
+        self.assertIn('property="og:image:width" content="1200"', html)
+        self.assertIn('property="og:image:height" content="1200"', html)
+        self.assertIn("/og/topic/crime/", html)
+        self.assertIn("v=20261202-1x1", html)
+        # Core pages stay 1200x630
+        page = og.tags(title="The Wire | BLACKOUT.NETWORK", desc="Live.",
+                       url="https://blackout.network/wire", key="wire")
+        self.assertIn('property="og:image:height" content="630"', page)
+        self.assertIn("/static/og/wire-02.jpg", page)
+
     def test_every_variant_of_each_topic_is_200(self):
+
         # Full sweep: 18*10 + 5 + 10 = 195 cards. Cached after the first decode.
         failures = []
         for k in TOPICS:
@@ -71,7 +107,7 @@ class CatalogAndEndpoint(unittest.TestCase):
                     failures.append((k, i, code, ct, len(body or b"")))
                     continue
                 im = Image.open(io.BytesIO(body))
-                if im.size != (1200, 630) or im.format != "JPEG":
+                if im.size != (1200, 1200) or im.format != "JPEG":
                     failures.append((k, i, im.size, im.format))
         self.assertEqual(failures, [])
 
@@ -137,7 +173,7 @@ class StoryHtml(unittest.TestCase):
         self.assertIn(f'property="og:image:secure_url" content="{want}"', html)
         self.assertIn('property="og:image:type" content="image/jpeg"', html)
         self.assertIn('property="og:image:width" content="1200"', html)
-        self.assertIn('property="og:image:height" content="630"', html)
+        self.assertIn('property="og:image:height" content="1200"', html)
         self.assertIn('name="twitter:card" content="summary_large_image"', html)
         self.assertIn(f'name="twitter:image" content="{want}"', html)
         self.assertNotIn("share-logo", html)
