@@ -1088,9 +1088,12 @@
     var x = $("m3_santax"); if (x) x.onclick = function () { setSanta(false); }; }
 
   /* the shared Refresh button: the server drops caches and asks for anything newer, then the map re-reads */
+  var refBusy = 0;
   function refreshNow(btn) {
     var R = W.BNRefresh, b = btn || $("bnm_ref"), n0 = rows.length;
     if (b && R && R.isBusy && R.isBusy(b)) return Promise.resolve(0);
+    if (refBusy && Date.now() - refBusy < 20000) return Promise.resolve(0);
+    refBusy = Date.now(); setTimeout(function () { refBusy = 0; }, 1200);
     if (b && R) { R.busy(b, true); R.stage(b, 8); }
     MA.wake(); MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); };
     return (W.BNRT ? (R && b && R.stage(b, 25), BNRT.refresh()) : Promise.resolve({})).then(function () { if (b && R) R.stage(b, 60); return load(false); }).then(function () {
@@ -1101,6 +1104,7 @@
   function start() {
     controls(); boot();
     if (W.BNRefresh && $("bnm_ref")) BNRefresh.bind($("bnm_ref"), function () { return refreshNow($("bnm_ref")); });
+    else if ($("bnm_ref")) $("bnm_ref").addEventListener("click", function () { refreshNow($("bnm_ref")); });   /* bn-refresh.js missing or late: the button still refreshes */
     /* a touch that the browser does not turn into a click (a slow tap while the map is busy) still refreshes; refreshNow ignores a second call while busy */
     if ($("bnm_ref")) $("bnm_ref").addEventListener("pointerup", function (e) { if (e.pointerType !== "mouse") refreshNow($("bnm_ref")); });
     snapLoad(); load(true);
