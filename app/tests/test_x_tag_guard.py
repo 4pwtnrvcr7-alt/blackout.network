@@ -12,13 +12,14 @@ class Guard(unittest.TestCase):
 
     def test_allowlisted_compounds(self):
         for t in ("BreakingNews", "PowerOutage", "NewYork", "LosAngeles", "WhiteHouse", "SpaceWeather",
-                  "CyberAttack", "DataBreach", "NewZealand", "MiddleEast"):
+                  "CyberAttack", "DataBreach", "NewZealand", "MiddleEast",
+                  "NorthCarolina", "WestVirginia", "WashingtonDC", "BritishColumbia", "ElPasoCounty", "MonumentRidge"):
             self.assertTrue(XG.ok_tag(t), t)
             self.assertEqual(XG.explode(t), [t])
 
     def test_rejects_awkward_and_sentence_mashups(self):
         for t in ("CriminalCharges", "ChristmasTree", "TrafficAlert", "PublicTransit", "RoadSafety",
-                  "CheckPoint", "LocalNews", "HealthAlert", "MelaniaTrump", "WashingtonDC",
+                  "CheckPoint", "LocalNews", "HealthAlert", "MelaniaTrump",
                   "HackersExploitRejetto", "HackersExploitRejettoHFSToTarget", "TrueCrime", "Clickbait", "Podcast"):
             self.assertFalse(XG.ok_tag(t), t)
 
