@@ -415,7 +415,7 @@ def page(qs):
     cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
     import rank_filter as RF   # Dec 2 2026 (Matt pt328u): one colour-coded 0-10 rank filter, shared with /wire
-    rkf_head, rkf_html = RF.head(), RF.html("m3_rkf", "Severity, 0 to 10. Pick any mix")
+    rkf_head, rkf_html = RF.head(), RF.html("m3_rkf", "Rank, 0 to 10. Pick any mix")
     santa_btn = ('<button type="button" class="m3-santa" aria-pressed="false" aria-label="NORAD Santa Tracker (Easter egg)" title="NORAD Santa Tracker">'
                  + ico('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>') + '</button>')
     ktypes = "".join(f'<li><i style="background:{E(col)}"></i>{E(lab)}</li>' for k, lab, col in types)
@@ -507,12 +507,12 @@ def page(qs):
  <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All types</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
  <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All regions</button></p><div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
  <p class="m3-l">Location</p>
- <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">SET</button></form>
- <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius"><button type="button" data-v="10">10 mi</button><button type="button" data-v="25">25 mi</button><button type="button" data-v="50">50 mi</button><button type="button" data-v="100" aria-pressed="true">100 mi</button></div>
+ <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">Set</button></form>
+ <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius">{RF.radius_btns("data-v")}</div>
  <p class="m3-msg" id="m3_locmsg" hidden></p>
  <p class="m3-l">Time</p>
- <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="1h">1 hour</button><button type="button" data-v="6h">6 hours</button><button type="button" data-v="24h" aria-pressed="true">24 hours</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="30d">30 days</button><button type="button" data-v="all">All</button></div>
- <p class="m3-l">Severity</p>
+ <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time">{RF.time_btns("data-v", default="24h")}</div>
+ <p class="m3-l">Rank</p>
  {rkf_html}
  <p class="m3-l">Map theme</p>
  <div class="m3-seg" id="m3_theme" role="group" aria-label="Map theme"><button type="button" data-t="dark" aria-pressed="true">Dark</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="hc" aria-pressed="false">Contrast</button><button type="button" data-t="day" aria-pressed="false">Day</button></div>

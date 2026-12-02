@@ -12,6 +12,23 @@ One component, used by /wire (wire_timeline.py) and the Heat Map (/map, heat3.py
 """
 import html as _html
 
+# ---- Dec 2 2026 (Matt pt338u / pt339u, "same filter options for both"): the option lists /wire and /map share. Both pages build
+# their Time and Radius chips from these two tuples, so the labels, values and order can never drift apart.
+TIMES = (("1h", "1 hour"), ("6h", "6 hours"), ("today", "Today"), ("24h", "24 hours"), ("7d", "7 days"), ("30d", "30 days"), ("all", "All"))
+RADII = (10, 25, 50, 100)
+DEFAULT_RADIUS = 25
+
+
+def time_btns(attr, cls="", default=None):
+    """Time chips. attr is the data attribute the page's own script reads ("data-t" on /wire, "data-v" on /map)."""
+    return "".join(f'<button type="button"{f" class=" + chr(34) + cls + chr(34) if cls else ""} {attr}="{v}"'
+                   f'{" aria-pressed=" + chr(34) + ("true" if v == default else "false") + chr(34) if default is not None else ""}>{t}</button>' for v, t in TIMES)
+
+
+def radius_btns(attr, cls="", default=DEFAULT_RADIUS):
+    return "".join(f'<button type="button"{f" class=" + chr(34) + cls + chr(34) if cls else ""} {attr}="{r}"'
+                   f'{" aria-pressed=" + chr(34) + ("true" if r == default else "false") + chr(34) if default is not None else ""}>{r} mi</button>' for r in RADII)
+
 SEVC = ["#4FA8D8"] * 4 + ["#F2A93B"] * 3 + ["#FF5A2C"] * 2 + ["#FF1F4D"] * 2
 NAMES = {0: "Noise", 1: "Low", 2: "Low", 3: "Minor", 4: "Elevated", 5: "Notable", 6: "Serious", 7: "Major", 8: "Severe",
          9: "Critical", 10: "Catastrophic"}
@@ -59,6 +76,47 @@ CSS = """
 @media (hover:hover) and (pointer:fine){.bn-rkp{height:32px;font-size:12px;padding:0 13px}.bn-rkn{height:32px;font-size:12.5px}}
 @media (max-width:360px){.bn-rkf-n{gap:5px}.bn-rkn{gap:4px;font-size:13px}.bn-rkp{padding:0 12px}}
 @media (prefers-reduced-motion:reduce){.bn-rkp,.bn-rkn,.bn-rkn i{transition:none}.bn-rkp:active,.bn-rkn:active{transform:none}}
+
+/* ---- shared filter chips (Type, Region, Radius, Time, All types / All regions; on /map also Theme and Layers): one look on /wire and /map.
+   Full pills (9999px), quiet #141418 until lit, then a solid light fill, the same language as All / 5+ / 7+ above. */
+body .tl-sheet .tl-chip,body .m3-panel .m3-c,body .m3-panel .m3-seg button,body .m3-panel .m3-mini,body .tl-sheet .tl-mini{
+ all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;height:32px;padding:0 13px;
+ border-radius:9999px!important;background:#141418;border:1px solid rgba(240,240,250,.13);color:rgba(240,240,250,.78);
+ font:500 12.5px/1 Inter,system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none;text-decoration:none;white-space:nowrap;
+ touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
+ transition:background-color .16s ease,border-color .16s ease,color .16s ease}
+body .tl-sheet .tl-chip i,body .m3-panel .m3-c i{flex:none;width:8px;height:8px;border-radius:50%;opacity:.9;box-shadow:none}
+body .m3-panel .m3-c em{font-style:normal;font-size:11px;font-variant-numeric:tabular-nums;color:rgba(240,240,250,.5)}
+body .tl-sheet .tl-mini,body .m3-panel .m3-mini{height:26px;padding:0 11px;font-size:11.5px;font-weight:600}
+body .tl-sheet .tl-chip[aria-pressed=true],body .m3-panel .m3-c[aria-pressed=true],body .m3-panel .m3-seg button[aria-pressed=true],
+body .m3-panel .m3-mini[aria-pressed=true],body .tl-sheet .tl-mini[aria-pressed=true]{background:#F0F0FA;border-color:#F0F0FA;color:#0A0A0B;font-weight:600}
+body .m3-panel .m3-c[aria-pressed=true] em{color:rgba(10,10,11,.6)}
+/* nothing picked in Type / Region means every one is included: light them softly so it reads as "all", never as "none" */
+body .m3-panel .m3-allon .m3-c:not([aria-pressed=true]),body .tl-sheet .tl-allon .tl-chip:not([aria-pressed=true]){background:rgba(240,240,250,.11);border-color:rgba(240,240,250,.4);color:#F0F0FA}
+body .m3-panel .m3-allon .m3-c:not([aria-pressed=true]) em{color:rgba(240,240,250,.75)}
+body .m3-panel .m3-allon .m3-c:not([aria-pressed=true]) i{box-shadow:none}
+body .m3-panel .m3-allon .m3-c.m3-zero:not([aria-pressed=true]){background:#141418;border-color:rgba(240,240,250,.13);color:rgba(240,240,250,.6);opacity:.72}
+@media (hover:hover) and (pointer:fine){
+ body .tl-sheet .tl-chip:hover,body .m3-panel .m3-c:hover,body .m3-panel .m3-seg button:hover,body .m3-panel .m3-mini:hover,body .tl-sheet .tl-mini:hover{border-color:rgba(240,240,250,.45);color:#F0F0FA}
+ body .tl-sheet .tl-chip[aria-pressed=true]:hover,body .m3-panel .m3-c[aria-pressed=true]:hover,body .m3-panel .m3-seg button[aria-pressed=true]:hover,
+ body .m3-panel .m3-mini[aria-pressed=true]:hover,body .tl-sheet .tl-mini[aria-pressed=true]:hover{color:#0A0A0B;border-color:#F0F0FA}}
+body .tl-sheet .tl-chip:focus-visible,body .m3-panel .m3-c:focus-visible,body .m3-panel .m3-seg button:focus-visible,body .m3-panel .m3-mini:focus-visible,body .tl-sheet .tl-mini:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+body .tl-sheet .tl-chip:active,body .m3-panel .m3-c:active,body .m3-panel .m3-seg button:active{transform:scale(.97)}
+@media (pointer:coarse),(max-width:700px){body .tl-sheet .tl-chip,body .m3-panel .m3-c,body .m3-panel .m3-seg button{height:36px;padding:0 13px}
+ body .tl-sheet .tl-mini,body .m3-panel .m3-mini{height:30px}}
+/* chip rows: wrapped, even gaps, no boxed container */
+body .tl-sheet .tl-chips.wrap,body .m3-panel .m3-chips,body .m3-panel .m3-seg{display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:0;background:none;border:0;border-radius:9999px;overflow:visible;-webkit-mask-image:none;mask-image:none}
+body .tl-sheet .tl-fh,body .m3-panel .m3-l{display:flex;align-items:center;justify-content:space-between;gap:10px}
+body .tl-sheet .tl-fh{margin:0 0 6px}body .tl-sheet .tl-fh .tl-cg{margin:0;padding:0;border:0;display:block}
+/* ZIP / place field: a pill, like the search field */
+body .tl-sheet .tl-loc input,body .m3-panel .m3-loc input,body .m3-panel .m3-search{border-radius:9999px!important;padding-left:16px;padding-right:16px}
+body .m3-panel .m3-clear,body .m3-panel .m3-done,body .m3-panel .m3-set,body .m3-panel .m3-search,body .m3-panel .m3-sw,body .m3-panel .m3-seg{border-radius:9999px!important}
+body .tl-sheet .tl-clear,body .tl-stat .tl-clear{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 14px;border-radius:9999px!important;border:1px solid rgba(240,240,250,.3);color:#F0F0FA;font:600 11.5px/1 Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+body .tl-stat .tl-clear{height:28px;padding:0 12px;font-size:10.5px}
+body .tl-sheet .tl-clear:hover,body .tl-stat .tl-clear:hover,body .tl-sheet .tl-clear:focus-visible,body .tl-stat .tl-clear:focus-visible{border-color:#F0F0FA;outline:0}
+body .m3-panel .m3-search{padding-left:14px}
+body .m3-panel .m3-seg{margin-top:0}
+@media (prefers-reduced-motion:reduce){body .tl-sheet .tl-chip,body .m3-panel .m3-c,body .m3-panel .m3-seg button{transition:none}body .tl-sheet .tl-chip:active,body .m3-panel .m3-c:active,body .m3-panel .m3-seg button:active{transform:none}}
 """
 
 JS = r"""(function(W){if(W.BNRankFilter)return;
@@ -90,6 +148,17 @@ function mount(el,opt){if(!el)return null;opt=opt||{};var S=norm(opt.value||[]);
   nx=norm(nx);if(same(nx,S))return;S=nx;paint();if(opt.url)toURL(S);if(opt.onChange)opt.onChange(S.slice())});
  paint();
  return{get:function(){return S.slice()},set:function(a,quiet){S=norm(a);paint();if(opt.url)toURL(S);if(!quiet&&opt.onChange)opt.onChange(S.slice())},label:function(){return label(S)}}}
+/* Page URL for every shared filter, so a filtered /wire or /map can be bookmarked or shared and opens the same way:
+   ?types=crime,cyber &regions=na,eu &time=1h|6h|today|24h|7d|30d|all &ranks=0,5,10  (location is never put in a URL). */
+var TIMES=["1h","6h","today","24h","7d","30d","all"];
+function ulist(u,k){return(u.get(k)||"").split(",").map(function(x){return x.trim()}).filter(function(x){return/^[a-z0-9_]{1,24}$/i.test(x)}).slice(0,24)}
+function uread(){var u;try{u=new URLSearchParams(location.search)}catch(e){return{types:[],regions:[],time:"",ranks:[]}}
+ var t=(u.get("time")||"").toLowerCase();return{types:ulist(u,"types"),regions:ulist(u,"regions"),time:TIMES.indexOf(t)>=0?t:"",ranks:fromURL()}}
+function uwrite(o,defTime){try{var u=new URLSearchParams(location.search);["types","regions","time","ranks","min_rank","sev"].forEach(function(k){u.delete(k)});
+ var q=u.toString(),add=function(k,v){if(v)q+=(q?"&":"")+k+"="+v};
+ add("types",(o.types||[]).join(","));add("regions",(o.regions||[]).join(","));add("time",o.time&&o.time!==defTime?o.time:"");add("ranks",fmt(o.ranks||[]));
+ var href=location.pathname+(q?"?"+q:"")+location.hash;if(href!==location.pathname+location.search+location.hash)history.replaceState(history.state,"",href)}catch(e){}}
+W.BNFilterURL={read:uread,write:uwrite,times:TIMES};
 W.BNRankFilter={mount:mount,parse:parse,fmt:fmt,label:label,fromURL:fromURL,toURL:toURL,colors:%COLORS%};
 })(window);"""
 JS = JS.replace("%COLORS%", "[" + ",".join('"%s"' % c for c in SEVC) + "]")

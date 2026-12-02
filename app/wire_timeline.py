@@ -8,7 +8,7 @@ GET /api/wire_tl               items, newest first by last activity (COALESCE(up
                                sev=lo|mid|hi (ranks 0-3 / 4-6 / 7-10), ranks=0,5,10 (any set of exact ranks 0-10,
                                ranges like 4-6 and floors like 5+ too), min_rank=N (N..10); ranks wins over min_rank
                                wins over sev. cats= and regs= (comma keys),
-                               time=today|<days> (event_time or first_seen, America/New_York for today).
+                               time=today|1h|6h|24h|7d|30d|all|<days> (event_time or first_seen, America/New_York for today).
                                The server keeps reading until it fills `limit` matches or the true end;
                                end is true only when no older/newer matching row remains.
 GET /api/wire_tl/xu?id=         Post-on-X URL (5 entity tags) for one live row the warm thread has not reached yet.
@@ -1270,8 +1270,11 @@ def _time_cut(time_win):
         except Exception:
             start = datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
         return start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if w == "all":
+        return None
     try:
-        days = float(w)
+        # Dec 2 2026 (Matt pt338u): the shared Time chips send 1h / 6h / 24h / 7d / 30d; a bare number is still days (older links)
+        days = float(w[:-1]) / 24.0 if w.endswith("h") else float(w[:-1]) if w.endswith("d") else float(w)
     except ValueError:
         return None
     if not (0 < days <= 3650):
@@ -3137,8 +3140,10 @@ def page_html():
     try:   # Dec 2 2026 (Matt pt328u): the shared colour-coded 0-10 rank filter (same component as the Heat Map)
         import rank_filter as _RF
         rkf_head, rkf_html = _RF.head(), _RF.html("tl_rkf", "Rank, 0 to 10. Pick any mix")
+        _RF_RAD, _RF_TIME = _RF.radius_btns("data-r", "tl-chip", None), _RF.time_btns("data-t", "tl-chip")
     except Exception:
         rkf_head, rkf_html = "", ""
+        _RF_RAD = '<button type="button" class="tl-chip" data-r="25">25 mi</button>'; _RF_TIME = '<button type="button" class="tl-chip" data-t="all">All</button>'
     pipe_js = ""
     if pipe_html and 'id="tl_pipe"' in pipe_html:
         try:
@@ -3171,14 +3176,14 @@ def page_html():
  </div>
  <div class="tl-sheet" id="tl_sheet" hidden>
   <div class="tl-sheet-h"><span>Filters</span><button type="button" class="tl-clear" id="tl_fclear">Clear all</button></div>
-  <div class="tl-fg"><span class="tl-cg">Type</span><div class="tl-chips wrap" id="tl_chips_c" role="group" aria-label="Type"></div></div>
-  <div class="tl-fg"><span class="tl-cg">Region</span><div class="tl-chips wrap" id="tl_chips_r" role="group" aria-label="Region"></div></div>
+  <div class="tl-fg"><div class="tl-fh"><span class="tl-cg">Type</span><button type="button" class="tl-mini" id="tl_alltypes" aria-pressed="true">All types</button></div><div class="tl-chips wrap tl-allon" id="tl_chips_c" role="group" aria-label="Type"></div></div>
+  <div class="tl-fg"><div class="tl-fh"><span class="tl-cg">Region</span><button type="button" class="tl-mini" id="tl_allregs" aria-pressed="true">All regions</button></div><div class="tl-chips wrap tl-allon" id="tl_chips_r" role="group" aria-label="Region"></div></div>
   <div class="tl-fg" role="group" aria-label="Location"><span class="tl-cg">Location</span>
    <form class="tl-loc" id="tl_locf"><input id="tl_loc" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxlength="80" placeholder="ZIP or place" aria-label="ZIP or place"><button type="submit" class="tl-b" id="tl_locgo">Set</button></form>
-   <div class="tl-chips wrap" id="tl_rad" role="group" aria-label="Radius"><button type="button" class="tl-chip" data-r="10">10 mi</button><button type="button" class="tl-chip" data-r="25">25 mi</button><button type="button" class="tl-chip" data-r="50">50 mi</button><button type="button" class="tl-chip" data-r="100">100 mi</button></div>
+   <div class="tl-chips wrap" id="tl_rad" role="group" aria-label="Radius">{_RF_RAD}</div>
    <p class="tl-loclab" id="tl_loclab" hidden></p>
   </div>
-  <div class="tl-fg"><span class="tl-cg">Time</span><div class="tl-chips wrap" id="tl_time" role="group" aria-label="Time"><button type="button" class="tl-chip" data-t="">All</button><button type="button" class="tl-chip" data-t="today">Today</button><button type="button" class="tl-chip" data-t="1">24 hours</button><button type="button" class="tl-chip" data-t="7">7 days</button><button type="button" class="tl-chip" data-t="30">30 days</button></div></div>
+  <div class="tl-fg"><span class="tl-cg">Time</span><div class="tl-chips wrap" id="tl_time" role="group" aria-label="Time">{_RF_TIME}</div></div>
   <div class="tl-fg tl-fg-rk"><span class="tl-cg">Rank</span>{rkf_html}</div>
  </div>
  <div class="tl-jump" id="tl_jump" hidden><div class="tl-jq" id="tl_jq"></div><label class="tl-jd"><span>Go to date</span><input type="date" id="tl_date"></label></div>
