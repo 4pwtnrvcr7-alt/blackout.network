@@ -1229,27 +1229,34 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   function wake(){
     var c=ctx();if(!c)return null;
     if(c.state==="running"){AU.stuck=0;AU.lastTry=0;return c}
+    if(AU.idle&&c.state==="suspended"){AU.idle=0;AU.stuck=0;AU.lastTry=0;session();resume(c);return c}
     var now=Date.now();
     if(AU.lastTry&&now-AU.lastTry>=700){AU.stuck++;AU.lastTry=now}else if(!AU.lastTry)AU.lastTry=now;
     /* Safari "interrupted", or resume() did not bring it back over several separate gestures: build a new context inside this gesture */
     if(recOk(now)&&((c.state==="interrupted"&&now-AU.lastRec>1500)||AU.stuck>=3)){AU.lastRec=now;AU.stuck=0;AU.lastTry=now;c=recreate();if(!c)return null}
-    resume(c);kick(c);session(1);
+    session();resume(c);kick(c);
     return c;
   }
   ["touchstart","touchend","pointerdown","pointerup","mousedown","click","keydown"].forEach(function(ev){d.addEventListener(ev,wake,{passive:true,capture:true})});
   W.addEventListener("wheel",wake,{passive:true,capture:true});
-  function revive(){if(d.visibilityState==="hidden")return;var c=AU.ac;if(!c)return;if(c.state==="closed")ctx();else if(c.state!=="running")resume(c)}
+  function revive(){if(d.visibilityState==="hidden")return;var c=AU.ac;if(!c)return;if(c.state==="closed")ctx();else if(c.state!=="running"&&!AU.idle)resume(c)}
   d.addEventListener("visibilitychange",revive);W.addEventListener("pageshow",revive);W.addEventListener("focus",revive);
-  setTimeout(function(){ctx();prefetch()},0); /* synth buffers exist from first paint; the context stays suspended until the first gesture */
-  /* iPhone ringer switch: Web Audio is muted by it unless the page is in a "playback" audio session (Safari 16.4+) */
-  function session(on){
-    try{
-      if(!navigator.audioSession)return;
-      clearTimeout(AU.sessT);
-      if(on){if(navigator.audioSession.type!=="playback")navigator.audioSession.type="playback";AU.sessT=setTimeout(function(){session(0)},12000)}
-      else if(!busy&&!pulling&&!wOn)navigator.audioSession.type="auto";
-    }catch(e){}
-  }
+  setTimeout(function(){session();ctx();prefetch()},0); /* synth buffers exist from first paint; the context stays suspended until the first gesture */
+  /* iPhone ringer switch / Action Button silent mode (Matt t182u, iPhone 15 Pro Max): Safari plays Web Audio in the "ambient" category,
+     which the silent switch mutes. navigator.audioSession.type="playback" (Safari 16.4+) moves it to the media channel, audible on silent.
+     It must be set BEFORE the AudioContext is created and must stay set: the previous build set it only for a moment and flipped it back
+     to "auto" (= ambient) 1.5s after each pull, so on a silenced iPhone every pull after that was muted. Not set at all when muted. */
+  function session(){try{var S=navigator.audioSession;if(S&&!muted()&&S.type!=="playback")S.type="playback"}catch(e){}}
+  session();
+  /* "playback" is exclusive on iOS: while the AudioContext runs, other apps' music stays paused. So the context is suspended after
+     a few idle seconds and resumed on the next touch / pointer / wheel / key. Once a context has been unlocked by a tap, WebKit, Chrome and
+     Firefox let it resume without a new user activation, so the next pull is not delayed; anything requested while it wakes is queued. */
+  var IDLE_MS=+W.BN_PTR_IDLE_MS||8000;
+  function idleSoon(){clearTimeout(AU.idleT);AU.idleT=setTimeout(function(){
+    var c=AU.ac;if(!c||c.state!=="running")return;
+    if(busy||pulling||wOn||AU.voices.length||AU.keep){idleSoon();return}
+    AU.idle=1;try{var p=c.suspend();if(p&&p.catch)p.catch(function(){})}catch(e){}
+  },IDLE_MS)}
   function keepAlive(on){
     clearInterval(AU.keepT);
     if(!on){if(AU.keep){var k=AU.keep;AU.keep=null;try{k.g.gain.value=0;k.o.stop(0)}catch(e){}}return}
@@ -1266,7 +1273,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
       var v={s:s,g:g,k:k};AU.voices.push(v);
       s.onended=function(){var i=AU.voices.indexOf(v);if(i>=0)AU.voices.splice(i,1);try{s.disconnect();g.disconnect()}catch(e){}};
       while(AU.voices.length>MAX_VOICES){var o=AU.voices.shift();try{o.s.stop(0)}catch(e){}}
-      s.start(when);AU.plays++;log(k,when,c);return true;
+      s.start(when);AU.plays++;log(k,when,c);idleSoon();return true;
     }catch(e){return false}
   }
   function emit(k,rise,c){
@@ -1283,6 +1290,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(muted())return false;
     var c=ctx();if(!c)return false;
     if(c.state!=="running"){
+      AU.idle=0;
       try{var p=c.resume();if(p&&p.then)p.then(flush,function(){})}catch(e){}
       if(c.state!=="running"){ /* still waking (async resume): queue it, it is played the instant the context runs */
         AU.q.push({k:k,rise:!!rise,t0:Date.now()});if(AU.q.length>12)AU.q.shift();
@@ -1312,7 +1320,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   function resetSteps(){fired=[0,0,0]}
   W.BN_PTR_PLAY=function(k){wake();play(STEMS[k]?k:"dn",false)}; /* swap/test hook: BN_PTR_PLAY("w1"|"w2"|"w3"|"dn") */
   W.BN_PTR_CTX=function(){return AU.ac}; /* QA hook */
-  W.BN_PTR_AU=function(){return {state:AU.ac&&AU.ac.state,src:AU.src,recreated:AU.recreated,plays:AU.plays,missed:AU.missed,queued:AU.q.length,voices:AU.voices.length,keep:!!AU.keep}};
+  W.BN_PTR_AU=function(){return {state:AU.ac&&AU.ac.state,src:AU.src,recreated:AU.recreated,plays:AU.plays,missed:AU.missed,queued:AU.q.length,voices:AU.voices.length,keep:!!AU.keep,locked:!!(AU.ac&&AU.ac.state!=="running"),idle:!!AU.idle,session:(navigator.audioSession&&navigator.audioSession.type)||"n/a"}};
   /* ----- state, springs, placement */
   var y=0,v=0,tgt=0,K=190,C=15,FL=0,raf=0,last=0,live=0,busy=0,pulling=0,armed=0,nat=0,state="idle",fingerV=0,sess=0,off=0,rp=null,pend=0;
   function say(t){sr.textContent="";setTimeout(function(){sr.textContent=t},30)}
@@ -1380,7 +1388,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     busy=1;pulling=0;armed=0;off=0;
     setState("busy");say("Refreshing live stream");box.style.setProperty("--ptr-p","1");
     springTo(LOCK,Math.min(Math.max(v0||0,0),500)+360,190,14,0);
-    keepAlive(1);session(1);
+    keepAlive(1);session();
     var t0=Date.now();
     if(!rp){
       var p;try{p=refresh()}catch(e){p=null}
@@ -1393,7 +1401,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
       setState("done");say("Live stream updated");play("dn",false);return wait(RM?250:DONE_MS).then(gate).then(function(){
         if(my!==sess)return;
         busy=0;keepAlive(0);springTo(0,-260,210,15,1);
-        setTimeout(function(){session(0)},1500);
+        idleSoon();
         if(RM)settled();
       });
     });
@@ -1426,7 +1434,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(!pulling){
       if(!atTop()){sOK=0;return}
       if(dy<8||Math.abs(dx)>Math.abs(dy)){if(Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy))sOK=0;return}
-      pulling=1;armed=0;if(!busy)setState("pull");session(1);
+      pulling=1;armed=0;if(!busy)setState("pull");session();
     }
     if(e.cancelable)try{e.preventDefault()}catch(err){}
     var ny=off+rubber(raw0+dy-8),now=Date.now(),dt=Math.max(8,now-lastT);
@@ -1443,7 +1451,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(!was)return;
     pulling=0;
     if(armed){resetSteps();trigger(fingerV)}
-    else{armed=0;resetSteps();fadeVoices(true);springTo(home(),Math.min(0,fingerV*.5),210,17,!busy);if(!busy)setTimeout(function(){session(0)},1500)}
+    else{armed=0;resetSteps();fadeVoices(true);springTo(home(),Math.min(0,fingerV*.5),210,17,!busy);if(!busy)idleSoon()}
   }
   function cancelPull(){sOK=0;if(pulling){pulling=0;armed=0;resetSteps();fadeVoices(true);springTo(home(),0,210,17,!busy)}}
   d.addEventListener("touchstart",onStart,{passive:true,capture:true});
@@ -1466,7 +1474,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(e.ctrlKey||e.deltaMode!==0||skip(e.target))return;
     if(!wOn){
       if(e.deltaY>=0||e.deltaY<=-60||!atTop()||Date.now()-away<450||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
-      stopSpring();nat=0;wOn=1;pulling=1;armed=0;resetSteps();AU.lastRise=0;session(1);
+      stopSpring();nat=0;wOn=1;pulling=1;armed=0;resetSteps();AU.lastRise=0;session();
       if(busy){off=y;wy=0}else{off=0;wy=unrubber(y);setState("pull")}
     }
     wy=Math.max(0,wy-e.deltaY*.9);
@@ -1478,10 +1486,16 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     place(y);
     clearTimeout(wT);wT=setTimeout(wheelEnd,160);
   },{passive:false});
-  /* REFRESH button (no pull): silent while it runs, womp-down when it finishes (no 1-2-3 rise without a pull) */
+  /* REFRESH button (no pull): silent while it runs, womp-down when it finishes (no 1-2-3 rise without a pull).
+     The old click listener was registered on the button AFTER the page's refresh handler; the microtask checkpoint between listeners let
+     the MutationObserver see ".busy" while bWait was still 0, so womp-down never played. A capture-phase document listener arms it first. */
   if(bRef){
     var bWait=0,bSaw=0,bT=0;
-    bRef.addEventListener("click",function(){wake();if(busy)return;bWait=1;bSaw=0;clearTimeout(bT);bT=setTimeout(function(){bWait=0},15000)});
+    d.addEventListener("click",function(e){
+      var t=e.target;if(!t||!t.closest||!t.closest("#tl_ref"))return;
+      wake();if(busy||(W.BNRefresh&&BNRefresh.isBusy(bRef)))return;
+      bWait=1;bSaw=0;clearTimeout(bT);bT=setTimeout(function(){bWait=0},20000);
+    },true);
     if(W.MutationObserver)new MutationObserver(function(){
       if(!bWait)return;var on=bRef.classList.contains("busy");
       if(on)bSaw=1;else if(bSaw){bWait=0;bSaw=0;clearTimeout(bT);if(!busy)play("dn",false)}
