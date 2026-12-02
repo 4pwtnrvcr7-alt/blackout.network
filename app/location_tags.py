@@ -252,6 +252,101 @@ def is_place_compound(tag):
 
 # ------------------------------------------------------------------------------------------------- lookup
 _ADMIN_RX = None
+# Demonyms -> country tag (Matt t384u: "Russian attacks ..." must carry #Russia). Capitalised words only, so "polish" the verb never fires.
+_DEMONYM_SRC = """
+Russia: Russian|Russians|Kremlin|Muscovite
+Ukraine: Ukrainian|Ukrainians
+Iran: Iranian|Iranians
+Israel: Israeli|Israelis|IDF
+USA: American|Americans
+China: Chinese|Beijing
+NorthKorea: North Korean|North Koreans|Pyongyang
+SouthKorea: South Korean|South Koreans
+Syria: Syrian|Syrians
+Palestine: Palestinian|Palestinians|Hamas
+Lebanon: Lebanese|Hezbollah
+Yemen: Yemeni|Yemenis|Houthi|Houthis
+Taiwan: Taiwanese
+Venezuela: Venezuelan|Venezuelans
+Mexico: Mexican|Mexicans
+Canada: Canadian|Canadians
+UK: British|Briton|Britons
+France: French|Frenchman|Frenchmen|Frenchwoman
+Germany: German|Germans
+Japan: Japanese
+India: Indian|Indians
+Pakistan: Pakistani|Pakistanis
+Turkey: Turkish|Turks
+Sudan: Sudanese
+Afghanistan: Afghan|Afghans|Taliban
+Iraq: Iraqi|Iraqis
+SaudiArabia: Saudi|Saudis
+Egypt: Egyptian|Egyptians
+Poland: Polish
+Belarus: Belarusian|Belarusians
+Cuba: Cuban|Cubans
+Brazil: Brazilian|Brazilians
+Argentina: Argentine|Argentinian|Argentinians
+Colombia: Colombian|Colombians
+Italy: Italian|Italians
+Spain: Spanish
+Netherlands: Dutch
+Sweden: Swedish
+Norway: Norwegian|Norwegians
+Finland: Finnish
+Denmark: Danish
+Greece: Greek|Greeks
+Ireland: Irish
+Australia: Australian|Australians
+NewZealand: New Zealander|New Zealanders
+Nigeria: Nigerian|Nigerians
+Ethiopia: Ethiopian|Ethiopians
+Somalia: Somali|Somalis
+Libya: Libyan|Libyans
+Jordan: Jordanian|Jordanians
+Qatar: Qatari|Qataris
+Kuwait: Kuwaiti|Kuwaitis
+Armenia: Armenian|Armenians
+Azerbaijan: Azerbaijani|Azerbaijanis
+Serbia: Serbian|Serbians
+Philippines: Filipino|Filipinos
+Indonesia: Indonesian|Indonesians
+Vietnam: Vietnamese
+Thailand: Thai
+Myanmar: Burmese
+Haiti: Haitian|Haitians
+Peru: Peruvian|Peruvians
+Chile: Chilean|Chileans
+Ecuador: Ecuadorian|Ecuadorians
+Moldova: Moldovan|Moldovans
+Kazakhstan: Kazakh|Kazakhstani
+Romania: Romanian|Romanians
+Hungary: Hungarian|Hungarians
+Czechia: Czech|Czechs
+Portugal: Portuguese
+Switzerland: Swiss
+Austria: Austrian|Austrians
+Belgium: Belgian|Belgians
+SouthAfrica: South African|South Africans
+"""
+_DEMONYM = {}
+for _ln in _DEMONYM_SRC.strip().splitlines():
+    _t, _al = _ln.split(":", 1)
+    for _a in _al.strip().split("|"):
+        _DEMONYM[_a.strip()] = _t.strip()
+_DEMONYM_RX = re.compile(r"(?<![A-Za-z#@$.-])(" + "|".join(re.escape(k) for k in sorted(_DEMONYM, key=len, reverse=True)) + r")(?![A-Za-z]|\s+(?:Airlines?|Express|Samoa|Ocean|Dutch|Revolution|Pie|Idol|Eagle|Football|Ocean))")
+_DEMONYM_SKIP_CTX = re.compile(r"\b(?:Georgian)\s+(?:era|architecture)\b")
+
+
+def demonym_tags(text):
+    """Country tag bodies implied by demonyms / state bodies in running text, in order of appearance: 'Russian attacks' -> ['Russia']."""
+    out = []
+    for m in _DEMONYM_RX.finditer(text or ""):
+        tag = _DEMONYM.get(m.group(1))
+        if tag and tag not in out: out.append(tag)
+    return out
+
+
 _COUNTRY_RX = None
 _COUNTRY_MAP_CACHE = None
 
@@ -610,6 +705,9 @@ def _from_text(text):
             cc = _country_of(m.group(1), running_text=True)
             if cc:
                 _add(hits, cc, "country")
+    for cc in demonym_tags(text):                                  # "Russian attacks" -> #Russia (Matt t384u)
+        if _legal(cc):
+            _add(hits, cc, "country")
     _collect_places(text, hits, from_label=False)
     # named regions
     for key, tag in _REGIONS.items():
