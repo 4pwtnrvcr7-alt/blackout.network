@@ -366,6 +366,79 @@ class Multi(unittest.TestCase):
         self.assertIn("posted EMSC", out)
 
 
+def jpeg_size(b):
+    """(w, h) from the first SOFn marker, no imaging library needed."""
+    i = 2
+    while i < len(b):
+        if b[i] != 0xFF: i += 1; continue
+        m = b[i + 1]
+        if m in (0xC0, 0xC1, 0xC2): return int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big")
+        i += 2 + int.from_bytes(b[i + 2:i + 4], "big")
+    return None
+
+
+class Rotation(unittest.TestCase):
+    """Five square cards, one shared overlay, round-robin with the index persisted in the state file (Matt t296u, t297u)."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.env = {"EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_MIN_MAG": "3.0", "EQ_X_MAX_PER_POLL": "20",
+                    "X_API_KEY": "k", "X_API_SECRET": "s", "X_ACCESS_TOKEN": "t", "X_ACCESS_TOKEN_SECRET": "ts"}
+        self._orig = E.card_default_path
+        E.card_default_path = lambda i: os.path.join(self.d, f"card-{i + 1}.jpg")      # decode into the temp dir, never the repo
+
+    def tearDown(self): E.card_default_path = self._orig
+
+    def uploads(self, x): return [c[1]["files"]["media"][1] for c in x.calls if c[0].endswith("/2/media/upload")]
+
+    def quakes(self, n, base=0): return [evn("USGS", f"q{base + i}", lat=-60 + i * 7 + base, lon=i * 11 - 100, minutes_ago=1) for i in range(n)]
+
+    def test_five_bundled_cards_are_square_1024_jpegs_and_distinct(self):
+        seen = set()
+        for i in range(5):
+            raw = __import__("base64").b64decode(open(os.path.join(E.HERE, "eq_x_assets", f"earthquake-x-card-{i + 1}.jpg.b64")).read())
+            self.assertEqual(raw[:3], b"\xff\xd8\xff"); self.assertEqual(jpeg_size(raw), (1024, 1024)); self.assertLess(len(raw), 1024 * 1024)
+            seen.add(raw)
+        self.assertEqual(len(seen), 5)
+
+    def test_round_robin_order_and_wraparound(self):
+        x = FakeX(); E.poll_once(x, self.env, NOW, {"USGS": []})
+        E.poll_once(x, self.env, NOW + 30, {"USGS": self.quakes(7)})
+        ups = self.uploads(x); self.assertEqual(len(ups), 7)
+        sizes = [len(__import__("base64").b64decode(open(os.path.join(E.HERE, "eq_x_assets", f"earthquake-x-card-{i + 1}.jpg.b64")).read())) for i in range(5)]
+        self.assertEqual([len(u) for u in ups], sizes + sizes[:2])           # 1,2,3,4,5,1,2
+        self.assertEqual(E.load_state(self.env["EQ_X_STATE"])["card_idx"], 2)
+
+    def test_rotation_index_survives_restart(self):
+        x = FakeX(); E.poll_once(x, self.env, NOW, {"USGS": []})
+        E.poll_once(x, self.env, NOW + 30, {"USGS": self.quakes(3)})
+        self.assertEqual(E.load_state(self.env["EQ_X_STATE"])["card_idx"], 3)
+        E.card_default_path = lambda i: os.path.join(self.d, f"card-{i + 1}.jpg")       # a "restarted" process: fresh module state, same state file
+        y = FakeX(); E.poll_once(y, self.env, NOW + 60, {"USGS": self.quakes(1, 40)})
+        sizes = [len(__import__("base64").b64decode(open(os.path.join(E.HERE, "eq_x_assets", f"earthquake-x-card-{i + 1}.jpg.b64")).read())) for i in range(5)]
+        self.assertEqual([len(u) for u in self.uploads(y)], [sizes[3]])        # continues with card 4, not card 1
+
+    def test_failed_post_does_not_advance_and_state_without_index_starts_at_card_1(self):
+        x = FakeX(media=403); E.poll_once(x, self.env, NOW, {"USGS": []})
+        E.poll_once(x, self.env, NOW + 30, {"USGS": self.quakes(1)})
+        self.assertEqual(E.load_state(self.env["EQ_X_STATE"]).get("card_idx", 0), 0)
+        st = E.load_state(self.env["EQ_X_STATE"]); st.pop("card_idx", None); E.save_state(self.env["EQ_X_STATE"], st)
+        z = FakeX(); E.poll_once(z, self.env, NOW + 60, {"USGS": self.quakes(1, 30)})
+        self.assertEqual(E.load_state(self.env["EQ_X_STATE"])["card_idx"], 1)
+
+    def test_explicit_card_path_stays_single_card_and_never_rotates(self):
+        custom = os.path.join(self.d, "mine.jpg"); open(custom, "wb").write(b"\xff\xd8\xff" + b"z" * 3000)
+        for key in ("EQ_X_CARD_PATH", "EQ_X_IMAGE"):
+            env = dict(self.env, **{key: custom}, EQ_X_STATE=os.path.join(self.d, key + ".json")); x = FakeX()
+            E.poll_once(x, env, NOW, {"USGS": []}); E.poll_once(x, env, NOW + 30, {"USGS": self.quakes(3)})
+            self.assertEqual([len(u) for u in self.uploads(x)], [3003] * 3, key)
+            self.assertNotIn("card_idx", E.load_state(env["EQ_X_STATE"]))
+
+    def test_stale_decoded_rotation_card_is_replaced(self):
+        p = E.card_default_path(2); open(p, "wb").write(b"\xff\xd8\xff" + b"old" * 1000)
+        self.assertEqual(E.ensure_card(2), p); self.assertGreater(os.path.getsize(p), 20000)
+        self.assertEqual(E.ensure_card(7), E.card_default_path(2))     # index wraps
+
+
 class Parsers(unittest.TestCase):
     def test_emsc(self):
         js = {"features": [{"id": "20261202_0000117", "geometry": {"coordinates": [-81.5883, 8.2835, -10.0]},
