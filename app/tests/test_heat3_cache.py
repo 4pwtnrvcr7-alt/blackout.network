@@ -282,12 +282,14 @@ class T213(unittest.TestCase):
         self.assertIn('data-v="100" aria-pressed="true"', m); self.assertEqual(m.count('aria-pressed="true"'), 1)
         self.assertIn("rad: 100,", self.js)
     def test_severity_presets_and_pills(self):
-        m = re.search(r'id="m3_sev".*?</div>', self.html).group(0)
-        for v in ('data-v=""', 'data-v="0-3"', 'data-v="4-6"', 'data-v="7-10"'): self.assertIn(v, m)
-        pills = re.findall(r'class="m3-sp" data-s="(\d+)" aria-pressed="false" style="--c:(#[0-9A-F]{6})"', self.html)
+        # Dec 2 2026 (Matt pt328u): the shared colour-coded 0-10 rank filter replaced the Any/0-3/4-6/7-10 segment.
+        m = re.search(r'id="m3_rkf".*?</div></div>', self.html).group(0)
+        for v in ('data-p="all" aria-pressed="true"', 'data-p="5"', 'data-p="7"'): self.assertIn(v, m)
+        pills = re.findall(r'class="bn-rkn" data-r="(\d+)" aria-pressed="false" style="--c:(#[0-9A-F]{6})"', self.html)
         self.assertEqual([int(p[0]) for p in pills], list(range(11)))
         cols = [p[1] for p in pills]
         self.assertEqual(set(cols[:4]), {"#4FA8D8"}); self.assertEqual(set(cols[4:7]), {"#F2A93B"}); self.assertEqual(set(cols[7:9]), {"#FF5A2C"}); self.assertEqual(set(cols[9:]), {"#FF1F4D"})
+        self.assertNotIn('id="m3_sev"', self.html); self.assertIn("W.BNRankFilter={mount:mount", self.html)
         self.assertIn("st.sevs[Math.max(0, Math.min(10, Math.round(o.r)))]", self.js); self.assertNotIn('type="range"', self.html)
     def test_independent_layer_toggles(self):
         self.assertNotIn('seg("m3_lyr", null, true)', self.js)
