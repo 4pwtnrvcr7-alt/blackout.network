@@ -334,6 +334,38 @@ def decide(path, query="", headers=None, ip=""):
     return None
 
 
+def _record_block(decision, path, headers, ip, method):
+    """Fire-and-forget GA4 security_block. Never raises, never delays the response."""
+    try:
+        import ga4_security_telemetry as GT
+        hdrs = _headers(headers)
+        city = _h(hdrs, "CF-IPCity")
+        region = _h(hdrs, "CF-Region")
+        continent = _h(hdrs, "CF-IPContinent")
+        cc = _h(hdrs, "CF-IPCountry") or "unknown"
+        ua = _ua(hdrs)
+        status = int(decision.get("status") or 403)
+        GT.record_security_block(
+            block_reason=decision.get("reason") or "",
+            country_code=cc,
+            geo_region="",
+            device_type="",
+            referrer_url=_h(hdrs, "Referer") or _h(hdrs, "Referrer"),
+            target_path=path or "/",
+            http_method=method,
+            action_taken="rate_limited_429" if status == 429 else "blocked_403",
+            attempt_count=None,
+            client_ip=ip,
+            user_agent=ua,
+            city=city,
+            region=region,
+            region_id=_h(hdrs, "CF-Region-Code"),
+            continent=continent,
+        )
+    except Exception:
+        return
+
+
 def enforce(handler):
     """Send a 403/429 and return True if the request is blocked; otherwise return False.
 
@@ -362,6 +394,7 @@ def enforce(handler):
             decision.get("ctype") or "text/plain; charset=utf-8",
             headers=extra or None,
         )
+        _record_block(decision, path_only, headers, ip, getattr(handler, "command", "GET") or "GET")
         return True
     except Exception:
         return False
