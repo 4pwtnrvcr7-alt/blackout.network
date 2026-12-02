@@ -40,7 +40,7 @@ class Format(unittest.TestCase):
     def test_approved_example_exact(self):
         t = E.build_text(ev(time=ALASKA_T))
         self.assertEqual(t, "M5.2 Earthquake \u2014 33 km WSW of Nanwalek, Alaska\n\nOccurred Dec 1 at 9:57 PM ET at a depth of 69.7 km (43 mi) "
-                            "(59.24\u00b0N, 152.47\u00b0W). 858 felt reports logged with light shaking (MMI IV). Source: USGS.\n\nTracking this and more on Blackout Network.")
+                            "(59.24\u00b0N, 152.47\u00b0W). 858 felt reports (MMI IV). Source: USGS.\n\n#Nanwalek #Alaska #USA #Earthquake #Seismic #Quake #BreakingNews\n\nTracking this and more on Blackout Network.")
         self.assertLessEqual(len(t), 280); self.assertTrue(E.text_ok(t))
 
     def test_no_url_no_dotted_domain_even_from_hostile_place(self):
@@ -67,7 +67,7 @@ class Format(unittest.TestCase):
                 self.assertEqual(E.to_et(dt).replace(tzinfo=None), want, dt)
 
     def test_optional_parts(self):
-        t = E.build_text(ev(felt=None, cdi=None, tsunami=1, alert="yellow", depth_km=5.0, lat=-33.5, lon=151.2))
+        t = E.build_text(ev(place="Fiji", felt=None, cdi=None, tsunami=1, alert="yellow", depth_km=5.0, lat=-33.5, lon=151.2))
         self.assertIn("5.0 km (3 mi)", t); self.assertIn("33.50\u00b0S, 151.20\u00b0E", t)
         self.assertIn("Tsunami", t); self.assertIn("PAGER alert: yellow.", t); self.assertNotIn("felt", t)
         self.assertIn("1 felt report logged", E.build_text(ev(felt=1, cdi=None)))
@@ -490,8 +490,9 @@ class Parsers(unittest.TestCase):
                                                                                                   "magnitude": 3.2, "locality": "20 km south-west of Levin", "quality": "preliminary"}}]})
         self.assertEqual((g[0]["net"], g[0]["id"], g[0]["lat"], g[0]["lon"]), ("GeoNet", "2026p1", -40.75, 175.1))
         a = E.parse_ga({"features": [{"properties": {"event_id": "ga1", "description": "Off Coast", "epicentral_time": "2026-12-02T09:55:40.1Z", "latitude": -35.9, "longitude": 178.3,
-                                                      "depth": 5, "preferred_magnitude": 5.0, "display_flag": "Y"}},
-                                     {"properties": {"event_id": "ga2", "preferred_magnitude": 0, "display_flag": "N", "epicentral_time": "2026-12-02T09:55:40Z", "latitude": 1, "longitude": 2}}]})
+                                                      "depth": 5, "preferred_magnitude": 5.0, "display_flag": "Y", "hours_since_quake": 0.2}},
+                                     {"properties": {"event_id": "ga2", "preferred_magnitude": 0, "display_flag": "N", "epicentral_time": "2026-12-02T09:55:40Z", "latitude": 1, "longitude": 2}}]},
+                       now=NOW)
         self.assertEqual([(x["net"], x["id"], x["mag"]) for x in a], [("Geoscience Australia", "ga1", 5.0)])
 
     def test_garbage_is_ignored(self):

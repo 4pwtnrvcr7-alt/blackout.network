@@ -277,8 +277,17 @@ def header(it):
     return f"{head} \u2014 {loc}" if loc else head
 
 
+def _guard_ok(tag):
+    """Matt's hard hashtag guard (t119u-t121u): single words or allowlisted two-word compounds, <= 18 chars. Never #WesternUSArcticOffshore."""
+    try:
+        import x_tag_guard as XG
+        return XG.ok_tag(tag.lstrip("#"))
+    except Exception:
+        return len(tag) <= 19
+
+
 def hashtags(it, entities=()):
-    """5 to 7 tags, location -> subject -> people / orgs -> viral SEO (wire_tags order), validated, no duplicates."""
+    """5 to 7 tags, location -> subject -> people / orgs -> viral SEO (wire_tags order), validated + hard-guarded, no duplicates."""
     try:
         import wire_tags as WT
         base = [t for t in (it.get("tg") or []) if isinstance(t, str)]
@@ -289,14 +298,18 @@ def hashtags(it, entities=()):
         base = list(it.get("tg") or [])
         valid = lambda t: bool(re.fullmatch(r"#[A-Za-z][A-Za-z0-9]{1,29}", t or ""))
         pascal = lambda s: "".join(w[:1].upper() + w[1:] for w in re.findall(r"[A-Za-z0-9]+", s or ""))
-    out, seen = [], set()
+    out, seen, dropped = [], set(), 0
     for t in base:
         t = "#" + str(t).lstrip("#")
-        if valid(t) and t.lower() not in seen and not has_link(t[1:].replace("_", " ")):
+        if valid(t) and _guard_ok(t) and t.lower() not in seen and not has_link(t[1:].replace("_", " ")):
             seen.add(t.lower()); out.append(t)
+        elif valid(t) and not _guard_ok(t): dropped += 1
+    if dropped:                                           # an over-long location tag was refused: rebuild location tags from the place string
+        locs = ["#" + x for x in X.place_hashtags(it.get("loc") or place_label(it) or "", 3)]
+        out = [x for x in locs if x.lower() not in seen and not seen.add(x.lower())] + out
     for e in list(entities)[:2]:                          # named people / orgs the model found in the story (grounded below)
         t = "#" + (pascal(e) or "")
-        if valid(t) and t.lower() not in seen and len(out) < 7:
+        if valid(t) and _guard_ok(t) and t.lower() not in seen and len(out) < 7:
             seen.add(t.lower()); out.insert(max(1, len(out) - 1), t)
     for t in ("#BreakingNews", "#WorldNews", "#News", "#Latest", "#Headlines"):
         if len(out) >= 5: break
