@@ -7,8 +7,10 @@ approved Chladni sand plate card (eq_x_assets/earthquake-x-card.jpg.b64, bundled
 Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
     "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters.
-  * One post per quake, ever: dedupe by USGS event id AND by spatial/temporal proximity (15 min, 100 km) against everything posted
-    or seeded. We only ever post from USGS, so EMSC/GEOFON/JMA/INGV rows on /wire can never cause a second post.
+  * One post per quake, ever: dedupe by exact USGS event id (including magnitude revisions of the same id) AND by a tight
+    same-origin window (90 seconds, 30 km) that only catches split-network reports of the same event. Aftershocks are NOT
+    duplicates: a distinct USGS event id more than 90 seconds later posts even at the same epicenter. We only ever post
+    from USGS, so EMSC/GEOFON/JMA/INGV rows on /wire can never cause a second post.
   * First boot (no state file) seeds every quake currently in the feed as already seen and posts nothing, so a deploy never
     back-floods @BlkoutNtw. State is a small JSON file; if the disk is wiped (redeploy) the next boot just re-seeds. A restart can
     therefore skip a quake but can never double post.
@@ -30,7 +32,7 @@ API = "https://api.x.com"
 UA = "blackout-scanner-worker/1.0 (eq-x-poster)"
 SIGNOFF = "Tracking this and more on Blackout Network."
 LIMIT = 280
-DEDUPE_MIN, DEDUPE_KM = 15, 100.0
+DEDUPE_SEC, DEDUPE_KM = 90, 30.0
 KEEP_S = 3 * 86400
 
 STATUS = {"enabled": None, "mode": None, "min_mag": None, "seeded": None, "polls": 0, "posted": 0, "dry_run_logged": 0, "errors": 0,
@@ -174,10 +176,15 @@ def km_between(a_lat, a_lon, b_lat, b_lon):
 
 
 def is_duplicate(ev, records):
-    """True when ev is the same quake as any record: same id, or within DEDUPE_MIN minutes and DEDUPE_KM km."""
+    """True when ev is the same quake as any record.
+
+    Blocked: exact USGS event id (including magnitude revisions) and split-network same-origin events
+    (<= DEDUPE_SEC seconds and <= DEDUPE_KM km). Aftershocks are not duplicates: a distinct USGS event
+    id more than 90 seconds later posts even at the same epicenter.
+    """
     for r in records:
         if r.get("id") == ev["id"]: return True
-        if abs(r["time"] - ev["time"]) <= DEDUPE_MIN * 60000 and km_between(ev["lat"], ev["lon"], r["lat"], r["lon"]) <= DEDUPE_KM:
+        if abs(r["time"] - ev["time"]) <= DEDUPE_SEC * 1000 and km_between(ev["lat"], ev["lon"], r["lat"], r["lon"]) <= DEDUPE_KM:
             return True
     return False
 
