@@ -414,8 +414,8 @@ def page(qs):
     rbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if gc is not None and not gc.get(k) else ""}" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}">{num(None if gc is None else gc.get(k, 0))}</em></button>' for k, lab in regs)
     cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
-    SEVC = ["#4FA8D8"] * 4 + ["#F2A93B"] * 3 + ["#FF5A2C"] * 2 + ["#FF1F4D"] * 2
-    sev_pills = "".join(f'<button type="button" class="m3-sp" data-s="{i}" aria-pressed="false" style="--c:{SEVC[i]}" aria-label="Severity {i}">{i}</button>' for i in range(11))
+    import rank_filter as RF   # Dec 2 2026 (Matt pt328u): one colour-coded 0-10 rank filter, shared with /wire
+    rkf_head, rkf_html = RF.head(), RF.html("m3_rkf", "Severity, 0 to 10. Pick any mix")
     santa_btn = ('<button type="button" class="m3-santa" aria-pressed="false" aria-label="NORAD Santa Tracker (Easter egg)" title="NORAD Santa Tracker">'
                  + ico('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>') + '</button>')
     ktypes = "".join(f'<li><i style="background:{E(col)}"></i>{E(lab)}</li>' for k, lab, col in types)
@@ -429,7 +429,7 @@ def page(qs):
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}">
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}">{rkf_head}
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
 <script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
@@ -513,8 +513,7 @@ def page(qs):
  <p class="m3-l">Time</p>
  <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time"><button type="button" data-v="1h">1 hour</button><button type="button" data-v="6h">6 hours</button><button type="button" data-v="24h" aria-pressed="true">24 hours</button><button type="button" data-v="7d">7 days</button><button type="button" data-v="30d">30 days</button><button type="button" data-v="all">All</button></div>
  <p class="m3-l">Severity</p>
- <div class="m3-seg" id="m3_sev" role="group" aria-label="Severity"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="0-3">0–3</button><button type="button" data-v="4-6">4–6</button><button type="button" data-v="7-10">7–10</button></div>
- <div class="m3-sevp" id="m3_sevp" role="group" aria-label="Exact severity, pick one or more">{sev_pills}</div>
+ {rkf_html}
  <p class="m3-l">Map theme</p>
  <div class="m3-seg" id="m3_theme" role="group" aria-label="Map theme"><button type="button" data-t="dark" aria-pressed="true">Dark</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="hc" aria-pressed="false">Contrast</button><button type="button" data-t="day" aria-pressed="false">Day</button></div>
  <p class="m3-l">Layers</p>

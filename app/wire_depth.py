@@ -124,7 +124,7 @@ def ready():
         _RC["n"] = 0
     return _RC["n"] >= READY_MIN
 
-def query(cats=None, regs=None, rng=None, cut=None, ct=None, cid=None, newer=False, n=41):
+def query(cats=None, regs=None, rng=None, cut=None, ct=None, cid=None, newer=False, n=41, rset=None):
     """Item dicts matching the facets, newest first (oldest first when newer). Cursor (ct, cid) is exclusive."""
     w, a = [], []
     if cats:
@@ -133,6 +133,9 @@ def query(cats=None, regs=None, rng=None, cut=None, ct=None, cid=None, newer=Fal
         w.append("g IN (%s)" % ",".join("?" * len(regs))); a += sorted(regs)
     if rng:
         w.append("r BETWEEN ? AND ?"); a += [rng[0], rng[1]]
+    elif rset:   # Dec 2 2026: a non-contiguous set of exact ranks (0-10 multi-select)
+        rl = sorted(int(x) for x in rset)
+        w.append("r IN (%s)" % ",".join("?" * len(rl))); a += rl
     if cut:
         w.append("t >= ?"); a.append(cut)
     if ct:

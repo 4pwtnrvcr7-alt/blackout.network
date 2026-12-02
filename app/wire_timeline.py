@@ -5,7 +5,9 @@ GET /wire-next                 301 to /wire (old preview URL). Redirects even wh
 GET /api/wire_tl               items, newest first by last activity (COALESCE(updated, first_seen)). before=<cursor>
                                (older) or after=<cursor> (newer), limit 1..200, q=<keywords> (all words, title/place),
                                bg=1 adds background signals, lat/lon/r=miles limits to a radius,
-                               sev=lo|mid|hi (ranks 0-3 / 4-6 / 7-10), cats= and regs= (comma keys),
+                               sev=lo|mid|hi (ranks 0-3 / 4-6 / 7-10), ranks=0,5,10 (any set of exact ranks 0-10,
+                               ranges like 4-6 and floors like 5+ too), min_rank=N (N..10); ranks wins over min_rank
+                               wins over sev. cats= and regs= (comma keys),
                                time=today|<days> (event_time or first_seen, America/New_York for today).
                                The server keeps reading until it fills `limit` matches or the true end;
                                end is true only when no older/newer matching row remains.
@@ -1182,11 +1184,66 @@ _CAT_KEYS = {c[0] for c in CATS}
 _CAT_ALIASES = {"figures": "people", "gov": "politics", "government": "politics", "political": "politics"}
 _REG_KEYS = {"na", "la", "eu", "me", "af", "as", "oc", "sea", "gl"}
 
+_ALL_RANKS = frozenset(range(11))
+
+def rank_set(sev):
+    """Dec 2 2026 (Matt pt328u, 0-10 multi-select): the rank filter as a frozenset of 0..10, or None for "every rank".
+    Accepts the legacy bands (lo / mid / hi), a comma list of exact ranks ("0,5,10"), ranges ("4-6") and floors ("5+").
+    Rank 0 is a real rank (never falsy). An empty, invalid or all-eleven selection means no rank filter."""
+    s = str(sev if sev is not None else "").strip().lower()
+    if not s:
+        return None
+    if s in _SEV:
+        lo, hi = _SEV[s]
+        return frozenset(range(lo, hi + 1))
+    out = set()
+    for part in s.replace(" ", "").split(","):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d{1,2})(?:(\+)|-(\d{1,2}))?", part)
+        if not m:
+            continue
+        a = int(m.group(1))
+        b = 10 if m.group(2) else (int(m.group(3)) if m.group(3) is not None else a)
+        if a > b:
+            a, b = b, a
+        out.update(r for r in range(a, b + 1) if 0 <= r <= 10)
+    if not out or out == _ALL_RANKS:
+        return None
+    return frozenset(out)
+
+def norm_sev(sev=None, ranks=None, min_rank=None):
+    """One canonical rank-filter string ("0,5,10") for cache keys and every downstream filter, or None.
+    ranks= wins over min_rank= which wins over sev= (all three stay accepted, so old links keep working)."""
+    rs = None
+    if ranks not in (None, ""):
+        rs = rank_set(ranks)
+    elif min_rank not in (None, ""):
+        try:
+            mr = int(str(min_rank).strip())
+        except ValueError:
+            mr = None
+        rs = rank_set(f"{max(0, min(10, mr))}+") if mr is not None else None
+    else:
+        rs = rank_set(sev)
+    return ",".join(str(r) for r in sorted(rs)) if rs else None
+
+def _rank_span(rs):
+    """(lo, hi) when the set is one contiguous run (an indexed BETWEEN), else None."""
+    if not rs:
+        return None
+    lo, hi = min(rs), max(rs)
+    return (lo, hi) if len(rs) == hi - lo + 1 else None
+
 def _sev_clause(sev):
-    rng = _SEV.get((sev or "").strip().lower())
-    if not rng:
+    rs = rank_set(sev)
+    if not rs:
         return "", []
-    return " AND rank IS NOT NULL AND rank BETWEEN ? AND ?", [rng[0], rng[1]]
+    sp = _rank_span(rs)
+    if sp:
+        return " AND rank IS NOT NULL AND rank BETWEEN ? AND ?", [sp[0], sp[1]]
+    rl = sorted(rs)
+    return f" AND rank IS NOT NULL AND rank IN ({','.join('?' * len(rl))})", rl
 
 def _keys(s, allowed):
     if not s:
@@ -1398,9 +1455,7 @@ def _page_build(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
         ct, cid = ("0000-01-01T00:00:00Z", "") if newer else ("9999-12-31T23:59:59Z", "~")
     cats = _keys(cats, _CAT_KEYS)
     regs = _keys(regs, _REG_KEYS)
-    sev = (sev or "").strip().lower()
-    if sev not in _SEV:
-        sev = None
+    sev = norm_sev(sev)
     # Rank is SQL-side; cats/regs/geo/public are post-filters, so over-fetch and continue.
     # Nov 25 2026 (pt1917u): a category filter scans the whole history. The old 24-batch cap (~4,800 of ~28k rows)
     # reported `end` early, so sparse categories looked empty. Now the scan runs to the true end within a time
@@ -1467,7 +1522,7 @@ def _warming():
 
 def _pkey(before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win):
     return (before, after, int(limit) if limit is not None else 100, q or "", bool(bg),
-            lat, lon, r_mi, sev or "", cats or "", regs or "", time_win or "")
+            lat, lon, r_mi, norm_sev(sev) or "", cats or "", regs or "", time_win or "")
 
 # ---- last good first page (Nov 28 2026 6:24 PM ET, COS-75: Matt's phone showed the boot status panel and no stories).
 # The first page is built under a 2 s scan budget. When the registry sweep puts thousands of not-yet-public clusters at the top of the
@@ -1650,12 +1705,14 @@ def _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi):
         ]).lower()
         if any(w.lower() not in blob for w in words):
             return False
-    sev = (sev or "").strip().lower()
-    if sev in _SEV:
-        lo, hi = _SEV[sev]
+    rs = rank_set(sev)
+    if rs:
         r = it.get("r")
-        r = -1 if r is None else int(r)
-        if not (lo <= r <= hi):
+        try:
+            r = -1 if r is None else int(round(float(r)))
+        except (TypeError, ValueError):
+            r = -1
+        if r not in rs:
             return False
     cat_set = _keys(cats, _CAT_KEYS)
     if cat_set and (it.get("k") or "") not in cat_set:
@@ -1675,6 +1732,14 @@ def _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi):
             return False
     return True
 
+def _pool_edge(sev):
+    """The oldest "t|id" the warm pool fully covers for this rank filter ("" = it reaches the true end).
+    Ranks 7-10 only: the high-rank scan's edge. Anything else (any low rank in the set, or no rank filter): the "all" scan's edge."""
+    rs = rank_set(sev)
+    if rs and rs <= frozenset(range(7, 11)):
+        return _POOL.get("edge_hi") or ""
+    return _POOL.get("edge_all") or ""
+
 def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None, lon=None, r_mi=None,
                     sev=None, cats=None, regs=None, time_win=None):
     """Serve a first/nearby page from the warm pool. None = caller should hit the database."""
@@ -1684,6 +1749,10 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     if not items:
         return None
     items = [it for it in items if it and not _item_junk(it) and _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
+    pool_edge = _pool_edge(sev)
+    if pool_edge:
+        et, _, eid = pool_edge.partition("|")
+        items = [it for it in items if ((it.get("t") or ""), (it.get("id") or "")) >= (et, eid)]
     newer = bool(after)
     cur = after if newer else before
     if cur:
@@ -1707,8 +1776,8 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     # Cursor past the preloaded window: let page() hit the database for older/newer archive rows.
     # Never report end=True just because the pool ran out (that stalled "LOADING OLDER SIGNALS"
     # or stopped paging after a short first page — Matt t140u).
-    if cur and not rows:
-        return None
+    if not rows:
+        return None    # Dec 2 2026 (pt328u): an empty pool slice is not "No signals match" (e.g. only rank 0 + 10, older than the pool); ask SQLite
     edge = (rows[0] if newer else rows[-1]) if rows else None
     if more and edge:
         nxt = f"{edge['t']}|{edge['id']}"
@@ -1726,6 +1795,7 @@ def pool_payload():
     start_warm()
     items = [_tag_item(it) for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
     return {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
+            "edge_all": _POOL.get("edge_all") or "", "edge_hi": _POOL.get("edge_hi") or "",
             "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
             "err": _POOL.get("err") or "", "v": 1}
 
@@ -1741,7 +1811,7 @@ def _pool_refresh():
         # One "all" scan plus a high-rank scan. Facet counts are computed in memory.
         # The previous 24×8 s facet scan starved bn-wire-warm, so /api/wire_tl/pool stayed
         # ready=false and request-path page builds blocked visitors for 5–12 s (Matt t140u).
-        seen, counts = {}, {}
+        seen, counts, edges = {}, {}, {}
         for name, sev in (("all", None), ("hi", "hi")):
             try:
                 out = _page_build(None, None, POOL_N, "", False, None, None, None, sev, None, None, None)
@@ -1750,6 +1820,10 @@ def _pool_refresh():
                 continue
             got = out.get("items") or []
             counts[name] = len(got)
+            # Dec 2 2026 (pt328u): how deep each scan reaches ("t|id" of its oldest row; "" when it hit the true end). A mixed
+            # rank set (say 0 + 9) must not page past the "all" edge using only the deeper high-rank scan, or the low-rank rows
+            # in between would be skipped.
+            edges[name] = "" if (out.get("end") or not got) else f"{got[-1].get('t')}|{got[-1].get('id')}"
             for it in got:
                 i = it.get("id")
                 if i and i not in seen:
@@ -1763,7 +1837,7 @@ def _pool_refresh():
             counts[key] = sum(1 for it in items if (it.get("k") or "") == key)
         with _POOL_LK:
             _POOL.update(items=items, at=time.time(), ready=len(items) >= 20, counts=counts,
-                         err=_POOL.get("err") or "")
+                         edge_all=edges.get("all", ""), edge_hi=edges.get("hi", ""), err=_POOL.get("err") or "")
     finally:
         _TL.scan_budget = prev_budget
         _TL.pool_build = False
@@ -1775,6 +1849,10 @@ def _filter_item_list(items, before=None, after=None, limit=100, q="", bg=False,
     if not items:
         return None
     items = [it for it in items if it and not _item_junk(it) and _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi)]
+    pool_edge = _pool_edge(sev)
+    if pool_edge:
+        et, _, eid = pool_edge.partition("|")
+        items = [it for it in items if ((it.get("t") or ""), (it.get("id") or "")) >= (et, eid)]
     newer = bool(after)
     cur = after if newer else before
     if cur:
@@ -1797,6 +1875,8 @@ def _filter_item_list(items, before=None, after=None, limit=100, q="", bg=False,
     rows = items[:limit]
     if newer:
         rows.reverse()
+    if not rows:
+        return None    # Dec 2 2026 (pt328u): same as _page_from_pool, an empty in-memory slice falls through to SQLite
     edge = (rows[0] if newer else rows[-1]) if rows else None
     nxt = f"{edge['t']}|{edge['id']}" if edge else None
     # A window hit is never the true end (there may be older rows in SQLite past this cache).
@@ -1851,11 +1931,13 @@ def _depth_page(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
     ct = cid = None
     if cur:
         ct, _, cid = cur.partition("|"); cid = cid or ("" if newer else "~")
-    rng = _SEV.get((sev or "").strip().lower())
+    rs = rank_set(sev)
+    rng = _rank_span(rs)
+    rset = None if (rng or not rs) else rs
     cut = _time_cut(time_win)
     want = limit + 1
     try:
-        got = WD.query(cats, regs, rng, cut, ct, cid, newer, want + 20)
+        got = WD.query(cats, regs, rng, cut, ct, cid, newer, want + 20, rset=rset)
     except sqlite3.Error:
         return None
     d_full = len(got) >= want + 20
@@ -1911,6 +1993,7 @@ def _page_impl(before=None, after=None, limit=100, q="", bg=False, lat=None, lon
          sev=None, cats=None, regs=None, time_win=None):
     """Page matching public rows. Cached 3 s; a stale copy (up to 20 s) is served while the warm thread rebuilds
     it, so a request rarely builds. Row tags and the public gate come from memory (see the speed layer above)."""
+    sev = norm_sev(sev)    # Dec 2 2026: "hi", "7+", "7,8,9,10" and ranks=7-10 share one cache key
     args = (before, after, limit, q, bg, lat, lon, r_mi, sev, cats, regs, time_win)
     key = _pkey(*args)
     now = time.time()
@@ -3051,6 +3134,11 @@ def page_html():
                    '{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}})'
                    '.then(function(r){if(!r.ok)throw r.status;return r.json()});</script>')
     pipe_html = pipeline_html()
+    try:   # Dec 2 2026 (Matt pt328u): the shared colour-coded 0-10 rank filter (same component as the Heat Map)
+        import rank_filter as _RF
+        rkf_head, rkf_html = _RF.head(), _RF.html("tl_rkf", "Rank, 0 to 10. Pick any mix")
+    except Exception:
+        rkf_head, rkf_html = "", ""
     pipe_js = ""
     if pipe_html and 'id="tl_pipe"' in pipe_html:
         try:
@@ -3062,7 +3150,7 @@ def page_html():
 <title>{E(title)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="https://blackout.network/wire">
 {ogmeta}<meta name="theme-color" content="#000">
 <!-- w2: own design system; server.pwa_head skips the shared theme layer when it sees /bnt/theme.css here -->
-<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"><link rel="stylesheet" href="/api/translate/app.css">
+<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"><link rel="stylesheet" href="/api/translate/app.css">{rkf_head}
 <link rel="preload" href="/api/wire_tl/pool" as="fetch" crossorigin="anonymous"></head>
 <body class="w2 tl bn-has-ref">
 <header class="w2-bar" id="w2_bar"><a class="w2-wm notranslate" translate="no" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
@@ -3091,7 +3179,7 @@ def page_html():
    <p class="tl-loclab" id="tl_loclab" hidden></p>
   </div>
   <div class="tl-fg"><span class="tl-cg">Time</span><div class="tl-chips wrap" id="tl_time" role="group" aria-label="Time"><button type="button" class="tl-chip" data-t="">All</button><button type="button" class="tl-chip" data-t="today">Today</button><button type="button" class="tl-chip" data-t="1">24 hours</button><button type="button" class="tl-chip" data-t="7">7 days</button><button type="button" class="tl-chip" data-t="30">30 days</button></div></div>
-  <div class="tl-fg"><span class="tl-cg">Severity</span><div class="tl-chips wrap" id="tl_sev" role="group" aria-label="Severity"><button type="button" class="tl-chip" data-s="">Any</button><button type="button" class="tl-chip" data-s="lo">0–3</button><button type="button" class="tl-chip" data-s="mid">4–6</button><button type="button" class="tl-chip" data-s="hi">7–10</button></div></div>
+  <div class="tl-fg tl-fg-rk"><span class="tl-cg">Rank</span>{rkf_html}</div>
  </div>
  <div class="tl-jump" id="tl_jump" hidden><div class="tl-jq" id="tl_jq"></div><label class="tl-jd"><span>Go to date</span><input type="date" id="tl_date"></label></div>
  <div class="tl-stat"><button type="button" class="tl-now" id="tl_now" aria-label="Current date; tap to jump"></button><span id="tl_stat" aria-live="polite"></span><span id="tl_upd" class="tl-upd" hidden></span><button type="button" class="tl-clear" id="tl_clear" hidden>Clear</button></div>
@@ -3249,7 +3337,7 @@ def handle_get(path, qs):
         if lat is not None and rmi is None: rmi = 25
         if rmi is not None and not (1 <= rmi <= 500):
             return 400, {"error": "r must be 1..500 miles"}
-        sev = (g("sev", "") or "")[:8]
+        sev = norm_sev((g("sev", "") or "")[:40], (g("ranks", "") or "")[:40], (g("min_rank", "") or "")[:4])
         cats = (g("cats", "") or "")[:200]
         regs = (g("regs", "") or "")[:200]
         time_win = (g("time", "") or "")[:16]
