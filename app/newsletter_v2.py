@@ -643,7 +643,7 @@ def _footer(links, c, why, refs, graphics):
             f'<tr><td class="bnpad bnm" bgcolor="{BG}" style="padding:10px 16px 6px 16px;background:{BG};{F};text-align:left">'
             f'<div class="bnt" style="font:700 {FOOT_PX}px/18px {FACE};letter-spacing:1.4px;color:{TX}">BLACKOUT.NETWORK</div>'
             f'<div class="bnm" style="margin:2px 0 10px 0;color:{MU}">{E(N.TAGLINE)}</div>'
-            f'<p style="margin:0 0 8px 0;{F}">{E(N.DISCLAIMER)} Every story links to its page on {N.BRAND}.</p>'
+            f'<p style="margin:0 0 8px 0;{F}">Every story links to its page on {N.BRAND}.</p>'
             f'<p style="margin:0 0 8px 0;{F}">{E(why)}</p>'
             f'<p style="margin:0;{F}">{N.BRAND} · {addr_html}</p>{cred}</td></tr>'
             f'<tr><td class="bnpad" bgcolor="{BG}" style="padding:4px 16px 22px 16px;background:{BG}">{rows(ctl2)}</td></tr>')
@@ -727,6 +727,7 @@ def text_part(issue, links, c, subj, why, groups=None, sx=None, refs=None):
     groups = groups if groups is not None else grouped(issue, _story_items(issue))
     day = issue.get("label") or issue["end"].astimezone(N.ET).strftime("%A, %B %-d, %Y")
     T = [subj, "", f"{N.BRAND} · {N.TAGLINE}", f"{N.slot_label(issue['slot'])} brief · {day}", "", N.MATTERS + "."]
+    if issue.get("notes_lead"): T += [issue["notes_lead"], ""]
     pool = top_stories(issue, 3)
     if pool:
         T.append("TOP 3 RIGHT NOW")
@@ -794,7 +795,7 @@ def text_part(issue, links, c, subj, why, groups=None, sx=None, refs=None):
         tip, lab, path, _g = tip_for(issue, groups or [("world", [])])
         T += ["PREPAREDNESS TIP", tip, f"{lab}: {_base(c)}{path}", f"All guides: {_base(c)}/ready", ""]
     T += [f"Forward to a friend: {N.FORWARD_URL}", N.END_LINE, "https://blackout.network · YouTube: https://www.youtube.com/@blkoutntw · X: https://x.com/BlkoutNtw", ""]
-    T += ["--", N.DISCLAIMER, f"How we score: {L['scoring']}", f"Dashboard: {L['site']}", why,
+    T += ["--", f"How we score: {L['scoring']}", f"Dashboard: {L['site']}", why,
           f"{N.BRAND} · {N.TAGLINE}", f"{addr or 'Postal address: [PENDING] (required by CAN-SPAM before live sending)'}", ""]
     if refs.items:
         T.append("IMAGE CREDITS & SOURCES")

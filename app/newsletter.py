@@ -2195,7 +2195,7 @@ def _shell(title, pre, head_html, body_rows, links, c, why_line):
             f'<tr><td bgcolor="{PAL["bg"]}" style="padding:32px 16px 0 16px;background:{PAL["bg"]};font-size:0;line-height:0">&nbsp;</td></tr>'
             f'<tr><td class="bnl bnpad" bgcolor="{PAL["bg"]}" style="padding:22px 20px 8px 20px;background:{PAL["bg"]};border-top:1px solid {PAL["line"]};text-align:left">{_logo_html(c, 32)}</td></tr>'
             f'<tr><td class="bnm" bgcolor="{PAL["bg"]}" style="padding:8px 20px 4px 20px;background:{PAL["bg"]};font:400 12px/1.6 {FB};color:{mu};text-align:left">'
-            f'<p style="margin:0 0 8px 0">{E(DISCLAIMER)} Every story links to its page on {BRAND}, where you can open each original source. '
+            f'<p style="margin:0 0 8px 0">Every story links to its page on {BRAND}, where you can open each original source. '
             f'<a href="{E(links["scoring"])}" class="bnt" style="{_L}">How we score</a> · <a href="{E(links["site"])}" class="bnt" style="{_L}">Open the live dashboard</a></p>'
             f'<p style="margin:0 0 8px 0">{E(why_line)}</p>'
             f'<p style="margin:0 0 8px 0"><a href="https://blackout.network" class="bnt" style="{_L}">BLACKOUT.NETWORK</a> for more. Follow us on '
@@ -2468,7 +2468,7 @@ def render(issue, links, c=None):
             T.append(f"- UNCONFIRMED · {_cut(it['title'], 180)} ({it['category']}, {fmt_et(it['first_seen'])}) {wire_url(it['cluster_id'], c=c)}")
         T.append("")
     T += [f"Forward to a friend: {FORWARD_URL}", END_LINE, "https://blackout.network · YouTube: https://www.youtube.com/@blkoutntw · X: https://x.com/BlkoutNtw", ""]
-    T += ["--", DISCLAIMER, f"How we score: {links['scoring']}", f"Dashboard: {links['site']}", why,
+    T += ["--", f"How we score: {links['scoring']}", f"Dashboard: {links['site']}", why,
           f"{BRAND} · {TAGLINE}", f"{addr or 'Postal address: [PENDING] (required by CAN-SPAM before live sending)'}", ""]
     T += footer_buttons_text(links)
     html_, txt_ = utm_tag(html_, "\n".join(T), f"{issue.get('slot') or 'brief'}-{issue['end'].astimezone(ET).strftime('%Y-%m-%d')}")
@@ -2610,7 +2610,7 @@ def render_breaking(items, links, at, c=None, trend=None):
     for i, it in enumerate(items, 1):
         T.extend(_text_item(it, i)); T.append(f"   Full story & sources: {wire_url(it['cluster_id'], c=c)}")
         T.append(f"   Follow this story: {follow_links(links.get('_row'), it['cluster_id'], c)['follow']}"); T.append("")
-    T += [f"Why you got this: it met the breaking-alert bar ({rules}).", "", END_LINE, "--", DISCLAIMER, why,
+    T += [f"Why you got this: it met the breaking-alert bar ({rules}).", "", END_LINE, "--", why,
           f"{BRAND} · {TAGLINE}", f"{addr or 'Postal address: [PENDING] (required by CAN-SPAM before live sending)'}", ""] + footer_buttons_text(links)
     html_, txt_ = utm_tag(html_, "\n".join(T), f"breaking-{at.astimezone(ET).strftime('%Y-%m-%d')}")
     return subj, html_, txt_
@@ -2678,11 +2678,11 @@ def render_simple(title, paras, button=None, c=None, extra_links=None):
              + row(f'<div style="height:1px;line-height:1px;font-size:0;background:{V.LINE}">&nbsp;</div>', "48px 24px 0 24px")
              + row(f'<div class="bnt" style="font:600 18px/22px {F};color:{V.TX}">{V.WORDMARK}</div>'
                    f'<div class="bnm" style="font:400 12px/18px {F};letter-spacing:1.6px;color:{V.MU};margin:4px 0 14px 0">{V.TAGLINE.upper()}</div>'
-                   f'<p class="bnm" style="margin:0 0 8px 0;{FT}">{E(DISCLAIMER)}</p><p class="bnm" style="margin:0 0 8px 0;{FT}">{E(END_LINE)}</p>'
+                    f'<p class="bnm" style="margin:0 0 8px 0;{FT}">{E(END_LINE)}</p>'
                    f'<p class="bnm" style="margin:0;{FT}">{BRAND} &middot; {E(addr) if addr else "https://BLACKOUT.NETWORK"}</p>', "26px 24px 40px 24px")
              + '</table></td></tr></table></body></html>')
     text = "\n\n".join([f"{BRAND} — {title}", TAGLINE, *paras] + ([f"{button[0]}: {button[1]}"] if button else [])
-                       + [f"{l}: {u}" for l, u in (extra_links or [])] + ["--", DISCLAIMER, END_LINE, f"{BRAND} · {TAGLINE} · {addr or 'https://BLACKOUT.NETWORK'}"])
+                       + [f"{l}: {u}" for l, u in (extra_links or [])] + ["--", END_LINE, f"{BRAND} · {TAGLINE} · {addr or 'https://BLACKOUT.NETWORK'}"])
     return html_, text
 
 # ------------------------------------------------------------------ MIME + pluggable senders
@@ -4121,7 +4121,7 @@ def render_preview_html(notes, out, at=None, clean=False):
     except Exception as ex:
         print("live fetch failed:", type(ex).__name__, file=sys.stderr)
         return 1
-    issue = build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=at, since=at - timedelta(hours=24), slot="morning")
+    issue = build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=at, since=at - timedelta(hours=24), slot=("evening" if at.astimezone(ET).hour >= 12 else "morning"))
     links = {"unsubscribe": "https://blackout.network/newsletter", "manage": "https://blackout.network/newsletter",
              "categories": "https://blackout.network/newsletter", "sources": "https://blackout.network/sources",
              "scoring": "https://blackout.network/scoring", "site": "https://blackout.network/#wire", "_row": None}

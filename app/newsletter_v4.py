@@ -189,7 +189,7 @@ def _footer(links, c, why):
             + _row(f'<div class="bnt" style="font:600 18px/22px {FACE};color:{TX}">{WORDMARK}</div>'
                    f'<div class="bnm" style="font:400 12px/18px {FACE};letter-spacing:1.6px;color:{MU};margin:4px 0 18px 0">{TAGLINE.upper()}</div>'
                    + "".join(lk(a, b) for a, b in ctl) + '<br>' + "".join(lk(a, b) for a, b in ctl2 if b), "26px 24px 0 24px")
-            + _row(f'<p class="bnm" style="margin:0 0 8px 0;{F}">{E(N.DISCLAIMER)}</p><p class="bnm" style="margin:0 0 8px 0;{F}">{E(why)}</p>'
+            + _row(f'<p class="bnm" style="margin:0 0 8px 0;{F}">{E(why)}</p>'
                    f'<p class="bnm" style="margin:0;{F}">{N.BRAND} &middot; {addr_html}</p>', "18px 24px 40px 24px"))
 
 CSS = (":root{color-scheme:dark only;supported-color-schemes:dark}"
@@ -468,6 +468,8 @@ def render(issue, links, c):
     items = V2._story_items(issue)
     top = V2.top_stories(issue, 3)
     seen = set()
+    if issue.get("notes_lead"):   # analyst-notes lead: the actual paragraph under "Here's what matters right now"
+        B.append(_row(_headline(N.MATTERS) + _summary(issue["notes_lead"]), "0 24px 24px 24px"))
     B.append(_top_list(top, c, first=True))
     for lab, key in ((f"Near you &middot; {issue.get('loc_label') or 'your area'}", "near"), ("Stories you follow", "follow")):
         rows = [it for it in (issue.get(key) or []) if it.get("cluster_id") and it.get("cluster_id") not in seen]
@@ -564,5 +566,5 @@ def render_breaking(items, links, at, c):
         if s: T.append(f"   {s}")
         T += [f"   Read the full story: {N.wire_url(it['cluster_id'], c=c)}", ""]
     T += ["Why you got this: ranked 7 or higher, confirmed by 2 or more independent sources, full brief live on the story page.", "",
-          N.DISCLAIMER, why, "--", f"{N.BRAND} · {addr or base}"] + N.footer_buttons_text(links)
+          why, "--", f"{N.BRAND} · {addr or base}"] + N.footer_buttons_text(links)
     return (subj,) + N.utm_tag(html_, "\n".join(T), f"breaking-{at.astimezone(N.ET).strftime('%Y-%m-%d')}")
