@@ -52,6 +52,13 @@ class Page(unittest.TestCase):
             self.assertIn(v, body)
         self.assertIn('id="bnm_ref"', body)
         self.assertIn("/api/signal/map3.js?v=", body)
+        self.assertIn('id="m3_hideall"', body)
+        self.assertIn('id="m3_showall"', body)
+        self.assertIn("Show all", body)
+        self.assertIn('class="m3-pill m3-hideall"', body)
+        self.assertIn('class="m3-pill m3-showall"', body)
+        self.assertIn('aria-pressed="false"', body)
+        self.assertIn("bn_map_hide_all", body)
         self.assertNotRegex(body, "[\U0001F300-\U0001FAFF]")
         with mock.patch.dict(os.environ, {"BN_MAP3": "0"}):
             _, body2, _ = signal_map.handle_get("/map", {})
@@ -71,7 +78,14 @@ class Page(unittest.TestCase):
         # getContext("2d") is only used to paint the optional Day/Night terminator texture (a map image source), not a pin overlay
         self.assertIn("function paintSun", js)
         self.assertLess(js.count('getContext("2d")'), 2)
+        self.assertIn("function setUiOff", js)
+        self.assertIn("function hideAllBtns", js)
+        self.assertIn("bn_map_hide_all", js)
+        self.assertIn("localStorage.setItem(UI_LS", js)
         css = open(os.path.join(APP, "signal_map_static", "map3.css")).read()
+        self.assertIn("m3-ui-off", css)
+        self.assertIn("m3-showall", css)
+        self.assertIn("border-radius:9999px", css)
         self.assertNotRegex(re.sub(r"/\*.*?\*/", "", css.lower(), flags=re.S), r"#ff[cd][0-9a-f]00|yellow|gold")
 
 if __name__ == "__main__":

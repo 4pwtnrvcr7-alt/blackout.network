@@ -431,6 +431,7 @@ def page(qs):
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}">
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
+<script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
 <a class="skip" href="#m3_map">Skip to the map</a>
 <div class="m3-head" id="m3_head">{top}</div>
@@ -445,7 +446,9 @@ def page(qs):
  <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
  {ref_btn}
  <span class="m3-rlbl" aria-hidden="true">Refresh</span>
+ <button type="button" class="m3-pill m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_bar m3_keyrow m3_ctl m3_jump m3_panel m3_key" aria-label="Hide map menus and panels">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}<span class="m3-hideall-lab">Hide<span class="m3-hideall-all"> all</span></span></button>
 </div>
+<button type="button" class="m3-pill m3-showall" id="m3_showall" aria-pressed="false" aria-hidden="true" tabindex="-1" aria-label="Show map menus and panels">{ico('<path d="M2.8 12s3.5-6.5 9.2-6.5S21.2 12 21.2 12 17.7 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>')}<span>Show all</span></button>
 <div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
  <button type="button" class="m3-pill m3-flw" id="m3_followb" role="switch" aria-checked="true" aria-label="Live Follow is on. Tap to turn it off"><i class="m3-flw-dot" aria-hidden="true"></i><span class="m3-flw-lab"><span class="m3-flw-pre">Live </span>Follow</span></button>
  <button type="button" class="m3-pill m3-snd" id="m3_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute"><svg class="m3-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="m3-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span class="m3-snd-lab">Sound</span></button></div>
