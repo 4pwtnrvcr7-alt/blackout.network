@@ -192,14 +192,6 @@ def _install(rel, tmp_path, kind):
             except Exception:
                 pass
 
-MAC_SEEN = {}                 # Dec 1 2026: rel -> hash of the Mac's last refused copy of a Render-scanned DB (render_scan.py)
-def _rs_refuse(rel):
-    try:
-        import render_scan
-        return render_scan.refuse_mac_file(rel)
-    except Exception:
-        traceback.print_exc(); return False
-
 PUSHED_SINCE_BOOT = set()     # files the box pushed to THIS instance; a deploy handoff never overwrites them (box data is newer)
 def _apply_tar(tmp, source="push"):
     """Install a signed tar.gz (box push or deploy handoff). Returns (installed, refused, meta)."""
@@ -213,11 +205,6 @@ def _apply_tar(tmp, source="push"):
                 refused.append(m.name); continue
             if source == "handoff" and m.name in PUSHED_SINCE_BOOT:
                 refused.append(m.name); continue
-            if source == "push" and _rs_refuse(m.name):   # Dec 1 2026 (Matt t191u): Render scans blackout.db/geo.db itself now
-                refused.append(m.name)
-                h_mac = (meta.get("hashes") or {}).get(m.name)
-                if h_mac: MAC_SEEN[m.name] = h_mac          # reported back in the manifest so the Mac stops re-uploading it
-                continue
             src = tf.extractfile(m)
             dfd, dtmp = tempfile.mkstemp(dir=os.path.dirname(os.path.join(BASE, m.name)) if os.path.isdir(os.path.dirname(os.path.join(BASE, m.name))) else BASE, prefix=".bnsync_")
             with os.fdopen(dfd, "wb") as out: shutil.copyfileobj(src, out)
@@ -340,7 +327,6 @@ def manifest():
     with _mlock:   # t338: only files that are really on disk (a restart can keep /tmp/bn_state but lose the pushed data -> "Syncing" forever)
         for rel in [r for r in MAN if not os.path.exists(os.path.join(BASE, r))]: MAN.pop(rel, None)
         files = dict(MAN)
-        files.update(MAC_SEEN)
     return {"boot_id": BOOT_ID, "booted": BOOTED, "files": files, "owned": owned, "restored": SYNC["restored"],
             "has_data": has_data(), "sync": SYNC, "blocked_background": len(BLOCKED)}
 
@@ -395,12 +381,7 @@ def public_status():
             "last_scan": _iso(ls), "last_scan_age_s": round(time.time() - ls) if ls else None, "now": _iso(time.time()),
             "scans": _scan_stats(),
             "deploy_handoff": {k: HANDOFF[k] for k in ("state", "files", "bytes", "seconds")}, "writes_paused": FREEZE["until"] > time.time(),
-            "memory": {**_mem(), "limit_mb": 2048, "malloc_arena_max": os.environ.get("MALLOC_ARENA_MAX")}, "realtime": _rt_public(),
-            "render_scan": _rs_public(), "disk": _disk_status()}
-def _rs_public():
-    try:
-        import render_scan; return render_scan.status()
-    except Exception as ex: return {"on": False, "error": str(ex)[:120]}
+            "memory": {**_mem(), "limit_mb": 512, "malloc_arena_max": os.environ.get("MALLOC_ARENA_MAX")}, "realtime": _rt_public()}
 def _rt_public():
     try: return _rt().public()
     except Exception as ex: return {"enabled": False, "error": str(ex)[:120]}
@@ -674,9 +655,6 @@ def export_tar(part, out):
                 p = os.path.join(BASE, rel); kind = R.sync_kind(rel)
                 if rel in R.RENDER_OWNED or kind in (None, "owned") or not os.path.exists(p): continue
                 items.append((rel, _db_snapshot(rel), True) if kind == "db" else (rel, p, False)); meta["hashes"][rel] = h
-            for rel in ("blackout.db", "geo.db"):   # Dec 1 2026: "export had no blackout.db" (every deploy since Nov 30) -> always hand these over
-                if rel not in meta["hashes"] and os.path.exists(os.path.join(BASE, rel)):
-                    sp = _db_snapshot(rel); items.append((rel, sp, True)); meta["hashes"][rel] = _sha(sp)
         else:
             for rel in R.RENDER_OWNED:
                 if os.path.exists(os.path.join(BASE, rel)):
@@ -1142,16 +1120,6 @@ if __name__ == "__main__":
                     traceback.print_exc()
                 time.sleep(30)
         threading.Thread(target=_hub_wait, name="bn-wire-hub-wait", daemon=True).start()
-    except Exception:
-        traceback.print_exc()
-    try:   # Dec 1 2026 (Matt t191u/t192u): scanner.py + map geocoder run HERE (render_scan.py); the Mac is no longer needed for
-        # blackout.db / geo.db. One locked thread; waits for the handoff, then scans every BN_RENDER_SCAN_MIN (10) min. BN_RENDER_SCANNER=0 = off.
-        import render_scan
-        def _rs_after():
-            try: _rt().after_sync(["blackout.db", "geo.db"])
-            except Exception: traceback.print_exc()
-            _refresh_state()
-        render_scan.start(ready=lambda: HANDOFF.get("state") != "pending", after=_rs_after, paused=lambda: FREEZE["until"] > time.time())
     except Exception:
         traceback.print_exc()
     try:   # Dec 1 2026 (Matt pt157u "It's a ghost town"): Wire filter depth store (wire_depth.py) - its own wire_depth_data/wire_depth.db,
