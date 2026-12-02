@@ -400,32 +400,32 @@ def page(qs):
 <div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
 <section class="m3-key" id="m3_key" hidden role="region" aria-label="Map key">
  <div class="m3-kh"><b>Key</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close the key">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
- <p class="m3-kt">Severity (pins, bubbles and heat glow)</p>
+ <div class="m3-kt" role="heading" aria-level="3">Severity (pins, bubbles and heat glow)</div>
  <ul class="m3-kl m3-ksev" id="m3_ksev">
   <li><i class="m3-kp sv s0"></i><span><b>Low 0 to 3</b> steel blue</span></li>
   <li><i class="m3-kp sv s1"></i><span><b>Mid 4 to 6</b> amber</span></li>
   <li><i class="m3-kp sv s2"></i><span><b>High 7 to 8</b> orange-red</span></li>
   <li><i class="m3-kp sv s3"></i><span><b>Critical 9 to 10</b> crimson with a halo</span></li>
  </ul>
- <p class="m3-kt">Pins</p>
+ <div class="m3-kt" role="heading" aria-level="3">Pins</div>
  <ul class="m3-kl">
   <li><i class="m3-kp ex"></i><span><b>Solid dot</b> an exact place, filled with its severity colour</span></li>
   <li><i class="m3-kp hl"></i><span><b>Hollow ring</b> a country or state level place, not an exact spot</span></li>
  </ul>
- <p class="m3-kt">Numbered bubbles (several stories close together)</p>
+ <div class="m3-kt" role="heading" aria-level="3">Numbered bubbles (several stories close together)</div>
  <ul class="m3-kl">
   <li><i class="m3-kc c0">12</i><span>The ring takes the colour of the highest severity inside</span></li>
   <li><i class="m3-kc c3">12</i><span>Crimson ring and halo: at least one story inside is 9 or 10</span></li>
  </ul>
- <p class="m3-kt">Heat glow</p>
+ <div class="m3-kt" role="heading" aria-level="3">Heat glow</div>
  <div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Low</span><span>Mid</span><span>High</span><span>Critical</span></div>
- <p class="m3-kt">Day/Night (Layers, off by default)</p>
+ <div class="m3-kt" role="heading" aria-level="3">Day/Night (Layers, off by default)</div>
  <ul class="m3-kl">
   <li><i class="m3-ks d"></i><span><b>Bright, blue and light</b> the sun is up</span></li>
   <li><i class="m3-ks t"></i><span><b>Thin blue band</b> dawn or dusk along the terminator</span></li>
   <li><i class="m3-ks n"></i><span><b>Dark</b> night</span></li>
  </ul>
- <p class="m3-kt">Types (filter chips and story cards)</p>
+ <div class="m3-kt" role="heading" aria-level="3">Types (filter chips and story cards)</div>
  <ul class="m3-kt2">{ktypes}</ul>
  <div class="m3-kf"><span>Theme and Auto-follow live in Filters.</span>{santa_btn}</div>
 </section>
