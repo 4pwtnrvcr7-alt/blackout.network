@@ -176,5 +176,70 @@ class PoolEdge(unittest.TestCase):
         self.assertTrue(p["edge_all"].startswith("2026-12-02T10:00:00Z")); self.assertEqual(p["edge_hi"], "")
 
 
+class Parity(unittest.TestCase):
+    """Dec 2 2026 (Matt pt338u / pt339u, "same filter options for both, unless functionally inappropriate")."""
+    @classmethod
+    def setUpClass(cls):
+        import heat3
+        cls.d = tempfile.mkdtemp(); cls.old = (W.DB, W.HDB)
+        W.DB = os.path.join(cls.d, "blackout.db"); W.HDB = os.path.join(cls.d, "none.db")
+        cls.wire = W.page_html()
+        cls.map = heat3.page({})
+    @classmethod
+    def tearDownClass(cls): W.DB, W.HDB = cls.old
+
+    def test_time_chips_identical(self):
+        w = re.findall(r'data-t="([^"]+)">([^<]+)</button>', re.search(r'id="tl_time".*?</div>', self.wire).group(0))
+        m = re.findall(r'data-v="([^"]+)"[^>]*>([^<]+)</button>', re.search(r'id="m3_time".*?</div>', self.map).group(0))
+        self.assertEqual(w, list(RF.TIMES)); self.assertEqual(m, list(RF.TIMES))
+
+    def test_radius_chips_identical(self):
+        w = re.findall(r'data-r="(\d+)">(\d+ mi)<', re.search(r'id="tl_rad".*?</div>', self.wire).group(0))
+        m = re.findall(r'data-v="(\d+)"[^>]*>(\d+ mi)<', re.search(r'id="m3_rad".*?</div>', self.map).group(0))
+        self.assertEqual(w, [(str(r), f"{r} mi") for r in RF.RADII]); self.assertEqual(m, w)
+
+    def test_rank_filter_identical_and_labelled_rank(self):
+        for html, el in ((self.wire, "tl_rkf"), (self.map, "m3_rkf")):
+            blk = re.search(rf'id="{el}".*?</div></div>', html).group(0)
+            self.assertEqual(re.findall(r'data-p="(\w+)"', blk), ["all", "5", "7"])
+            self.assertEqual(re.findall(r'data-r="(\d+)"', blk), [str(i) for i in range(11)])
+            self.assertIn('aria-label="Rank, 0 to 10. Pick any mix"', blk)
+        self.assertNotIn(">Severity<", self.map); self.assertIn('<p class="m3-l">Rank</p>', self.map)
+
+    def test_same_sections_same_order(self):
+        wk = [re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<span class="tl-cg">([^<]+)</span>', self.wire)]
+        mk = re.findall(r'<p class="m3-l">(\w+)', self.map)
+        shared = ["Type", "Region", "Location", "Time", "Rank"]
+        self.assertEqual([x for x in wk if x in shared], shared)
+        self.assertEqual([x for x in mk if x in shared], shared)
+
+    def test_type_and_region_keys_identical(self):
+        wk = [k for k, _, _ in W.CATS]; wr = [k for k, _ in W.REGIONS]
+        self.assertEqual(re.findall(r'class="m3-c[^"]*" data-k="([^"]+)"', self.map), wk)
+        self.assertEqual(re.findall(r'class="m3-c[^"]*" data-g="([^"]+)"', self.map), wr)
+        self.assertIn('id="tl_alltypes"', self.wire); self.assertIn('id="tl_allregs"', self.wire)
+
+    def test_time_tokens_reach_the_server(self):
+        for tok in ("1h", "6h", "24h", "7d", "30d", "today", "1", "7"):
+            self.assertIsNotNone(W._time_cut(tok), tok)
+        self.assertIsNone(W._time_cut("all")); self.assertIsNone(W._time_cut(""))
+        import datetime as D
+        cut = D.datetime.strptime(W._time_cut("1h"), "%Y-%m-%dT%H:%M:%SZ")
+        self.assertLess(abs((D.datetime.utcnow() - cut).total_seconds() - 3600), 5)
+
+    def test_shared_chip_css_is_all_pills(self):
+        css = RF.CSS
+        self.assertIn("body .tl-sheet .tl-chip", css); self.assertIn("body .m3-panel .m3-c", css); self.assertIn("body .m3-panel .m3-seg button", css)
+        self.assertNotRegex(css, r"border-radius:(?!9999px|50%)\d")
+        self.assertNotIn(".tl-loc input,.tl-hd", open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.css")).read())   # the ZIP field is a pill now
+
+    def test_url_keys_shared(self):
+        for k in ("types", "regions", "time", "ranks"): self.assertIn(k, RF.JS)
+        js = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline_static", "app.js"), encoding="utf-8").read()
+        m3 = open(os.path.join(os.path.dirname(W.__file__), "signal_map_static", "map3.js"), encoding="utf-8").read()
+        self.assertIn("BNFilterURL.read()", js); self.assertIn("BNFilterURL.read()", m3)
+        self.assertIn("writeURL()", js); self.assertIn("writeURL();", m3)
+
+
 if __name__ == "__main__":
     unittest.main()
