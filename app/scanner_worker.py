@@ -213,6 +213,9 @@ class H(BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers(); return
         d = {k: v for k, v in ST.items() if not k.startswith("_")}
         d["rss_mb"] = rss_mb(); d["now_utc"] = iso(); d["secret_set"] = len(SECRET) >= 32
+        try:
+            import eq_x_poster; d["eq_x"] = eq_x_poster.status()   # counts and mode only, never a credential
+        except Exception: pass
         b = json.dumps(d).encode()
         self.send_response(200 if ST["ok"] else 503); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -223,4 +226,8 @@ if __name__ == "__main__":
     ST["started_utc"] = iso()
     if len(SECRET) < 32: print("WARNING: BN_WORKER_SECRET not set (needs 32+ chars); scanning only, no push", flush=True)
     threading.Thread(target=loop, name="bn-worker", daemon=True).start()
+    try:   # earthquake -> X poster (Dec 2 2026): its own thread, fully isolated; an X error can never touch the scan loop
+        import eq_x_poster; eq_x_poster.start()
+    except Exception as _ex:
+        print(f"eq_x poster not started: {_ex}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), H).serve_forever()
