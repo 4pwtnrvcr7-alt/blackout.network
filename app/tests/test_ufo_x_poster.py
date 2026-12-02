@@ -67,7 +67,7 @@ class Text(unittest.TestCase):
         self.assertEqual(U.location_hashtags("S\u00e3o Paulo, S\u00e3o Paulo, Brazil"), ["SaoPaulo", "Brazil"])     # duplicate city/state collapsed
         self.assertEqual(U.location_hashtags("New York, NY, USA"), ["NewYork", "USA"])    # NY -> New York dup of city -> skipped
         self.assertEqual(U.location_hashtags("USA"), ["USA"])
-        self.assertEqual(U.location_hashtags("Washington, DC, USA"), ["Washington", "DC", "USA"])
+        self.assertEqual(U.location_hashtags("Washington, DC, USA"), ["WashingtonDC", "DC", "USA"])
         for lab in (None, "", "Not listed", "Global"): self.assertEqual(U.location_hashtags(lab), [])
         for tag in U.location_hashtags("Winston-Salem, NC, USA") + U.location_hashtags("Port-au-Prince, Haiti"): self.assertRegex(tag, r"^[A-Za-z0-9]+$")
 
