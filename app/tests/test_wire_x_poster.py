@@ -350,7 +350,7 @@ class Writeup(unittest.TestCase):
         self.assertEqual(how, "template"); self.assertTrue(W.text_ok(t, 600))
         self.assertIn("Over 700 killed, 50 villages destroyed in three months in Taraba", t)
         self.assertIn("Senator Jimkuta says the killings occurred mainly in Ussa and Takum", t)
-        self.assertNotIn("The post", t); self.assertIn("Reported by Premium Times Nigeria.", t)
+        self.assertNotIn("The post", t); self.assertNotIn("Reported by", t); self.assertNotIn("Premium Times", t)
     def test_daily_budget_cap_uses_template_without_calling(self):
         st = W.new_state(); W._xai_today(st)["usd"] = 1.0
         op = FakeOpener({"body": "x", "entities": []})
