@@ -19,8 +19,9 @@ URL:  /og/topic/<topic>/<NN>.jpg?v=<VERSION>
 
 A story picks one variant deterministically from sha1(topic:story_id), so X,
 iMessage and Slack keep a stable cache URL while stories in the same topic still
-get variety. Unknown / unmapped categories fall back to the approved wire-02
-core-page card (default-02 is the universal non-story fallback) — never the b logo.
+get variety. Unknown / unmapped categories fall back to the approved 'other'
+topic card (/og/topic/other/<nn>.jpg). Stories never use a core-page card
+(wire-02, default-02, or any /static/og/ page image) — and never the b logo.
 """
 from __future__ import annotations
 
@@ -204,21 +205,28 @@ def image_url(topic: str, variant: int) -> str:
 
 
 def fallback_url(kind: str = "wire") -> str:
-    """Approved core-page card used when a story category cannot be mapped.
+    """Share-tag fallback when a story type cannot be resolved.
 
-    kind='wire' -> wire-02 (story / Wire context). Anything else -> default-02.
+    Stories always stay on the topic catalog: kind='wire' (the story path)
+    returns /og/topic/other/01.jpg — never a /static/og/ page card. Any other
+    kind still uses the approved default-02 core-page card.
     """
+    if (kind or "wire") == "wire":
+        return image_url("other", 1)
     import og_images
-    slug = "wire" if (kind or "wire") == "wire" else "default"
-    return og_images.card_url(slug)
+    return og_images.card_url("default")
 
 
 def story_image_url(story_id: str | None, category: str | None = None,
                     title: str | None = None, kind: str = "wire") -> str:
-    """Absolute https://blackout.network/... JPEG URL for a story's share tags."""
+    """Absolute https://blackout.network/og/topic/<type>/<nn>.jpg URL for a story.
+
+    Unmapped / unknown categories use the 'other' topic card. This never
+    returns a /static/og/ page image (wire-02, default-02, etc.).
+    """
     topic = resolve_topic(category, title)
     if not topic or variant_count(topic) <= 0:
-        return fallback_url(kind)
+        topic = "other"
     return image_url(topic, pick_variant(story_id, topic))
 
 

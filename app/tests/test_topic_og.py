@@ -107,16 +107,14 @@ class Mapping(unittest.TestCase):
         k = topic_og.resolve_topic("war/conflict", "USGS: M 6.4 earthquake near Tokyo")
         self.assertEqual(k, "quake")
 
-    def test_unknown_falls_back_to_wire_card(self):
+    def test_unknown_falls_back_to_other_topic(self):
+        """Stories with no recognizable type use /og/topic/other/, never a page card."""
         url = topic_og.story_image_url("abc", category="not-a-real-category-zzzz", title="")
-        # cat_key may map unknown stored values to "other". A truly unmapped
-        # return is wire-02; "other" is also an approved catalog topic.
-        self.assertTrue(
-            url.startswith("https://blackout.network/og/topic/other/")
-            or url.startswith("https://blackout.network/static/og/wire-02.jpg"),
-            url,
-        )
+        self.assertRegex(url, r"^https://blackout\.network/og/topic/other/\d{2}\.jpg")
+        self.assertNotIn("/static/og/", url)
+        self.assertNotIn("wire-02", url)
         self.assertNotIn("share-logo", url)
+        self.assertEqual(topic_og.fallback_url("wire").startswith("https://blackout.network/og/topic/other/"), True)
 
     def test_story_url_is_stable_and_varies_across_ids(self):
         a = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime")
@@ -202,6 +200,7 @@ class StoryHtml(unittest.TestCase):
         self.assertIn('name="twitter:card" content="summary_large_image"', html)
         self.assertNotIn("share-logo-1200", html)
         self.assertNotIn("wire-02", html)
+        self.assertNotIn("/static/og/", html)
         # 16-char hex ids must keep working too
         cid16 = "e2ca47e325c5b8e1"
         want16 = topic_og.story_image_url(cid16, category="politics", title="Senate votes")
@@ -209,6 +208,52 @@ class StoryHtml(unittest.TestCase):
                                 f"/wire/{cid16}", category="politics").decode()
         self.assertIn(f'property="og:image" content="{want16}"', html16)
         self.assertNotIn("wire-02", html16)
+        self.assertNotIn("/static/og/", html16)
+
+    def test_story_pages_never_emit_page_cards(self):
+        """Stories always get /og/topic/<type>/<nn>.jpg in og:image, twitter:image,
+        and JSON-LD image. They never emit wire-02 or any /static/og/ page card.
+        Covers live h-* cloud-hub ids, 16-hex DB ids, and unknown types."""
+        import json, re
+        import story as story_mod
+        cases = [
+            ("h-efce6c7abcdef1", "crime", "He won the lottery in Massachusetts"),
+            ("h-b4bb63f073cfaf", "politics", "UK imposes sanctions"),
+            ("e2ca47e325c5b8e1", "weather", "Blizzard warning issued"),
+            ("h-0123456789abcd", "not-a-real-type-zzzz", "A generic unmapped headline"),
+        ]
+        for cid, cat, title in cases:
+            want = topic_og.story_image_url(cid, category=cat, title=title)
+            self.assertRegex(want, r"^https://blackout\.network/og/topic/[a-z]+/\d{2}\.jpg", want)
+            self.assertNotIn("/static/og/", want)
+            self.assertNotIn("wire-02", want)
+            if cat == "crime":
+                self.assertIn("/og/topic/crime/", want)
+            if cat == "not-a-real-type-zzzz":
+                self.assertIn("/og/topic/other/", want)
+            ld = {"@context": "https://schema.org", "@type": "NewsArticle",
+                  "headline": title, "image": [want]}
+            html = site_page.page(title, "d", "<p>x</p>", f"/wire/{cid}",
+                                  category=cat, jsonld=ld).decode()
+            self.assertIn(f'property="og:image" content="{want}"', html, cid)
+            self.assertIn(f'name="twitter:image" content="{want}"', html, cid)
+            self.assertIn('name="twitter:card" content="summary_large_image"', html, cid)
+            # JSON-LD NewsArticle.image matches the topic URL
+            raw = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.I | re.S)
+            self.assertIsNotNone(raw, cid)
+            data = json.loads(raw.group(1))
+            nodes = data.get("@graph") if isinstance(data, dict) and "@graph" in data else [data]
+            images = []
+            for n in nodes:
+                if isinstance(n, dict) and (n.get("@type") == "NewsArticle" or "image" in n):
+                    im = n.get("image")
+                    images.append(im[0] if isinstance(im, list) else im)
+            self.assertIn(want, images, cid)
+            self.assertNotIn("wire-02", html)
+            self.assertNotIn("/static/og/", html)
+            self.assertNotIn("share-logo", html)
+            # helper used by story.py JSON-LD stays on the topic catalog too
+            self.assertEqual(story_mod._topic_og_url(cid, cat, title), want)
 
 class NoBLogoInSharingPages(unittest.TestCase):
     """Zero og:image / twitter:image / JSON-LD image references to the b logo in app/."""

@@ -94,11 +94,7 @@ def page(title, desc, body, path, active="", noindex=False, image=None, jsonld=N
                 import topic_og
                 img = topic_og.story_image_url(cid.group(1) if cid else "", category=category, title=t)
             except Exception:
-                try:
-                    import og_images
-                    img = og_images.card_url("wire")
-                except Exception:
-                    img = f"{SITE}/static/og/wire-02.jpg?v=20261202"
+                img = f"{SITE}/og/topic/other/01.jpg?v=20261202t1"
             meta = _fallback_meta(t, desc, url, og_type, img)
         else:
             try:
