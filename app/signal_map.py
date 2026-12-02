@@ -616,17 +616,36 @@ def heat_payload(force=False):
         if not fresh and not _HBUILD.locked():
             _th.Thread(target=_heat_rebuild, name="heat_rebuild", daemon=True).start()
         return v
+    try:   # a cold process (restart, new worker) starts from the shared last-good copy and rebuilds in the background
+        import heat3_cache
+        warm = heat3_cache.cold()
+    except Exception:
+        warm = None
+    if warm is not None:
+        with _HLOCK:
+            if _HEAT["v"] is None: _HEAT["v"], _HEAT["t"] = warm, 0.0
+        if not _HBUILD.locked(): _th.Thread(target=_heat_rebuild, name="heat_rebuild", daemon=True).start()
+        return warm
     _heat_rebuild()
     with _HLOCK:
         return _HEAT["v"]
 
 def _heat_rebuild():
+    import time
     if not _HBUILD.acquire(blocking=False):
         _HBUILD.acquire(); _HBUILD.release(); return      # someone else is building: wait for it
     try:
         body = _heat_build()
+        degraded = False
+        try:   # Dec 1 2026 (Matt t180u): never let a fallback or half-hydrated body replace the last good one; share it across workers (heat3_cache)
+            import heat3_cache
+            body, degraded = heat3_cache.settle(body)
+        except Exception as ex:
+            print("heat3_cache settle:", str(ex)[:160], flush=True)
         with _HLOCK:
             _HEAT["v"] = body
+            if degraded: _HEAT["t"] = time.time() - 40      # retry in ~20 s, not 60
+            _HEAT["deg"] = degraded
     finally:
         _HBUILD.release()
 

@@ -16,7 +16,7 @@
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
   var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
   var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "24h", sev: "", heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false };
-  var ripples = [], rafOn = false, counts = null, rtMode = "off";
+  var ripples = [], rafOn = false, counts = null, rtMode = "off", warming = false, inWin = 0, snapUsed = false, preT = 0;
   function W0() { return innerWidth; }
   function small() { return W0() < 700; }
   /* globe framing: MapLibre's globe is ~460 CSS px across at zoom 1.55; size it to fill the screen (big, not cropped) */
@@ -59,8 +59,8 @@
   }
 
   /* ---------- filters ---------- */
-  function timeCut() {
-    var w = st.time || "24h";
+  function timeCut(w0) {
+    var w = w0 || st.time || "24h";
     if (w === "all" || w === "") return 0;
     if (w === "1h") return Date.now() - 3600000;
     if (w === "6h") return Date.now() - 6 * 3600000;
@@ -87,8 +87,16 @@
     shown = rows.filter(function (o) { return pass(o, null, cut); });
     var ck = {}, cg = {};
     rows.forEach(function (o) { if (pass(o, "k", cut)) ck[o.k] = (ck[o.k] || 0) + 1; if (pass(o, "g", cut)) cg[o.g] = (cg[o.g] || 0) + 1; });
-    d.querySelectorAll("#m3_types [data-n]").forEach(function (e) { var n = ck[e.getAttribute("data-n")] || 0; e.textContent = n ? n.toLocaleString() : "0"; e.parentNode.classList.toggle("m3-zero", !n); });
-    d.querySelectorAll("#m3_regs [data-n]").forEach(function (e) { var n = cg[e.getAttribute("data-n")] || 0; e.textContent = n ? n.toLocaleString() : "0"; e.parentNode.classList.toggle("m3-zero", !n); });
+    inWin = 0; rows.forEach(function (o) { if (!cut || o.ts >= cut) inWin++; });
+    /* Dec 1 2026 (Matt t180u): every Type and Region chip always carries a number. The server paints the 24 h Type counts into the HTML; until a read
+       lands (or while the Wire is still warming up) a chip says "…", never a false 0. */
+    var haveData = rows.length > 0 || (loadedOnce && !warming);
+    function put(sel, cnt) { d.querySelectorAll(sel + " [data-n]").forEach(function (e) {
+      var n = cnt[e.getAttribute("data-n")] || 0;
+      if (!haveData) { if (!e.textContent) e.textContent = "…"; return; }
+      e.textContent = n ? n.toLocaleString() : (warming ? "…" : "0"); e.parentNode.classList.toggle("m3-zero", !n && !warming); }); }
+    put("#m3_types", ck); put("#m3_regs", cg);
+    ["m3_types", "m3_regs"].forEach(function (id, i) { var on = !anyOn(i ? st.g : st.k); $(id).classList.toggle("m3-allon", on); var b = $(i ? "m3_allregs" : "m3_alltypes"); if (b) b.setAttribute("aria-pressed", String(on)); });
     var n = nActive(); $("m3_fn").hidden = !n; $("m3_fn").textContent = n;
     $("m3_dn").textContent = shown.length.toLocaleString();
     $("m3_pn").textContent = n ? n + " active" : "";
@@ -96,7 +104,8 @@
     if (ready) { setPts(); map.getSource("heat").setData(fc(shown)); }
   }
   function countLine() {
-    var n = shown.length, tot = rows.length;
+    var n = shown.length, tot = inWin;
+    if (!rows.length && (warming || !loadedOnce)) { $("m3_count").textContent = warming ? "Warming up the live Wire…" : "Loading signals…"; $("m3_dot").className = "m3-live poll"; return; }
     $("m3_count").textContent = small() ? (n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : ""))
       : "Showing " + n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "");
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
@@ -171,7 +180,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
@@ -259,39 +268,62 @@
     lon = ((lon + 540) % 360) - 180;
     return { dec: dec, lon: lon };
   }
-  function paintSun() {
-    var c = d.createElement("canvas"); c.width = 1024; c.height = 512;
-    var ctx = c.getContext("2d"), im = ctx.createImageData(1024, 512), sun = sunPos(new Date());
-    var dec = sun.dec, sl = sun.lon * Math.PI / 180;
-    for (var y = 0; y < 512; y++) {
-      var lat = (90 - (y + 0.5) / 512 * 180) * Math.PI / 180, slat = Math.sin(lat), clat = Math.cos(lat);
-      for (var x = 0; x < 1024; x++) {
-        var lon = ((x + 0.5) / 1024 * 360 - 180) * Math.PI / 180;
-        var cosz = slat * Math.sin(dec) + clat * Math.cos(dec) * Math.cos(lon - sl);
-        var a = 0;
-        if (cosz >= 0.18) a = 0;
-        else if (cosz >= 0) a = Math.round(28 * (1 - cosz / 0.18));
-        else if (cosz >= -0.22) a = Math.round(28 + 130 * (-cosz / 0.22));
-        else a = 168;
-        var i = (y * 1024 + x) * 4;
-        im.data[i] = 4; im.data[i + 1] = 6; im.data[i + 2] = 14; im.data[i + 3] = a;
+  /* Dec 1 2026 (Matt t180u: "Light dark doesn't work"). The old layer only darkened the night side of an already black basemap, so nothing could be seen.
+     Now both halves are painted: a lit, brightened day side with a soft specular glow under the sun, a blue twilight band along the terminator,
+     and a deepened midnight side. The image is laid out in Web-Mercator rows (what an image source expects), so the line is exact on the
+     globe and on the flat map. cosz is the cosine of the angle from the sub-solar point (1 under the sun, 0 on the terminator, -1 at midnight). */
+  function sm(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+  function paintSun(date) {
+    var W2 = 1024, H2 = 512, c = d.createElement("canvas"); c.width = W2; c.height = H2;
+    var ctx = c.getContext("2d"), im = ctx.createImageData(W2, H2), sun = sunPos(date || new Date());
+    var sd = Math.sin(sun.dec), cd = Math.cos(sun.dec), sl = sun.lon * Math.PI / 180, data = im.data;
+    for (var y = 0; y < H2; y++) {
+      var lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / H2))), sa = Math.sin(lat) * sd, ca = Math.cos(lat) * cd;
+      for (var x = 0; x < W2; x++) {
+        var lon = ((x + 0.5) / W2 * 360 - 180) * Math.PI / 180;
+        var z = sa + ca * Math.cos(lon - sl), f = sm(-0.15, 0.09, z);            /* 0 night .. 1 day */
+        var zp = z > 0 ? Math.sqrt(z) : 0;
+        /* premultiplied colour of each part: night (blue-black), day (cool white, brighter toward the sun) */
+        var na = 0.84, nr = 0.4 * na, ng = 1.5 * na, nb = 6 * na;
+        var da = 0.21 + 0.10 * zp, dr = (176 + 58 * zp) * da, dg = (194 + 50 * zp) * da, db = (226 + 29 * zp) * da;
+        var A = na + (da - na) * f, R = nr + (dr - nr) * f, G = ng + (dg - ng) * f, B = nb + (db - nb) * f;
+        /* specular sheen under the sun: wide soft pool plus a small bright core (white) */
+        var q = 1 - z; if (q < 0.5) { var gl = 0.20 * Math.exp(-q / 0.05) + 0.30 * Math.exp(-q / 0.004); R += 255 * gl * (1 - A); G += 255 * gl * (1 - A); B += 255 * gl * (1 - A); A += gl * (1 - A); }
+        /* twilight: a soft steel-blue band that straddles the terminator (brightest just inside the night side) */
+        var t = (z + 0.045) / 0.075, tw = 0.30 * Math.exp(-t * t);
+        if (tw > 0.002) { R += 92 * tw * (1 - A); G += 136 * tw * (1 - A); B += 226 * tw * (1 - A); A += tw * (1 - A); }
+        var i = (y * W2 + x) * 4;
+        if (A <= 0.001) { data[i + 3] = 0; continue; }
+        data[i] = Math.min(255, R / A); data[i + 1] = Math.min(255, G / A); data[i + 2] = Math.min(255, B / A); data[i + 3] = Math.min(255, A * 255);
       }
     }
     ctx.putImageData(im, 0, 0);
     return c.toDataURL("image/png");
   }
   var sunTimer = 0;
+  function sunNote() { var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, k = $("m3_sunkey");
+    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); d.body.appendChild(k); }
+    k.innerHTML = '<span class="m3-sk"><i class="m3-skd"></i>Day</span><span class="m3-sk"><i class="m3-skn"></i>Night</span><em>Sun over ' + Math.abs(la).toFixed(0) + "°" + (la < 0 ? "S " : "N ") + Math.abs(s.lon).toFixed(0) + "°" + (s.lon < 0 ? "W" : "E") + "</em>";
+    k.hidden = !st.sun; }
   function sunVis() {
     if (!ready) return;
     if (st.sun && !map.getLayer("sun")) {
       var coords = [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]];
       if (!map.getSource("sun")) map.addSource("sun", { type: "image", url: paintSun(), coordinates: coords });
       var before = map.getLayer("lbl-country") ? "lbl-country" : (map.getLayer("heat") ? "heat" : undefined);
-      map.addLayer({ id: "sun", type: "raster", source: "sun", paint: { "raster-opacity": 1, "raster-fade-duration": 0 } }, before);
+      map.addLayer({ id: "sun", type: "raster", source: "sun", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "linear" } }, before);
       clearInterval(sunTimer);
-      sunTimer = setInterval(function () { if (st.sun && map.getSource("sun") && map.getSource("sun").updateImage) map.getSource("sun").updateImage({ url: paintSun() }); }, 60000);
+      sunTimer = setInterval(function () { if (st.sun && map.getSource("sun") && map.getSource("sun").updateImage) { map.getSource("sun").updateImage({ url: paintSun() }); sunNote(); } }, 60000);
     }
     if (map.getLayer("sun")) map.setLayoutProperty("sun", "visibility", st.sun ? "visible" : "none");
+    sunNote();
+  }
+  /* turning Day/Night on turns the globe (or the flat map) so the terminator splits the view: day on one side, night on the other */
+  function frameSun() {
+    if (!ready || !map) return;
+    var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, lon = s.lon - (globe ? 70 : 50); lon = ((lon + 540) % 360) - 180;
+    userTouched(); hideTip();
+    map.flyTo({ center: [lon, Math.max(-32, Math.min(32, la * 0.8))], zoom: globe ? Math.min(Math.max(map.getZoom(), HOME().zoom), 2.4) : Math.max(map.getZoom(), 1.2), pitch: 0, bearing: 0, duration: reduce ? 0 : 1600, essential: true });
   }
 
   /* auto-spin on the globe until the user touches it */
@@ -326,6 +358,10 @@
     el.hidden = false; requestAnimationFrame(function () { el.classList.add("on"); });
     clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; toastN = 0; }, 400); }, 5200);
   }
+  function note(a, b) { toastLast = null; toastN = 0; var el = $("m3_toast");
+    el.innerHTML = '<i class="m3-live poll"></i><span><b>' + esc(a) + '</b></span><em>' + esc(b || "") + "</em>";
+    el.hidden = false; requestAnimationFrame(function () { el.classList.add("on"); });
+    clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; }, 400); }, 4200); }
   var landedLog = [], lastFollowed = null;
   function landed(list) {
     var added = list.filter(Boolean); if (!added.length) return;
@@ -365,6 +401,33 @@
     }).catch(function () {}).then(function () { if (!histDone) setTimeout(loadHist, 25000); else setTimeout(loadHist, 20 * 60000); });
   }
   function winOf() { return st.time || "24h"; }
+  /* Dec 1 2026 (Matt t180u): the Wire can be warming up right after a deploy (the server then says so); retry soon and show "…", never a false empty map. */
+  var warmT = 0;
+  function setWarm() { warming = !!(counts && counts.warming);
+    if (warming && !warmT) warmT = setTimeout(function () { warmT = 0; load(false); }, 8000); }
+  /* the last good 24 h read is kept in this browser: a returning visit paints its pins and Type counts at once, before the network answers */
+  var SNAP = "bnm3.snap.v1";
+  function snapSave(j) { try { if (j.win !== "24h" || (j.counts && j.counts.warming) || !j.rows || j.rows.length < 100) return;
+    localStorage.setItem(SNAP, JSON.stringify({ t: Date.now(), cols: j.cols, rows: j.rows })); } catch (e) {} }
+  function snapLoad() { try { var x = JSON.parse(localStorage.getItem(SNAP) || "null");
+    if (!x || !x.rows || Date.now() - x.t > 36 * 3600000) return;
+    fromCols(x.cols, x.rows).forEach(function (o) { add(o, false); }); if (rows.length) { snapUsed = true; apply(); } } catch (e) {} }
+  /* one quiet read of every window right after the first paint, so Type chips can answer for 7 days, 30 days and All without another wait */
+  function preloadAll() { preT = 0; if (haveWin.all || !loadedOnce) return;
+    if (warming) { preT = setTimeout(preloadAll, 8000); return; }
+    fetch("/api/signal/map3?win=all", { cache: "default" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+      if (!j || j.same || !j.rows || (j.counts && j.counts.warming)) { preT = setTimeout(preloadAll, 12000); return; }
+      fromCols(j.cols, j.rows).forEach(function (o) { add(o, false); }); haveWin.all = true; apply();
+    }).catch(function () { preT = setTimeout(preloadAll, 20000); }); }
+  /* tap a Type that has nothing in this window: widen to the nearest window that has it, and say so */
+  function widenFor(kind) {
+    function has(w) { var c = timeCut(w); return rows.some(function (o) { return o.k === kind && (!c || o.ts >= c); }); }
+    if (has(st.time)) return;
+    var order = ["24h", "7d", "30d", "all"], i0 = Math.max(0, order.indexOf(st.time));
+    for (var i = i0 + 1; i < order.length; i++) if (has(order[i])) {
+      st.time = order[i]; var lab = { "7d": "7 days", "30d": "30 days", all: "All time" }[order[i]];
+      d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); });
+      note("No " + (TL[kind] || kind) + " signals in this window", "Showing " + lab); return; } }
   var haveWin = {};
   function depth(w) { return w === "all" ? 4 : (w === "30d" || w === "30") ? 3 : (w === "7d" || w === "7") ? 2 : 1; }
   function needFetch(w) {
@@ -377,8 +440,8 @@
     var win = winOf();
     var q = "?win=" + encodeURIComponent(win) + (first ? "" : "&v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000));
     return fetch("/api/signal/map3" + q, { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
-      if (j.same) { counts = j.counts || counts; return; }
-      counts = j.counts || counts; loadedOnce = true; curV = j.v || ""; haveWin[j.win || win] = true;
+      if (j.same) { counts = j.counts || counts; setWarm(); return; }
+      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; if (!warming) haveWin[j.win || win] = true; snapSave(j);
       var list = fromCols(j.cols, j.rows), fresh = [];
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;
@@ -388,6 +451,7 @@
         if (first) { firstLoad = Date.now(); if (typeof critRemember === "function") rows.forEach(critRemember); setTimeout(function () { if (typeof critArm === "function") critArm(); }, 2500); }
         apply();
       } else landed(fresh);
+      if (first && !preT) preT = setTimeout(preloadAll, 3500);
     }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; });
   }
   function askIds(ids, delay) {
@@ -487,13 +551,13 @@
   /* ---------- controls ---------- */
   function seg(id, key, multi) {
     $(id).addEventListener("click", function (e) { var b = e.target.closest("button[data-v]"); if (!b) return;
-      if (multi) { st[b.getAttribute("data-v")] = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(st[b.getAttribute("data-v")])); layerVis(); return; }
+      if (multi) { st[b.getAttribute("data-v")] = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(st[b.getAttribute("data-v")])); layerVis(); if (b.getAttribute("data-v") === "sun" && st.sun) frameSun(); return; }
       $(id).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
       st[key] = b.getAttribute("data-v"); if (key === "rad") { st.rad = +st.rad; drawRad(true); } apply(); });
   }
   function chips(id, attr, key) {
     $(id).addEventListener("click", function (e) { var b = e.target.closest("button[" + attr + "]"); if (!b) return; var v = b.getAttribute(attr);
-      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); apply(); });
+      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply(); });
   }
   function circle(lat, lon, mi) {
     var pts = [], R = 3958.8, p = Math.PI / 180, dr = mi / R;
@@ -580,7 +644,7 @@
   function start() {
     controls(); boot();
     if (W.BNRefresh && $("bnm_ref")) BNRefresh.bind($("bnm_ref"), function () { return refreshNow($("bnm_ref")); });
-    load(true);
+    snapLoad(); load(true);
     setInterval(function () { if (!d.hidden) load(false); }, 15000);
     if (W.BNRT) { BNRT.onMode(function (m) { rtMode = m; countLine(); }); BNRT.on(onRT); }
     setInterval(function () { if (!$("m3_card").hidden && group[gi]) { /* keep "x min ago" fresh */ } countLine(); }, 30000);
