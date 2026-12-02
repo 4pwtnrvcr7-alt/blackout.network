@@ -340,8 +340,8 @@ body.m3-nohb{--m3-top:var(--m3-top0)}
   font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%;pointer-events:auto}
 #m3_hb[hidden]{display:none}
 #m3_hb .m3-hb-fill{position:absolute;inset:0;background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);z-index:0;pointer-events:none;
-  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
-#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
+#m3_hb .m3-hb-a,#m3_hb .m3-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;white-space:nowrap;pointer-events:none;transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #m3_hb .m3-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #m3_hb .m3-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
 #m3_hb .m3-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;transition:opacity .2s}

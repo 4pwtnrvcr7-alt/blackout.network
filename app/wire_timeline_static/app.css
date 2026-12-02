@@ -269,9 +269,9 @@ body.tl{background:#000}
   min-width:0;cursor:default;border:1px solid rgba(255,255,255,.55);border-radius:var(--bn-radius-pill,9999px);background:transparent;color:#fff;
   font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%}
 #tl_hb .tl-hb-fill{position:absolute;inset:0;width:auto;background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);z-index:0;pointer-events:none;
-  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a,#tl_hb .tl-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;
-  white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+  white-space:nowrap;pointer-events:none;transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #tl_hb .tl-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
 #tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}

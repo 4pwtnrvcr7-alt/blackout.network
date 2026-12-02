@@ -494,7 +494,7 @@ function startPipe(){
 /* Nov 30 2026 (Matt pt83u): single bar = the hub publisher's real stage for the next story (/api/wire_tl/pipe, polled every 1.2 s).
    No timers invent progress: the fill and the text are exactly what the server reports. When the server reports a new release
    (seq/last_id changed, stage "pushed" = 100%) the page pulls the top of the Wire right away so that story drops in. */
-var hbT=0,hbSeq=null,hbLast=null,hbCur=0,hbFrom=0,hbTgt=0,hbT0=0,hbEta=900,hbRAF=0,hbScan=0;W.BN_HB_LOG=[];
+var hbT=0,hbSeq=null,hbLast=null,hbCur=0,hbTgt=0,hbEta=900,hbScan=0,hbPW="",hbPcW="",hbDurW="";W.BN_HB_LOG=[];
 function hbSetText(s){
   var el=$("tl_hb");if(!el||!s||!s.text)return;
   el.setAttribute("data-stage",s.stage||"");
@@ -503,47 +503,48 @@ function hbSetText(s){
   ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var t=x.querySelector(".tl-hb-t");if(!t)return;
     if((t.getAttribute("data-tx")||"")!==txt){t.setAttribute("data-tx",txt);t.innerHTML=dot+txt.replace(/&/g,"&amp;").replace(/</g,"&lt;");}});
 }
-function hbSetP(p01){
+/* Dec 2 2026 (Matt t333u: /wire and the Heat Map crashed and reloaded every 20-30 min on iPhone/iPad). The bar used to be eased in JS:
+   every animation frame (about 55 a second, all the time, because a poll lands every 0.8-1.2 s) it rewrote --p and the % label. Each write
+   restarted the .9 s clip-path transition on three layers and replaced the label's text node, which woke every document-wide
+   MutationObserver (link guard x2, growth, report, icons): about 120 timers and 80 frames a second for the life of the tab. WebKit
+   could not keep up (memory saw-toothed +100 MB a minute). Now --p, the ease time and the % label are written only when they change
+   (once per poll at most) and the fill eases on the compositor: transition clip-path var(--hb-dur) = the server's eta. */
+function hbSetP(p01,ms){
   var el=$("tl_hb");if(!el)return;
-  var p=Math.max(0,Math.min(1,p01))*100;
-  el.style.setProperty("--p",p.toFixed(1)+"%");
-  var pc=Math.round(p)+"%";
-  ["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var b=x.querySelector(".tl-hb-pc");if(b)b.textContent=pc});
+  var p=Math.max(0,Math.min(1,p01))*100,pv=p.toFixed(1)+"%",pc=Math.round(p)+"%",dur=Math.max(0,Math.round(ms==null?900:ms))+"ms";
+  if(dur!==hbDurW){hbDurW=dur;el.style.setProperty("--hb-dur",dur)}
+  if(pv!==hbPW){hbPW=pv;el.style.setProperty("--p",pv)}
+  if(pc!==hbPcW){hbPcW=pc;["tl_hb_a","tl_hb_b"].forEach(function(id){var x=$(id);if(!x)return;var b=x.querySelector(".tl-hb-pc");if(b&&b.textContent!==pc)b.textContent=pc})}
 }
-function hbAnim(ts){
-  var u=hbEta>0?Math.min(1,(ts-hbT0)/hbEta):1;
-  var e=u*u*(3-2*u);
-  hbCur=hbFrom+(hbTgt-hbFrom)*e;
-  hbSetP(hbCur);
-  if(u<1){hbRAF=requestAnimationFrame(hbAnim)}else hbRAF=0;
-}
+function hbAnim(ms){hbCur=hbTgt;hbSetP(hbTgt,ms==null?hbEta:ms)}   /* one write; the CSS transition does the easing (no per-frame loop) */
 function hbPaint(s){
   var el=$("tl_hb");if(!el||!s||!s.text)return;
   var p=Math.max(0,Math.min(1,Number(s.p)||0));
   var nxt=s.p_next!=null?Math.max(0,Math.min(1,Number(s.p_next))):p;
-  /* A new cycle restarts near 10%; snap down. Publish stages and a rising fill ease forward. */
-  if(p+0.04<hbCur&&p<0.35){hbCur=p}
-  hbFrom=hbCur;hbTgt=Math.max(p,nxt);hbT0=(W.performance&&performance.now)?performance.now():Date.now();
+  /* A new cycle restarts near 10%: snap down quickly. Publish stages and a rising fill ease forward over the server's eta. */
+  var snap=p+0.04<hbCur&&p<0.35;
+  hbTgt=Math.max(p,nxt);
   hbEta=Math.max(700,Math.min(4000,((s.eta_s!=null&&s.eta_s>0)?s.eta_s:1.1)*1000));
   hbSetText(s);hbScan=s.scanning?1:0;
-  if(!hbRAF)hbRAF=requestAnimationFrame(hbAnim);
+  hbAnim(snap?250:hbEta);
 }
 function hbPoll(){
   clearTimeout(hbT);
   if(!$("tl_hb"))return;
   if(d.hidden){hbT=setTimeout(hbPoll,4000);return}
-  fetch("/api/wire_tl/pipe?_="+Date.now(),{credentials:"same-origin",cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(s){
+  var ac=W.AbortController?new AbortController():null,kill=setTimeout(function(){if(ac)ac.abort()},5000);
+  fetch("/api/wire_tl/pipe?_="+Date.now(),{credentials:"same-origin",cache:"no-store",signal:ac?ac.signal:undefined}).then(function(r){return r.ok?r.json():null}).then(function(s){
     if(s&&s.stage&&s.stage!=="off"){
       hbPaint(s);
       if(hbSeq!=null&&s.seq>hbSeq&&s.last_id&&s.last_id!==hbLast){
-        var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);
+        var id=s.last_id,ev={seq:s.seq,id:id,at:new Date().toISOString(),stage:s.stage,inserted:false};W.BN_HB_LOG.push(ev);if(W.BN_HB_LOG.length>60)W.BN_HB_LOG.splice(0,W.BN_HB_LOG.length-60);
         if(s.item&&s.item.id===id&&!qp()&&topEnd){arrive([s.item]);ev.direct=true;ev.inserted=!!(seen[id]||queued[id]);ev.inserted_at=new Date().toISOString()}
         var tries=0;if(!ev.inserted)(function pull(){pollNewer(false).then(function(){ev.inserted=!!(seen[id]||queued[id]);ev.inserted_at=new Date().toISOString();ev.tries=++tries;
           if(!seen[id]&&tries<10)setTimeout(pull,1000)})})();
       }
       hbSeq=s.seq;hbLast=s.last_id;
     }
-  }).catch(function(){}).then(function(){hbT=setTimeout(hbPoll,hbScan?800:1200)});
+  }).catch(function(){}).then(function(){clearTimeout(kill);hbT=setTimeout(hbPoll,hbScan?800:1200)});
 }
 function scrollToKey(key){
   var r=null;for(var i=0;i<rows.length;i++)if(rows[i].key===key){r=rows[i];break}

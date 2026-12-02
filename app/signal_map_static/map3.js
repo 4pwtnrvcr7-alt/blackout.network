@@ -19,6 +19,7 @@
   var touch = matchMedia("(pointer:coarse)").matches, hover = matchMedia("(hover:hover) and (pointer:fine)").matches;
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
+  var rowsRev = 0, dataSig = "";
   var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
   var st = { q: "", k: {}, g: {}, loc: null, rad: 100, time: "24h", sev: "", sevs: {}, heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false, theme: "dark", labels: false, santa: false };
   var ripples = [], rafOn = false, counts = null, rtMode = "off", warming = false, inWin = 0, snapUsed = false, preT = 0;
@@ -55,12 +56,17 @@
     if (!o || !o.id || !okLL(o.lat, o.lon) || !o.loc || GENERIC.test(o.loc)) return null;
     if (/^country$/i.test(o.prec || "") && o.loc.indexOf(",") >= 0) return null;   /* a country-centre pin labeled with a county or city ("Marion County, United States") is never drawn */
     var old = byId[o.id];
-    if (old) { for (var k in o) if (o[k] !== undefined && o[k] !== "" && o[k] !== null) old[k] = o[k]; return null; }
+    if (old) {   /* a re-read of a known row: normalise like a new row, then count only real changes (t333u: no re-send when nothing moved) */
+      if (o.r !== undefined && o.r !== "" && o.r !== null) o.r = Math.max(0, Math.min(10, +o.r || 0));
+      if (o.k) o.k = TL[o.k] ? o.k : "other";
+      if (o.g) o.g = RL[o.g] && o.g !== "gl" ? o.g : regLL(o.lat, o.lon);
+      for (var k in o) if (o[k] !== undefined && o[k] !== "" && o[k] !== null && old[k] !== o[k]) { old[k] = o[k]; rowsRev++; }
+      return null; }
     o.r = Math.max(0, Math.min(10, +o.r || 0)); o.k = TL[o.k] ? o.k : "other"; o.g = RL[o.g] && o.g !== "gl" ? o.g : regLL(o.lat, o.lon);
     o.approx = /^(country|state|admin1|province)$/i.test(o.prec || "") ? 1 : 0;
     o.ts = Date.parse(o.t) || 0; o.nw = isNew ? Date.now() : 0;
     o.hay = ((o.h || "") + " " + (o.s || "") + " " + (o.loc || "") + " " + (o.src || "") + " " + (TL[o.k] || "")).toLowerCase();
-    byId[o.id] = o; rows.push(o); return o;
+    byId[o.id] = o; rows.push(o); rowsRev++; return o;
   }
 
   /* ---------- filters ---------- */
@@ -107,7 +113,11 @@
     $("m3_dn").textContent = shown.length.toLocaleString();
     $("m3_pn").textContent = n ? n + " active" : "";
     countLine();
-    if (ready) { setPts(); map.getSource("heat").setData(fc(shown)); }
+    /* Dec 2 2026 (t333u): apply() runs on every live read (every 15 s, plus twice per released story). Re-sending three GeoJSON sources
+       when nothing changed made MapLibre re-tile them and rebuild their GPU buffers each time (about 24 new WebGL buffers a second on a
+       phone). The sources are only re-sent when a row was added or changed or the filtered set is different. */
+    var sig = rowsRev + "|" + shown.map(function (o) { return o.id; }).join(",");
+    if (ready && sig !== dataSig) { dataSig = sig; setPts(); map.getSource("heat").setData(fc(shown)); }
   }
   function countLine() {
     var n = shown.length, tot = inWin;
@@ -1029,25 +1039,30 @@
     var t = "dark"; try { t = localStorage.getItem("bn_map_theme") || "dark"; } catch (e) {} setTheme(t); }
 
   /* ---------- the Wire's scanning bar (same pill as /wire #tl_hb, fed by the same /api/wire_tl/pipe) ---------- */
-  var hbT = 0, hbCur = 0, hbFrom = 0, hbTgt = 0, hbT0 = 0, hbEta = 900, hbRAF = 0, hbScan = 0, hbSeq = null, hbInfo = { polls: 0, ok: 0, stage: "", text: "", p: 0 };
+  var hbT = 0, hbCur = 0, hbTgt = 0, hbEta = 900, hbScan = 0, hbSeq = null, hbPW = "", hbPcW = "", hbDurW = "", hbInfo = { polls: 0, ok: 0, stage: "", text: "", p: 0 };
   function hbSetText(s) { var el = $("m3_hb"); if (!el || !s || !s.text) return;
     el.setAttribute("data-stage", s.stage || "");
     el.classList.toggle("scanning", !!(s.scanning || (s.stage && s.stage !== "idle" && s.stage !== "off" && s.stage !== "rejected" && s.stage !== "pushed")));
     var txt = s.text, dot = '<i class="m3-hb-live" aria-hidden="true"></i>';
     ["m3_hb_a", "m3_hb_b"].forEach(function (id) { var x = $(id); if (!x) return; var t = x.querySelector(".m3-hb-t"); if (!t) return;
       if ((t.getAttribute("data-tx") || "") !== txt) { t.setAttribute("data-tx", txt); t.innerHTML = dot + '<span class="m3-hb-tx">' + esc(txt) + "</span>"; } }); }
-  function hbSetP(p01) { var el = $("m3_hb"); if (!el) return; var p = Math.max(0, Math.min(1, p01)) * 100;
-    el.style.setProperty("--p", p.toFixed(1) + "%"); var pc = Math.round(p) + "%"; hbInfo.p = Math.round(p);
-    ["m3_hb_a", "m3_hb_b"].forEach(function (id) { var x = $(id); if (!x) return; var b = x.querySelector(".m3-hb-pc"); if (b) b.textContent = pc; }); }
-  function hbAnim(ts) { var u = hbEta > 0 ? Math.min(1, (ts - hbT0) / hbEta) : 1, e = u * u * (3 - 2 * u); hbCur = hbFrom + (hbTgt - hbFrom) * e; hbSetP(hbCur);
-    if (u < 1) hbRAF = requestAnimationFrame(hbAnim); else hbRAF = 0; }
+  /* Dec 2 2026 (Matt t333u: the Heat Map and /wire crashed and reloaded every 20-30 min on iPhone/iPad). The bar was eased in JS: every
+     animation frame it rewrote --p and the % label, restarting the clip-path transition and waking every document-wide MutationObserver
+     (~120 timers and ~80 frames a second for the life of the tab). Now each value is written only when it changes (once per poll at most)
+     and the fill eases on the compositor (transition clip-path var(--hb-dur) = the server's eta). Same as /wire. */
+  function hbSetP(p01, ms) { var el = $("m3_hb"); if (!el) return; var p = Math.max(0, Math.min(1, p01)) * 100;
+    var pv = p.toFixed(1) + "%", pc = Math.round(p) + "%", dur = Math.max(0, Math.round(ms == null ? 900 : ms)) + "ms"; hbInfo.p = Math.round(p);
+    if (dur !== hbDurW) { hbDurW = dur; el.style.setProperty("--hb-dur", dur); }
+    if (pv !== hbPW) { hbPW = pv; el.style.setProperty("--p", pv); }
+    if (pc !== hbPcW) { hbPcW = pc; ["m3_hb_a", "m3_hb_b"].forEach(function (id) { var x = $(id); if (!x) return; var b = x.querySelector(".m3-hb-pc"); if (b && b.textContent !== pc) b.textContent = pc; }); } }
+  function hbAnim(ms) { hbCur = hbTgt; hbSetP(hbTgt, ms == null ? hbEta : ms); }   /* one write; the CSS transition does the easing */
   function hbPaint(s) { if (!s || !s.text) return;
     var p = Math.max(0, Math.min(1, Number(s.p) || 0)), nxt = s.p_next != null ? Math.max(0, Math.min(1, Number(s.p_next))) : p;
-    if (p + 0.04 < hbCur && p < 0.35) hbCur = p;
-    hbFrom = hbCur; hbTgt = Math.max(p, nxt); hbT0 = performance.now();
+    var snap = p + 0.04 < hbCur && p < 0.35;
+    hbTgt = Math.max(p, nxt);
     hbEta = Math.max(700, Math.min(4000, ((s.eta_s != null && s.eta_s > 0) ? s.eta_s : 1.1) * 1000));
     hbSetText(s); hbScan = s.scanning ? 1 : 0; hbInfo.stage = s.stage || ""; hbInfo.text = s.text;
-    if (!hbRAF) hbRAF = requestAnimationFrame(hbAnim); }
+    hbAnim(snap ? 250 : hbEta); }
   function hbPoll() { clearTimeout(hbT); if (!$("m3_hb")) return;
     if (d.hidden) { hbT = setTimeout(hbPoll, 4000); return; }
     hbInfo.polls++;
