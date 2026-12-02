@@ -40,7 +40,7 @@ from PIL import Image
 
 SITE = "https://blackout.network"
 HERE = Path(__file__).resolve().parent
-VERSION = "20261202-rect"  # bust X / iMessage / Slack / Cloudflare caches when framing changes
+VERSION = "20261202-rect2"  # bust X / iMessage / Slack / Cloudflare caches when framing changes
 WIDTH, HEIGHT, MIME = 1200, 630, "image/jpeg"
 SQUARE = 1200       # the approved catalog art is 1:1; the crop window is positioned in this space
 CROP_TOP = 104      # window top in the 1200x1200 square: dot top (~148) lands ~44 px below the card edge
