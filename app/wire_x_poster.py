@@ -304,14 +304,24 @@ def hashtags(it, entities=()):
         if valid(t) and _guard_ok(t) and t.lower() not in seen and not has_link(t[1:].replace("_", " ")):
             seen.add(t.lower()); out.append(t)
         elif valid(t) and not _guard_ok(t): dropped += 1
-    if dropped:                                           # an over-long location tag was refused: rebuild location tags from the place string
-        locs = ["#" + x for x in X.place_hashtags(it.get("loc") or place_label(it) or "", 3)]
+    if dropped:                                           # an over-long location tag was refused: rebuild from the place string + named cities in the copy
+        blob = " ".join(x for x in ((it.get("loc") or ""), place_label(it), it.get("h") or "", it.get("s") or "", it.get("d") or "") if x)
+        found, have = [], set()
+        def add(tag):
+            if tag and tag.lower() not in have: have.add(tag.lower()); found.append(tag)
+        for m in re.finditer(r"\b(?:in|near|at)\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b", blob):
+            add(X._place_tag(m.group(1)))                                 # named cities in the copy first (Fairbanks)
+        for tag in X.place_hashtags(it.get("loc") or place_label(it) or "", 3):
+            add(tag)
+        if len(found) > 3:                                                # drop the generic country tag before a real city
+            found = [x for x in found if x.lower() != "usa"] or found
+        locs = ["#" + x for x in found[:3]]
         out = [x for x in locs if x.lower() not in seen and not seen.add(x.lower())] + out
     for e in list(entities)[:2]:                          # named people / orgs the model found in the story (grounded below)
         t = "#" + (pascal(e) or "")
         if valid(t) and _guard_ok(t) and t.lower() not in seen and len(out) < 7:
             seen.add(t.lower()); out.insert(max(1, len(out) - 1), t)
-    for t in ("#BreakingNews", "#WorldNews", "#News", "#Latest", "#Headlines"):
+    for t in ("#BreakingNews", "#WorldNews", "#News", "#Alert", "#Headlines"):
         if len(out) >= 5: break
         if t.lower() not in seen: seen.add(t.lower()); out.append(t)
     return out[:7]

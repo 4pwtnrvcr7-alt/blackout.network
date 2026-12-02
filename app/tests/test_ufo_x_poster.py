@@ -8,7 +8,7 @@ import ufo_x_poster as U
 
 NOW = 1795000000.0
 SIGN = "Tracking this and more on Blackout Network."
-BASE = "#UFO #UAP #Alien #Extraterrestrial #ET #latest"
+BASE = "#UFO #UAP #Aliens #Disclosure #Sightings"
 SRC = {"id": "ufo_test", "name": "Test Outlet", "pure": True, "url": ""}
 SRC2 = {"id": "ufo_other", "name": "Other Outlet", "pure": True, "url": ""}
 
@@ -51,13 +51,15 @@ class Env:
 class Text(unittest.TestCase):
     def test_required_hashtags_and_signoff_always_present(self):
         t = U.build_text("Glowing orb hovers over Lancaster", "Lancaster, PA, USA")
-        for tag in BASE.split(): self.assertIn(tag, t)
+        for tag in ("#UFO", "#UAP"): self.assertIn(tag, t)
+        self.assertNotRegex(t, r"(?i)(?<!\w)#[Ll]atest\b")
         self.assertTrue(t.endswith(SIGN)); self.assertTrue(U.text_ok(t)); self.assertLessEqual(len(t), 280)
 
     def test_location_hashtags_us_city_state_country(self):
         self.assertEqual(U.location_hashtags("Phoenix, AZ, USA"), ["Phoenix", "Arizona", "USA"])
         t = U.build_text("Lights over Phoenix", "Phoenix, AZ, USA")
-        self.assertIn(f"{BASE} #Phoenix #Arizona #USA", t)
+        for tag in ("#UFO", "#UAP", "#Phoenix", "#Arizona", "#USA"): self.assertIn(tag, t)
+        self.assertNotRegex(t, r"(?i)(?<!\w)#[Ll]atest\b")
 
     def test_location_hashtags_world_and_pascalcase(self):
         self.assertEqual(U.location_hashtags("London, England, United Kingdom"), ["London", "England", "UK"])
@@ -77,7 +79,8 @@ class Text(unittest.TestCase):
         for lab in (None, "Winston-Salem, NC, USA", "Port-au-Prince, Haiti", "Llanfairpwllgwyngyll, Wales, United Kingdom"):
             t = U.build_text("UFO " * 120, lab)
             self.assertLessEqual(len(t), 280, len(t)); self.assertTrue(U.text_ok(t))
-            for tag in BASE.split(): self.assertIn(tag, t)
+            for tag in ("#UFO", "#UAP"): self.assertIn(tag, t)
+            self.assertNotRegex(t, r"(?i)(?<!\w)#[Ll]atest\b")
             self.assertIn("\u2026", t.split("\n")[0])
 
     def test_no_url_or_dotted_domain_from_hostile_headline(self):
@@ -94,7 +97,7 @@ class Text(unittest.TestCase):
     def test_text_ok_rejects_bad(self):
         good = U.build_text("Lights", None)
         self.assertTrue(U.text_ok(good))
-        self.assertFalse(U.text_ok(good.replace("#ET ", "")))
+        self.assertFalse(U.text_ok(good.replace("#UFO ", "")))
         self.assertFalse(U.text_ok(good + "x" * 300))
         self.assertFalse(U.text_ok("see https://x.co " + good))
 

@@ -14,7 +14,7 @@ Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
     "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters. Source label is plain text (USGS, EMSC...).
   * Every post carries 5 to 7 hashtags (Dec 2 2026, Matt pt311u "No tags"): location parsed from the place string (#Sumatra #Indonesia), then
-    #Earthquake (+ #Tsunami only when the network flags one) #Seismic #Quake #BreakingNews #Latest; all pass x_tag_guard. text_ok refuses < 5 or > 7.
+    #Earthquake (+ #Tsunami only when the network flags one) #Seismic #Quake #BreakingNews #EarthquakeAlert; all pass x_tag_guard. Never #Latest. text_ok refuses < 5 or > 7.
   * Times are America/New_York (EST/EDT, printed "ET"). Geoscience Australia stamps the epicentre's LOCAL clock with a "Z"; parse_ga removes
     that offset using the record's own hours_since_quake (fallback event_creation_time), so Sumatra 13:17 UTC reads 8:17 AM ET, never 3:17 PM.
     An event dated more than 10 min in the future is never posted.
@@ -232,7 +232,7 @@ def quake_hashtags(ev):
     loc = place_hashtags(ev.get("place"), 3)
     subject = ["Earthquake"] + (["Tsunami"] if ev.get("tsunami") == 1 else []) + ["Seismic"]
     out, seen = [], set()
-    for t in loc + subject + ["Quake", "BreakingNews", "Latest"]:
+    for t in loc + subject + ["Quake", "BreakingNews", "EarthquakeAlert"]:
         if t.lower() not in seen and _ok_tag(t) and len(out) < 7: seen.add(t.lower()); out.append(t)
     return ["#" + t for t in out]
 
@@ -292,7 +292,8 @@ def hashtag_count(t):
 
 
 def text_ok(t):
-    return len(t) <= LIMIT and not has_link(t) and t.rstrip().endswith(SIGNOFF) and 5 <= hashtag_count(t) <= 7
+    return (len(t) <= LIMIT and not has_link(t) and t.rstrip().endswith(SIGNOFF)
+            and 5 <= hashtag_count(t) <= 7 and not re.search(r"(?<!\w)#[Ll]atest\b", t or ""))
 
 
 # ------------------------------------------------------------------ dedupe + state

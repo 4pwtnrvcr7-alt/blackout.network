@@ -4,7 +4,7 @@
   2. SUBJECT   - the beat (#Earthquake, #Crime, #Politics, #UFO #UAP, #Cyberattack ...)
   3. PEOPLE    - named public figures and officials (#DonaldTrump, #VladimirPutin, #ElonMusk)
   4. COMPANIES - named corporations, agencies, militaries, NGOs (#OpenAI, #NASA, #Pentagon, #NATO)
-  5. VIRAL SEO - topic hashtags with reach (#BreakingNews #Latest #PublicSafety ...), at least one on every story
+  5. VIRAL SEO - topic hashtags with reach (#BreakingNews #Alert #PublicSafety ...), at least one on every story
 
 $0, no network, no LLM, no database: pure regex + small tables, memoized per story. Output is a list like ["#Tokyo", "#Japan", ...],
 5 to 7 long, distinct, letters+digits only. Private individuals (crime victims, suspects, "John Smith, 34") are never tagged:
@@ -432,13 +432,13 @@ _SEO_BY_SUBJECT = {
     "Energy": ["EnergyNews", "MarketAlert", "Oil"], "Law": ["LegalNews", "Justice", "Courts"], "Immigration": ["PoliticalNews", "Policy", "Border"],
     "Geopolitics": ["WorldNews", "NationalSecurity", "Diplomacy"], "ConsumerAlert": ["ConsumerAlert", "Safety", "Recall"],
 }
-_SEO_GENERIC = ["BreakingNews", "Latest", "Alert", "WorldNews", "Developing", "NewsAlert", "Trending", "Update"]
+_SEO_GENERIC = ["BreakingNews", "Developing", "Alert", "WorldNews", "NewsAlert", "Trending", "Update"]
 _SEO_BY_CAT = {
-    "quake": ["BreakingNews", "Latest", "Emergency", "Alert"], "weather": ["BreakingNews", "Latest", "Emergency", "Alert"],
-    "conflict": ["BreakingNews", "Latest", "Defense", "Alert"], "politics": ["BreakingNews", "Latest", "Government", "Alert"],
-    "crime": ["BreakingNews", "Latest", "Alert", "Safety"], "cyber": ["BreakingNews", "Latest", "Privacy", "Alert"],
-    "markets": ["BreakingNews", "Latest", "Business", "Alert"], "uap": ["BreakingNews", "Latest", "Mystery", "Alert"],
-    "disease": ["BreakingNews", "Latest", "Health", "Alert"],
+    "quake": ["BreakingNews", "Developing", "Emergency", "Alert"], "weather": ["BreakingNews", "Developing", "Emergency", "Alert"],
+    "conflict": ["BreakingNews", "Developing", "Defense", "Alert"], "politics": ["BreakingNews", "Developing", "Government", "Alert"],
+    "crime": ["BreakingNews", "Developing", "Alert", "Safety"], "cyber": ["BreakingNews", "Developing", "Privacy", "Alert"],
+    "markets": ["BreakingNews", "Developing", "Business", "Alert"], "uap": ["BreakingNews", "Developing", "Mystery", "Alert"],
+    "disease": ["BreakingNews", "Developing", "Health", "Alert"],
 }
 
 def subject_tags(cat, title, body=""):
@@ -877,7 +877,7 @@ def _seo(cat, subjects, have, need, seed):
     pool = []
     for s in subjects:
         pool.extend(_SEO_BY_SUBJECT.get(s, []))
-    pool.extend(_SEO_BY_CAT.get((cat or "other").lower(), ["BreakingNews", "Latest", "Alert"]))
+    pool.extend(_SEO_BY_CAT.get((cat or "other").lower(), ["BreakingNews", "Developing", "Alert"]))
     g = list(_SEO_GENERIC)
     k = seed % len(g)
     pool.extend(g[k:] + g[:k])
@@ -956,7 +956,7 @@ def attach(it, rewrite_xu=True):
     try:
         tg = tags_for_item(it)
     except Exception:
-        tg = ["#Global", "#News", "#BreakingNews", "#Latest", "#Alert", "#WorldNews"]
+        tg = ["#Global", "#News", "#BreakingNews", "#Developing", "#Alert", "#WorldNews"]
     it["tg"] = tg
     if rewrite_xu and not it.get("a") and it.get("id") and (it.get("xu") or "").startswith("https://x.com/intent/post"):
         it["xu"] = intent_url(it["id"], it.get("h") or "", tg)

@@ -78,3 +78,27 @@ class HubAndShare(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LatestAndZoneSlugs(unittest.TestCase):
+    """Matt pt314u: never #latest / #Latest; never smashed multi-word zone slugs like #WesternUSArcticOffshore."""
+    def test_latest_is_banned_in_every_capitalization(self):
+        for t in ("latest", "Latest", "LATEST", "#latest", "#Latest", "#LATEST"):
+            self.assertFalse(XG.ok_tag(t), t)
+            self.assertIsNone(XG.normalize_one(t))
+            self.assertEqual(XG.explode(t), [])
+
+    def test_zone_slugs_and_agency_mashups_are_rejected(self):
+        for t in ("WesternUSArcticOffshore", "NationalWeatherService", "CoastalUnitedStates",
+                  "OffWestCoastOfSumatra", "HeavyFreezingSprayWarning"):
+            self.assertFalse(XG.ok_tag(t), t)
+            self.assertLessEqual(len(t) > 18 or len(XG.camel_words(t)) >= 3, True)
+
+    def test_crisp_replacements_are_legal(self):
+        for t in ("Alaska", "Fairbanks", "Arctic", "SevereWeather", "WeatherAlert", "EarthquakeAlert",
+                  "UFO", "UAP", "Aliens", "Disclosure", "Sightings"):
+            self.assertTrue(XG.ok_tag(t), t)
+
+    def test_lowercase_filler_is_not_legal_even_if_not_banned_by_name(self):
+        self.assertFalse(XG.ok_tag("trending"))          # must be CamelCase / proper capitalization
+        self.assertTrue(XG.ok_tag("Trending"))

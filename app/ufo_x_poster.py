@@ -8,8 +8,9 @@ approved 10-card black-and-red set (ufo_x_assets/ufo-x-card-<a..k>.jpg.b64, bund
 consecutive posts never use the same card.
 
 Post text (tests/test_ufo_x_poster.py):
-  * headline, then  #UFO #UAP #Alien #Extraterrestrial #ET #latest  plus dynamic location hashtags #City #State #Country taken from the
+  * headline, then  #UFO #UAP #Aliens #Disclosure #Sightings  plus dynamic location hashtags #City #State #Country taken from the
     story's place (hub_place.locate on the headline and summary, the same locator /wire and /map use), then "Tracking this and more on Blackout Network."
+  * never #latest / #Latest (Matt pt314u). 5 to 7 crisp CamelCase tags. First-person blog/forum self-posts and titles that date an old archive year (e.g. "Sept 2014") are skipped.
   * never a URL or a dotted domain; <= 280 characters (the headline is trimmed, never a hashtag); location tags are clean PascalCase, no duplicates.
 Dedupe: exact link / guid, same headline from the same outlet, and the same story from another outlet (token overlap, 48 h).
 First boot (no state file): every item every feed lists right now is seeded as already seen and nothing is posted, so a deploy never back-floods
@@ -27,7 +28,7 @@ import eq_x_poster as X      # reuse the proven X client: OAuth1/2 signing, medi
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "ufo_x_assets")
 CARDS = ["a", "b", "c", "d", "f", "g", "h", "i", "j", "k"]          # E (radar chart) and the green cards are not in the rotation
-BASE_TAGS = ["UFO", "UAP", "Alien", "Extraterrestrial", "ET", "latest"]
+BASE_TAGS = ["UFO", "UAP", "Aliens", "Disclosure", "Sightings"]
 SIGNOFF = X.SIGNOFF
 LIMIT = 280
 UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"     # the user agent every feed was verified with
@@ -157,8 +158,12 @@ def location_hashtags(label):
 
 
 def build_text(headline, label=None):
-    """Headline + required hashtags + location hashtags + sign-off, always <= 280 characters. Only the headline is ever trimmed."""
-    tags = BASE_TAGS + [t for t in location_hashtags(label) if t.lower() not in {b.lower() for b in BASE_TAGS}]
+    """Headline + 5-7 crisp CamelCase hashtags (core + location + subject) + sign-off, always <= 280. Only the headline is ever trimmed. Never #latest."""
+    loc = [t for t in location_hashtags(label) if t.lower() not in {b.lower() for b in BASE_TAGS}]
+    tags, seen = [], set()
+    for t in (["UFO", "UAP"] + loc + [b for b in BASE_TAGS if b not in ("UFO", "UAP")]):
+        if t and t.lower() not in seen and t.lower() != "latest" and len(tags) < 7:
+            seen.add(t.lower()); tags.append(t)
     tagline = " ".join("#" + t for t in tags)
     head = clean_headline(headline) or "UFO / UAP report"
     fixed = len(tagline) + len(SIGNOFF) + 4          # two blank lines
@@ -171,9 +176,53 @@ def build_text(headline, label=None):
     return f"{head}\n\n{tagline}\n\n{SIGNOFF}"
 
 
+_TAG_RX = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*")
+
+
 def text_ok(t):
     if len(t) > LIMIT or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
-    return all(("#" + b) in t for b in BASE_TAGS)
+    tags = _TAG_RX.findall(t)
+    if not (5 <= len(tags) <= 7): return False
+    if any(x.lower() == "#latest" for x in tags): return False
+    if not all(x[1:2].isupper() for x in tags): return False
+    return "#UFO" in tags and "#UAP" in tags
+
+
+# ------------------------------------------------------------------ quality (Matt pt314u: no raw first-person blog/forum self-posts, no dated archive years)
+_FIRST_PERSON = [
+    re.compile(r"^\s*I\s+(?:update|updated|found|saw|just|posted|uploaded|made|wanted|thought|filmed|caught|took|shot|got|have|had|am|was|came|noticed|captured)\b", re.I),
+    re.compile(r"^\s*My\s+", re.I),                                                    # "My encounter ..."; not Myanmar (no space)
+    re.compile(r"\bif anyone(?:['’]s| is)? interested\b", re.I),
+    re.compile(r"\bcheck out my\b", re.I),
+    re.compile(r"\bthis old post\b", re.I),
+    re.compile(r"^\s*(?:please\s+)?(?:re-?post(?:ing|ed)?|bump)\b", re.I),
+    re.compile(r"^\s*(?:hi|hey|hello)\s+(?:guys|everyone|all|friends)\b", re.I),
+    re.compile(r"\bwhat do you (?:guys |all )?think\b", re.I),
+]
+_ARCHIVE_YEAR = re.compile(
+    r"\b(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?,?\s+)?((?:19|20)\d{2})\b",
+    re.I,
+)
+
+
+def quality_ok(item):
+    """False for raw first-person blog/forum self-posts and titles that explicitly date an old archive year (e.g. 'Sept 2014')."""
+    title = clean_headline((item or {}).get("title") if isinstance(item, dict) else item) or ""
+    summary = clean_headline((item or {}).get("summary") or "") if isinstance(item, dict) else ""
+    text = (title + " " + summary).strip()
+    if not title or len(title) < 20: return False
+    if any(rx.search(title) or rx.search(text) for rx in _FIRST_PERSON): return False
+    try:
+        year_now = int(time.strftime("%Y", time.gmtime()))
+    except Exception:
+        year_now = 2026
+    cutoff = year_now - 2                                                   # 2024 and earlier, when today is 2026
+    for m in _ARCHIVE_YEAR.finditer(title):
+        try:
+            if int(m.group(1)) <= cutoff: return False
+        except (TypeError, ValueError):
+            continue
+    return True
 
 
 # ------------------------------------------------------------------ feeds
@@ -393,6 +442,8 @@ def poll_once(requests=None, env=None, now=None, feeds=None):
                 remember(st, it, src, "offtopic", now); out["skipped"] += 1; continue
             if len(clean_headline(it["title"])) < 20:          # "UFO-Mail 436"-style stubs are not worth a public post
                 remember(st, it, src, "short", now); out["skipped"] += 1; continue
+            if not quality_ok(it):
+                remember(st, it, src, "unworthy", now); out["skipped"] += 1; continue
             if is_duplicate(it, src, st, now):
                 remember(st, it, src, "dup", now); out["skipped"] += 1; continue
             if n_poll >= c["max_per_poll"] or sent_today >= c["max_per_day"]:
