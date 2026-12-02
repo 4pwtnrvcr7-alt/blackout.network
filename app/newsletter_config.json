@@ -2,6 +2,7 @@
  "base_url": "https://blackout.network",
  "from_name": "BLACKOUT.NETWORK",
  "from_email": "hello@blackout.network",
+ "tracked_from_email": "hello@news.blackout.network",
  "reply_to": "",
  "mailing_address": "PO Box 1228, Lake Mary, FL 32746",
  "slots": {

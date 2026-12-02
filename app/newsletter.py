@@ -13,7 +13,7 @@ Never changes scanner.py, scoring, push.py, jets.py or config.json. Sending is '
 is configured in newsletter.env AND newsletter_config.json has live_sending_approved=true AND a mailing address is set.
 """
 import os, re, json, sys, time, hmac, html, base64, hashlib, secrets, sqlite3, threading, subprocess, csv, io, smtplib, ssl, traceback
-import urllib.request, urllib.parse
+import urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
 from email.message import EmailMessage
 from email import policy as _email_policy
@@ -1965,15 +1965,45 @@ def _sevbar():
     return ""
 
 _UTM_SKIP = re.compile(r"/newsletter/(unsubscribe|manage|breaking_off|stop_tracking|confirm|follow|unfollow|sources)\b|[?&]token=")
+_UTM_SITE = re.compile(r"https?://(www\.)?blackout\.network(/|$)")
+# Dec 1 2026 (Matt t2213u): GA4 campaign names. Renderers pass "<kind>-<YYYY-MM-DD>"; GA4 gets one stable name per mail type.
+_CAMP = {"morning": "morning_brief", "evening": "evening_brief", "brief": "daily_brief", "breaking": "breaking_alert",
+         "trending": "trending_alert", "crime": "crime_alert", "crime_alert": "crime_alert"}
+def utm_campaign(campaign):
+    k = re.split(r"[-_](?=\d{4}-\d{2}-\d{2}$)", str(campaign or "").strip().lower())[0]
+    return _CAMP.get(k) or (re.sub(r"[^a-z0-9_]+", "_", k).strip("_")[:40] or "newsletter")
+def utm_content(u):
+    """Section or story id for utm_content: /wire/<id> -> story_<id>, /story/<slug> -> story_<slug>, /#wire -> wire, /scoring -> scoring."""
+    pr = urllib.parse.urlsplit(u); segs = [x for x in pr.path.split("/") if x]
+    if len(segs) >= 2 and segs[0] in ("wire", "story"): v = "story_" + segs[1]
+    elif segs: v = segs[0]
+    else: v = (pr.fragment.split("/")[0].split("=")[0] if pr.fragment else "") or "home"
+    return re.sub(r"[^a-z0-9_-]+", "_", v.lower()).strip("_")[:80] or "home"
 def _utm_url(u, campaign):
-    if not re.match(r"https?://(www\.)?blackout\.network(/|$)", u) or _UTM_SKIP.search(u) or "utm_source=" in u: return u
-    frag = ""
-    if "#" in u: u, frag = u.split("#", 1); frag = "#" + frag
-    return u + ("&" if "?" in u else "?") + f"utm_source=newsletter&utm_medium=email&utm_campaign={urllib.parse.quote(campaign)}" + frag
+    if not _UTM_SITE.match(u) or _UTM_SKIP.search(u): return u
+    pr = urllib.parse.urlsplit(u); q = urllib.parse.parse_qsl(pr.query, keep_blank_values=True)
+    src = next((v for k, v in q if k == "utm_source"), None)
+    if src is not None and src != "newsletter": return u     # e.g. the forward-to-a-friend signup link keeps its own tags
+    q = [(k, v) for k, v in q if not k.lower().startswith("utm_")]
+    q += [("utm_source", "newsletter"), ("utm_medium", "email"), ("utm_campaign", utm_campaign(campaign)), ("utm_content", utm_content(u))]
+    return urllib.parse.urlunsplit((pr.scheme, pr.netloc, pr.path, urllib.parse.urlencode(q, quote_via=urllib.parse.quote), pr.fragment))
 def utm_tag(html_, text, campaign):
-    """UTM-tag every link back to blackout.network (never token links: unsubscribe/manage/confirm/follow stay clean)."""
+    """UTM-tag every link back to blackout.network (never token links: unsubscribe/manage/confirm/follow stay clean).
+    GA4 reads them from page_location: utm_source=newsletter, utm_medium=email, utm_campaign=morning_brief|evening_brief|breaking_alert|
+    trending_alert|crime_alert, utm_content=<section or story id>. build_mime strips them again for subscribers without tracking_ok()."""
     h_ = re.sub(r'href="(https?://[^"]+)"', lambda m: 'href="' + _utm_url(html.unescape(m.group(1)), campaign).replace("&", "&amp;") + '"', html_)
     t_ = re.sub(r"https?://(?:www\.)?blackout\.network[^\s)]*", lambda m: _utm_url(m.group(0), campaign), text)
+    return h_, t_
+def _utm_strip_url(u):
+    if not _UTM_SITE.match(u) or "utm_" not in u: return u
+    pr = urllib.parse.urlsplit(u); q = urllib.parse.parse_qsl(pr.query, keep_blank_values=True)
+    if dict(q).get("utm_source") not in ("newsletter", None): return u
+    q = [(k, v) for k, v in q if not k.lower().startswith("utm_")]
+    return urllib.parse.urlunsplit((pr.scheme, pr.netloc, pr.path, urllib.parse.urlencode(q, quote_via=urllib.parse.quote), pr.fragment))
+def utm_strip(html_, text):
+    """No newsletter UTM tags for subscribers without tracking_ok() (EEA/UK/CH without opt-in, unknown country, stop-tracking)."""
+    h_ = re.sub(r'href="(https?://[^"]+)"', lambda m: 'href="' + _utm_strip_url(html.unescape(m.group(1))).replace("&", "&amp;") + '"', html_)
+    t_ = re.sub(r"https?://(?:www\.)?blackout\.network[^\s)]*", lambda m: _utm_strip_url(m.group(0)), text)
     return h_, t_
 FORWARD_URL = "https://blackout.network/newsletter?utm_source=email&utm_medium=forward"
 def _follow_bar():
@@ -2490,6 +2520,7 @@ def build_mime(to, subject, html_, text, unsub_url=None, kind="issue", c=None, t
     """tracked=True (newsletter mail to a subscriber with tracking_ok) sends from tracked_from_email; replies still go to from_email."""
     c = c or cfg(); m = EmailMessage(policy=_POLICY)   # 998-char lines: keeps List-Unsubscribe a plain <URL> (no RFC 2047 encoding)
     tf = (c.get("tracked_from_email") or "").strip() if tracked else ""
+    if kind == "issue" and not tracked: html_, text = utm_strip(html_, text)   # Dec 1 2026: GA4 UTMs only with tracking_ok()
     frm = tf or c["from_email"]
     m["From"] = formataddr((c["from_name"], frm)); m["To"] = to; m["Subject"] = subject
     m["Date"] = format_datetime(now()); m["Message-ID"] = make_msgid(domain=(frm.split("@")[-1] or "blackout.network"))
@@ -2577,7 +2608,13 @@ def deliver(msg, kind="issue", sid=None, force_preview=False):
             att = _inline_attachments(msg)   # Nov 8: CID images (engravings, map, charts) must travel as Resend inline attachments
             if att: p["attachments"] = att
             idem = {"Idempotency-Key": str(msg["X-BN-Idem"])} if msg["X-BN-Idem"] else {}
-            code, body = _http_json("https://api.resend.com/emails", p, {"Authorization": "Bearer " + e["RESEND_API_KEY"], **idem})
+            try: code, body = _http_json("https://api.resend.com/emails", p, {"Authorization": "Bearer " + e["RESEND_API_KEY"], **idem})
+            except urllib.error.HTTPError as hx:   # Dec 1 2026: if Resend refuses the tracked domain (403/422), resend once from the untracked from_email
+                if not (msg["X-BN-Tracked"] and hx.code in (403, 422)): raise
+                log(f"tracked domain refused by resend (HTTP {hx.code}); sending from {c['from_email']} instead", "error")
+                p["from"] = formataddr((c["from_name"], c["from_email"])); p["reply_to"] = c.get("reply_to") or c["from_email"]
+                if idem: idem = {"Idempotency-Key": idem["Idempotency-Key"] + "-apex"}
+                code, body = _http_json("https://api.resend.com/emails", p, {"Authorization": "Bearer " + e["RESEND_API_KEY"], **idem})
             if code >= 300: raise RuntimeError(f"resend HTTP {code}: {body[:200]}")
             try: return True, mode, "resend:" + str(json.loads(body).get("id") or ""), None
             except Exception: pass
@@ -3106,7 +3143,7 @@ def run_crime_alerts(at=None, c=None, dry_run=False, only_email=None):
                 f"Source: {inc[0]['source']}. These are initial police reports and may be reclassified. We never show names or addresses.",
                 "If you are in danger, call 911. You get this because you turned on crime alerts; change it in Manage preferences."]
             L = links_for(s, c)
-            url = f"{c['base_url'].rstrip('/')}/crime?place={urllib.parse.quote(s.get('loc_label') or city)}&utm_source=newsletter&utm_medium=email&utm_campaign=crime_alert"
+            url = f"{c['base_url'].rstrip('/')}/crime?place={urllib.parse.quote(s.get('loc_label') or city)}&utm_source=newsletter&utm_medium=email&utm_campaign=crime_alert&utm_content=crime_map"
             subj = f"Crime alert near {s.get('loc_label')}: {inc[0]['cat'].lower()}" + (f" and {len(inc) - 1} more" if len(inc) > 1 else "")
             if dry_run: out.append((mask_email(em), "dry_run", len(inc), subj, lines)); continue
             hb, tx = render_simple(subj, paras, ("See the map", url), c, ([("Police data source", inc[0]["src_url"])] if inc[0].get("src_url") else [])
