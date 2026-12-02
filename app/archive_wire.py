@@ -56,6 +56,9 @@ def build(quiet=False):
     # these let SQLite walk k or g in that order instead of sorting ~45k quake rows per page.
     _AT = "(CASE WHEN substr(t,12)='00:00:00Z' THEN substr(t,1,10)||'T05:00:00Z' ELSE t END)"
     c.executescript(f"CREATE INDEX ix_a_kat ON stories(k, {_AT}, id); CREATE INDEX ix_a_gat ON stories(g, {_AT}, id);")
+    # Dec 2 2026 (CD-26): the unfiltered Wire page (warm thread every 6 s, heat3.wire_fill, every visitor's page) orders the whole
+    # archive by the same expression; without this index each read was a full scan + temp sort of ~89k rows (65 ms -> 0.5 ms).
+    c.executescript(f"CREATE INDEX ix_a_at ON stories({_AT}, id);")
     c.execute("INSERT INTO meta VALUES('data_id',?)", (data_id(),)); c.execute("INSERT INTO meta VALUES('rows',?)", (str(n),))
     c.commit(); c.execute("VACUUM"); c.close()
     os.replace(tmp, DBF)
