@@ -140,7 +140,7 @@ class Poster(unittest.TestCase):
 
     def test_defaults_are_fastest_first(self):
         c = E.cfg({})
-        self.assertEqual((c["min_mag"], c["min_age_min"], c["poll_s"]), (3.0, 0.0, 30))
+        self.assertEqual((c["min_mag"], c["min_age_min"], c["poll_s"]), (5.0, 0.0, 30))
 
     def test_posts_immediately_with_no_settle_delay_and_stale_is_skipped(self):
         x = FakeX(); E.poll_once(x, self.live, NOW, [])
@@ -170,9 +170,26 @@ class Poster(unittest.TestCase):
         self.assertEqual(r["error"], "disabled"); self.assertFalse(os.path.exists(self.env["EQ_X_STATE"]))
 
     def test_min_mag_filter(self):
-        x = FakeX(); env = dict(self.live, EQ_X_MIN_MAG="5.0"); E.poll_once(x, env, NOW, [])
-        r = E.poll_once(x, env, NOW + 1, [ev("m49", mag=4.9), ev("m50", mag=5.0, lat=1, lon=1)])
-        self.assertEqual(len(r["posted"]), 1)
+        """Default (and explicit) threshold is M5.0+: quakes below 5.0 are skipped, 5.0 and above post."""
+        x = FakeX()
+        env = {k: v for k, v in self.live.items() if k != "EQ_X_MIN_MAG"}  # use the code default, not the 4.5 fixture
+        self.assertEqual(E.cfg(env)["min_mag"], 5.0)
+        E.poll_once(x, env, NOW, [])
+        r = E.poll_once(x, env, NOW + 1, [
+            ev("m40", mag=4.0),
+            ev("m49", mag=4.9, lat=1, lon=1),
+            ev("m499", mag=4.99, lat=2, lon=2),
+            ev("m50", mag=5.0, lat=3, lon=3),
+            ev("m51", mag=5.1, lat=4, lon=4),
+        ])
+        self.assertEqual(len(r["posted"]), 2)
+        texts = " ".join(str(c) for c in x.calls)
+        self.assertIn("M5.0", texts); self.assertIn("M5.1", texts)
+        self.assertNotIn("M4.0", texts); self.assertNotIn("M4.9", texts); self.assertNotIn("M4.99", texts)
+        # explicit env override still honored (raise or lower)
+        y = FakeX(); env5 = dict(self.live, EQ_X_MIN_MAG="5.0"); E.poll_once(y, env5, NOW, [])
+        r5 = E.poll_once(y, env5, NOW + 1, [ev("n49", mag=4.9), ev("n50", mag=5.0, lat=1, lon=1)])
+        self.assertEqual(len(r5["posted"]), 1)
 
     def test_x_errors_never_raise_and_ambiguous_never_retries(self):
         x = FakeX(media=403); E.poll_once(x, self.live, NOW, [])
