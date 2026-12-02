@@ -61,9 +61,9 @@ function match(it){
 }
 /* ---------- row html */
 function itemHTML(it,open){
-  var c=CAT[it.k]||CAT.other||{color:"#777",label:"Other"};
+  var c=CAT[it.k]||CAT.other||{color:"#777",label:"Other"},T=tv(it),nt=T!==it?' notranslate" translate="no':"";
   var h='<button type="button" class="tl-hd" aria-expanded="'+(open?"true":"false")+'"><span class="tl-tm">'+(it["do"]?'<abbr title="Dated by day only">&mdash;</abbr>':esc(tm(seenAt(it))))+'</span><span class="tl-nd" aria-hidden="true"></span>'+
-    '<span class="tl-tx"><span class="tl-h">'+hl(it.h)+'</span><span class="tl-s'+(it.a?" tl-sa":"")+'"><b class="tl-k">'+esc(c.label)+"</b>"+(it.a?'<b class="tl-ar">Archive</b>':"")+(it.s?hl(it.s):"")+"</span></span>"+
+    '<span class="tl-tx"><span class="tl-h'+nt+'">'+hl(T.h)+'</span><span class="tl-s'+(it.a?" tl-sa":"")+'"><b class="tl-k">'+esc(c.label)+"</b>"+(it.a?'<b class="tl-ar">Archive</b>':"")+(T.s?'<span class="tl-st'+(TRL!=="en"?' notranslate" translate="no':"")+'">'+hl(T.s)+"</span>":"")+"</span></span>"+
     '<span class="tl-rk '+rkc(it.r)+'" title="Rank '+((rkDisp(it.r)==null)?"n/a":rkDisp(it.r))+'">'+((rkDisp(it.r)==null)?"&ndash;":rkDisp(it.r))+"</span></button>";
   if(open)h+=drawerHTML(it);
   return h;
@@ -83,7 +83,8 @@ function drawerHTML(it){
         ((it.l&&it.l[0])?'<a class="w2-btn tl-go" href="'+esc(it.l[0].u)+'" target="_blank" rel="noopener nofollow">View source record <span aria-hidden="true">&#8599;</span></a>':"");
   var xshare=(!it.a&&it.xu)?'<a class="w2-btn tl-go" href="'+esc(it.xu)+'" target="_blank" rel="noopener noreferrer">Post on X</a>':
     (!it.a?'<a class="w2-btn tl-go" data-xid="'+esc(it.id)+'" href="'+esc(it.xu||xIntent(it))+'" target="_blank" rel="noopener noreferrer">Post on X</a>'+lazyXu(it):"");
-  return'<div class="tl-dr"><div class="tl-dri">'+(it.d?'<p class="tl-d">'+hl(it.d)+"</p>":"")+
+  var T=tv(it),nt=T!==it?' notranslate" translate="no':"";
+  return'<div class="tl-dr"><div class="tl-dri">'+(T.d?'<p class="tl-d'+nt+'">'+hl(T.d)+"</p>":"")+
     '<dl class="tl-facts"><div><dt>'+(it.a?"Archive rank":"Rank")+'</dt><dd class="tl-rkf '+rkc(r)+'">'+ticks(r)+"<b>"+(r==null?"&ndash;":r)+"</b><span>"+(r==null?"":esc(RN[r]||""))+"</span></dd></div>"+
     (it.c?"<div><dt>Confidence</dt><dd>"+esc(it.c)+"</dd></div>":"")+
     "<div><dt>"+(it.a?"Recorded":"Seen")+"</dt><dd>"+esc(when)+"</dd></div>"+
@@ -93,6 +94,48 @@ function drawerHTML(it){
     (src?'<p class="tl-sl">Sources</p><ul class="tl-src">'+src+"</ul>":"")+
     '<div class="tl-act">'+go+xshare+(it.a?'<span class="tl-arch">Archive record</span>':"")+"</div></div></div>";
 }
+/* ---------- Dec 2 2026 (Matt t295u): every story in the visitor's global site language.
+   The server already sends non-English stories in English (o = original, ol = source language, tp = English still being made).
+   For any other site language (localStorage / cookie "bn_lang", set by the site-wide picker) the stories on the page are sent to
+   /api/translate/wire in small batches; cached ones come back at once, the rest are polled. Item objects are never changed: the
+   translation lives in TRC and only the row html reads it, so refresh / "updated" checks keep comparing the server's text.
+   Picking a language anywhere on the site (picker, another tab) re-translates the list live. If the translator is down the
+   headline is shown as sent (the site-wide translator may still translate it, since it is not marked notranslate). The summary
+   span is always notranslate outside English: Google's page translator otherwise merges it with the category label. */
+var TRA={zh:"zh-CN",zt:"zh-TW",pb:"pt",nb:"no",he:"iw",jv:"jw"},TRC={},TRQ=[],TRQd={},TRN={},TRT=0,TRB=0,TRR=0,TRL=trLang();
+function trLang(){var l="";try{l=localStorage.getItem("bn_lang")||""}catch(e){}
+  if(!l){var m=d.cookie.match(/(?:^|; )bn_lang=([^;]*)/);l=m?decodeURIComponent(m[1]):""}
+  l=TRA[l]||l||"en";return /^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)?l:"en"}
+function trBase(l){l=String(l||"").split("-")[0].toLowerCase();return TRA[l]||l}
+function trSrc(it){var o=it.o||{};return{h:o.h||it.h||"",s:(o.s!=null&&o.s!=="")?o.s:(it.s||""),d:(o.d!=null&&o.d!=="")?o.d:(it.d||"")}}
+function trKey(it,S){return TRL+"|"+it.id+"|"+S.h.length+":"+S.h.slice(0,60)+"|"+S.s.length+"|"+S.d.length}
+function tv(it){
+  if(!it||it.crime)return it;
+  if(TRL==="en"&&!it.tp)return it;
+  if(TRL!=="en"&&it.o&&it.ol&&trBase(it.ol)===trBase(TRL))return trSrc(it);   /* the story was written in the visitor's language */
+  var S=trSrc(it),k=trKey(it,S),v=TRC[k];if(v)return v;
+  if(!TRQd[k]&&(TRN[k]||0)<8){TRQd[k]=1;TRQ.push({k:k,it:it,S:S});if(!TRT)TRT=setTimeout(trFlush,120)}
+  return it}
+function trFlush(){TRT=0;if(TRB||!TRQ.length)return;
+  var lang=TRL,batch=TRQ.splice(0,40),body={to:lang,items:batch.map(function(x,i){return{id:"i"+i,h:x.S.h,s:x.S.s,d:x.S.d}})};
+  TRB=1;fetch("/api/translate/wire",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+  .then(function(r){if(r.status===429)throw 429;return r.ok?r.json():null}).then(function(j){
+    if(!j||lang!==TRL)return;var ch=[],retry=[];
+    batch.forEach(function(x,i){var o=j.out&&j.out["i"+i];
+      if(o){TRC[x.k]={h:o.h||x.S.h,s:o.s!=null?o.s:x.S.s,d:o.d!=null?o.d:x.S.d};ch.push(x.it)}
+      else{TRN[x.k]=(TRN[x.k]||0)+1;retry.push(x)}});
+    if(ch.length)trPaint(ch);
+    if(retry.length)setTimeout(function(){if(lang!==TRL)return;retry.forEach(function(x){if((TRN[x.k]||0)<8)TRQ.push(x)});if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)},2500);
+  }).catch(function(e){batch.forEach(function(x){TRN[x.k]=(TRN[x.k]||0)+(e===429?3:1)});setTimeout(function(){batch.forEach(function(x){delete TRQd[x.k]})},e===429?60000:8000)})
+  .then(function(){TRB=0;if(TRQ.length&&!TRT)TRT=setTimeout(trFlush,60)})}
+function trPaint(arr){ /* re-measure the changed rows and redraw what is on screen */
+  var seenI={};arr=arr.filter(function(it){if(seenI[it.id])return false;seenI[it.id]=1;delete Hc[it.id];delete He[it.id];return true});try{measure(arr,false)}catch(e){}
+  clearTimeout(TRR);TRR=setTimeout(function(){if(rows.length)relabel()},180)}
+function trSet(l){l=TRA[l]||l||"en";if(l===TRL)return;TRL=l;TRQ=[];TRQd={};TRN={};Hc={};He={};if(rows.length)relabel()}
+W.addEventListener("bn:lang",function(e){trSet((e&&e.detail)||trLang())});
+W.addEventListener("storage",function(e){if(!e||e.key==="bn_lang")trSet(trLang())});
+setInterval(function(){var l=trLang();if(l!==TRL)trSet(l)},3000);
+W.BNWireTR={get lang(){return TRL},stats:function(){return{cached:Object.keys(TRC).length,queued:TRQ.length}}};
 /* ---------- rows model */
 function rebuild(){
   var out=[],last=null,day=null,i,it,k,pins=[],rest=[];
@@ -333,7 +376,7 @@ function flash(txt,ms){if(!elUpd)return;elUpd.hidden=false;elUpd.textContent=txt
 function showNone(){flash("Up to date · nothing new since "+sinceLabel()+" ET")}
 function showPill(){if(!bNew)return;bNew.hidden=pending<=0;if(pending>0)bNew.textContent=pending+" new"}
 function loadSeen(){try{var s=JSON.parse(localStorage.getItem(SEEN_KEY)||"");return s&&typeof s==="object"?s:null}catch(e){return null}}
-function saveSeen(){try{if(!items.length)return;var map={};items.slice(0,120).forEach(function(it){map[it.id]={t:it.t,n:it.n||0,f:it.f||0,h:it.h||""}});
+function saveSeen(){try{if(!items.length)return;var map={};items.slice(0,120).forEach(function(it){map[it.id]={t:it.t,n:it.n||0,f:it.f||0,h:(it.o&&it.o.h)||it.h||""}});
   localStorage.setItem(SEEN_KEY,JSON.stringify({top:items[0].t+"|"+items[0].id,at:new Date().toISOString(),map:map}))}catch(e){}}
 function scanLine(s){
   var r=(s&&s.in_review!=null?s.in_review:0);
@@ -823,7 +866,7 @@ function refresh(){
      line from scanner stats. Never invent a story or bypass the publish gate. */
   if(bRef&&((W.BNRefresh&&BNRefresh.isBusy(bRef))||bRef.classList.contains("busy")||refBusy))return Promise.resolve();
   busy(true);refStage(6);critHold(1);var g=gen,t0=Date.now(),prev=loadSeen()||{};
-  function mergeItem(old,nu){["h","s","d","n","f","l","src","u","r","c","loc"].forEach(function(k){if(nu[k]!=null)old[k]=nu[k]});return old}
+  function mergeItem(old,nu){["h","s","d","n","f","l","src","u","r","c","loc","o","ol","tp"].forEach(function(k){if(nu[k]!=null)old[k]=nu[k]});if(nu.tp==null)delete old.tp;return old}
   function applyPage(j,res){
     if(g!==gen||!j)return {n:0,u:0,scan:""};
     var arr=j.items||[];
@@ -837,7 +880,7 @@ function refresh(){
       if(lastTop&&cur>lastTop){newer.push(it);return}
       if(!lastTop&&!seen[it.id]&&!lastMap[it.id]){newer.push(it);return}
       var was=lastMap[it.id];
-      if(was&&((it.n||0)>(was.n||0)||(it.f||0)>(was.f||0)||(it.h&&was.h&&it.h!==was.h)))updated.push(it);
+      if(was&&((it.n||0)>(was.n||0)||(it.f||0)>(was.f||0)||(it.h&&was.h&&((it.o&&it.o.h)||it.h)!==was.h)))updated.push(it);
     });
     if(arr[0])topCur=arr[0].t+"|"+arr[0].id;
     topEnd=true;todayK=dayKey(new Date().toISOString());yK=dayKey(new Date(Date.now()-864e5).toISOString());

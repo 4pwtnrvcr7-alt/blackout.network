@@ -44,7 +44,7 @@ function persist(l){try{localStorage.setItem("bn_lang",l)}catch(e){}setCookies(l
 if(lang!="en"&&getC("googtrans")!=="/en/"+lang)setCookies(lang);
 if(lang=="en"&&getC("googtrans"))setCookies("en");
 let loading=false;
-function protect(root){(root||document).querySelectorAll(".bn-word,.bn-logo,#bntr_bar,.bntr-foot,code,pre,kbd,.maplibregl-ctrl-attrib,.leaflet-control-attribution,.maplibregl-canvas-container,.leaflet-tile-pane").forEach(e=>{if(!e.classList.contains("notranslate"))e.classList.add("notranslate")})}
+function protect(root){(root||document).querySelectorAll(".bn-word,.bn-logo,.w2-wm,#bntr_bar,.bntr-foot,code,pre,kbd,.maplibregl-ctrl-attrib,.leaflet-control-attribution,.maplibregl-canvas-container,.leaflet-tile-pane").forEach(e=>{if(!e.classList.contains("notranslate"))e.classList.add("notranslate")})}
 function load(){protect();if(window.google&&google.translate&&google.translate.TranslateElement){drive(0);return}if(loading)return;loading=true;
  let el=document.getElementById("bn_gt_el");if(!el){el=document.createElement("div");el.id="bn_gt_el";el.className="notranslate";el.setAttribute("aria-hidden","true");document.body.appendChild(el)}
  window.bnGtInit=()=>{try{new google.translate.TranslateElement({pageLanguage:"en",autoDisplay:false},"bn_gt_el")}catch(e){}drive(0)};
@@ -54,6 +54,7 @@ function drive(n){if(lang=="en")return;const c=document.querySelector("select.go
  if(!c||![].some.call(c.options,o=>o.value==lang)){if(n<60)setTimeout(()=>drive(n+1),250);return}
  if(c.value!==lang){c.value=lang;c.dispatchEvent(new Event("change"))}status("")}
 function setLang(l){l=norm(l);if(l===lang)return;const was=lang;lang=l;persist(l);refresh();
+ try{window.dispatchEvent(new CustomEvent("bn:lang",{detail:l}))}catch(e){}   // Dec 2 2026 (t295u): /wire re-translates its stories live
  if(l=="en"){if(was!="en")location.reload();return}load()}
 function opts(){return L.map(x=>`<option value="${x[0]}"${x[0]==lang?" selected":""}>${x[1]}${x[0]!="en"&&x[1]!=x[2]?" · "+x[2]:""}</option>`).join("")}
 function picker(id){const s=document.createElement("select");s.id=id;s.className="bntr-sel notranslate";s.setAttribute("translate","no");
@@ -65,7 +66,7 @@ function ui(){if(document.getElementById("bntr_bar"))return;
  const st=document.createElement("span");st.id="bntr_status";st.className="bntr-st";bar.appendChild(st);
  const note=document.createElement("span");note.id="bntr_note";note.textContent=NOTE;bar.appendChild(note);
  const host=document.querySelector("#bn_settings .ctl")||document.querySelector("header .ctl");
- if(host)host.appendChild(bar);else{bar.classList.add("bntr-float");document.body.appendChild(bar)}
+ if(host)host.appendChild(bar);else if(!document.documentElement.hasAttribute("data-bntr-foot")){bar.classList.add("bntr-float");document.body.appendChild(bar)}   // data-bntr-foot (/wire): footer picker only, no floating bar over the header
  const f=document.getElementById("site_foot")||document.querySelector("body>footer")||document.querySelector("footer");
  if(f&&!f.querySelector(".bntr-foot")){const w=document.createElement("span");w.className="bntr-foot notranslate";w.setAttribute("translate","no");const g=document.createElement("span");g.className="bntr-fglobe";g.setAttribute("aria-hidden","true");g.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" style="vertical-align:-2px;margin-right:4px" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/></svg>';w.append(" · ",g,picker("bntr_lang_f"));f.appendChild(w)}
  refresh()}
