@@ -90,6 +90,8 @@
     for (var i = 0; i < 16; i++) { if (i % 4 === 0) s += "-"; s += A.charAt(u[i] % A.length); }
     return s;
   }
-  window.BNRelay = { DEFAULT: DEFAULT, norm: norm, open: open, send: send, track: track, untrack: untrack, start: start, refresh: pollOnce, code: code,
+  function setSid(v) { v = String(v || ""); if (!/^[A-Za-z0-9_-]{4,40}$/.test(v)) return; S.sid = v; try { localStorage.setItem("bnc_sid", v); } catch (e) {} }
+  function reset() { S.rooms = []; S.epoch = null; }
+  window.BNRelay = { DEFAULT: DEFAULT, setSid: setSid, reset: reset, norm: norm, open: open, send: send, track: track, untrack: untrack, start: start, refresh: pollOnce, code: code,
     sid: function () { return S.sid; }, online: function () { return S.online; }, newId: function () { return rnd(8); } };
 })();

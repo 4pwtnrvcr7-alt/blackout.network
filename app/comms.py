@@ -185,7 +185,21 @@ def _lab_page():
         '<div class="cl-bg" id="cl_sheet_set" hidden><section class="cl-sheet" role="dialog" aria-modal="true" aria-labelledby="cl_set_h">'
         '<header class="cl-sh"><h2 id="cl_set_h">Settings</h2><button class="cl-btn cl-pri cl-sm" id="cl_set_done" type="button">Done</button></header>'
         '<div class="cl-sb">'
-        '<div class="cl-grp"><label class="cl-lbl" for="cl_name_in">Your Name</label><div class="cl-rowf"><input class="cl-fld" id="cl_name_in" type="text" maxlength="24" autocomplete="off" spellcheck="false"><button class="cl-btn cl-sm" id="cl_name_save" type="button">Save</button></div></div>'
+        '<div class="cl-grp"><span class="cl-lbl">Profile</span>'
+        '<div class="cl-prof"><button class="cl-av cl-av-lg cl-av-btn" id="cl_pav" type="button" aria-label="Change Photo" title="Change Photo"></button>'
+        '<div class="cl-profb"><button class="cl-btn cl-sm" id="cl_pphoto" type="button">Change Photo</button><button class="cl-btn cl-sm" id="cl_pphoto_rm" type="button" hidden>Remove Photo</button></div></div>'
+        '<input id="cl_pfile" type="file" accept="image/*" hidden>'
+        '<label class="cl-lbl cl-lbl2" for="cl_name_in">Name</label><input class="cl-fld cl-fldw" id="cl_name_in" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false">'
+        '<label class="cl-lbl cl-lbl2" for="cl_nick_in">Nickname (optional)</label><input class="cl-fld cl-fldw" id="cl_nick_in" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Nickname (optional)">'
+        '<div class="cl-rowf cl-split cl-uidrow"><div class="cl-uidw"><span class="cl-k">Your unique ID</span><code class="cl-uid" id="cl_uid">\u2014</code></div><button class="cl-btn cl-sm" id="cl_uid_copy" type="button">Copy</button></div>'
+        '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_prof_save" type="button">Save</button><span class="cl-note cl-note0" id="cl_prof_msg" role="status"></span></div></div>'
+        '<div class="cl-grp"><span class="cl-lbl">Backup &amp; Restore</span>'
+        '<p class="cl-note cl-note00">Your messages and photo live only on this device. Save a backup to keep them safe.</p>'
+        '<div class="cl-bkb"><button class="cl-btn cl-wide" id="cl_bk_save" type="button">Save Backup</button><button class="cl-btn cl-wide" id="cl_bk_restore" type="button">Restore Backup</button></div>'
+        '<div class="cl-bkp" id="cl_bk_panel" hidden><label class="cl-lbl cl-lbl2" id="cl_bk_lbl" for="cl_bk_pw">Pick a passcode to lock your backup</label>'
+        '<input class="cl-fld cl-fldw" id="cl_bk_pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode">'
+        '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_bk_go" type="button">Save</button><button class="cl-btn cl-sm" id="cl_bk_cancel" type="button">Cancel</button></div></div>'
+        '<p class="cl-note" id="cl_bk_msg" role="status"></p></div>'
         '<div class="cl-grp"><div class="cl-rowf cl-split"><span class="cl-lbl">Sound Effects</span><button class="cl-btn cl-tg" id="cl_snd" type="button" role="switch" aria-checked="true" aria-label="Sound Effects">On</button></div></div>'
         '<div class="cl-grp"><span class="cl-lbl">Hardware Device</span>'
         '<p class="cl-status" id="cl_status">Checking this browser…</p>'
@@ -194,7 +208,7 @@ def _lab_page():
         '<p class="cl-note" id="cl_note"></p><p class="cl-dev" id="cl_dev" hidden></p><p class="cl-log" id="cl_log"></p></div>'
         '<div class="cl-grp"><span class="cl-lbl">About Device</span>'
         '<div class="cl-nodew"><div class="cl-qr" id="cl_qr" aria-label="QR code for this device"></div>'
-        '<div class="cl-nodet"><span class="cl-k">Node ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span></div></div>'
+        '<div class="cl-nodet"><span class="cl-k">Device ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span></div></div>'
         '<div class="cl-rowf cl-split"><span class="cl-note cl-note0" id="cl_disc_n"></span><button class="cl-btn cl-tg" id="cl_disc" type="button" role="switch" aria-checked="true" aria-label="Discoverable or Private">Discoverable</button></div></div>'
         '</div></section></div>'
         # ---- conversation details sheet
@@ -209,6 +223,27 @@ def _lab_page():
         '<button class="cl-btn cl-wide" id="cl_clear" type="button">Clear Messages</button>'
         '<button class="cl-btn cl-wide cl-danger" id="cl_del" type="button">Delete Conversation</button>'
         '</div></div></section></div>'
+        # ---- first-visit set up
+        '<section class="cl-onb" id="cl_onb" hidden aria-labelledby="onb_h"><div class="cl-onbc">'
+        '<span class="cl-eyebrow cl-eyebrow2">BLACKOUT.NETWORK</span><h2 id="onb_h">Set up Messages</h2>'
+        '<p class="cl-sub">Everything stays on your device. No account needed.</p>'
+        '<div class="cl-onbav"><button class="cl-av cl-av-xl cl-av-btn" id="onb_av" type="button" aria-label="Add Photo" title="Add Photo"><span class="cl-avt">Add Photo</span></button>'
+        '<button class="cl-btn cl-sm" id="onb_rm" type="button" hidden>Remove Photo</button></div>'
+        '<input id="onb_file" type="file" accept="image/*" hidden>'
+        '<label class="cl-lbl cl-lbl2" for="onb_name">Choose your name</label>'
+        '<input class="cl-fld cl-fldw" id="onb_name" type="text" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">'
+        '<p class="cl-uidp" id="onb_id">Your unique ID: <b>yourname#</b></p>'
+        '<label class="cl-lbl cl-lbl2" for="onb_nick">Nickname (optional)</label>'
+        '<input class="cl-fld cl-fldw" id="onb_nick" type="text" maxlength="24" placeholder="Nickname (optional)" aria-label="Nickname (optional)" autocomplete="off" spellcheck="false" enterkeyhint="done">'
+        '<p class="cl-note cl-note00">Shown to people you message. Can be anything.</p>'
+        '<button class="cl-btn cl-pri cl-wide" id="onb_go" type="button" disabled>Start Messaging</button>'
+        '<button class="cl-btn cl-wide cl-ghost" id="onb_restore" type="button">Restore from Backup</button>'
+        '<div class="cl-bkp" id="onb_panel" hidden><label class="cl-lbl cl-lbl2" for="onb_pw">Enter your backup passcode</label>'
+        '<input class="cl-fld cl-fldw" id="onb_pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode">'
+        '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="onb_pw_go" type="button">Restore</button><button class="cl-btn cl-sm" id="onb_pw_cancel" type="button">Cancel</button></div></div>'
+        '<p class="cl-note cl-err" id="onb_msg" role="status"></p>'
+        '</div></section>'
+        '<input id="bk_file" type="file" accept=".blackout" hidden>'
         '</div>'
         + _inline_js() +
         '</body></html>'
@@ -243,7 +278,9 @@ RELAY_MAX_ROOMS = 5000
 RELAY_ROOM_TTL = 6 * 3600
 RELAY_SEND_PER_MIN = 30
 RELAY_POLL_PER_MIN = 240
-RELAY_MAX_CT = 2048
+RELAY_MAX_CT = 40000          # a sealed message may carry the sender's small (<16 KB) profile photo
+RELAY_MAX_ROOM_BYTES = 768 * 1024   # oldest sealed messages fall off first once a room holds more than this
+RELAY_MAX_TOTAL_BYTES = 48 * 1024 * 1024
 _ROOM_RE = re.compile(r"^[a-f0-9]{16,64}$")
 _SENDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 _B64_RE = re.compile(r"^[A-Za-z0-9+/=_-]+$")
@@ -272,6 +309,9 @@ def _prune(now):
         _rooms.pop(r, None)
     while len(_rooms) > RELAY_MAX_ROOMS:
         _rooms.popitem(last=False)
+    total = sum(v.get("bytes", 0) for v in _rooms.values())
+    while total > RELAY_MAX_TOTAL_BYTES and len(_rooms) > 1:
+        _, v = _rooms.popitem(last=False); total -= v.get("bytes", 0)
 
 
 def relay_send(d, ip=None):
@@ -286,9 +326,13 @@ def relay_send(d, ip=None):
     with _lock:
         r = _rooms.get(room)
         if r is None:
-            r = _rooms[room] = {"seq": 0, "items": collections.deque(maxlen=RELAY_MAX_PER_ROOM), "t": now}
+            r = _rooms[room] = {"seq": 0, "items": collections.deque(), "t": now, "bytes": 0}
         r["seq"] += 1; r["t"] = now
+        n = len(ct) + len(iv)
         r["items"].append({"id": r["seq"], "ts": ts, "sender_id": sid, "iv": iv, "ct": ct})
+        r["bytes"] = r.get("bytes", 0) + n
+        while len(r["items"]) > 1 and (len(r["items"]) > RELAY_MAX_PER_ROOM or r["bytes"] > RELAY_MAX_ROOM_BYTES):
+            o = r["items"].popleft(); r["bytes"] -= len(o["ct"]) + len(o["iv"])
         _rooms.move_to_end(room)
         _prune(now)
         seq = r["seq"]
