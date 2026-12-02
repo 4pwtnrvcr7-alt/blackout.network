@@ -142,6 +142,7 @@ ROUTES = {
     "/api/gunlaws": "gunlaws",   # Gun Laws tab #gunlaws (t319): cases, bills, ballot measures, markets, estimates; gunlaws.db from gunlaws_collect.py
     "/api/midterms": "midterms",   # Midterms 2026 tab #midterms: races, ratings, polls vs markets, official live results (midterms.py)
     "/ready": "ready",              # seo/ready-hub: Everyday Readiness guides page (5 printable PDFs)
+    "/static/og": "og_files",        # Dec 2 2026 (Matt t331u): rotating 1200x630 social share cards for the core pages (og_images.py), 1-day public cache
     "/static/ready": "ready_files",  # seo/ready-hub: the guide PDFs + first-page thumbnails (application/pdf, inline, 1-day cache)
     "/midterms": "midterms", "/election": "midterms", "/elections": "midterms",
     "/api/preppers": "preppers",

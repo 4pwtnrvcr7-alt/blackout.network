@@ -770,6 +770,9 @@ class H(BaseHTTPRequestHandler):
             if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"), headers=self.headers, path=self.path)   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
             if ctype.startswith("text/html"): b = credits_link(b, self.path)   # Nov 17 (Matt 12:07): "Image credits" footer link on every page
             if ctype.startswith("text/html"): b = hit_beacon(b)   # own visitor counter (public node only)
+            if ctype.startswith("text/html") and self.command in ("GET", "HEAD"):   # Dec 2 2026 (Matt t331u): rotating 1200x630 share card on the core pages
+                try: b = _addon_mod("og_images").rewrite(b, self.path, self.command)
+                except Exception: traceback.print_exc()
             if ctype.startswith("text/html"):
                 try: b = _addon_mod("perf_load").rewrite(b)
                 except Exception: traceback.print_exc()
