@@ -418,7 +418,8 @@ def public_status():
             "scans": _scan_stats(),
             "deploy_handoff": {k: HANDOFF[k] for k in ("state", "files", "bytes", "seconds")}, "writes_paused": FREEZE["until"] > time.time(),
             "memory": {**_mem(), "limit_mb": 512, "malloc_arena_max": os.environ.get("MALLOC_ARENA_MAX")}, "realtime": _rt_public(),
-            "scanner_worker": _wo_public()}
+            "scanner_worker": _wo_public(),
+            "state_cache": {k: STATE_C[k] for k in ("builds", "build_s", "busy")}}
 def _wo_public():
     try: return _wo().status()
     except Exception as ex: return {"error": str(ex)[:120]}
@@ -427,6 +428,45 @@ def _rt_public():
     except Exception as ex: return {"enabled": False, "error": str(ex)[:120]}
 
 # ---------- keep "last scan / next scan" meaningful from synced data ----------
+# Dec 1 2026 (scanner worker QA): /api/state was rebuilt from blackout.db on every request (5 queries + story filters + link
+# rewrite on ~200 KB of JSON), 10-60 s on the busy 1-CPU node. Serve one shared copy: fresh for BN_STATE_TTL_S (15) seconds and
+# rebuilt at once when blackout.db changes (worker push); a stale copy is served while ONE background rebuild runs. Same JSON
+# as server.api_state() (built by it); BN_STATE_CACHE=0 = old per-request build.
+STATE_C = {"b": None, "t": 0.0, "sig": None, "busy": False, "builds": 0, "build_s": None}
+_state_lk = threading.Lock()
+def _db_sig():
+    try: st = os.stat(os.path.join(BASE, "blackout.db")); return (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError: return None
+def _state_build():
+    t0 = time.time()
+    try:
+        b = json.dumps(server.api_state(), default=str)
+        try:
+            import display_links; b = display_links.rewrite_json(b)
+        except Exception: pass
+        b = b.encode()
+        with _state_lk: STATE_C.update(b=b, t=time.time(), sig=_db_sig(), builds=STATE_C["builds"] + 1, build_s=round(time.time() - t0, 2))
+        return b
+    except Exception:
+        traceback.print_exc(); return None
+    finally:
+        with _state_lk: STATE_C["busy"] = False
+def _state_bytes():
+    ttl = float(os.environ.get("BN_STATE_TTL_S", "15") or 15)
+    with _state_lk:
+        b = STATE_C["b"]; fresh = b is not None and time.time() - STATE_C["t"] < ttl and STATE_C["sig"] == _db_sig()
+        if fresh: return b
+        start = not STATE_C["busy"]
+        if start: STATE_C["busy"] = True
+    if b is None:   # first request: build inline (or wait briefly for the build already running)
+        if start: return _state_build()
+        for _ in range(100):
+            time.sleep(0.1)
+            if STATE_C["b"] is not None: return STATE_C["b"]
+        return None
+    if start: threading.Thread(target=_state_build, name="state-cache-build", daemon=True).start()
+    return b
+
 def _refresh_state():
     try:
         if not has_data(): return
@@ -987,6 +1027,9 @@ class RH(server.H):
                 self.send_header("Content-Length", str(len(FALLBACK))); self.end_headers(); self.wfile.write(FALLBACK); return
             if path.startswith("/api/") and not path.startswith(("/api/report/", "/api/reports/")):   # problem reports work without synced data
                 return self.send(503, {"error": "warming up: waiting for the first data sync"})
+        if path == "/api/state" and os.environ.get("BN_STATE_CACHE", "1") != "0":   # Dec 1 2026: micro-cache (see _state_bytes)
+            b = _state_bytes()
+            if b is not None: return self.send(200, b, "application/json; charset=utf-8")
         return super().do_GET()
     def do_POST(self):
         path = self.path.split("?", 1)[0]
