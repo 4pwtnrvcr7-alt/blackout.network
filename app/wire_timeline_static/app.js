@@ -1133,8 +1133,8 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   setTimeout(function(){[["webm","video/webm"],["mp4","video/mp4"]].forEach(function(a){var s=d.createElement("source");s.src=v.getAttribute("data-"+a[0]);s.type=a[1];v.appendChild(s)});
     v.muted=true;v.autoplay=true;v.preload="auto";v.addEventListener("playing",function(){v.classList.add("on")},{once:true});v.load();var p=v.play();if(p&&p.catch)p.catch(function(){})},300)})();
 /* ---------- pull-to-refresh (Matt t164u, t165u, t167u): one gradient banner pushes the whole page down.
-   The banner is fixed at the very top (safe area included) and its bottom edge always rides 2px under the moving page edge,
-   so there is no black gap at any pull distance. Same yellow-orange-red stops as the REFRESH button (bn-refresh.css).
+   The banner is fixed at the very top (safe area included) and its bottom edge always rides 2px under the moving page edge
+   (the site bar's safe-area padding included), so there is no black gap at any pull distance. z-index 2500 keeps feed rows underneath. Same yellow-orange-red stops as the REFRESH button (bn-refresh.css).
    Rubber-band while pulling, spring overshoot into the lock height on release, spring bounce when it closes.
    Motion is transform/opacity only. Kill switches: window.BN_PTR_OFF=true, BN_WIRE_PTR=0.
    Sound: an MP3 decoded into a Web Audio buffer (same pattern as the critical-alert tone: the unlock plays one silent sample, never the
@@ -1156,7 +1156,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   var SAFE=0,CH=104,LOCK=104,THR=94;
   function measure(){
     try{SAFE=parseFloat(getComputedStyle(probe).paddingTop)||0}catch(e){SAFE=0}
-    CH=112;LOCK=CH+SAFE;THR=Math.round(CH*.9); /* the safe-area strip is extra gradient: it never makes the pull longer */
+    CH=112;LOCK=CH;THR=Math.round(CH*.9); /* safe-area is painted by extending the banner over the bar's padding-top; it does not make the pull longer */
     box.style.setProperty("--ptr-ch",CH+"px");box.style.setProperty("--ptr-safe",SAFE+"px");
   }
   measure();W.addEventListener("resize",measure);W.addEventListener("orientationchange",function(){setTimeout(measure,250)});
@@ -1346,7 +1346,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(!live){return}
     var t="translate3d(0,"+py.toFixed(2)+"px,0)";
     main.style.transform=t;bar.style.transform=t;
-    box.style.transform="translate3d(0,"+(py+OVER-HB).toFixed(2)+"px,0)";
+    box.style.transform="translate3d(0,"+(py+OVER+SAFE-HB).toFixed(2)+"px,0)";
     if(state==="pull"||state==="armed"||state==="idle"){box.style.setProperty("--ptr-p",Math.max(0,Math.min(1,py/THR)).toFixed(3))}
   }
   function settled(){
@@ -1466,7 +1466,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
     if(busy||pulling||wOn||raf)return;
     if(s<-.5){ /* native rubber-band (iOS momentum): paint the revealed strip with the same gradient so nothing black shows */
       nat=1;if(state==="idle"){state="pull";box.setAttribute("data-state","pull");kEl.textContent="PULL TO REFRESH"}
-      box.style.setProperty("--ptr-p","0.6");box.style.transform="translate3d(0,"+(-s+OVER-HB).toFixed(2)+"px,0)";
+      box.style.setProperty("--ptr-p","0.6");box.style.transform="translate3d(0,"+(-s+OVER+SAFE-HB).toFixed(2)+"px,0)";
     }else if(nat){nat=0;state="idle";box.setAttribute("data-state","idle");box.style.transform=""}
   },{passive:true});
   function wheelEnd(){wT=0;if(!wOn)return;wOn=0;pulling=0;if(armed){resetSteps();trigger(0)}else{armed=0;resetSteps();fadeVoices(true);springTo(home(),0,210,17,!busy)}}
