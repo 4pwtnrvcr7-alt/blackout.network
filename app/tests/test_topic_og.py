@@ -1,0 +1,251 @@
+"""Approved topic-catalog OG cards for /wire stories (Matt, Dec 2 2026 t360u-t363u).
+
+Every one of the 20 Wire types maps to a catalog image served as HTTP 200
+image/jpeg 1200x630 under 500 KB. /wire/<id> HTML emits summary_large_image and
+the matching topic URL in og:image, twitter:image and JSON-LD image. No sharing
+page or template in app/ uses share-logo-1200.png or the b logo for OG/Twitter tags.
+
+Run: cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_topic_og -v
+"""
+from __future__ import annotations
+
+import io, os, re, unittest
+from pathlib import Path
+
+from PIL import Image
+
+import topic_og
+import og
+import og_images
+import site_page
+
+APP = Path(__file__).resolve().parents[1]
+MAX = topic_og.MAX_BYTES
+TOPICS = topic_og.TOPICS
+ALIASES = {
+    "earthquake": "quake", "earthquakes": "quake", "ufo": "uap", "ufo/uap": "uap",
+    "finance": "markets", "financial": "markets", "war/conflict": "conflict",
+    "war & conflict": "conflict", "political": "politics", "obituaries": "deaths",
+    "infrastructure": "infra", "religion": "faith", "space weather": "space",
+}
+
+
+def _jpeg(body):
+    im = Image.open(io.BytesIO(body))
+    self_fmt = im.format
+    size = im.size
+    return self_fmt, size, im.mode
+
+
+class CatalogAndEndpoint(unittest.TestCase):
+    def test_catalog_is_complete(self):
+        self.assertTrue(topic_og.catalog_ready())
+        for k in TOPICS:
+            n = topic_og.variant_count(k)
+            want = 5 if k == "quake" else 10
+            self.assertEqual(n, want, k)
+
+    def test_all_20_topics_serve_1200x630_jpeg_under_500kb(self):
+        for k in TOPICS:
+            with self.subTest(topic=k):
+                n = topic_og.variant_count(k)
+                # first and last variant, plus a mid one, to keep the suite reasonably fast
+                for i in sorted({1, (n + 1) // 2, n}):
+                    code, body, ct = topic_og.handle_get(f"/og/topic/{k}/{i:02d}.jpg")
+                    self.assertEqual(code, 200, (k, i, ct))
+                    self.assertEqual(ct, "image/jpeg")
+                    self.assertTrue(body[:2] == b"\xff\xd8", (k, i))
+                    self.assertLessEqual(len(body), MAX, (k, i, len(body)))
+                    fmt, size, mode = _jpeg(body)
+                    self.assertEqual(fmt, "JPEG")
+                    self.assertEqual(size, (1200, 630))
+                    self.assertEqual(mode, "RGB")
+
+    def test_every_variant_of_each_topic_is_200(self):
+        # Full sweep: 18*10 + 5 + 10 = 195 cards. Cached after the first decode.
+        failures = []
+        for k in TOPICS:
+            for i in range(1, topic_og.variant_count(k) + 1):
+                code, body, ct = topic_og.handle_get(f"/og/topic/{k}/{i:02d}.jpg")
+                if code != 200 or ct != "image/jpeg" or not body or len(body) > MAX or body[:2] != b"\xff\xd8":
+                    failures.append((k, i, code, ct, len(body or b"")))
+                    continue
+                im = Image.open(io.BytesIO(body))
+                if im.size != (1200, 630) or im.format != "JPEG":
+                    failures.append((k, i, im.size, im.format))
+        self.assertEqual(failures, [])
+
+    def test_unknown_topic_or_variant_is_404(self):
+        for path in ("/og/topic/nope/01.jpg", "/og/topic/crime/00.jpg",
+                     "/og/topic/crime/11.jpg", "/og/topic/../crime/01.jpg",
+                     "/og/topic/crime/01.png", "/og/topic/CRIME/01.jpg"):
+            # CRIME lowercases and should actually 200 — skip if so
+            if path.endswith("CRIME/01.jpg"):
+                code, body, ct = topic_og.handle_get(path)
+                self.assertEqual(code, 200, path)
+                continue
+            code, body, ct = topic_og.handle_get(path)
+            self.assertEqual(code, 404, path)
+
+    def test_cache_returns_same_bytes(self):
+        a = topic_og.handle_get("/og/topic/crime/01.jpg")[1]
+        b = topic_og.handle_get("/og/topic/crime/01.jpg")[1]
+        self.assertEqual(a, b)
+        self.assertGreater(len(a), 8000)
+
+
+class Mapping(unittest.TestCase):
+    def test_direct_keys(self):
+        for k in TOPICS:
+            self.assertEqual(topic_og.resolve_topic(k), k)
+
+    def test_aliases(self):
+        for raw, want in ALIASES.items():
+            self.assertEqual(topic_og.resolve_topic(raw), want, raw)
+
+    def test_title_corrects_quake_mislabeled_as_conflict(self):
+        k = topic_og.resolve_topic("war/conflict", "USGS: M 6.4 earthquake near Tokyo")
+        self.assertEqual(k, "quake")
+
+    def test_unknown_falls_back_to_wire_card(self):
+        url = topic_og.story_image_url("abc", category="not-a-real-category-zzzz", title="")
+        # cat_key may map unknown stored values to "other". A truly unmapped
+        # return is wire-02; "other" is also an approved catalog topic.
+        self.assertTrue(
+            url.startswith("https://blackout.network/og/topic/other/")
+            or url.startswith("https://blackout.network/static/og/wire-02.jpg"),
+            url,
+        )
+        self.assertNotIn("share-logo", url)
+
+    def test_story_url_is_stable_and_varies_across_ids(self):
+        a = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime")
+        b = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime")
+        c = topic_og.story_image_url("aaaaaaaaaaaaaaaa", category="crime")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+        self.assertRegex(a, r"https://blackout\.network/og/topic/crime/\d{2}\.jpg\?v=")
+        self.assertNotIn("share-logo", a)
+
+
+class StoryHtml(unittest.TestCase):
+    def test_og_tags_use_topic_catalog(self):
+        cid = "e2ca47e325c5b8e1"
+        html = og.tags(title="Downtown shooting reported", desc="d",
+                       url="https://blackout.network/wire/" + cid,
+                       story_id=cid, category="crime", rank=7, og_type="article")
+        want = topic_og.story_image_url(cid, category="crime", title="Downtown shooting reported")
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'property="og:image:secure_url" content="{want}"', html)
+        self.assertIn('property="og:image:type" content="image/jpeg"', html)
+        self.assertIn('property="og:image:width" content="1200"', html)
+        self.assertIn('property="og:image:height" content="630"', html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
+        self.assertNotIn("share-logo", html)
+        self.assertNotIn("/og/home.png", html)
+        self.assertNotIn("/og/wire/", html)
+        self.assertIn("/og/topic/crime/", html)
+
+    def test_each_topic_emits_its_catalog_url(self):
+        cid = "0123456789abcdef"
+        for k in TOPICS:
+            html = og.tags(title="A headline", desc="d",
+                           url="https://blackout.network/wire/" + cid,
+                           story_id=cid, category=k, og_type="article")
+            self.assertIn(f"/og/topic/{k}/", html, k)
+            self.assertIn("summary_large_image", html, k)
+            self.assertNotIn("share-logo", html, k)
+
+    def test_site_page_wire_uses_topic_not_logo(self):
+        cid = "e2ca47e325c5b8e1"
+        html = site_page.page("Downtown shooting reported", "d", "<p>x</p>",
+                              f"/wire/{cid}", category="crime").decode()
+        want = topic_og.story_image_url(cid, category="crime", title="Downtown shooting reported")
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
+        self.assertIn('name="twitter:card" content="summary_large_image"', html)
+        self.assertNotIn("share-logo", html)
+        self.assertNotIn("/og/wire/", html)
+
+    def test_story_jsonld_uses_topic_url(self):
+        # Build just the JSON-LD helper path via _topic_og_url
+        import story
+        url = story._topic_og_url("e2ca47e325c5b8e1", "uap", "Lights over the desert")
+        self.assertIn("/og/topic/uap/", url)
+        self.assertTrue(url.startswith("https://blackout.network/"))
+        self.assertNotIn("share-logo", url)
+        self.assertNotIn("/og/home.png", url)
+
+    def test_non_story_pages_use_core_or_default_card(self):
+        h = og.tags(title="The Wire | BLACKOUT.NETWORK", desc="Live.",
+                    url="https://blackout.network/wire", key="wire")
+        self.assertIn(og_images.card_url("wire"), h)
+        self.assertIn("summary_large_image", h)
+        self.assertNotIn("share-logo", h)
+        h2 = og.tags(title="Credits", desc="d", url="https://blackout.network/credits", key="credits")
+        self.assertIn(og_images.card_url("default"), h2)
+        self.assertNotIn("share-logo", h2)
+
+
+class NoBLogoInSharingPages(unittest.TestCase):
+    """Zero og:image / twitter:image / JSON-LD image references to the b logo in app/."""
+
+    SKIP_DIRS = {"tests", "__pycache__", "static", "eq_x_assets", "ufo_x_assets", "wire_x_assets"}
+    SKIP_FILES = {
+        "install_white_b_icons.py",  # generates favicon / historic logos, not share tags
+    }
+    # Mentions in comments / legacy constants are ok; tag attribute assignments are not.
+    TAG_RE = re.compile(
+        r'(?:og:image|twitter:image|["\']image["\']\s*:)\s*[^\\n]{0,200}share-logo-1200',
+        re.I,
+    )
+
+    def test_no_share_logo_in_sharing_tags(self):
+        hits = []
+        for dirpath, dirnames, filenames in os.walk(APP):
+            dirnames[:] = [d for d in dirnames if d not in self.SKIP_DIRS and not d.startswith(".")]
+            for name in filenames:
+                if name in self.SKIP_FILES:
+                    continue
+                if not name.endswith((".py", ".html", ".js", ".css")):
+                    continue
+                path = Path(dirpath) / name
+                rel = path.relative_to(APP)
+                # skip this test file and modules that only mention the ban
+                if str(rel).startswith("tests/"):
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    continue
+                # Ignore comment-only / constant definitions of the historic URL
+                # by requiring an og/twitter/json-ld tag nearby.
+                for i, line in enumerate(text.splitlines(), 1):
+                    if "share-logo-1200" not in line:
+                        continue
+                    # Legacy URL constants kept for the favicon/logo generator tests
+                    if rel.name == "og.py" and ("STORY_SHARE" in line or "share-logo-1200-yellow" in line
+                                                or "share-logo-1200-orange" in line or "share-logo-1200-red" in line
+                                                or "STORY_SHARE_IMAGE" in line or "never share-logo" in line
+                                                or "never the lowercase" in line or "share-logo-1200.png" in line and "never" in line):
+                        continue
+                    if "never" in line.lower() and "share-logo" in line:
+                        continue
+                    if "is_banned_share_url" in text and ("share-logo-1200" in line) and rel.name == "topic_og.py":
+                        continue
+                    # An actual tag
+                    if self.TAG_RE.search(line) or ('content="' in line and "share-logo-1200" in line) \
+                            or ("content='" in line and "share-logo-1200" in line):
+                        hits.append(f"{rel}:{i}:{line.strip()[:180]}")
+        self.assertEqual(hits, [])
+
+    def test_addons_registers_topic_route_ahead_of_og(self):
+        import addons
+        self.assertEqual(addons.ROUTES.get("/og/topic"), "topic_og")
+        keys = list(addons.ROUTES)
+        self.assertLess(keys.index("/og/topic"), keys.index("/og"))
+
+
+if __name__ == "__main__":
+    unittest.main()

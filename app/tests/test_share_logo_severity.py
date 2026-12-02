@@ -70,41 +70,40 @@ class ShareLogoSeverity(unittest.TestCase):
         for r in (None, 0, 4, 7):
             self.assertIn("?v=b2", og.story_share_image(r))
 
-    def test_tags_use_tier_url(self):
+    def test_tags_use_topic_catalog_not_severity_logo(self):
+        import topic_og
         cid = "e2ca47e325c5b8e1"
-        cases = {
-            None: og.STORY_SHARE_IMAGE,
-            1: "https://blackout.network/img/share-logo-1200-yellow.png?v=b2",
-            6: "https://blackout.network/img/share-logo-1200-orange.png?v=b2",
-            7: "https://blackout.network/img/share-logo-1200-red.png?v=b2",
-        }
-        for rank, url in cases.items():
+        want = topic_og.story_image_url(cid, category="crime", title="A headline")
+        for rank in (None, 1, 6, 7):
             html = og.tags(
                 title="A headline",
                 desc="d",
                 url="https://blackout.network/wire/" + cid,
                 story_id=cid,
                 rank=rank,
+                category="crime",
                 og_type="article",
             )
-            self.assertIn(f'property="og:image" content="{url}"', html)
-            self.assertIn(f'name="twitter:image" content="{url}"', html)
-            self.assertIn('name="twitter:card" content="summary"', html)
-            self.assertNotIn("summary_large_image", html)
+            self.assertIn(f'property="og:image" content="{want}"', html, rank)
+            self.assertIn(f'name="twitter:image" content="{want}"', html, rank)
+            self.assertIn('name="twitter:card" content="summary_large_image"', html)
+            self.assertNotIn("share-logo", html)
             self.assertNotIn("/og/wire/", html)
             self.assertIn('property="og:image:width" content="1200"', html)
-            self.assertIn('property="og:image:height" content="1200"', html)
+            self.assertIn('property="og:image:height" content="630"', html)
 
-    def test_site_page_passes_rank(self):
-        black = "https://blackout.network/img/share-logo-1200.png?v=b2"
-        html = site_page.page("A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1").decode()
-        self.assertIn(f'property="og:image" content="{black}"', html)
-        orange = "https://blackout.network/img/share-logo-1200-orange.png?v=b2"
+    def test_site_page_uses_topic_catalog(self):
+        import topic_og
+        cid = "e2ca47e325c5b8e1"
+        want = topic_og.story_image_url(cid, category="crime", title="A headline")
+        html = site_page.page("A headline", "d", "<p>x</p>", f"/wire/{cid}", category="crime").decode()
+        self.assertIn(f'property="og:image" content="{want}"', html)
         html = site_page.page(
-            "A headline", "d", "<p>x</p>", "/wire/e2ca47e325c5b8e1", rank=4
+            "A headline", "d", "<p>x</p>", f"/wire/{cid}", rank=4, category="crime"
         ).decode()
-        self.assertIn(f'property="og:image" content="{orange}"', html)
-        self.assertIn(f'name="twitter:image" content="{orange}"', html)
+        self.assertIn(f'property="og:image" content="{want}"', html)
+        self.assertIn(f'name="twitter:image" content="{want}"', html)
+        self.assertNotIn("share-logo", html)
 
     def test_refresh_stops_match_pr293(self):
         self.assertEqual(inst.SHARE_YELLOW, (255, 229, 102))

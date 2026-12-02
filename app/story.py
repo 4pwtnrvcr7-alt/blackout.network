@@ -9,6 +9,19 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import site_page as S
 
+def _topic_og_url(cid, category=None, title=None):
+    """Approved topic-catalog 1200x630 JPEG for a story's og:image and JSON-LD image."""
+    try:
+        import topic_og
+        return topic_og.story_image_url(cid, category=category, title=title)
+    except Exception:
+        try:
+            import og_images
+            return og_images.card_url("wire")
+        except Exception:
+            return f"{S.SITE}/static/og/wire-02.jpg?v=20261202"
+
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db")
 ET = ZoneInfo("America/New_York")
@@ -423,14 +436,14 @@ def render(cid, since=""):
           "publisher": {"@type": "NewsMediaOrganization", "@id": f"{S.SITE}/#org", "name": S.BRAND, "url": S.SITE,
                         "logo": {"@type": "ImageObject", "url": f"{S.SITE}/icons/icon-512.png", "width": 512, "height": 512}},
           "author": {"@type": "Organization", "name": S.BRAND, "url": S.SITE}, "mainEntityOfPage": f"{S.SITE}/wire/{cid}",
-          "image": [g_img or f"{S.SITE}/og/home.png?v=5"], "articleSection": (r.get("category") or "News").title(),
+          "image": [_topic_og_url(cid, r.get("category"), title)], "articleSection": (r.get("category") or "News").title(),
           "isBasedOn": [a["source_url"] for a in rows[:10] if a.get("source_url")]}
     if loc and loc not in ("Not listed", "Global"): ld["contentLocation"] = {"@type": "Place", "name": loc, **({"geo": {"@type": "GeoCoordinates", "latitude": r["lat"], "longitude": r["lon"]}} if r.get("lat") is not None and r.get("lon") is not None else {})}
     ld = {"@context": "https://schema.org", "@graph": [{k: v for k, v in ld.items() if k != "@context"},
           {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "The Wire", "item": f"{S.SITE}/wire"},
                                                           {"@type": "ListItem", "position": 2, "name": title, "item": f"{S.SITE}/wire/{cid}"}]}]}
     noindex = (watch != 0 or rank < 3) and not desk_story   # t1330u: desk stories are written up in full, so they stay indexable
-    return 200, S.page(title, desc, body, f"/wire/{cid}", "threat", noindex=noindex, jsonld=ld, image=g_img, script=bool(g_short), rank=rank)
+    return 200, S.page(title, desc, body, f"/wire/{cid}", "threat", noindex=noindex, jsonld=ld, script=bool(g_short), rank=rank, category=r.get("category"))
 
 
 def _story_intent(cid, title, loc, category, brief, rank, watch, hidden, alerts, extra):
@@ -505,7 +518,7 @@ def brief_page(cid):
             + (f'<p class="meta">{S.E(loc)} · Rank {rank} of 10</p>' if True else "")
             + (f'<section class="card"><h2>Sources</h2><ul>{src}</ul></section>' if src else "")
             + (f'<p class="share">{share}</p>' if share else ""))
-    return 200, S.page(title, what or title, body, f"/wire/{cid}", "threat", rank=rank)
+    return 200, S.page(title, what or title, body, f"/wire/{cid}", "threat", rank=rank, category=r.get("category"))
 
 
 def handle_get(path, qs, headers=None):

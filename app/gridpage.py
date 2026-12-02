@@ -114,7 +114,7 @@ def page(qs=None):
 <link rel="canonical" href="https://blackout.network/grid">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}">
-<meta property="og:url" content="https://blackout.network/grid"><meta property="og:type" content="website"><meta property="og:image" content="https://blackout.network/img/share-logo-1200.png?v=b2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200"><meta name="twitter:card" content="summary"><meta name="twitter:image" content="https://blackout.network/img/share-logo-1200.png?v=b2">
+<meta property="og:url" content="https://blackout.network/grid"><meta property="og:type" content="website"><meta property="og:image" content="https://blackout.network/static/og/grid-02.jpg?v=20261202"><meta property="og:image:secure_url" content="https://blackout.network/static/og/grid-02.jpg?v=20261202"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://blackout.network/static/og/grid-02.jpg?v=20261202">
 <meta name="theme-color" content="#05060a">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/theme.css">

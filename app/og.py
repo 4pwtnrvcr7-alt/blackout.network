@@ -21,11 +21,10 @@ BRAND = "BLACKOUT.NETWORK"
 WORDMARK = "blackout.network"
 TAGLINE = "Global threat monitoring"
 HANDLE = "@BlkoutNtw"
-# Static square logo for /wire/<id> share tags when photo cards are off (Matt, Nov 27 2026).
-# New filename rather than a ?v= bump of og.VERSION.
-# Severity colours (Matt, Nov 27 8:47 PM ET): background behind the b uses the
-# Refresh-button fill stops from PR #293. Per-severity filenames bust the X cache
-# without bumping VERSION.
+# Legacy square lowercase-b logos (favicons / PWA / historic severity marks).
+# Share pages no longer use these (Matt, Dec 2 2026 t360u-t363u): /wire stories
+# use the approved topic catalog (topic_og.py) and every other sharing page uses
+# an approved core-page 1200x630 JPEG (og_images.py), never share-logo-1200.png.
 ICON_V = "b2"  # cache-bust for the Dec 1 2026 lowercase-b mark (Matt t134u-t136u)
 STORY_SHARE_IMAGE = f"{SITE}/img/share-logo-1200.png?v={ICON_V}"
 STORY_SHARE_SIZE = 1200
@@ -824,50 +823,58 @@ def attr(s):
     return html.escape(html.unescape(str(s if s is not None else "")), quote=True)
 
 
-def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og_type="website"):
+def _core_card_url(key=None):
+    """Approved core-page 1200x630 JPEG, or default-02 if the key is not a core page."""
+    try:
+        import og_images
+        slug = (key or "").lower()
+        if slug in og_images.CARDS:
+            return og_images.card_url(slug)
+        slug = og_images.slug_for("/" + slug) if slug else None
+        return og_images.card_url(slug or "default")
+    except Exception:
+        return "https://blackout.network/static/og/default-02.jpg?v=20261202"
+
+
+def _approved_image(image=None, key=None):
+    """Pick a share image that is never the lowercase-b logo or /og/home.png typography card."""
+    try:
+        import topic_og
+        banned = topic_og.is_banned_share_url
+    except Exception:
+        banned = lambda u: (not u) or ("share-logo" in (u or "").lower()) or ("/og/home.png" in (u or "").lower())
+    if image and not banned(image):
+        return image
+    return _core_card_url(key)
+
+
+def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og_type="website", category=None):
     """Open Graph + Twitter meta tags.
 
-    Default (BN_STORY_CARDS off): every X link preview uses the lowercase-b mark
-    (Montserrat 700, rule-of-thirds on a 1:1 square) on a severity-colored background
-    (black if unscored, yellow 0-3, orange 4-6, red 7-10). An explicit image= or /og/<page>.png is ignored so
-    newsletter, dams, quakes, water, Wire stories and grid items never ship a unique
-    per-item share card. BN_STORY_CARDS=1 restores per-item photo / typographic cards.
+    /wire/<id> stories always use an approved topic-catalog 1200x630 JPEG
+    (topic_og.py), hashed from the story id so the variant is stable for crawler
+    caches. Every other page uses its approved core-page card (og_images.py) or
+    default-02. The lowercase-b logo (share-logo-1200.png) is never emitted.
+    twitter:card is always summary_large_image.
     """
     E = attr
     t = title if title else BRAND
     d = desc or TAGLINE
-    cards = False
-    try:
-        import wire_check as WC
-        cards = WC.story_cards_on()
-    except Exception:
-        cards = os.environ.get("BN_STORY_CARDS", "0") == "1"
-    if not cards:
-        img = story_share_image(rank)
-        return (
-            f'<meta property="og:type" content="{E(og_type)}">'
-            f'<meta property="og:site_name" content="{BRAND}">'
-            f'<meta property="og:title" content="{E(t)}">'
-            f'<meta property="og:description" content="{E(d)}">'
-            f'<meta property="og:url" content="{E(url)}">'
-            f'<meta property="og:image" content="{E(img)}">'
-            f'<meta property="og:image:width" content="{STORY_SHARE_SIZE}">'
-            f'<meta property="og:image:height" content="{STORY_SHARE_SIZE}">'
-            f'<meta property="og:image:alt" content="{E(BRAND)}">'
-            f'<meta name="twitter:card" content="summary">'
-            f'<meta name="twitter:image" content="{E(img)}">'
-            f'<meta name="twitter:image:alt" content="{E(BRAND)}">'
-            f'<meta name="twitter:site" content="{HANDLE}">'
-            f'<meta name="twitter:title" content="{E(t)}">'
-            f'<meta name="twitter:description" content="{E(d)}">'
-        )
-    if story_id and cards:
-        try:   # build the story's share card now, so it is ready before the first crawler or share
-            import share_card; share_card.warm(str(story_id))
+    if story_id:
+        try:
+            import topic_og
+            img = topic_og.story_image_url(str(story_id), category=category, title=title)
         except Exception:
-            pass
-    img = image or image_url(key or "home", story_id=story_id, title=title, rank=rank)
-    img_h = 675 if (story_id or "/og/share/" in (image or "")) else 630   # story and share cards are 1200x675
+            img = _core_card_url("wire")
+    else:
+        img = _approved_image(image=image, key=key)
+    u = (img or "").lower()
+    if "/og/share/" in u or "/og/wire/" in u:
+        typ, hgt = "image/png", "675"
+    elif u.endswith(".png"):
+        typ, hgt = "image/png", "630"
+    else:
+        typ, hgt = "image/jpeg", "630"
     return (
         f'<meta property="og:type" content="{E(og_type)}">'
         f'<meta property="og:site_name" content="{BRAND}">'
@@ -875,8 +882,10 @@ def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og
         f'<meta property="og:description" content="{E(d)}">'
         f'<meta property="og:url" content="{E(url)}">'
         f'<meta property="og:image" content="{E(img)}">'
+        f'<meta property="og:image:secure_url" content="{E(img)}">'
+        f'<meta property="og:image:type" content="{typ}">'
         f'<meta property="og:image:width" content="1200">'
-        f'<meta property="og:image:height" content="{img_h}">'
+        f'<meta property="og:image:height" content="{hgt}">'
         f'<meta property="og:image:alt" content="{E(t)}">'
         f'<meta name="twitter:card" content="summary_large_image">'
         f'<meta name="twitter:image" content="{E(img)}">'

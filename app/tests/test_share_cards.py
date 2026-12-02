@@ -29,10 +29,9 @@ class ShareCards(unittest.TestCase):
 
     def test_page_meta(self):
         h = S.page_html("planet", "jupiter", {}).decode()
-        self.assertIn('name="twitter:card" content="summary"', h)
-        self.assertNotIn("summary_large_image", h)
-        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", h)
-        self.assertNotIn("/og/share/planet/jupiter.png", h)
+        self.assertIn('name="twitter:card" content="summary_large_image"', h)
+        self.assertNotIn("share-logo", h)
+        self.assertIn("/og/share/planet/jupiter.png", h)
         self.assertIn("location.replace", h)
 
     def test_card_png_and_bad_input(self):

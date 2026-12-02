@@ -177,13 +177,13 @@ WC_REF_JS = r"""
 </script>
 """
 
-def shell(title, desc, body, path, rank=None, noindex=False):
+def shell(title, desc, body, path, rank=None, noindex=False, category=None):
     try:
         import og, re as _re
         m = _re.match(r"/wire/([0-9a-f]{16})", path or "")
         if m:
             meta = og.tags(title=title, desc=desc, url="https://blackout.network" + path,
-                           story_id=m.group(1), rank=rank, og_type="article")
+                           story_id=m.group(1), rank=rank, category=category, og_type="article")
         else:
             meta = og.tags(title=title, desc=desc, url="https://blackout.network" + path,
                            key="wire", og_type="website")
@@ -422,7 +422,7 @@ def _light_story(cid):
         rank = int(r.get("rank") or 0)
         brief = r.get("brief") or ""
         desc = first_sentence(brief or full, 160)
-        meta = og.tags(title=f"{h} | BLACKOUT.NETWORK", desc=desc, url=f"{og.SITE}/wire/{cid}", story_id=cid, rank=rank, og_type="article")
+        meta = og.tags(title=f"{h} | BLACKOUT.NETWORK", desc=desc, url=f"{og.SITE}/wire/{cid}", story_id=cid, rank=rank, category=r.get("category"), og_type="article")
         fall = f"/wire/{cid}?full=1"
         return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 f"<title>{E(h)} | BLACKOUT.NETWORK</title><link rel=\"canonical\" href=\"{E(og.SITE)}/wire/{E(cid)}\">{meta}"

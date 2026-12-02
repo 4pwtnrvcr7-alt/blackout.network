@@ -429,7 +429,10 @@ class T214(unittest.TestCase):
         tail = c[c.index("Matt t214u-t219u"):]
         self.assertIn("body.m3 button,body.m3 [role=button]", tail); self.assertIn("border-radius:9999px!important", tail)
         self.assertIn(".m3-card .m3-read{flex:1;height:44px;background:rgba(240,240,250,.12)", tail)
-        self.assertIn(".m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", tail)
+        # Dec 2 2026 (Matt t365u): /map Refresh must use the shared fill, not a map-only hidden fill + outline.
+        self.assertNotIn(".m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", tail)
+        self.assertNotIn("bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", c)
+        self.assertNotIn(".bn-ref-sheen{display:none!important}", c)
 
     def test_hb_never_freezes(self):
         j = self.js()

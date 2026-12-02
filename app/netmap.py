@@ -737,14 +737,15 @@ def page(qs=None, water_id=None):
     chips = "".join(f'<button type="button" data-k="{k}" aria-pressed="{"true" if k == "grid" or (k == "water" and water_open) else "false"}"><i></i>{E(t)}</button>' for k, t in CHIPS)
     try:
         import og
-        og_tags = og.tags(title=title, desc=desc, url=og_url, rank=og_rank, og_type="website")
+        og_tags = og.tags(title=title, desc=desc, url=og_url, key="grid", og_type="website")
     except Exception:
-        logo = "https://blackout.network/img/share-logo-1200.png?v=b2"
+        logo = "https://blackout.network/static/og/grid-02.jpg?v=20261202"
         og_tags = (
             f'<meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}">'
             f'<meta property="og:url" content="{E(og_url)}"><meta property="og:type" content="website">'
-            f'<meta property="og:image" content="{logo}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200">'
-            f'<meta name="twitter:card" content="summary"><meta name="twitter:image" content="{logo}">'
+            f'<meta property="og:image" content="{logo}"><meta property="og:image:secure_url" content="{logo}">'
+            f'<meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+            f'<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="{logo}">'
         )
     return f'''<!doctype html><html lang="en" class="nx-root"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
