@@ -424,7 +424,7 @@ def page(qs):
 <title>{E(title)}</title><meta name="description" content="{E(desc)}">
 <link rel="canonical" href="https://blackout.network/map">
 <meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:url" content="https://blackout.network/map"><meta property="og:type" content="website">
-<meta property="og:image" content="https://blackout.network/img/share-logo-1200.png"><meta name="twitter:card" content="summary">
+<meta property="og:image" content="https://blackout.network/static/og/map-01.jpg?v=20261202"><meta property="og:image:secure_url" content="https://blackout.network/static/og/map-01.jpg?v=20261202"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://blackout.network/static/og/map-01.jpg?v=20261202">
 <meta name="theme-color" content="#05060a">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
