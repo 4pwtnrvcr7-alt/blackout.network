@@ -742,14 +742,44 @@
     };
     $("m3_zin").onclick = function () { userTouched(); map && map.zoomIn({ duration: 400 }); };
     $("m3_zout").onclick = function () { userTouched(); map && map.zoomOut({ duration: 400 }); };
-    $("m3_reset").onclick = function () { if (!map) return; var h = HOME(); lastInt = 0; map.flyTo({ center: h.center, zoom: h.zoom, pitch: 0, bearing: 0, duration: reduce ? 0 : 1800, essential: true }); };
+    function goHome() { if (!map) return; var h = HOME(); lastInt = 0; map.flyTo({ center: h.center, zoom: h.zoom, pitch: 0, bearing: 0, duration: reduce ? 0 : 1800, essential: true }); }
+    W.__m3goHome = goHome;
+    /* The crosshair is "My location" (Matt t204u: it used to be a silent view reset, so it never asked for location). iOS Safari only prompts when
+       getCurrentPosition is called synchronously inside the tap, so it is the first thing this handler does. The view reset lives on the "Whole globe" pill. */
+    var meMk = null, locBusy = false;
+    function locDone(btn) { locBusy = false; btn.classList.remove("busy"); btn.removeAttribute("aria-busy"); }
+    function showMe(lng, lat) {
+      var el = d.createElement("div"); el.className = "m3-me"; el.setAttribute("aria-label", "Your location"); el.innerHTML = "<i></i><b></b>";
+      if (meMk) meMk.remove(); meMk = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([lng, lat]).addTo(map);
+    }
+    $("m3_reset").onclick = function () {
+      var btn = this; if (!map || locBusy) return;
+      if (!navigator.geolocation) { note("Location isn't available", "This browser can't share it"); return; }
+      locBusy = true; btn.classList.add("busy"); btn.setAttribute("aria-busy", "true");
+      var guard = setTimeout(function () { if (locBusy) { locDone(btn); note("Couldn't get your location", "It took too long. Try again"); } }, 14000);
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        clearTimeout(guard); locDone(btn);
+        var lng = pos.coords.longitude, lat = pos.coords.latitude; if (!okLL(lat, lng)) { note("Couldn't get your location", "Unusable position"); return; }
+        userTouched(); spin = false; var sp = $("m3_spin"); if (sp) { sp.setAttribute("aria-pressed", "false"); sp.setAttribute("aria-label", "Spin the globe"); }
+        try { map.stop(); } catch (e) {}
+        showMe(lng, lat); st.userLoc = { lat: lat, lon: lng };
+        map.flyTo({ center: [lng, lat], zoom: small() ? 7.6 : 8.6, pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true });
+        note("You are here", "Stories near you");
+      }, function (err) {
+        clearTimeout(guard); locDone(btn);
+        var c = err && err.code;
+        if (c === 1) note("Location access denied", "Enable it in Settings");
+        else if (c === 3) note("Couldn't get your location", "It took too long. Try again");
+        else note("Couldn't get your location", "Location is unavailable");
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    };
     $("m3_proj").onclick = function () { if (!map) return; globe = !globe; map.setProjection({ type: globe ? "globe" : "mercator" });
       try { if (globe) map.dragPan.disable(); else map.dragPan.enable(); } catch (e) {}
       $("m3_projl").textContent = globe ? "2D" : "3D"; this.setAttribute("aria-label", globe ? "Switch to flat map" : "Switch to 3D globe"); d.body.classList.toggle("m3-flat", !globe);
       if (!globe && map.getZoom() < 1.2) map.easeTo({ zoom: small() ? 0.9 : 1.6, duration: 500 }); if (globe && spin) spinTick(); };
     $("m3_spin").onclick = function () { spin = !spin; this.setAttribute("aria-pressed", String(spin)); this.setAttribute("aria-label", spin ? "Pause the globe spin" : "Spin the globe"); if (spin) { lastInt = 0; spinTick(); } else if (map) map.stop(); };
     $("m3_jump").addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b || !map) return; userTouched(); var j = b.getAttribute("data-j");
-      if (j === "world") { $("m3_reset").onclick(); return; } var v = JUMP[j]; map.flyTo({ center: v[0], zoom: small() ? v[1] - 0.6 : v[1], pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true }); });
+      if (j === "world") { goHome(); return; } var v = JUMP[j]; map.flyTo({ center: v[0], zoom: small() ? v[1] - 0.6 : v[1], pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true }); });
     $("m3_toast").onclick = function () { if (toastLast && map) { userTouched(); map.flyTo({ center: [toastLast.lon, toastLast.lat], zoom: Math.max(map.getZoom(), 5), duration: 1800 }); } };
     d.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!$("m3_key").hidden) setKey(false); else if (!$("m3_card").hidden) closeCard(); else if (!$("m3_panel").hidden) setPanel(false); } });
     if (!small()) setPanel(false);

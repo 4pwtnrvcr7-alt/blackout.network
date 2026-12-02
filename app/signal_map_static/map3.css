@@ -179,7 +179,7 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
  .m3-card.on{transform:none}
  .m3-card .m3-tt{margin-top:12px}
  .m3-h{font-size:17px}
- .m3-toast{top:calc(var(--m3-top) + 46px)}
+ .m3-toast{top:calc(var(--m3-top) + 92px);max-width:calc(100vw - 84px)}.m3-toast span{white-space:nowrap}.m3-toast em{max-width:34vw}
 }
 @media (prefers-reduced-motion:reduce){.m3-live.on,.m3-orb,.m3-sweep,.m3-ring,.m3-orbit{animation:none}.m3-ring{display:none}.m3-lb i{transition:none}.m3-panel,.m3-card,.m3-toast{transition:none}}
 .m3-bar .bn-ref{background:rgba(8,10,18,.62)!important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);flex:none}
@@ -318,3 +318,11 @@ body.m3-pon .m3-keyrow,body.m3-pon .m3-key{opacity:0;pointer-events:none}
 .m3-post{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:40px;margin-top:8px;border-radius:99px;border:1px solid rgba(240,240,250,.55);color:#F0F0FA;text-decoration:none;
  font:700 12.5px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.06em;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .m3-post:hover,.m3-post:focus-visible{background:#F0F0FA;color:#05060a;outline:none}
+/* "My location" (Matt t204u): the crosshair button, its locating state, and the pulsing you-are-here dot */
+.m3-here.busy{pointer-events:none}
+.m3-here.busy svg{animation:m3sw 1s linear infinite;transform-origin:50% 50%}
+.m3-me{width:22px;height:22px;pointer-events:none}
+.m3-me i{position:absolute;inset:4px;border-radius:50%;background:#fff;border:3px solid #0b0d12;box-shadow:0 0 0 2px #fff,0 0 16px 4px rgba(255,255,255,.65)}
+.m3-me b{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.85);animation:m3me 2s ease-out infinite}
+@keyframes m3me{0%{transform:scale(.7);opacity:.9}100%{transform:scale(3.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.m3-me b{animation:none;opacity:.5}.m3-here.busy svg{animation:none}}

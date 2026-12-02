@@ -191,3 +191,65 @@ class T196Client(unittest.TestCase):
         self.assertIn('"fill-opacity": 1', js)       # opaque ocean: the pole cap is not a darker disc
         self.assertIn("function poleCol(", js)
 
+
+
+class WireFill(unittest.TestCase):
+    """Matt t204u: the map table can be days behind the Wire; the Wire's own located stories fill the last 24 h so the globe is never empty."""
+    def test_fill_from_wire_items(self):
+        import heat3
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        old = "2026-01-01T00:00:00Z"
+        items = [{"id": "h-1", "t": now, "h": "Fire damages warehouse in Warren County", "loc": "Warren County, OH, USA", "lat": 39.428, "lon": -84.167, "r": 3, "k": "crime", "g": "na", "src": ["WCPO"], "l": [{"s": "WCPO", "u": "https://x.test/a"}]},
+                 {"id": "h-2", "t": now, "h": "No place here", "loc": "", "lat": None, "lon": None},
+                 {"id": "h-3", "t": old, "h": "Too old", "loc": "Paris, France", "lat": 48.85, "lon": 2.35},
+                 {"id": "h-4", "t": now, "h": "Duplicate", "loc": "Paris, France", "lat": 48.85, "lon": 2.35}]
+        class WT:
+            @staticmethod
+            def page(*a): return {"items": items, "next": None}
+        orig = heat3._wt; heat3._wt = lambda: WT
+        try:
+            out = heat3.wire_fill({"h-4"})
+        finally:
+            heat3._wt = orig
+        self.assertEqual([r[0] for r in out], ["h-1"])
+        r = out[0]; self.assertEqual(len(r), len(heat3.COLS)); self.assertEqual(r[8], "Warren County, OH, USA"); self.assertEqual(r[3], 3)
+
+    def test_payload_fills_when_map_table_is_stale(self):
+        import heat3, signal_map, heat_all
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        items = [{"id": "h-%d" % i, "t": now, "h": "Story %d in Ohio" % i, "loc": "Warren County, OH, USA", "lat": 39.4 + i / 1000.0, "lon": -84.1, "r": 3, "k": "crime", "g": "na", "src": ["WCPO"], "l": []} for i in range(30)]
+        class WT:
+            @staticmethod
+            def page(*a): return {"items": items, "next": None}
+            cat_key = staticmethod(lambda *a: "other"); region_key = staticmethod(lambda *a: "na"); _reg_ll = staticmethod(lambda *a: "na")
+        stale = {"source": "wire", "cols": heat_all.COLS, "rows": [], "generated": now, "coverage": {"total": 2700}}
+        o_wt, o_hp = heat3._wt, signal_map.heat_payload
+        heat3._wt = lambda: WT; signal_map.heat_payload = lambda force=False: stale
+        heat3._C.update({"src": None, "v": None})
+        try:
+            out = heat3.payload({"win": ["24h"]})
+        finally:
+            heat3._wt, signal_map.heat_payload = o_wt, o_hp; heat3._C.update({"src": None, "v": None})
+        self.assertEqual(len(out["rows"]), 30)
+        self.assertFalse(out["counts"]["warming"])
+        # and a table with nothing at all is "warming", never "0 mapped"
+        class Empty:
+            @staticmethod
+            def page(*a): return {"items": []}
+        heat3._wt = lambda: Empty; signal_map.heat_payload = lambda force=False: stale
+        try:
+            out2 = heat3.payload({"win": ["24h"]})
+        finally:
+            heat3._wt, signal_map.heat_payload = o_wt, o_hp; heat3._C.update({"src": None, "v": None})
+        self.assertEqual(len(out2["rows"]), 0); self.assertTrue(out2["counts"]["warming"])
+
+class LocateClient(unittest.TestCase):
+    JS = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "signal_map_static", "map3.js")).read()
+    def test_crosshair_asks_for_location_synchronously(self):
+        i = self.JS.index('$("m3_reset").onclick = function () {'); blk = self.JS[i:i + 3200]
+        self.assertIn("navigator.geolocation.getCurrentPosition(", blk)
+        self.assertIn("enableHighAccuracy: true, timeout: 10000, maximumAge: 60000", blk)
+        self.assertLess(blk.index("getCurrentPosition"), blk.index("flyTo"))
+        self.assertNotIn("setTimeout(function () { navigator", blk)
+        for k in ("Location access denied", "Couldn't get your location", "m3-me"):
+            self.assertIn(k, self.JS)
