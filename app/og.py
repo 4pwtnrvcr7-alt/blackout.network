@@ -851,7 +851,7 @@ def _approved_image(image=None, key=None):
 def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og_type="website", category=None):
     """Open Graph + Twitter meta tags.
 
-    /wire/<id> stories always use an approved topic-catalog 1200x1200 JPEG
+    /wire/<id> stories always use an approved topic-catalog 1200x630 JPEG
     (topic_og.py), hashed from the story id so the variant is stable for crawler
     caches. Every other page uses its approved core-page card (og_images.py) or
     default-02. The lowercase-b logo (share-logo-1200.png) is never emitted.
@@ -870,7 +870,7 @@ def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og
         img = _approved_image(image=image, key=key)
     u = (img or "").lower()
     if "/og/topic/" in u:
-        typ, hgt = "image/jpeg", "1200"
+        typ, hgt = "image/jpeg", "630"
     elif "/og/share/" in u or "/og/wire/" in u:
         typ, hgt = "image/png", "675"
     elif u.endswith(".png"):
