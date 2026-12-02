@@ -1970,11 +1970,25 @@ def _warm_cycle():
         args = (None, None, a.get("limit", 100), "", False, None, None, None, a.get("sev"), None, None, None)
         _STD_KEYS[_pkey(*args)] = args
     # pages with a category/region/near filter can scan the whole history (up to _SCAN_BUDGET_S): rebuild those less often
-    todo = {k: (args, 30.0 if (args[9] or args[10] or args[5] is not None) else 2.0)
-            for k, (args, last) in list(_PA.items()) if now - last <= 180}
+    # Dec 2 2026 (CD-26 phase 3): every page asked for in the last 3 minutes was rebuilt every 2 s (up to 96 pages: crawlers and
+    # paging create many one-off keys), the largest remaining CPU use on the web node. A page nobody has asked for in the last 20 s
+    # now refreshes every 8 s and after 60 s every 20 s (a request still gets a copy <= 20 s old, the existing stale bound, and a
+    # request for a page older than that rebuilds it). Standard pages build first, requested pages most recent first.
+    # BN_WIRE_WARM_DECAY=0 restores the flat 2 s.
+    decay = os.environ.get("BN_WIRE_WARM_DECAY", "1") != "0"
+    def _every(args, last):
+        base = 30.0 if (args[9] or args[10] or args[5] is not None) else 2.0
+        if not decay: return base
+        idle = now - last
+        return max(base, 20.0 if idle > 60 else 8.0 if idle > 20 else 0.0)
+    req = sorted(((k, args, last) for k, (args, last) in list(_PA.items()) if now - last <= 180), key=lambda x: -x[2])
+    todo = {}
     for k, args in _STD_KEYS.items():
-        todo.setdefault(k, (args, 6.0))
+        todo[k] = (args, 6.0)
+    for k, args, last in req:
+        todo.setdefault(k, (args, _every(args, last)))
     sig = _warm_sig()
+    duty = float(os.environ.get("BN_WIRE_WARM_DUTY", "1.0") or 0)
     for key, (args, every) in todo.items():
         if now - _PC["t"].get(key, 0) < every:
             continue
@@ -1983,12 +1997,16 @@ def _warm_cycle():
         if sig is not None and _PSIG.get(key) == sig and now - _PC["t"].get(key, 0) < _WARM_IDLE_S:
             _WARM["idle_skips"] = _WARM.get("idle_skips", 0) + 1
             continue
+        t0 = time.time()
         try:
             _pstore(key, _page_build(*args))
             _PSIG[key] = sig
         except sqlite3.Error as ex:
             _WARM["err"] = "page: " + str(ex)[:120]
-        time.sleep(0.01)
+        dt = time.time() - t0
+        _WARM["builds"] = _WARM.get("builds", 0) + 1; _WARM["build_s"] = round(_WARM.get("build_s", 0.0) + dt, 2)
+        # a requested (non-standard) page never takes more than duty/(1+duty) of the thread's time; standard pages are not slowed
+        time.sleep(0.01 if (key in _STD_KEYS or duty <= 0) else min(2.0, max(0.01, dt * duty)))
     # 1b. keep the preloaded filter pool fresh (200+ per major filter, served in milliseconds)
     if now - _POOL.get("at", 0) > 20 or not _POOL.get("ready"):
         try:
