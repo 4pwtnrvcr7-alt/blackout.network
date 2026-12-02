@@ -242,6 +242,9 @@ class H(BaseHTTPRequestHandler):
         try:
             import ufo_x_poster; d["ufo_x"] = ufo_x_poster.status()
         except Exception: pass
+        try:
+            import wire_x_poster; d["wire_x"] = wire_x_poster.status()
+        except Exception: pass
         b = json.dumps(d).encode()
         self.send_response(200 if ST["ok"] else 503); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -260,4 +263,8 @@ if __name__ == "__main__":
         import ufo_x_poster; ufo_x_poster.start()
     except Exception as _ex:
         print(f"ufo_x poster not started: {_ex}", flush=True)
+    try:   # all-category /wire -> X poster (Dec 2 2026, Matt t309u-t310u): Rank 5+, 18 topic cards, never quake/uap; same isolation
+        import wire_x_poster; wire_x_poster.start()
+    except Exception as _ex:
+        print(f"wire_x poster not started: {_ex}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), H).serve_forever()
