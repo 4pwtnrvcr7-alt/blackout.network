@@ -1029,7 +1029,7 @@ def page(item=None):
         boot = ""
         og_rank = None
     # og:title must contain BLACKOUT.NETWORK or server.pwa_head rewrites it.
-    # og:image is the severity B logo (og.tags default); do not pass a unique card.
+    # og:image is the approved default-02 (or topic) card from og.tags; never a unique per-item card or the b logo.
     og_tags = og.tags(title=title, desc=idesc, url=url + "?s=x", rank=og_rank)
     chips = [("advisory", "Boil and do-not-drink notices"), ("violation", "EPA health violations"), ("wastewater", "Sewage plant noncompliance"), ("news", "In the news")]
     chip_html = "".join(f'<button type="button" class="wt-chip" data-k="{k}" aria-pressed="true"><i class="wt-dot wt-{k}"></i><span>{E(t)}</span><b data-n="{k}">0</b></button>' for k, t in chips)
