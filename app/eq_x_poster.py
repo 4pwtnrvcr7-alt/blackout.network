@@ -1,41 +1,55 @@
 #!/usr/bin/env python3
-"""BLACKOUT.NETWORK earthquake -> X auto-poster (Dec 2 2026, Matt t231u-t234u).
+"""BLACKOUT.NETWORK earthquake -> X auto-poster (Dec 2 2026, Matt t231u-t234u; multi-network fastest-first t282u-t285u).
 
-Deterministic, $0 AI: every NEW earthquake in the USGS GeoJSON feed at or above EQ_X_MIN_MAG becomes one X post with Matt's
-approved Chladni sand plate card (eq_x_assets/earthquake-x-card.jpg.b64, bundled in the image and decoded to local disk, no external fetch).
+Deterministic, $0 AI: every NEW M3.0+ earthquake reported by ANY of the fast public seismic networks that /wire reads becomes one
+X post with Matt's approved Chladni sand plate card (eq_x_assets/earthquake-x-card.jpg.b64, bundled in the image, no external fetch).
+Fastest source posts first, with no settle delay (EQ_X_MIN_AGE_MIN=0): the moment a network lists an M3.0+ quake it is posted.
+
+Networks polled every EQ_X_POLL_S (30 s), in parallel, each isolated by its own try/except and timeout so one slow or dead network can
+never block the others (all free public structured feeds, same ones /wire uses; conditional requests keep it polite):
+  USGS (global GeoJSON), EMSC (SeismicPortal FDSN, global), GEOFON (GFZ RSS, global), INGV (FDSN, Europe/Med + large global),
+  JMA (Japan bosai JSON), GeoNet (New Zealand), Geoscience Australia (Australia + region).
 
 Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
-    "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters.
-  * One post per quake, ever: dedupe by exact USGS event id (including magnitude revisions of the same id) AND by a tight
-    same-origin window (90 seconds, 30 km) that only catches split-network reports of the same event. Aftershocks are NOT
-    duplicates: a distinct USGS event id more than 90 seconds later posts even at the same epicenter. We only ever post
-    from USGS, so EMSC/GEOFON/JMA/INGV rows on /wire can never cause a second post.
-  * First boot (no state file) seeds every quake currently in the feed as already seen and posts nothing, so a deploy never
-    back-floods @BlkoutNtw. State is a small JSON file; if the disk is wiped (redeploy) the next boot just re-seeds. A restart can
-    therefore skip a quake but can never double post.
+    "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters. Source label is plain text (USGS, EMSC...).
+  * One post per quake, ever: dedupe by exact (network, event id) (including magnitude revisions) AND by origin proximity.
+    Same network: 90 s / 30 km (only catches split reports, so a genuine aftershock more than 90 s later still posts).
+    Different networks: 120 s / 100 km of origin time and epicenter (offshore/deep quakes differ by tens of km and seconds between
+    agencies), so EMSC posting first and USGS/GEOFON listing the same quake minutes later never double posts.
+  * First boot (no state file) seeds every quake currently listed by every reachable network as already seen and posts nothing, so a
+    deploy never back-floods @BlkoutNtw. A network that is unreachable at first boot, or newly added to an old state file, is seeded
+    the first time it answers. State is a small JSON file; a restart can skip a quake but can never double post.
   * Fully isolated: runs in its own daemon thread, every call wrapped in try/except, nothing here touches the scanner, push or DBs.
   * Missing credentials -> clean dry run (logs the exact text that would be posted). Secrets are never logged.
 
-Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (4.5) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (120) | EQ_X_MIN_AGE_MIN (10, lets USGS settle the first
-magnitude) | EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_STATE (path) | EQ_X_IMAGE (path)
+Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (3.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
+EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_NETWORKS (all; comma list of USGS,EMSC,GEOFON,INGV,JMA,GEONET,GA) |
+EQ_X_STATE (path) | EQ_X_IMAGE (path)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token
 X_USER_ACCESS_TOKEN (scopes tweet.write, media.write)."""
-import base64, hashlib, hmac, json, math, os, re, threading, time, traceback, urllib.parse, uuid
+import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.parse, uuid
+from concurrent.futures import ThreadPoolExecutor, wait as _fwait
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FEEDS = {"4.5": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
-         "2.5": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson",
-         "all": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson"}
+USGS_FEEDS = {("4.5", "day"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
+              ("4.5", "hour"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_hour.geojson",
+              ("2.5", "day"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson",
+              ("2.5", "hour"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson",
+              ("all", "day"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson",
+              ("all", "hour"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson"}
 API = "https://api.x.com"
 UA = "blackout-scanner-worker/1.0 (eq-x-poster)"
 SIGNOFF = "Tracking this and more on Blackout Network."
 LIMIT = 280
-DEDUPE_SEC, DEDUPE_KM = 90, 30.0
+DEDUPE_SEC, DEDUPE_KM = 90, 30.0              # same network: tight, so genuine aftershocks still post
+XDEDUPE_SEC, XDEDUPE_KM = 120, 100.0          # different networks: the same quake as seen by another agency
+HTTP_TIMEOUT, FETCH_BUDGET_S = 12, 20
+DEEP_AFTER_S = 600                            # a network silent for 10 min re-reads its long window on return
 KEEP_S = 3 * 86400
 
-STATUS = {"enabled": None, "mode": None, "min_mag": None, "seeded": None, "polls": 0, "posted": 0, "dry_run_logged": 0, "errors": 0,
+STATUS = {"enabled": None, "mode": None, "min_mag": None, "networks": {}, "seeded": None, "polls": 0, "posted": 0, "dry_run_logged": 0, "errors": 0,
           "last_poll_utc": None, "last_error": None, "creds": None}
 
 
@@ -51,9 +65,10 @@ def cfg(env=None):
         except ValueError: return float(d)
     return {"enabled": str(e.get("EQ_X_ENABLED", "1")).strip() not in ("0", "false", "no", "off", ""),
             "dry_run": str(e.get("EQ_X_DRY_RUN", "0")).strip() in ("1", "true", "yes", "on"),
-            "min_mag": f("EQ_X_MIN_MAG", "4.5"), "poll_s": max(30, int(f("EQ_X_POLL_S", "120"))),
-            "min_age_min": f("EQ_X_MIN_AGE_MIN", "10"), "max_age_min": f("EQ_X_MAX_AGE_MIN", "120"),
+            "min_mag": f("EQ_X_MIN_MAG", "3.0"), "poll_s": max(15, int(f("EQ_X_POLL_S", "30"))),
+            "min_age_min": max(0.0, f("EQ_X_MIN_AGE_MIN", "0")), "max_age_min": f("EQ_X_MAX_AGE_MIN", "120"),
             "max_per_poll": int(f("EQ_X_MAX_PER_POLL", "5")), "max_per_day": int(f("EQ_X_MAX_PER_DAY", "60")),
+            "nets": [x.strip().upper() for x in str(e.get("EQ_X_NETWORKS") or "").split(",") if x.strip()],
             "state": e.get("EQ_X_STATE") or os.path.join(HERE, "eq_x_state.json"),
             "image": e.get("EQ_X_IMAGE") or os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg")}
 
@@ -107,6 +122,12 @@ def mmi_text(v):
     return MMI_LABEL[n], ROMAN[n]
 
 
+def source_label(net):
+    """Plain-text source name, never a domain: letters, digits and spaces only."""
+    n = re.sub(r"[^A-Za-z0-9 ]", "", str(net or "USGS")).strip()
+    return n or "USGS"
+
+
 def clean_place(s):
     """No URL-shaped text can survive: 'St.Helena' -> 'St. Helena', any scheme/www dropped."""
     s = re.sub(r"https?://\S+|www\.\S+", "", str(s or "")).strip()
@@ -119,7 +140,7 @@ def event_from_feature(ft):
     try:
         p, g = ft.get("properties") or {}, (ft.get("geometry") or {}).get("coordinates") or []
         if p.get("type", "earthquake") != "earthquake" or p.get("mag") is None or p.get("time") is None or len(g) < 2: return None
-        return {"id": str(ft.get("id")), "mag": float(p["mag"]), "place": p.get("place") or "", "time": int(p["time"]),
+        return {"net": "USGS", "id": str(ft.get("id")), "mag": float(p["mag"]), "place": p.get("place") or "", "time": int(p["time"]),
                 "lon": float(g[0]), "lat": float(g[1]), "depth_km": (float(g[2]) if len(g) > 2 and g[2] is not None else None),
                 "felt": p.get("felt"), "cdi": p.get("cdi"), "mmi": p.get("mmi"), "tsunami": int(p.get("tsunami") or 0),
                 "alert": p.get("alert"), "status": p.get("status")}
@@ -149,7 +170,7 @@ def build_text(ev):
         lab, rom = mmi_text(ev["mmi"]); felt_s = f"Instrumental shaking: {lab} (MMI {rom})."
     tsu = "Tsunami: monitor official bulletins." if ev.get("tsunami") == 1 else None
     pager = f"PAGER alert: {str(ev['alert']).lower()}." if ev.get("alert") else None
-    src = "Source: USGS."
+    src = f"Source: {source_label(ev.get('net'))}."
     def assemble(opt):
         body = " ".join([occ] + [x for x in opt if x] + [src])
         return f"{head}\n\n{body}\n\n{SIGNOFF}"
@@ -175,16 +196,24 @@ def km_between(a_lat, a_lon, b_lat, b_lon):
     return 12742.0 * math.asin(math.sqrt(h))
 
 
+def _net(r):
+    return r.get("net") or "USGS"          # records written before multi-network support were all USGS
+
+
 def is_duplicate(ev, records):
     """True when ev is the same quake as any record.
 
-    Blocked: exact USGS event id (including magnitude revisions) and split-network same-origin events
-    (<= DEDUPE_SEC seconds and <= DEDUPE_KM km). Aftershocks are not duplicates: a distinct USGS event
-    id more than 90 seconds later posts even at the same epicenter.
+    Blocked: exact (network, event id) (including magnitude revisions); the same network within DEDUPE_SEC / DEDUPE_KM
+    (split reports); and ANOTHER network within XDEDUPE_SEC / XDEDUPE_KM of origin time and epicenter (the same quake as
+    seen by a different agency, which differs by seconds and tens of km). A same-network aftershock more than 90 seconds later
+    is not a duplicate and posts.
     """
+    net = _net(ev)
     for r in records:
-        if r.get("id") == ev["id"]: return True
-        if abs(r["time"] - ev["time"]) <= DEDUPE_SEC * 1000 and km_between(ev["lat"], ev["lon"], r["lat"], r["lon"]) <= DEDUPE_KM:
+        same = _net(r) == net
+        if same and r.get("id") == ev["id"]: return True
+        sec, km = (DEDUPE_SEC, DEDUPE_KM) if same else (XDEDUPE_SEC, XDEDUPE_KM)
+        if abs(r["time"] - ev["time"]) <= sec * 1000 and km_between(ev["lat"], ev["lon"], r["lat"], r["lon"]) <= km:
             return True
     return False
 
@@ -192,9 +221,13 @@ def is_duplicate(ev, records):
 def ensure_image(path):
     """The card ships in the repo as text base64 (earthquake-x-card.jpg.b64, so it can travel through any git tooling); decode it
     to disk once. Returns the path to a real JPEG on local disk (zero external fetch)."""
-    if os.path.exists(path) and os.path.getsize(path) > 1000: return path
     src = os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg.b64")
-    raw = base64.b64decode(open(src).read())
+    raw = None
+    if os.path.exists(path) and os.path.getsize(path) > 1000:
+        if os.path.abspath(path) != os.path.join(HERE, "eq_x_assets", "earthquake-x-card.jpg"): return path      # a custom EQ_X_IMAGE
+        raw = base64.b64decode(open(src).read())
+        if open(path, "rb").read() == raw: return path       # the bundled card on disk is current; a stale older card is rewritten below
+    raw = raw or base64.b64decode(open(src).read())
     for p in (path, os.path.join(__import__("tempfile").gettempdir(), "earthquake-x-card.jpg")):
         try:
             with open(p, "wb") as f: f.write(raw)
@@ -220,7 +253,7 @@ def save_state(path, s):
 
 
 def _rec(ev, status):
-    return {"id": ev["id"], "time": ev["time"], "lat": ev["lat"], "lon": ev["lon"], "mag": ev["mag"], "status": status,
+    return {"net": _net(ev), "id": ev["id"], "time": ev["time"], "lat": ev["lat"], "lon": ev["lon"], "mag": ev["mag"], "status": status,
             "tries": 0, "ts": int(time.time())}
 
 
@@ -286,54 +319,280 @@ def create_post(requests, kind, c, text, media_id):
     raise Failed(f"create HTTP {r.status_code} {r.text[:200]}")
 
 
-# ------------------------------------------------------------------ poll
-def feed_url(min_mag):
-    return FEEDS["4.5"] if min_mag >= 4.5 else FEEDS["2.5"] if min_mag >= 2.5 else FEEDS["all"]
+# ------------------------------------------------------------------ networks (pure parsers + fetchers)
+_ISO = re.compile(r"(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d):(\d\d)(?:\.(\d+))?\s*(Z|[+-]\d\d:?\d\d)?$")
 
 
-def fetch_events(requests, min_mag):
-    r = requests.get(feed_url(min_mag), headers={"User-Agent": UA}, timeout=25)
+def parse_iso_ms(v, assume_utc=True):
+    """ISO-ish timestamp -> epoch milliseconds (None when unparseable). Accepts 1-6 digit fractions, Z or +hh:mm, and bare UTC."""
+    m = _ISO.match(str(v or "").strip())
+    if not m: return None
+    y, mo, d, h, mi, sec, frac, tz = m.groups()
+    try: dt = datetime(int(y), int(mo), int(d), int(h), int(mi), int(sec), tzinfo=timezone.utc)
+    except ValueError: return None
+    ms = int(dt.timestamp() * 1000) + (int((frac + "000")[:3]) if frac else 0)
+    if tz and tz != "Z":
+        sign = 1 if tz[0] == "+" else -1; t = tz[1:].replace(":", "")
+        ms -= sign * (int(t[:2]) * 60 + int(t[2:])) * 60000
+    return ms
+
+
+def _ev(net, id_, mag, place, t, lat, lon, depth=None, **kw):
+    try:
+        e = {"net": net, "id": str(id_), "mag": float(mag), "place": place or "", "time": int(t), "lat": float(lat), "lon": float(lon),
+             "depth_km": (abs(float(depth)) if depth is not None else None), "felt": None, "cdi": None, "mmi": None, "tsunami": 0,
+             "alert": None, "status": None}
+        e.update(kw); return e
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_usgs(js):
+    return [e for e in (event_from_feature(f) for f in (js or {}).get("features", [])) if e]
+
+
+def parse_emsc(js):
+    out = []
+    for f in (js or {}).get("features", []):
+        try:
+            p, g = f.get("properties") or {}, (f.get("geometry") or {}).get("coordinates") or []
+            if p.get("evtype") not in (None, "ke") or p.get("mag") is None: continue
+            t = parse_iso_ms(p.get("time"))
+            lat, lon = p.get("lat", g[1] if len(g) > 1 else None), p.get("lon", g[0] if g else None)
+            depth = p.get("depth", g[2] if len(g) > 2 else None)
+            if t is None or lat is None or lon is None: continue
+            e = _ev("EMSC", p.get("unid") or f.get("id"), p["mag"], (p.get("flynn_region") or "").title(), t, lat, lon, depth)
+            if e: out.append(e)
+        except (TypeError, ValueError, IndexError, AttributeError):
+            continue
+    return out
+
+
+def parse_geofon(txt):
+    out = []
+    for it in re.findall(r"<item>(.*?)</item>", txt or "", re.S):
+        tm = re.search(r"<title>M ([\d.]+), (.*?)</title>", it, re.S)
+        dm = re.search(r"<description>\s*(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(\d+) km", it)
+        gid = re.search(r"<guid[^>]*>(.*?)</guid>", it)
+        if not (tm and dm and gid): continue
+        t = parse_iso_ms(dm.group(1))
+        e = _ev("GEOFON", gid.group(1).strip(), tm.group(1), html.unescape(tm.group(2).strip()), t, dm.group(2), dm.group(3), dm.group(4)) if t else None
+        if e: out.append(e)
+    return out
+
+
+def parse_ingv(txt):
+    out = []
+    for ln in (txt or "").splitlines():
+        if not ln or ln.startswith("#"): continue
+        c = ln.split("|")
+        if len(c) < 13 or (len(c) > 13 and c[13].strip() not in ("", "earthquake")): continue
+        t = parse_iso_ms(c[1])
+        e = _ev("INGV", c[0].strip(), c[10], c[12].strip(), t, c[2], c[3], c[4]) if t else None
+        if e: out.append(e)
+    return out
+
+
+def parse_jma(js):
+    """JMA bosai list: many bulletins per event; the intensity-only flash has no magnitude/epicenter and is skipped."""
+    out, seen = [], set()
+    for x in js if isinstance(js, list) else []:
+        try:
+            eid = x.get("eid")
+            if not eid or eid in seen or not x.get("mag") or not x.get("cod"): continue
+            m = re.match(r"([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)?", x["cod"])
+            t = parse_iso_ms(x.get("at") or x.get("rdt"))
+            if not m or t is None: continue
+            depth = abs(float(m.group(3))) / 1000.0 if m.group(3) else None
+            place = (x.get("en_anm") or x.get("anm") or "Japan").strip()
+            e = _ev("JMA", eid, x["mag"], place + ", Japan" if "Japan" not in place else place, t, m.group(1), m.group(2), depth)
+            if e: seen.add(eid); out.append(e)
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def parse_geonet(js):
+    out = []
+    for f in (js or {}).get("features", []):
+        try:
+            p, g = f.get("properties") or {}, (f.get("geometry") or {}).get("coordinates") or []
+            if p.get("magnitude") is None or len(g) < 2 or p.get("quality") == "deleted": continue
+            t = parse_iso_ms(p.get("time"))
+            e = _ev("GeoNet", p.get("publicID"), p["magnitude"], (p.get("locality") or "") + ", New Zealand", t, g[1], g[0], p.get("depth")) if t else None
+            if e: out.append(e)
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def parse_ga(js):
+    out = []
+    for f in (js or {}).get("features", []):
+        try:
+            p = f.get("properties") or {}
+            if p.get("display_flag") not in (None, "Y") or not p.get("preferred_magnitude"): continue
+            t = parse_iso_ms(p.get("epicentral_time"))
+            e = _ev("Geoscience Australia", p.get("event_id"), p["preferred_magnitude"], p.get("description"), t, p["latitude"], p["longitude"], p.get("depth")) if t else None
+            if e: out.append(e)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+    return out
+
+
+def _iso(ts):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ts))
+
+
+def _urls(c, now, deep):
+    """(url, parser, response kind) per network. Windows are rounded so the URL (and so ETag) is stable between polls."""
+    ms = c["min_mag"]; hrs = 24 if deep else 3
+    start = _iso(int(now // 600) * 600 - hrs * 3600)
+    mm = f"{ms:g}"
+    usgs_set = "4.5" if ms >= 4.5 else "2.5" if ms >= 2.5 else "all"
+    ga = ("https://earthquakes.ga.gov.au/geoserver/earthquakes/wms?service=WFS&version=1.0.0&request=GetFeature&typeName=earthquakes:earthquakes_seven_days"
+          f"&outputFormat=application/json&cql_filter=" + urllib.parse.quote(f"display_flag='Y' AND preferred_magnitude>={mm} AND hours_since_quake<{hrs}"))
+    return {
+        "USGS": (USGS_FEEDS[(usgs_set, "day" if deep else "hour")], parse_usgs, "json", {}),
+        "EMSC": (f"https://www.seismicportal.eu/fdsnws/event/1/query?format=json&minmag={mm}&start={start}&limit=300&orderby=time", parse_emsc, "json", {}),
+        "GEOFON": ("https://geofon.gfz.de/eqinfo/list.php?fmt=rss", parse_geofon, "text", {}),
+        "INGV": (f"https://webservices.ingv.it/fdsnws/event/1/query?format=text&minmag={mm}&starttime={start}&orderby=time&limit=300", parse_ingv, "text", {}),
+        "JMA": ("https://www.jma.go.jp/bosai/quake/data/list.json", parse_jma, "json", {}),
+        "GEONET": ("https://api.geonet.org.nz/quake?MMI=-1", parse_geonet, "json", {"Accept": "application/vnd.geo+json;version=2"}),
+        "GA": (ga, parse_ga, "json", {}),
+    }
+
+
+NET_ORDER = ["USGS", "EMSC", "GEOFON", "INGV", "JMA", "GEONET", "GA"]      # also the tie-break when two networks list a quake in one poll
+NET_LABEL = {"USGS": "USGS", "EMSC": "EMSC", "GEOFON": "GEOFON", "INGV": "INGV", "JMA": "JMA", "GEONET": "GeoNet", "GA": "Geoscience Australia"}
+LABEL_KEY = {v: k for k, v in NET_LABEL.items()}
+_COND = {}          # url -> (etag, last_modified, parsed events): conditional requests, a 304 reuses the parsed events
+_LAST_OK = {}       # network label -> epoch seconds of the last good fetch
+
+
+def fetch_network(requests, key, url, parser, kind, extra_headers):
+    h = {"User-Agent": UA, **extra_headers}
+    prev = _COND.get(url)
+    if prev:
+        if prev[0]: h["If-None-Match"] = prev[0]
+        if prev[1]: h["If-Modified-Since"] = prev[1]
+    r = requests.get(url, headers=h, timeout=HTTP_TIMEOUT)
+    if getattr(r, "status_code", 200) == 304 and prev: return prev[2]
     r.raise_for_status()
-    return [e for e in (event_from_feature(f) for f in r.json().get("features", [])) if e]
+    evs = parser(r.json() if kind == "json" else r.text)
+    hd = getattr(r, "headers", None) or {}
+    if len(_COND) > 40: _COND.clear()
+    _COND[url] = (hd.get("ETag"), hd.get("Last-Modified"), evs)
+    return evs
+
+
+def fetch_all(requests, c, now, deep_labels=()):
+    """{label: [events] | 'error text'} for every enabled network, fetched in parallel; a slow or failing network only affects itself."""
+    keys = [k for k in NET_ORDER if not c["nets"] or k in c["nets"] or NET_LABEL[k].upper() in c["nets"]]
+    res = {}
+    def one(k):
+        label = NET_LABEL[k]
+        deep = label in deep_labels or (now - _LAST_OK.get(label, 0)) > DEEP_AFTER_S
+        url, parser, kind, hdr = _urls(c, now, deep)[k]
+        return fetch_network(requests, k, url, parser, kind, hdr)
+    ex = ThreadPoolExecutor(max_workers=len(keys) or 1, thread_name_prefix="eq-x-net")
+    try:
+        futs = {ex.submit(one, k): k for k in keys}
+        done, _ = _fwait(list(futs), timeout=FETCH_BUDGET_S)
+        for f, k in futs.items():
+            label = NET_LABEL[k]
+            try:
+                if f not in done: res[label] = "timeout"; continue
+                res[label] = f.result(); _LAST_OK[label] = time.time()
+            except Exception as exn:
+                res[label] = f"{type(exn).__name__}: {str(exn)[:120]}"
+    finally:
+        ex.shutdown(wait=False)
+    return res
+
+
+def _net_status(res, now):
+    """Per-network health in STATUS, logging only transitions so a dead network cannot spam the logs."""
+    for label, v in res.items():
+        ok = isinstance(v, list); old = STATUS["networks"].get(label)
+        STATUS["networks"][label] = {"ok": ok, "events": len(v) if ok else None, "error": None if ok else v,
+                                     "last_ok_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)) if ok else (old or {}).get("last_ok_utc")}
+        if old is None and not ok or old is not None and old["ok"] != ok:
+            _log(f"network {label} {'recovered' if ok else 'failing: ' + str(v)[:120]}")
+
+
+# ------------------------------------------------------------------ poll
+def _norm_events(events):
+    """Test/legacy shapes: a plain list is USGS; a dict is {label: list | error}."""
+    if isinstance(events, dict): return events
+    return {"USGS": list(events)}
 
 
 def poll_once(requests=None, env=None, now=None, events=None):
-    """One poll. Returns a dict of what happened. Never raises."""
-    out = {"seeded": 0, "posted": [], "dry": [], "skipped": 0, "failed": [], "error": None}
+    """One poll across every network. Returns a dict of what happened. Never raises."""
+    out = {"seeded": 0, "posted": [], "dry": [], "skipped": 0, "failed": [], "error": None, "networks": {}}
     try:
         c = cfg(env); now = time.time() if now is None else now
         if not c["enabled"]: out["error"] = "disabled"; return out
         if requests is None:
             import requests as _rq; requests = _rq
-        evs = events if events is not None else fetch_events(requests, c["min_mag"])
-        evs = [e for e in evs if e["mag"] >= c["min_mag"]]
         st = load_state(c["state"])
-        if st is None:   # first boot: everything already in the feed is history
-            st = {"v": 1, "created": int(now), "events": []}
-            for e in evs: st["events"].append(_rec(e, "seeded"))
+        first = st is None
+        deep = [lab for lab, n in ((st or {}).get("nets") or {}).items() if not n.get("seeded")]
+        res = _norm_events(events) if events is not None else fetch_all(requests, c, now, deep)
+        _net_status(res, now)
+        out["networks"] = {k: (len(v) if isinstance(v, list) else "error") for k, v in res.items()}
+        if not any(isinstance(v, list) for v in res.values()):
+            out["error"] = "no seismic network reachable: " + "; ".join(f"{k}: {v}" for k, v in list(res.items())[:3]); STATUS["errors"] += 1
+            STATUS["last_error"] = out["error"][:200]; return out
+        evs_by = {k: [e for e in v if e["mag"] >= c["min_mag"]] for k, v in res.items() if isinstance(v, list)}
+        if first: st = {"v": 2, "created": int(now), "events": [], "nets": {}}
+        elif not isinstance(st.get("nets"), dict): st["nets"] = {"USGS": {"seeded": True}}; st["v"] = 2      # pre multi-network state
+        for label in res:
+            st["nets"].setdefault(label, {"seeded": False, "cutoff": int(now * 1000)})
+        # seed: first boot = everything listed; a network added later / down at boot = what it lists from before it first answered
+        seeded_now = {}
+        for label, lst in evs_by.items():
+            n = st["nets"][label]
+            if n.get("seeded"): continue
+            cut = float("inf") if first else n.get("cutoff", int(now * 1000))
+            keep = []
+            for e in lst:
+                if e["time"] <= cut: st["events"].append(_rec(e, "seeded")); seeded_now[label] = seeded_now.get(label, 0) + 1
+                else: keep.append(e)
+            evs_by[label] = keep; n["seeded"] = True
+        if seeded_now:
+            out["seeded"] = sum(seeded_now.values()); STATUS["seeded"] = (STATUS.get("seeded") or 0) + out["seeded"]
+            _log(f"{'first boot' if first else 'late seed'}: seeded " + ", ".join(f"{k}={v}" for k, v in seeded_now.items()) +
+                 f" existing quakes (M{c['min_mag']:g}+) as seen, nothing posted")
+        pend = [l for l in res if not st["nets"][l].get("seeded")]
+        if first:
+            for l in pend: st["nets"][l]["cutoff"] = int(now * 1000)
             save_state(c["state"], st)
-            out["seeded"] = len(evs); STATUS["seeded"] = len(evs)
-            _log(f"first boot: seeded {len(evs)} existing quakes (M{c['min_mag']}+) as seen, nothing posted")
+            if pend: _log("not yet reachable at first boot, will seed when they answer: " + ", ".join(pend))
             return out
         kind, cr = creds(env); live = bool(kind) and not c["dry_run"]
         STATUS["mode"] = ("live-" + kind) if live else ("dry-run (EQ_X_DRY_RUN=1)" if c["dry_run"] else "dry-run (no X credentials)")
         today0 = int(now) - int(now) % 86400
         sent_today = sum(1 for r in st["events"] if r["status"] == "posted" and r.get("ts", 0) >= today0)
         n_poll = 0
-        for e in sorted(evs, key=lambda x: x["time"]):
+        prio = {NET_LABEL[k]: i for i, k in enumerate(NET_ORDER)}
+        todo = sorted((e for lst in evs_by.values() for e in lst), key=lambda x: (prio.get(_net(x), 99), x["time"]))
+        for e in todo:
+            net = _net(e)
             age_min = (now * 1000 - e["time"]) / 60000.0
-            known = next((r for r in st["events"] if r["id"] == e["id"]), None)
+            known = next((r for r in st["events"] if r["id"] == e["id"] and _net(r) == net), None)
             if known and not (known["status"] == "failed" and known["tries"] < 3 and age_min <= c["max_age_min"]): continue
             if not known and is_duplicate(e, st["events"]): st["events"].append(_rec(e, "dup")); out["skipped"] += 1; continue
             if age_min > c["max_age_min"]: st["events"].append(_rec(e, "stale")); out["skipped"] += 1; continue
-            if age_min < c["min_age_min"]: continue                 # let USGS settle the first magnitude; picked up next poll
+            if c["min_age_min"] > 0 and age_min < c["min_age_min"]: continue      # optional settle delay (default 0: post at once)
             if n_poll >= c["max_per_poll"] or sent_today >= c["max_per_day"]:
                 st["events"].append(_rec(e, "capped")); out["skipped"] += 1; continue
             text = build_text(e)
             if not text_ok(text):
-                st["events"].append(_rec(e, "badtext")); out["skipped"] += 1; _log(f"refusing {e['id']}: text failed the no-URL/280 check"); continue
+                st["events"].append(_rec(e, "badtext")); out["skipped"] += 1; _log(f"refusing {net} {e['id']}: text failed the no-URL/280 check"); continue
             if not live:
-                _log(f"DRY RUN ({STATUS['mode']}) would post {e['id']}:\n{text}")
+                _log(f"DRY RUN ({STATUS['mode']}) would post {net} {e['id']}:\n{text}")
                 st["events"].append(_rec(e, "dry")); out["dry"].append(text); STATUS["dry_run_logged"] += 1; continue
             rec = known or _rec(e, "pending")
             if not known: st["events"].append(rec)
@@ -343,13 +602,13 @@ def poll_once(requests=None, env=None, now=None, events=None):
                 pid = create_post(requests, kind, cr, text, mid)
                 rec["status"] = "posted"; rec["ts"] = int(time.time()); rec["post_id"] = pid
                 out["posted"].append(pid); STATUS["posted"] += 1; sent_today += 1; n_poll += 1
-                _log(f"posted {e['id']} M{e['mag']:.1f} -> post {pid}")
+                _log(f"posted {net} {e['id']} M{e['mag']:.1f} -> post {pid}")
             except Ambiguous as ex:
                 rec["status"] = "unknown"; STATUS["errors"] += 1; STATUS["last_error"] = f"create: {ex}"[:200]
-                _log(f"create-post outcome unknown for {e['id']} ({ex}); not retrying so it cannot double post")
+                _log(f"create-post outcome unknown for {net} {e['id']} ({ex}); not retrying so it cannot double post")
             except Failed as ex:
                 rec["tries"] += 1; rec["status"] = "failed"; out["failed"].append(str(ex)[:200])
-                STATUS["errors"] += 1; STATUS["last_error"] = str(ex)[:200]; _log(f"failed {e['id']} try {rec['tries']}/3: {str(ex)[:200]}")
+                STATUS["errors"] += 1; STATUS["last_error"] = str(ex)[:200]; _log(f"failed {net} {e['id']} try {rec['tries']}/3: {str(ex)[:200]}")
             save_state(c["state"], st)
         prune(st, now); save_state(c["state"], st)
     except Exception as ex:
@@ -362,8 +621,10 @@ def loop():
     time.sleep(20)
     c = cfg(); kind, _ = creds()
     STATUS.update(enabled=c["enabled"], min_mag=c["min_mag"], creds=kind or "none")
+    nets = [NET_LABEL[k] for k in NET_ORDER if not c["nets"] or k in c["nets"] or NET_LABEL[k].upper() in c["nets"]]
     _log(f"init enabled={c['enabled']} min_mag={c['min_mag']} dry_run_env={c['dry_run']} creds={kind or 'none'} "
-         f"-> {'LIVE' if (kind and not c['dry_run']) else 'DRY RUN (no posts)'} poll={c['poll_s']}s")
+         f"-> {'LIVE' if (kind and not c['dry_run']) else 'DRY RUN (no posts)'} min_age_min={c['min_age_min']:g} poll={c['poll_s']}s "
+         f"networks={'|'.join(nets)}")
     try: _log(f"card image ready: {os.path.getsize(ensure_image(c['image']))} bytes")
     except Exception as ex: _log(f"card image problem: {ex}")
     if not c["enabled"]: return
