@@ -21,7 +21,7 @@ Data: blackout.db clusters (live scanner) + trends_history.db stories (archive b
 computed here and never written back. Never touches scanner.py, scoring, push.py, jets.py, aviation_watch.py or config.json.
 """
 import html, json, os, re, sqlite3, sys, threading, time, urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db"); HDB = os.path.join(BASE, "trends_history.db")
@@ -1200,6 +1200,51 @@ def _facet_ok(r, archive, cats, regs):
         return False
     return True
 
+# Dec 2 2026 (CD-26): the warm thread rebuilds the standard Wire pages every 6 s (requested pages every 2 s) and heat3.wire_fill
+# re-reads the same windows; between scanner pushes the three source databases do not change, so the same SQL ran on the same data
+# over and over (~40% of the web node's CPU in the profile). A read is now reused while its database file and WAL are unchanged
+# (mtime / size / inode; any commit changes them). Exact: same SQL + same parameters + same file contents = same rows.
+# Small results only (<= _QC_ROWS rows), at most _QC_MAX entries. BN_WIRE_QCACHE=0 turns it off.
+from collections import OrderedDict as _OD
+_QC = _OD(); _QC_LK = threading.Lock()
+_QC_MAX = int(os.environ.get("BN_WIRE_QCACHE", "40") or 0)
+_QC_ROWS = 1200
+_QC_AGE = float(os.environ.get("BN_WIRE_QCACHE_AGE", "30") or 30)      # also bounds a same-tick write the file stamps could miss
+_QC_ST = {"hit": 0, "miss": 0}
+def _fsig(p):
+    if p == "adb":
+        try:
+            import archive_wire as AW
+            p = ADB_PATH or AW.DBF
+        except Exception:
+            return None
+    files = [p, p + "-wal"]
+    if p == DB:                                   # the live read also sees the attached cloud-hub clusters (_ro -> _attach_hub)
+        hm = _hub_merge_on()
+        files += [HUB_DB, HUB_DB + "-wal"] if hm else []
+    out = [p == DB and _hub_merge_on()]
+    for f in files:
+        try: st = os.stat(f); out.append((st.st_mtime_ns, st.st_size, st.st_ino))
+        except OSError: out.append(None)
+    return (p, tuple(out))
+def _qcached(src, sql, params, run):
+    if _QC_MAX <= 0: return run()
+    sig = _fsig(src)
+    if sig is None: return run()
+    key = (sig[0], sql, tuple(params))
+    with _QC_LK:
+        e = _QC.get(key)
+        if e is not None and e[0] == sig[1] and time.time() - e[2] < _QC_AGE:
+            _QC.move_to_end(key); _QC_ST["hit"] += 1
+            return e[1]
+    rows = run()
+    _QC_ST["miss"] += 1
+    if len(rows) <= _QC_ROWS:
+        with _QC_LK:
+            _QC[key] = (sig[1], rows, time.time()); _QC.move_to_end(key)
+            while len(_QC) > _QC_MAX: _QC.popitem(last=False)
+    return rows
+
 def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, time_win, cats=None, regs=None, meta=None, live_n=None):
     """One over-fetch from live + archive, already sorted in page direction.
     Nov 25 2026: rows past the "safe edge" (the nearer of the two sources' last rows when that source came back full)
@@ -1211,7 +1256,6 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
     rows = []
     c = None
     try:
-        c = _ro(DB)
         qw, qa = _qwhere(words, ("title", "location"))
         tw, ta = _time_clause(time_win, True)
         std_wl = tuple(lists) == (0, 1)       # Nov 29 2026: the standard list also carries crime/obituary rows the scanner filed as background
@@ -1219,7 +1263,12 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
         sql = (f"SELECT {_LIVE_COLS} FROM clusters WHERE ({_TCOL}{op}? OR ({_TCOL}=? AND cluster_id{op}?)) "
                f"AND {wl_sql}{qw}{geo}{sv}{tw} "
                f"ORDER BY {_TCOL} {order}, cluster_id {order} LIMIT ?")
-        rows += [(r, False) for r in c.execute(sql, [ct, ct, cid, *([] if std_wl else lists), *qa, *ga, *sa, *ta, live_n])]
+        lp = [ct, ct, cid, *([] if std_wl else lists), *qa, *ga, *sa, *ta, live_n]
+        def _run_live():
+            nonlocal c
+            c = _ro(DB)
+            return c.execute(sql, lp).fetchall()
+        rows += [(r, False) for r in _qcached(DB, sql, lp, _run_live)]
     except sqlite3.Error:
         # Request path uses a short busy timeout; fail the page so page() can serve a cached window instead of
         # waiting on the archive DBs too (Matt t140u).
@@ -1231,15 +1280,30 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
             except Exception:
                 pass
     n_live = len(rows); last_live = rows[-1][0] if rows else None
+    # Dec 2 2026 (CD-26): when the live read came back full, every archive row past the live edge is dropped by the safe-edge rule
+    # below, so the archive reads only need rows the edge can keep. Archive display time is t, or t + 5 h for a date-only row, so
+    # t >= edge - 5 h (older pages) / t <= edge (newer pages) is an exact, index-friendly superset of what survives.
+    xw, xa = "", []
+    if n_live >= live_n and last_live is not None and os.environ.get("BN_WIRE_ARCH_EDGE", "1") != "0":
+        try:
+            lt = str(last_live["t"] or "")
+            if newer:
+                xw, xa = " AND t <= ?", [lt]
+            else:
+                b = datetime.strptime(lt[:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=5, seconds=1)
+                xw, xa = " AND t >= ?", [b.strftime("%Y-%m-%dT%H:%M:%SZ")]
+        except Exception:
+            xw, xa = "", []
     h = _hdb()
     if h is not None:
         try:
             qw, qa = _qwhere(words, ("title", "location"))
             tw, ta = _time_clause(time_win, False)
             sql = (f"SELECT {_ARCH_COLS} FROM stories WHERE ({_ATCOL}{op}? OR ({_ATCOL}=? AND id{op}?)) "
-                   f"AND watchlist IN ({','.join('?' * len(lists))}){qw}{geo}{sv}{tw} "
+                   f"AND watchlist IN ({','.join('?' * len(lists))}){qw}{geo}{sv}{tw}{xw} "
                    f"ORDER BY {_ATCOL} {order}, id {order} LIMIT ?")
-            rows += [(r, True) for r in h.execute(sql, [ct, ct, cid, *lists, *qa, *ga, *sa, *ta, fetch_n])]
+            hp = [ct, ct, cid, *lists, *qa, *ga, *sa, *ta, *xa, fetch_n]
+            rows += [(r, True) for r in _qcached(HDB, sql, hp, lambda: h.execute(sql, hp).fetchall())]
         finally:
             h.close()
     n_arch = len(rows) - n_live; last_arch = rows[-1][0] if n_arch else None
@@ -1254,9 +1318,10 @@ def _fetch_window(ct, cid, fetch_n, newer, words, lists, lat, lon, r_mi, sev, ti
             if cats: fw += f" AND k IN ({','.join('?' * len(cats))})"; fa += sorted(cats)
             if regs: fw += f" AND g IN ({','.join('?' * len(regs))})"; fa += sorted(regs)
             sql = (f"SELECT {_ARCH2_COLS} FROM stories WHERE ({_ATCOL}{op}? OR ({_ATCOL}=? AND id{op}?)) "
-                   f"AND watchlist IN ({','.join('?' * len(lists))}){qw}{geo}{sv}{tw}{fw} "
+                   f"AND watchlist IN ({','.join('?' * len(lists))}){qw}{geo}{sv}{tw}{fw}{xw} "
                    f"ORDER BY {_ATCOL} {order}, id {order} LIMIT ?")
-            got = [(r, True) for r in a2.execute(sql, [ct, ct, cid, *lists, *qa, *ga, *sa, *ta, *fa, fetch_n])]
+            ap = [ct, ct, cid, *lists, *qa, *ga, *sa, *ta, *fa, *xa, fetch_n]
+            got = [(r, True) for r in _qcached("adb", sql, ap, lambda: a2.execute(sql, ap).fetchall())]
             rows += got; n_a2 = len(got); last_a2 = got[-1][0] if got else None
         finally:
             a2.close()
@@ -1875,6 +1940,26 @@ def _warm_main():
             _WARM["err"] = f"{type(ex).__name__}: {ex}"[:160]
         time.sleep(1.0)
 
+_PSIG = {}
+_WARM_IDLE_S = float(os.environ.get("BN_WIRE_WARM_IDLE_S", "20") or 0)
+def _warm_sig():
+    """Fingerprint of everything a Wire page is built from; None = unknown (always rebuild)."""
+    if _WARM_IDLE_S <= 0: return None
+    try:
+        ws = None
+        try:
+            import story_writer as _SW
+            ws = _SW._notes_sig(_SW.cfg()["db"])
+        except Exception:
+            ws = None
+        snap = _SNAP.get("s") or {}
+        mp = snap.get("maps") or ({}, {}, {})
+        return (_fsig(DB), _fsig(HDB), _fsig("adb"), ws, _V_STATS.get("evals"), _V_REL.get("n"), len(_VR), len(_XC),
+                bool(snap.get("gate_on")), len(snap.get("brief") or ()), len(snap.get("ready") or ()), len(snap.get("np") or ()),
+                tuple((len(x), hash(frozenset(x))) for x in mp if isinstance(x, dict)))
+    except Exception:
+        return None
+
 def _warm_cycle():
     now = time.time()
     s = _SNAP.get("s")
@@ -1889,11 +1974,18 @@ def _warm_cycle():
             for k, (args, last) in list(_PA.items()) if now - last <= 180}
     for k, args in _STD_KEYS.items():
         todo.setdefault(k, (args, 6.0))
+    sig = _warm_sig()
     for key, (args, every) in todo.items():
         if now - _PC["t"].get(key, 0) < every:
             continue
+        # Dec 2 2026 (CD-26): nothing a page is built from changed since this page's last build (databases, write-ups, validator,
+        # releases, tag cache): keep the copy up to _WARM_IDLE_S instead of rebuilding it every 2-6 s
+        if sig is not None and _PSIG.get(key) == sig and now - _PC["t"].get(key, 0) < _WARM_IDLE_S:
+            _WARM["idle_skips"] = _WARM.get("idle_skips", 0) + 1
+            continue
         try:
             _pstore(key, _page_build(*args))
+            _PSIG[key] = sig
         except sqlite3.Error as ex:
             _WARM["err"] = "page: " + str(ex)[:120]
         time.sleep(0.01)

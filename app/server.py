@@ -802,7 +802,13 @@ class H(BaseHTTPRequestHandler):
             for k, v in headers.items(): self.send_header(k, v)
         versioned = "v=" in (self.path.split("?", 1)[1] if "?" in self.path else "") and code in (200, 206) and (ctype in ("application/javascript", "text/css") or raw_type.startswith("audio/"))
         wimg = code in (200, 206) and ctype == "image/webp" and self.path.startswith("/wire2/static/img/")   # Push F: Wire v2 hero images (renamed, never edited in place)
-        self.send_header("Cache-Control", "public, max-age=2592000, immutable" if ctype.startswith("font/") or wimg else "public, max-age=31536000, immutable" if versioned else "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
+        # Dec 2 2026 (CD-26): the site icons / manifest (?v=b2, bumped by hand when the mark changes) and the unversioned GA events
+        # helper were no-store, so every page view re-fetched them from the 1-CPU origin. Short public caches only; HTML and APIs stay no-store.
+        pth = self.path.split("?", 1)[0]
+        icon = code == 200 and "v=" in (self.path.split("?", 1)[1] if "?" in self.path else "") and (pth in ("/favicon.ico", "/manifest.webmanifest", "/apple-touch-icon.png") or pth.startswith(("/icons/", "/img/")))
+        small_js = code == 200 and pth == "/bn-ga-events.js"
+        self.send_header("Cache-Control", "public, max-age=2592000, immutable" if ctype.startswith("font/") or wimg else "public, max-age=31536000, immutable" if versioned
+                         else "public, max-age=86400" if icon else "public, max-age=600" if small_js else "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
         # hotfix/confirm-origin: was no-referrer, which makes Safari send "Origin: null" on same-site form POSTs (403 on /newsletter/confirm).
         # same-origin keeps the real Origin for our own POSTs and still sends no Referer (no token leak) to any other site.
         self.send_header("Referrer-Policy", "same-origin"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)

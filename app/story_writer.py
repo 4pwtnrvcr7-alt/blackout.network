@@ -94,20 +94,50 @@ CREATE TABLE IF NOT EXISTS story_cards(cid TEXT PRIMARY KEY, png BLOB, v TEXT, s
 CREATE TABLE IF NOT EXISTS spend_model(day TEXT, model TEXT, usd REAL DEFAULT 0, tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, calls INTEGER DEFAULT 0, PRIMARY KEY(day, model));
 CREATE TABLE IF NOT EXISTS needs_paid(cid TEXT PRIMARY KEY, since TEXT, rank INTEGER, title TEXT);
 """
+# Dec 2 2026 (CD-26): db() is called hundreds of times a pass (per row in package_pending / repair_packaged). Running the whole
+# CREATE ... IF NOT EXISTS script + PRAGMA + commit on every call was ~20% of the web node's CPU. The schema is now ensured once per
+# file (path + inode + PRAGMA schema_version, so a new, swapped or restored file re-runs it) and re-checked at most every 60 s.
+_SCHEMA_AT = {}
 def db():
-    k = sqlite3.connect(cfg()["db"], timeout=20)
+    p = cfg()["db"]
+    k = sqlite3.connect(p, timeout=20)
     k.row_factory = sqlite3.Row
-    k.executescript(SCHEMA)
-    cols = {r[1] for r in k.execute("PRAGMA table_info(jobs)")}
-    if "model" not in cols:
-        k.execute("ALTER TABLE jobs ADD COLUMN model TEXT")
-    k.commit()
+    try:
+        st = os.stat(p); key = (p, st.st_dev, st.st_ino)
+        sv = k.execute("PRAGMA schema_version").fetchone()[0]
+    except (OSError, sqlite3.Error):
+        key, sv = None, None
+    e = _SCHEMA_AT.get(key) if key is not None else None
+    if e is None or e[1] != sv or time.time() - e[0] > 60:
+        k.executescript(SCHEMA)
+        cols = {r[1] for r in k.execute("PRAGMA table_info(jobs)")}
+        if "model" not in cols:
+            k.execute("ALTER TABLE jobs ADD COLUMN model TEXT")
+        k.commit()
+        if key is not None:
+            try: _SCHEMA_AT[key] = (time.time(), k.execute("PRAGMA schema_version").fetchone()[0])
+            except sqlite3.Error: _SCHEMA_AT.pop(key, None)
     return k
 
-_NC = {"t": 0.0, "v": {}}
+_NC = {"t": 0.0, "v": {}, "sig": None}
+def _notes_sig(p):
+    """(mtime_ns, size) of the writer DB and its WAL: any commit changes one of them."""
+    out = []
+    for f in (p, p + "-wal"):
+        try: st = os.stat(f); out.append((st.st_mtime_ns, st.st_size, st.st_ino))
+        except OSError: out.append(None)
+    return tuple(out)
 def notes(max_age=5.0):
-    """{cid: note dict} of writer briefs (cached a few seconds; request threads call this)."""
-    if time.time() - _NC["t"] < max_age: return _NC["v"]
+    """{cid: note dict} of writer briefs (cached a few seconds; request threads call this).
+    Dec 2 2026 (CD-26): re-reading and JSON-parsing every brief every 5 s showed up in the CPU profile; when the writer DB and its WAL
+    are unchanged since the last read the cache is kept (re-read at least every 120 s; _invalidate() / t=0 still force a read)."""
+    now_t = time.time()
+    if now_t - _NC["t"] < max_age: return _NC["v"]
+    try: sig = _notes_sig(cfg()["db"])
+    except Exception: sig = None
+    if _NC["t"] and sig is not None and sig == _NC.get("sig") and now_t - _NC.get("read_t", 0.0) < 120:
+        _NC["t"] = now_t
+        return _NC["v"]
     out = {}
     try:
         p = cfg()["db"]
@@ -124,7 +154,7 @@ def notes(max_age=5.0):
     except Exception:
         traceback.print_exc()
         return _NC["v"]                          # 7:15 PM ET 27 Nov 2026: a failed read cached {} and looked like no write-ups
-    _NC.update(t=time.time(), v=out)
+    _NC.update(t=time.time(), v=out, sig=sig, read_t=time.time())
     return out
 def note_for(cid):
     """Writer brief for a cluster, or None. Callers must check desk content first (story_v3.note_for does)."""
@@ -842,6 +872,8 @@ def seed_spend(body):
 STATE = {"thread": None, "started": None, "last_scan": None, "last_error": None, "scans": 0, "paused": None, "initial_done": False, "boot_backfill": 0}
 def _invalidate(cid):
     _NC["t"] = 0.0
+    try: _REPAIRED.pop(cid, None)
+    except NameError: pass
     for mod, keyf in (("wire_v2", lambda k: k == cid), ("story", lambda k: isinstance(k, tuple) and k and k[0] == cid)):
         m = sys.modules.get(mod)
         try:
@@ -1515,16 +1547,10 @@ def has_writeup(cid):
     return note_for(cid) is not None
 
 def is_packaged(cid):
-    """True when a write-up is stored. Tags are recorded when we have them; a card may trail."""
+    """True when a write-up is stored. Tags are recorded when we have them; a card may trail.
+    (Dec 2 2026, CD-26: every branch after has_writeup() already returned True, so the ready-row read is skipped.)"""
     if not cid: return False
-    if has_writeup(cid):
-        row = _ready_row(cid)
-        if row and (row.get("tags") or "").strip() not in ("", "[]", "null"):
-            return True
-        if desk_covered(cid):
-            return True
-        return True  # write-up is enough to render a full page; tags/card may follow
-    return False
+    return has_writeup(cid)
 
 def allow(cid, archive=False):
     """Whether a story may appear on a public listing or API. Never raises.
@@ -1853,19 +1879,39 @@ def _repair_packaged(cid, row=None, al=None):
         _invalidate(cid)
     return changed
 
+# Dec 2 2026 (CD-26): repair_packaged ran every 2 s over up to 800 live rows (a cluster + alerts read, rule tags and two writer-DB
+# opens per row) although almost every row was already checked and unchanged. A row whose cluster fields and write-up are unchanged
+# since its last check is skipped for REPAIR_TTL_S (default 600 s; 0 = old behaviour). _invalidate(cid) clears a row's entry.
+REPAIR_TTL_S = float(os.environ.get("BN_WRITER_REPAIR_TTL", "600") or 0)
+_REPAIRED = {}
+def _repair_sig(cid, r):
+    n = note_for(cid)
+    h = (n.get("headline"), n.get("file")) if isinstance(n, dict) else None
+    try: return hash((tuple(sorted((k, v if isinstance(v, (str, int, float, type(None))) else repr(v)) for k, v in r.items())), h))
+    except Exception: return None
+
 def repair_packaged(max_n=40):
     """Re-tag and re-head already packaged live items that would still fail the gate. Free only."""
     if not templates_on():
         return 0
     n = 0
+    now_t = time.time()
+    if len(_REPAIRED) > 20000: _REPAIRED.clear()
     for r in live_clusters(hours=cfg()["template_backfill_h"], limit=800, extra=True):
         if n >= max_n:
             break
         cid = r.get("cluster_id")
         if not cid or not has_writeup(cid):
             continue
+        sig = _repair_sig(cid, r) if REPAIR_TTL_S > 0 else None
+        prev = _REPAIRED.get(cid)
+        if sig is not None and prev and prev[0] == sig and now_t - prev[1] < REPAIR_TTL_S:
+            continue
         if _repair_packaged(cid, row=r, al=None):
             n += 1
+            _REPAIRED.pop(cid, None)          # changed: check it again next pass
+        elif sig is not None:
+            _REPAIRED[cid] = (sig, now_t)
     return n
 
 def package_pending(max_new=80, max_backfill=200):
