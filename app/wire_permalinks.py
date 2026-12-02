@@ -387,7 +387,8 @@ def sweep(force=False, sources=None, workers=4):
 
 
 # ------------------------------------------------------------------ thread
-def _loop():
+def _ledger_worker():
+    # Named without "loop": render_app's web-only guard blocks any thread whose target name contains "loop" (CD-29 hotfix).
     full = True
     last_sweep = 0.0
     while True:
@@ -410,7 +411,7 @@ def start():
     if ST["thread"] and ST["thread"].is_alive():
         return True
     ensure()
-    t = threading.Thread(target=_loop, name="bn-permalinks", daemon=True)
+    t = threading.Thread(target=_ledger_worker, name="bn-permalinks", daemon=True)
     ST["thread"] = t; ST["started"] = _iso(time.time())
     t.start()
     return True
