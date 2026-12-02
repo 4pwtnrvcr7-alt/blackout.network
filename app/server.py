@@ -909,6 +909,12 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store"); self.end_headers(); return True
 
     def do_GET(self):
+        try:
+            import bot_shield
+            if bot_shield.enforce(self):
+                return
+        except Exception:
+            pass
         u = urlparse(self.path); qs = parse_qs(u.query)
         try:
             import sitenav_ui
@@ -985,6 +991,12 @@ class H(BaseHTTPRequestHandler):
             traceback.print_exc(); return self.send(500, {"error": str(ex)})
 
     def do_POST(self):
+        try:
+            import bot_shield
+            if bot_shield.enforce(self):
+                return
+        except Exception:
+            pass
         u = urlparse(self.path); d = self.body()
         try:
             if u.path == "/api/refresh":
