@@ -16,7 +16,7 @@ COMPOUND_ALLOW = {
     "WhiteHouse", "MiddleEast", "NorthKorea", "SouthKorea", "NewZealand", "SpaceWeather",
     "WallStreet", "RedSea", "SouthChina", "WestBank", "EastJerusalem", "GazaStrip", "WorldNews",
     "CyberAttack", "DataBreach", "ActiveShooter", "FlashFlood", "SevereWeather",
-    "EarthquakeAlert",
+    "EarthquakeAlert", "WeatherAlert",
     # same-spirit standard place compounds (2 words, widely searched on X)
     "HongKong", "PuertoRico", "UnitedKingdom", "SouthAfrica", "SaudiArabia",
     "NewJersey", "NewMexico", "NewHampshire", "NewOrleans", "NewDelhi",
@@ -35,7 +35,7 @@ _PHRASE_TO_COMPOUND = {
     "south china": "SouthChina", "west bank": "WestBank", "east jerusalem": "EastJerusalem", "gaza strip": "GazaStrip",
     "world news": "WorldNews", "cyber attack": "CyberAttack", "cyberattack": "CyberAttack",
     "data breach": "DataBreach", "active shooter": "ActiveShooter", "flash flood": "FlashFlood",
-    "severe weather": "SevereWeather", "hong kong": "HongKong", "puerto rico": "PuertoRico",
+    "severe weather": "SevereWeather", "weather alert": "WeatherAlert", "earthquake alert": "EarthquakeAlert", "hong kong": "HongKong", "puerto rico": "PuertoRico",
     "united kingdom": "UnitedKingdom", "south africa": "SouthAfrica", "saudi arabia": "SaudiArabia",
     "new jersey": "NewJersey", "new mexico": "NewMexico", "new hampshire": "NewHampshire",
     "new orleans": "NewOrleans", "new delhi": "NewDelhi", "san diego": "SanDiego",
@@ -66,6 +66,7 @@ ALWAYS_BAN = {
     "truecrime", "truecrimepodcast", "crimejunkie", "dateline", "podcast",
     "clickbait", "gossip", "viral", "drama", "tea", "shocking", "unbelievable",
     "watchthis", "mustwatch", "breakingbad", "crimewatch",
+    "latest",                                          # generic lowercase filler (Matt pt314u: never #latest / #Latest)
 }
 
 _CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z]|[0-9]|$)|[A-Z][a-z]+|[a-z]+|[0-9]+")
@@ -104,14 +105,17 @@ def ok_tag(tag: str) -> bool:
         return False
     if len(s) < 2 or len(s) > MAX_LEN:
         return False
+    if s.lower() in ALWAYS_BAN:
+        return False
     words = camel_words(s)
-    if len(words) >= 3:
+    if len(words) >= 3:                                    # never a smashed zone/agency slug (#WesternUSArcticOffshore)
+        return False
+    # clean CamelCase / proper capitalization: start with a capital, or a known all-caps acronym. Never #latest.
+    if not s[0].isupper():
         return False
     if s.lower() in {a.lower() for a in _ACRO_OK}:
-        return s.lower() not in ALWAYS_BAN
+        return True
     if len(words) == 2 and s.lower() not in COMPOUND_ALLOW_L:
-        return False
-    if s.lower() in ALWAYS_BAN:
         return False
     return True
 
