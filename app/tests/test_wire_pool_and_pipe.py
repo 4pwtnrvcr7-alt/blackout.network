@@ -176,7 +176,7 @@ class ClientAndHtml(unittest.TestCase):
         self.assertIn("W.bnCritTest", js)
         # initial load uses add() / applyPool, not arrive(); pool ids are flash-seeded
         self.assertIn("function add(arr,where)", js)
-        self.assertIn("function arrive(arr)", js)
+        self.assertIn("function arrive(arr,silent)", js)
         self.assertIn(".forEach(critRemember)", js)
         self.assertIn("#tl_crit", css)
         self.assertIn("z-index:2147483647", css)
