@@ -3019,7 +3019,8 @@ def page_html():
 <link rel="preload" href="/api/wire_tl/pool" as="fetch" crossorigin="anonymous"></head>
 <body class="w2 tl bn-has-ref">
 <header class="w2-bar" id="w2_bar"><a class="w2-wm" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
-<button type="button" class="w2-mbtn" id="w2_open" aria-label="Open menu" aria-controls="w2_menu" aria-expanded="false"><span class="bn-hx" aria-hidden="true"><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span></span></button></header>
+<div class="w2-bar-end"><button type="button" class="tl-snd" id="tl_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute"><svg class="tl-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="tl-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span class="tl-snd-lab">Sound</span></button>
+<button type="button" class="w2-mbtn" id="w2_open" aria-label="Open menu" aria-controls="w2_menu" aria-expanded="false"><span class="bn-hx" aria-hidden="true"><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span><span class="bn-hx-bar"></span></span></button></div></header>
 {menu}
 <main id="tl_main">
 <p class="tl-stale" id="tl_stale" hidden aria-live="polite"></p>

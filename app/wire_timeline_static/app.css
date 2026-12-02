@@ -367,3 +367,26 @@ html[data-bn-tl]{overscroll-behavior-y:contain}
   .tl-ptr-h{transition:none}
 }
 
+
+/* ===== Dec 2 2026, Matt t257u: Sound / Muted dark-glass full-pill on /wire, same language as the Heat Map ===== */
+.w2-bar-end{display:flex;align-items:center;gap:10px;flex:none;min-width:0}
+.tl-snd{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:9999px;
+  font:700 11px/1 Inter,var(--bnt-hd,Montserrat),sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#F0F0FA;
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);background:rgba(8,10,18,.72);border:1px solid rgba(240,240,250,.14);
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;white-space:nowrap}
+.tl-snd:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
+.tl-snd svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tl-snd .tl-snd-off{display:none}
+.tl-snd[aria-pressed=false]{color:rgba(240,240,250,.55);border-color:rgba(240,240,250,.1)}
+.tl-snd[aria-pressed=false] .tl-snd-on{display:none}
+.tl-snd[aria-pressed=false] .tl-snd-off{display:block}
+@media (max-width:768px){
+  .tl-snd{height:44px;min-height:44px;padding:0 13px}
+}
+@media (max-width:430px){
+  .w2-bar-end{gap:8px}
+  .tl-snd{padding:0 11px;letter-spacing:.08em;gap:6px}
+}
+html[data-theme="light"] .tl-snd,html[data-theme=light] .tl-snd{background:rgba(8,10,18,.82);border-color:rgba(8,10,18,.9);color:#F0F0FA}
+html[data-contrast="high"] .tl-snd,body.tl-th-hc .tl-snd,html.tl-th-hc .tl-snd{background:#000;border:1.5px solid #fff;color:#fff}
+html[data-contrast="high"] .tl-snd[aria-pressed=false],body.tl-th-hc .tl-snd[aria-pressed=false],html.tl-th-hc .tl-snd[aria-pressed=false]{border-color:rgba(255,255,255,.45);color:rgba(255,255,255,.7)}
