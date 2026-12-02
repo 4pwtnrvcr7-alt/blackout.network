@@ -44,7 +44,7 @@ class Page(unittest.TestCase):
             code, body, ctype = signal_map.handle_get("/map", {})
         self.assertEqual((code, ctype), (200, "text/html"))
         self.assertIn('id="m3_map"', body)
-        self.assertEqual(len(re.findall(r'class="m3-c" data-k=', body)), 20)
+        self.assertEqual(len(re.findall(r'class="m3-c[^"]*" data-k=', body)), 20)
         self.assertEqual(len(re.findall(r'class="m3-c" data-g=', body)), 9)
         for lab in ("War &amp; conflict", "Quakes &amp; volcanoes", "UFO / UAP", "Religion", "Oceans &amp; poles", "Global"):
             self.assertIn(lab, body)
