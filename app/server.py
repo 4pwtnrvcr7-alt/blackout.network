@@ -426,6 +426,10 @@ function onReady(){var p=location.pathname,st=document.getElementById('bn_story'
 var ok=document.querySelector('.nl-result.ok h2');if(/^\/newsletter\/confirm\/?$/.test(p)&&ok&&/Subscription confirmed/.test(ok.textContent))T('newsletter_confirm',{});
 if(st&&/^\/wire\/[0-9a-f]{16}\/?$/.test(p)){var rk=parseInt(st.getAttribute('data-rank'),10),c=st.getAttribute('data-cat')||'';T('story_view',{content_category:c,story_rank:isNaN(rk)?0:rk});
 if(/[?&]utm_(source=push|medium=alert)/.test(location.search))T('alert_view',{alert_severity:st.getAttribute('data-tier')||'',content_category:c});}
+/* Dec 1 2026 (Matt t2213u): newsletter landings. GA4 already takes source/medium/campaign/content from the utm_* in page_location;
+   this adds one newsletter_click event (campaign + section/story id only, sanitized) so GA4 can report clicks per brief and per story. */
+try{var nq=new URLSearchParams(location.search),nf=function(v){return String(v||'').toLowerCase().replace(/[^a-z0-9_-]+/g,'_').slice(0,80);};
+if(nq.get('utm_source')==='newsletter'&&nq.get('utm_medium')==='email'&&!window.bnNlClick){window.bnNlClick=1;T('newsletter_click',{newsletter_campaign:nf(nq.get('utm_campaign')),newsletter_content:nf(nq.get('utm_content'))});}}catch(e){}
 if(window.bnShare&&!window.bnShare.bnWrapped){var s0=window.bnShare;window.bnShare=function(){T('share',{method:navigator.share?'native':'copy_link',content_category:cat()});return s0.apply(this,arguments);};window.bnShare.bnWrapped=1;}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',onReady);else onReady();
 /* ---- cookie consent banner (consent region; reopened anywhere by footer "Cookie settings" or [data-bn-cookie-settings]) ---- */
