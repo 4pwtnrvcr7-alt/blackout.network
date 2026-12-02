@@ -191,7 +191,7 @@ def payload(qs=None):
         else: v = None
     if v is None:
         v = convert(body); older = None
-        v["warming"] = body.get("source") != "wire"      # Dec 1 2026 (t180u): the located-only fallback is a warming-up Wire, not "0 signals"
+        v["warming"] = body.get("source") != "wire" or len(body.get("rows") or []) < 400      # t180u/t181u: the fallback feed, or a Wire still filling after a deploy, is "warming up", not "0 signals"
         if H:
             try: v, older = H.merge(v)
             except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
@@ -257,7 +257,11 @@ def item(qs):
                          "l": [{"s": r[ix["src"]], "u": r[ix["u"]]}] if r[ix["u"]] else []}
         return 404, {"error": "not found"}
     x = it[0]
-    return 200, {"id": x.get("id"), "s": x.get("s") or "", "d": x.get("d") or "", "k": x.get("k"), "src": x.get("src") or [], "l": (x.get("l") or [])[:6]}
+    xu = x.get("xu") or ""
+    if not xu:
+        try: xu = WT.xu_for_id(cid) or ""       # the same 5-tag Post on X link /wire builds (wire_timeline._xu_build)
+        except Exception as ex: print("heat3 xu:", str(ex)[:120], flush=True)
+    return 200, {"id": x.get("id"), "s": x.get("s") or "", "d": x.get("d") or "", "k": x.get("k"), "src": x.get("src") or [], "l": (x.get("l") or [])[:6], "xu": xu}
 
 def _types():
     WT = _wt()
