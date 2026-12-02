@@ -1,7 +1,7 @@
 """Cloud wire hub sources. Public feeds only: official agency APIs/feeds and publishers' own RSS.
 No Telegram, Google News, YouTube, social networks, Times Now World, or anything behind a login or a rate-limited API.
 Curated and live-verified Dec 1 2026 (Matt t115u): ~750 free feeds across all 20 Types and 9 Regions.
-kind: nws | usgs | gdacs | seattle | ukflood | emsc | swpc | eonet | kev | rss.
+kind: nws | usgs | gdacs | seattle | ukflood | emsc | swpc | eonet | kev | tsunami | bsky | rss.
 every: seconds between polls (staggered). official: agency/sensor source.
 """
 S = []
@@ -19,7 +19,7 @@ _a("ukflood", "ukflood", "https://environment.data.gov.uk/flood-monitoring/id/fl
 _a("seattlefire", "seattle", "https://data.seattle.gov/resource/kzjm-xkqj.json?$order=datetime%20DESC&$limit=60", 120, "", True, "Seattle Fire Department", None)
 _a("nswrfs", "rss", "https://www.rfs.nsw.gov.au/feeds/majorIncidents.xml", 300, "natural disaster", True, "rfs.nsw.gov.au", None)
 _a("nhc", "rss", "https://www.nhc.noaa.gov/index-at.xml", 900, "natural disaster", True, "nhc.noaa.gov", None)
-_a("tsunami", "rss", "https://www.tsunami.gov/events/xml/PAAQAtom.xml", 300, "natural disaster", True, "tsunami.gov", None)
+_a("tsunami", "tsunami", "https://www.tsunami.gov/events/xml/PAAQAtom.xml", 300, "natural disaster", True, "tsunami.gov", None)
 _a("un", "rss", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", 600, "", False, "news.un.org", None)
 _a("news00", "rss", "https://www.aljazeera.com/xml/rss/all.xml", 180, "", False, "Al Jazeera", None)
 _a("news01", "rss", "https://www.theguardian.com/world/rss", 180, "", False, "The Guardian", None)
@@ -345,7 +345,7 @@ _a("mac_agency_state_ca_california_office_of_emergency_services_news", "rss", "h
 _a("mac_agency_usace_us_army_corps_of_engineers_news", "rss", "https://www.usace.army.mil/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=420&max=10", 300, "natural disaster", True, "US Army Corps of Engineers news", "na")
 _a("nhc_cp", "rss", "https://www.nhc.noaa.gov/index-cp.xml", 180, "natural disaster", True, "NHC Central Pacific", "sea")
 _a("nhc_ep", "rss", "https://www.nhc.noaa.gov/index-ep.xml", 180, "natural disaster", True, "NHC Eastern Pacific", "sea")
-_a("tsunami_ptwc", "rss", "https://www.tsunami.gov/events/xml/PHEBAtom.xml", 180, "natural disaster", True, "PTWC Pacific Tsunami", "sea")
+_a("tsunami_ptwc", "tsunami", "https://www.tsunami.gov/events/xml/PHEBAtom.xml", 180, "natural disaster", True, "PTWC Pacific Tsunami", "sea")
 _a("mac_p_me_rks_gov_net_geological_survey_of_kosovo", "rss", "https://me.rks-gov.net/en/feed/", 300, "natural disaster", True, "Geological Survey of Kosovo", None)
 _a("mac_agency_fr_dhs", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=homeland-security-department&order=newest", 3600, "other", True, "DHS (Federal Register): security and emergency notices", "na")
 _a("mac_agency_fr_doe", "rss", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=energy-department&order=newest", 3600, "other", True, "DOE (Federal Register): emergency orders and grid actions", "na")
@@ -830,6 +830,38 @@ def _fill_regions():
         if cc in _CC_REGION:
             s["region"] = _CC_REGION[cc]; continue
         s["region"] = "gl"
+
+
+# ---- Dec 1 2026 (Matt t205u-t210u): first-source and high-severity additions, each live-verified Dec 1 9:20-9:45 PM ET
+# (HTTP 200 from this box, parseable, newest item fresh). Bluesky public profile RSS (bsky.app/profile/<handle>/rss) is the
+# platform's own free feed (no API key, no scraping); kind "bsky" titles a post by its text.
+# primary sensors / agencies
+_a("usgs_45", "usgs", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson", 120, "natural disaster", True, "earthquake.usgs.gov (M4.5+, PAGER)", "gl")
+_a("jtwc", "rss", "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss", 900, "natural disaster", True, "Joint Typhoon Warning Center", "sea")
+_a("ecdc_threats", "rss", "https://www.ecdc.europa.eu/en/taxonomy/term/1307/feed", 1800, "disease", True, "ECDC threat assessments", "eu")
+_a("iaea_news", "rss", "https://www.iaea.org/feeds/news", 1800, "", False, "IAEA", "gl")
+_a("dod_news", "rss", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=945&max=10", 900, "war/conflict", False, "U.S. Department of Defense", "na")
+# conflict / frontline / defense
+_a("ukrinform", "rss", "https://www.ukrinform.net/rss/block-lastnews", 240, "", False, "Ukrinform", "eu")
+_a("antiwar_news", "rss", "https://news.antiwar.com/feed/", 600, "", False, "Antiwar.com News", "gl")
+_a("navalnews", "rss", "https://www.navalnews.com/feed/", 900, "", False, "Naval News", "gl")
+_a("breakingdefense", "rss", "https://breakingdefense.com/feed/", 900, "", False, "Breaking Defense", "gl")
+_a("newhumanitarian", "rss", "https://www.thenewhumanitarian.org/rss/all.xml", 1200, "", False, "The New Humanitarian", "gl")
+_a("bsky_criticalthreats", "bsky", "https://bsky.app/profile/criticalthreats.bsky.social/rss", 300, "", False, "Critical Threats (AEI/ISW) on Bluesky", "gl")
+_a("bsky_noelreports", "bsky", "https://bsky.app/profile/noelreports.com/rss", 300, "", False, "Noel Reports on Bluesky", "eu")
+_a("bsky_euromaidanpress", "bsky", "https://bsky.app/profile/euromaidanpress.bsky.social/rss", 300, "", False, "Euromaidan Press on Bluesky", "eu")
+# regional first-source / breaking wires
+_a("bsky_apnews", "bsky", "https://bsky.app/profile/apnews.com/rss", 180, "", False, "AP News on Bluesky", "gl")
+_a("anadolu", "rss", "https://www.aa.com.tr/en/rss/default?cat=guncel", 180, "", False, "Anadolu Agency", "me")
+_a("bnonews", "rss", "https://bnonews.com/index.php/feed/", 300, "", False, "BNO News", "gl")
+_a("ynetnews", "rss", "https://www.ynetnews.com/Integration/StoryRss3082.xml", 300, "", False, "Ynetnews", "me")
+_a("iranintl", "rss", "https://www.iranintl.com/en/feed", 300, "", False, "Iran International", "me")
+_a("meduza", "rss", "https://meduza.io/rss/en/all", 300, "", False, "Meduza", "eu")
+_a("radiodabanga", "rss", "https://www.dabangasudan.org/en/feed", 900, "", False, "Radio Dabanga (Sudan)", "af")
+_a("taipeitimes", "rss", "https://www.taipeitimes.com/xml/index.rss", 600, "", False, "Taipei Times", "as")
+# maritime / health
+_a("maritime_exec", "rss", "https://www.maritime-executive.com/articles.rss", 600, "", False, "The Maritime Executive", "sea")
+_a("outbreaknewstoday", "rss", "https://outbreaknewstoday.substack.com/feed", 1200, "disease", False, "Outbreak News Today", "gl")
 
 _fill_regions()
 

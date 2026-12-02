@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import wire_hub_sources as WS
 
 BAN_HOST = re.compile(r"(^|\.)((t\.me)|(telegram\.)|(youtube\.com)|(youtu\.be)|(news\.google\.)|(timesnownews\.)|(timesnow\.))", re.I)
-KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", "kev", "rss"}
+KINDS = {"nws", "usgs", "gdacs", "seattle", "ukflood", "emsc", "swpc", "eonet", "kev", "tsunami", "bsky", "rss"}
 
 class Catalog(unittest.TestCase):
     def test_count_and_unique(self):
