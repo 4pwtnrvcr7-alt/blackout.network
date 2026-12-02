@@ -125,12 +125,13 @@ class Water(unittest.TestCase):
         code, body, ctype = netmap.handle_get("/grid/water/akabc123defg")
         self.assertEqual(code, 200)
         self.assertIn("text/html", ctype)
+        import og_images
         self.assertIn("og:image", body)
-        self.assertIn("https://blackout.network/img/share-logo-1200-orange.png?v=b2", body)  # boil advisory → mid band
+        self.assertIn(og_images.card_url("grid"), body)  # Grid water view uses the approved grid card
+        self.assertNotIn("share-logo", body)
         self.assertNotIn("/og/share/water/akabc123defg.png", body)
         self.assertIn("twitter:card", body)
-        self.assertIn('name="twitter:card" content="summary"', body)
-        self.assertNotIn("summary_large_image", body)
+        self.assertIn('name="twitter:card" content="summary_large_image"', body)
         self.assertIn("BLACKOUT.NETWORK", body)
         self.assertIn("akabc123defg", body)
         self.assertIn("window.BN_WATER", body)
@@ -140,7 +141,9 @@ class Water(unittest.TestCase):
         self.assertNotIn('id="nx_water"', body)
         code, home, _ = netmap.handle_get("/grid/water")
         self.assertEqual(code, 200)
-        self.assertIn("https://blackout.network/img/share-logo-1200.png?v=b2", home)
+        import og_images
+        self.assertIn(og_images.card_url("grid"), home)
+        self.assertNotIn("share-logo", home)
         self.assertNotIn("/og/share/water/page.png", home)
         self.assertIn('data-k="water"', home)
         self.assertIn("bnshare.js", home)
