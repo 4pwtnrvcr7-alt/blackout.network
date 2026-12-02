@@ -112,7 +112,10 @@
   function countLine() {
     var n = shown.length, tot = inWin;
     if (!rows.length && (warming || !loadedOnce)) { $("m3_count").textContent = warming ? "Warming up the live Wire…" : "Loading signals…"; $("m3_dot").className = "m3-live poll"; return; }
-    $("m3_count").textContent = small() ? (n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : ""))
+    var full = n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : "");
+    $("m3_stat").setAttribute("aria-label", full);
+    $("m3_count").textContent = innerWidth <= 430 ? (n.toLocaleString() + (n !== tot ? "/" + tot.toLocaleString() : "") + (innerWidth >= 400 ? " mapped" : ""))   /* t218u: room for the REFRESH pill on a phone; the pulsing dot says Live */
+      : small() ? (n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : ""))
       : "Showing " + n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "");
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
     $("m3_stat").title = counts ? (counts.mapped + " mapped · " + counts.excluded_no_location + " Wire stories have no specific location and are not mapped") : "";
@@ -195,7 +198,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3x = { audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
+    W.__m3x = { live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
     W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; } };   /* QA hook */
     ldSet(0.2, "Map engine online");
@@ -621,8 +624,30 @@
         apply(); ldCheck();
       } else landed(fresh);
       if (first && !preT) preT = setTimeout(preloadAll, 3500);
+      if (first) setTimeout(liveWire, 1200);
     }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; });
   }
+  /* Matt t215u/t216u: the Wire and the map stay in sync. The newest located Wire stories (the hub's own place, or its place label
+     placed with the offline gazetteer) are read from one shared server snapshot (?live=1, refreshed at most every 5 s): right after
+     the first paint, whenever the scanning bar reports a released story, and every 15 s. New pins drop in and Auto-follow flies to them. */
+  var liveAfter = "", liveBusy = 0, liveInfo = { polls: 0, rows: 0, added: 0, last: null, stat: null };
+  function liveWire() {
+    if (liveBusy || !loadedOnce) return; liveBusy = 1; liveInfo.polls++;
+    var ac = W.AbortController ? new AbortController() : null, kill = setTimeout(function () { if (ac) ac.abort(); }, 8000);
+    fetch("/api/signal/map3?live=1&after=" + encodeURIComponent(liveAfter) + "&_=" + Date.now(), { cache: "no-store", signal: ac ? ac.signal : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.rows) return; liveInfo.stat = j.live || null; liveInfo.rows = j.rows.length;
+      var fresh = [], ti = (j.cols || []).indexOf("t"), fi = (j.cols || []).indexOf("fs");
+      j.rows.forEach(function (r) { var m = r[ti] > (r[fi] || "") ? r[ti] : (r[fi] || r[ti]); if (m > liveAfter) liveAfter = m; });
+      fromCols(j.cols, j.rows).forEach(function (o) {
+        if (byId[o.id]) return;
+        var isNew = liveInfo.polls > 1 && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;   /* the first read after the paint only fills in, no flights */
+        var x = add(o, isNew); if (x && isNew) fresh.push(x); else if (x) liveInfo.added++;
+      });
+      liveInfo.added += fresh.length; liveInfo.last = Date.now();
+      if (fresh.length) landed(fresh); else apply();
+    }).catch(function () {}).then(function () { clearTimeout(kill); liveBusy = 0; });
+  }
+  setInterval(function () { if (!d.hidden) liveWire(); }, 15000);
   function askIds(ids, delay) {
     ids = ids.filter(function (i) { return !byId[i] && !pending[i]; }); if (!ids.length) return;
     ids.forEach(function (i) { pending[i] = 1; });
@@ -660,15 +685,18 @@
     group = list; gi = i || 0; var o = group[gi]; if (!o) return; hideTip();
     var c = $("m3_card"), href = "/wire/" + encodeURIComponent(o.id);   /* Matt t181u: our own write-up page, never the outside source (the source stays listed on that page) */
     var nav = group.length > 1 ? '<div class="m3-step"><button type="button" class="m3-sb" data-s="-1" aria-label="Previous story">&#8249;</button><span>' + (gi + 1) + " of " + group.length + ' here</span><button type="button" class="m3-sb" data-s="1" aria-label="Next story">&#8250;</button></div>' : "";
+    var acc = cardAcc(), col = acc && !cardExp();
+    c.classList.toggle("m3-acc", acc); c.classList.toggle("m3-col", col);
     c.innerHTML = '<div class="m3-grab" aria-hidden="true"></div><button type="button" class="m3-x m3-cx" aria-label="Close">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
+      (acc ? '<button type="button" class="m3-tog" id="m3_tog" aria-controls="m3_more" aria-expanded="' + String(!col) + '" aria-label="' + (col ? "Show the story details" : "Hide the story details") + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' : "") +
       '<div class="m3-tt"><span class="m3-sev ' + band(o.r) + '" title="Severity ' + o.r + ' of 10">' + o.r + '<small>/10</small></span><span class="m3-cat"><i style="background:' + esc(TC[o.k]) + '"></i>' + esc(TL[o.k] || "Other") + "</span>" +
       '<span class="m3-reg">' + esc(RL[o.g] || "") + "</span></div>" +
-      '<h2 class="m3-h">' + esc(o.h) + "</h2>" + '<p class="m3-s" id="m3_sum">' + esc(o.s || "") + "</p>" +
+      '<h2 class="m3-h">' + esc(o.h) + "</h2>" + '<div class="m3-more" id="m3_more"><div class="m3-mi"><p class="m3-s" id="m3_sum">' + esc(o.s || "") + "</p>" +
       '<dl class="m3-meta"><div><dt>Location</dt><dd>' + esc(o.loc) + (o.approx ? ' <em>(' + esc((o.prec || "area").toLowerCase()) + " level)</em>" : "") + "</dd></div>" +
       "<div><dt>Time</dt><dd>" + esc(et(o.t)) + " · " + esc(ago(o.t)) + "</dd></div><div><dt>Source</dt><dd>" + esc(o.src || "—") + "</dd></div></dl>" +
       '<div class="m3-act"><a class="m3-read" href="' + esc(href) + '">Read full story<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
       '<button type="button" class="m3-zoomto">Zoom here</button></div>' +
-      '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a>' + nav;
+      '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a>' + nav + "</div></div>";
     c.hidden = false; requestAnimationFrame(function () { c.classList.add("on"); });
     /* the summary and the 5-hashtag Post on X link come from the same server code /wire uses; until they arrive the pill already opens X with the full headline and our story link */
     if (!o.s || !o.xu) fetch("/api/signal/map3/item?id=" + encodeURIComponent(o.id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
@@ -676,9 +704,18 @@
       if (j.s || j.d) { o.s = o.s || j.s || j.d; var e = $("m3_sum"); if (e) e.textContent = o.s; }
       if (j.xu) { o.xu = j.xu; var a = $("m3_post"); if (a) a.href = j.xu; } }).catch(function () {});
     c.querySelector(".m3-cx").onclick = closeCard;
+    var tg = $("m3_tog"); if (tg) { tap1(tg, function () { cardTogAt = Date.now(); setCardExp(c.classList.contains("m3-col")); }); var hh = c.querySelector(".m3-h"); if (hh) hh.onclick = function () { if (c.classList.contains("m3-col")) setCardExp(true); }; }
     c.querySelector(".m3-zoomto").onclick = function () { userTouched(); map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), o.approx ? 5 : 10), duration: 1600, essential: true }); };
     c.querySelectorAll(".m3-sb").forEach(function (b) { b.onclick = function () { var n = (gi + (+b.getAttribute("data-s")) + group.length) % group.length; openCard(group, n); }; });
   }
+  /* Matt t214u: on a phone (768 px and narrower) the story sheet is an accordion. New visitors get the compact strip (type, headline,
+     chevron); expanding or collapsing is remembered (bn_map_card) and applies to every story after it, tapped or auto-followed. */
+  var cardTogAt = 0;
+  function cardAcc() { return !!(W.matchMedia && W.matchMedia("(max-width:768px)").matches); }
+  function cardExp() { try { return localStorage.getItem("bn_map_card") === "1"; } catch (e) { return false; } }
+  function setCardExp(on) { try { localStorage.setItem("bn_map_card", on ? "1" : "0"); } catch (e) {}
+    var c = $("m3_card"), tg = $("m3_tog"); if (!c) return; c.classList.toggle("m3-col", !on);
+    if (tg) { tg.setAttribute("aria-expanded", String(!!on)); tg.setAttribute("aria-label", on ? "Hide the story details" : "Show the story details"); } }
   function closeCard() { var c = $("m3_card"); c.classList.remove("on"); setTimeout(function () { c.hidden = true; }, 250); }
   var tipFor = null;
   function showTip(o, pt) { var t = $("m3_tip"); if (tipFor !== o) { t.innerHTML = tipHTML(o); tipFor = o; } t.hidden = false;
@@ -706,6 +743,7 @@
     map.on("touchend", function (e) { if (!tp || Date.now() - tp.t > 600) { tp = null; return; } var pt = { x: tp.x, y: tp.y }; tp = null; tapAt = Date.now(); pick({ point: pt }); });
     map.on("click", function (e) { if (Date.now() - tapAt < 700) return; pick(e); });
     function pick(e) {
+      if (Date.now() - cardTogAt < 650) return;      /* the tap that folded the story sheet must not land on the map under it */
       userTouched();
       var l = near(e.point);
       if (l.length) { openCard(l, 0); return; }
@@ -880,7 +918,8 @@
   function rail() {
     tap1($("m3_lblb"), function () { setLabels(!st.labels); });
     d.addEventListener("pointerdown", function (e) { var t = e.target; if (st.labels && !(t && t.closest && t.closest("#m3_lblb"))) setTimeout(function () { setLabels(false); }, 120); }, true);
-    var f = 0; try { f = localStorage.getItem("bn_map_follow") === "1"; } catch (e) {}
+    /* Matt t219u: Auto-follow is on for a new visitor; turning it off is remembered ("0") */
+    var f = true; try { f = localStorage.getItem("bn_map_follow") !== "0"; } catch (e) {}
     if (f) { st.follow = true; $("m3_follow").setAttribute("aria-checked", "true"); $("m3_follow_s").textContent = "On · the map glides to each new pin and opens its story"; $("m3_followb").setAttribute("aria-pressed", "true"); }
   }
   /* themes: Dark (default), Light, High contrast, Day. Pins, heat, borders and labels are re-coloured for each; the controls keep their dark glass. */
@@ -937,7 +976,7 @@
     el.classList.toggle("scanning", !!(s.scanning || (s.stage && s.stage !== "idle" && s.stage !== "off" && s.stage !== "rejected" && s.stage !== "pushed")));
     var txt = s.text, dot = '<i class="m3-hb-live" aria-hidden="true"></i>';
     ["m3_hb_a", "m3_hb_b"].forEach(function (id) { var x = $(id); if (!x) return; var t = x.querySelector(".m3-hb-t"); if (!t) return;
-      if ((t.getAttribute("data-tx") || "") !== txt) { t.setAttribute("data-tx", txt); t.innerHTML = dot + esc(txt); } }); }
+      if ((t.getAttribute("data-tx") || "") !== txt) { t.setAttribute("data-tx", txt); t.innerHTML = dot + '<span class="m3-hb-tx">' + esc(txt) + "</span>"; } }); }
   function hbSetP(p01) { var el = $("m3_hb"); if (!el) return; var p = Math.max(0, Math.min(1, p01)) * 100;
     el.style.setProperty("--p", p.toFixed(1) + "%"); var pc = Math.round(p) + "%"; hbInfo.p = Math.round(p);
     ["m3_hb_a", "m3_hb_b"].forEach(function (id) { var x = $(id); if (!x) return; var b = x.querySelector(".m3-hb-pc"); if (b) b.textContent = pc; }); }
@@ -953,14 +992,21 @@
   function hbPoll() { clearTimeout(hbT); if (!$("m3_hb")) return;
     if (d.hidden) { hbT = setTimeout(hbPoll, 4000); return; }
     hbInfo.polls++;
-    fetch("/api/wire_tl/pipe?_=" + Date.now(), { credentials: "same-origin", cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
-      if (s && s.stage && s.stage !== "off") { hbInfo.ok++; hbPaint(s);
+    /* Matt t214u: the bar is the Wire's real state, so it must never freeze on a phone. A stalled request is dropped after 5 s
+       (the next poll goes out), the poll restarts the moment the tab or a restored page is shown again, and a feed silent for 12 s says so. */
+    var ac = W.AbortController ? new AbortController() : null, kill = setTimeout(function () { if (ac) ac.abort(); }, 5000);
+    if (hbOkAt && Date.now() - hbOkAt > 12000) hbSetText({ stage: "reconnecting", text: "Reconnecting to the Wire" });
+    fetch("/api/wire_tl/pipe?_=" + Date.now(), { credentials: "same-origin", cache: "no-store", signal: ac ? ac.signal : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
+      if (s && s.stage && s.stage !== "off") { hbInfo.ok++; hbOkAt = Date.now(); hbInfo.at = hbOkAt; hbPaint(s);
         /* a story was just released by the hub: the map re-reads at once so its pin drops in (and Auto-follow flies to it) */
-        if (hbSeq != null && s.seq > hbSeq && s.last_id) load(false);
+        if (hbSeq != null && s.seq > hbSeq && s.last_id) { liveWire(); setTimeout(liveWire, 4500); load(false); }
         hbSeq = s.seq; }
       else if (s && s.stage === "off") { $("m3_hb").hidden = true; d.body.classList.add("m3-nohb"); }
-    }).catch(function () {}).then(function () { hbT = setTimeout(hbPoll, hbScan ? 800 : 1200); }); }
-  function hbStart() { if (W.BN_M3_HB === 0) { var e = $("m3_hb"); if (e) e.hidden = true; d.body.classList.add("m3-nohb"); return; } hbPoll(); }
+    }).catch(function () {}).then(function () { clearTimeout(kill); hbT = setTimeout(hbPoll, hbScan ? 800 : 1200); }); }
+  var hbOkAt = 0;
+  function hbWake() { if (!d.hidden && $("m3_hb") && !$("m3_hb").hidden) { hbPoll(); liveWire(); } }
+  function hbStart() { if (W.BN_M3_HB === 0) { var e = $("m3_hb"); if (e) e.hidden = true; d.body.classList.add("m3-nohb"); return; } hbPoll();
+    d.addEventListener("visibilitychange", hbWake); W.addEventListener("pageshow", hbWake); W.addEventListener("focus", hbWake); W.addEventListener("online", hbWake); }
 
   /* ---------- sound (same engine as /wire #415: Web Audio buffers, iOS "playback" session, unlock on every gesture, idle suspend, mute keys) ---------- */
   var MA = (function () {
