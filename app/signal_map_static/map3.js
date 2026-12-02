@@ -800,6 +800,44 @@
   }
   function setKey(open) { if (open) setLabels(false); $("m3_keybtn").setAttribute("aria-expanded", String(open)); $("m3_key").hidden = !open; keyLog.push({ open: open, t: Math.round(performance.now()) }); }
   var keyLog = [];
+
+  var UI_LS = "bn_map_hide_all";
+  var UI_CHROME = ["m3_bar", "m3_keyrow", "m3_key", "m3_ctl", "m3_jump", "m3_panel", "m3_card", "m3_hbw", "m3_santab", "m3_toast", "m3_tip"];
+  function uiOff() { return d.documentElement.classList.contains("m3-ui-off"); }
+  function setUiOff(on, fromUser) {
+    on = !!on;
+    d.documentElement.classList.toggle("m3-ui-off", on);
+    if (d.body) d.body.classList.toggle("m3-ui-off", on);
+    var hideb = $("m3_hideall"), showb = $("m3_showall"), i;
+    if (hideb) {
+      hideb.setAttribute("aria-pressed", on ? "true" : "false");
+      hideb.setAttribute("aria-label", on ? "Map menus hidden. Tap Show all to restore them" : "Hide map menus and panels");
+    }
+    if (showb) {
+      showb.setAttribute("aria-hidden", on ? "false" : "true");
+      showb.setAttribute("aria-pressed", on ? "true" : "false");
+      if ("inert" in showb) showb.inert = !on;
+      if (on) showb.removeAttribute("tabindex"); else showb.setAttribute("tabindex", "-1");
+    }
+    for (i = 0; i < UI_CHROME.length; i++) {
+      var el = $(UI_CHROME[i]);
+      if (el && "inert" in el) el.inert = on;
+    }
+    try { localStorage.setItem(UI_LS, on ? "1" : "0"); } catch (e) {}
+    if (fromUser) {
+      var focusEl = on ? showb : hideb;
+      if (focusEl && focusEl.focus) try { focusEl.focus(); } catch (e) {}
+    }
+    if (map && map.resize) { try { map.resize(); } catch (e) {} }
+  }
+  function hideAllBtns() {
+    var hideb = $("m3_hideall"), showb = $("m3_showall"), saved = false;
+    if (hideb) hideb.addEventListener("click", function () { setUiOff(true, true); });
+    if (showb) showb.addEventListener("click", function () { setUiOff(false, true); });
+    try { saved = localStorage.getItem(UI_LS) === "1"; } catch (e) {}
+    setUiOff(saved || uiOff(), false);
+  }
+
   function controls() {
     /* Matt t213u: KEY opens on the first tap, every time. One handler on pointerup and click, de-duplicated, so a touch that iOS does not turn
        into a click (or turns into two) still toggles exactly once. Taps elsewhere close it. */
@@ -812,7 +850,7 @@
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
     d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
       d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
-    seg("m3_rad", "rad"); seg("m3_sev", "sev"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart();
+    seg("m3_rad", "rad"); seg("m3_sev", "sev"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
     $("m3_time").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-v]"); if (!b) return;
       st.time = b.getAttribute("data-v") || "24h";
