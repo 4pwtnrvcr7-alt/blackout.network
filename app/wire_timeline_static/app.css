@@ -8,7 +8,7 @@ body.tl{background:#000}
 @media (max-width:760px){:root{--tl-bar:calc(57px + env(safe-area-inset-top,0px))}}  /* the site bar's real height (56 + 1 border), so the server-painted rows do not move when app.js measures it */
 #tl_main{padding:var(--tl-bar) 0 0!important;margin:0!important;max-width:none!important;min-height:100svh}
 .tl-qx[hidden],.tl-clear[hidden],.tl-top[hidden],.tl-jump[hidden],.tl-sheet[hidden],.tl-upd[hidden],.tl-newp[hidden],.tl-fbadge[hidden],.tl-loclab[hidden],.tl-pipe-tick[hidden]{display:none!important}
-.tl-loc input,.tl-hd,.tl-fbadge{border-radius:0!important}
+.tl-hd,.tl-fbadge{border-radius:0!important}
 .tl .w2-foot{background:#000}
 .tl-stale{margin:0;padding:12px var(--w2-gut);font:500 13px/1.45 Inter,sans-serif;color:#A8ADB4;border-bottom:1px solid var(--tl-line);background:#000}
 .tl-stale.is-severe{color:#E5484D}
@@ -201,7 +201,6 @@ body.tl{background:#000}
 .tl-fg{margin-top:10px}
 .tl-fg>.tl-cg{display:block;margin:0 0 6px;padding:0;border:0}
 .tl-chips.wrap{display:flex;flex-wrap:wrap;gap:5px;overflow:visible;overscroll-behavior:auto;-webkit-mask-image:none;mask-image:none;padding-bottom:0}
-.tl-chips.wrap .tl-chip{height:28px;padding:0 9px;font-size:12px}
 .tl-loc{display:flex;gap:6px;align-items:center;margin:0 0 6px}
 .tl-loc input{flex:1;min-width:0;height:36px;background:#000;color:#fff;border:1px solid rgba(255,255,255,.28);padding:0 10px;font:400 16px/1 Inter,system-ui,sans-serif;color-scheme:dark}
 .tl-loc input:focus{outline:none;border-color:#fff}
@@ -215,8 +214,6 @@ body.tl{background:#000}
   .tl-search{padding:0 9px;gap:7px}.tl-search input{font-size:15px}
   .tl-sheet{max-height:calc(100svh - var(--tl-bar) - 108px);overflow:auto;padding:6px 0 8px}
   .tl-chips.wrap{gap:4px}
-  .tl-chips.wrap .tl-chip{height:24px;padding:0 7px;font-size:11.5px;gap:5px}
-  .tl-chips.wrap .tl-chip i{width:6px;height:6px}
   .tl-fg{margin-top:7px}
   .tl-fg>.tl-cg{margin:0 0 5px}
   .tl-loc{margin:0 0 5px}
@@ -269,12 +266,13 @@ body.tl{background:#000}
   min-width:0;cursor:default;border:1px solid rgba(255,255,255,.55);border-radius:var(--bn-radius-pill,9999px);background:transparent;color:#fff;
   font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;--p:0%}
 #tl_hb .tl-hb-fill{position:absolute;inset:0;width:auto;background:linear-gradient(90deg,#FFE566 0%,#FF9A1A 55%,#FF5A3C 100%);z-index:0;pointer-events:none;
-  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+  clip-path:inset(0 calc(100% - var(--p)) 0 0);transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a,#tl_hb .tl-hb-b{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;
-  white-space:nowrap;pointer-events:none;transition:clip-path .9s cubic-bezier(.4,0,.2,1)}
+  white-space:nowrap;pointer-events:none;transition:clip-path var(--hb-dur,.9s) cubic-bezier(.4,0,.2,1)}
 #tl_hb .tl-hb-a{color:#fff;clip-path:inset(0 0 0 var(--p))}
 #tl_hb .tl-hb-b{color:#0B0D10;clip-path:inset(0 calc(100% - var(--p)) 0 0)}
-#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px}
+#tl_hb .tl-hb-t{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:8px;
+  padding:8px 0 8px 8px;margin:-8px 0 -8px -8px}  /* Dec 2 2026 (Matt t354u): 8px inset so the 6px live-pulse ring is not clipped by overflow:hidden; negative margin keeps the 40px bar and ellipsis unmoved */
 #tl_hb .tl-hb-pc{position:static;margin:0;color:inherit;letter-spacing:inherit;flex:none;font:inherit;font-variant-numeric:tabular-nums}
 #tl_hb[data-stage="pushed"]{border-color:#fff}
 #tl_hb.swap .tl-hb-t{opacity:.35}
