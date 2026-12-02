@@ -697,6 +697,12 @@
       '<div class="m3-act"><a class="m3-read" href="' + esc(href) + '">Read full story<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
       '<button type="button" class="m3-zoomto">Zoom here</button></div>' +
       '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a>' + nav + "</div></div>";
+    c.setAttribute("data-cid", o.id || "");
+    c.setAttribute("data-cat", String(TL[o.k] || o.k || "").slice(0, 80));
+    c.setAttribute("data-rank", String(o.r || ""));
+    c.setAttribute("data-source", String(o.src || "").slice(0, 100));
+    c.setAttribute("data-region", String(o.loc || RL[o.g] || "").slice(0, 100));
+    try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "pin", story_id: o.id || "", content_category: TL[o.k] || o.k || "", story_rank: o.r || 0, content_source: o.src || "", content_region: o.loc || RL[o.g] || "" }); } catch (e) {}
     c.hidden = false; requestAnimationFrame(function () { c.classList.add("on"); });
     /* the summary and the 5-hashtag Post on X link come from the same server code /wire uses; until they arrive the pill already opens X with the full headline and our story link */
     if (!o.s || !o.xu) fetch("/api/signal/map3/item?id=" + encodeURIComponent(o.id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
@@ -772,7 +778,8 @@
   }
   function chips(id, attr, key) {
     $(id).addEventListener("click", function (e) { var b = e.target.closest("button[" + attr + "]"); if (!b) return; var v = b.getAttribute(attr);
-      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply(); });
+      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply();
+      try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "filter", content_category: key === "k" ? (TL[v] || v || "") : "", content_region: key === "g" ? (RL[v] || v || "") : "" }); } catch (e2) {} });
   }
   function circle(lat, lon, mi) {
     var pts = [], R = 3958.8, p = Math.PI / 180, dr = mi / R;
