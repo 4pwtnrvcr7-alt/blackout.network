@@ -829,6 +829,15 @@ class PullToRefresh(unittest.TestCase):
             self.assertNotIn("if(busy)return Promise.resolve();\n    busy=1", blk)
             self.assertNotIn("if(!sOK||busy)return", blk)
             self.assertNotIn("if(busy||e.ctrlKey", blk)
+            # iPhone silent switch (Matt t182u): "playback" is set before the AudioContext exists and is never flipped back to "auto"
+            self.assertIn('S.type="playback"', blk)
+            self.assertNotIn('audioSession.type="auto"', blk)
+            self.assertIn("  session();\n", blk)  # runs synchronously at init; the context is only created in the setTimeout below
+            self.assertIn("setTimeout(function(){session();ctx();prefetch()},0)", blk)
+            self.assertIn("function idleSoon()", blk)
+            # REFRESH womp-down is armed in a capture-phase document listener, ahead of the page's refresh click handler
+            self.assertIn('t.closest("#tl_ref")', blk)
+            self.assertNotIn('bRef.addEventListener("click",function(){wake();', blk)
             # the four #3 Deep Tactile Radar stems ship as text masters and are served as audio/mpeg
             import static_files
             for n in ("1", "2", "3", "down"):
