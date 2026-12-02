@@ -295,6 +295,45 @@ CTX = {"ABC News": "US", "CBS News": "US", "NBC News": "US", "NPR": "US", "Fox N
        "The Guardian": "GB", "The Straits Times": "SG", "CNA": "SG", "South China Morning Post": "HK"}
 CTX.update({"RFI English": "FR"})   # CD-30
 COUNTRY.update({"Ariana News": "AF", "Antigua Observer": "AG", "Albanian Telegraphic Agency": "AL", "PanARMENIAN": "AM", "Trend News Agency": "AZ", "N1 Bosnia": "BA", "Barbados Today": "BB", "Sidwaya": "BF", "MeteoAlarm Bulgaria": "BG", "The Daily Tribune Bahrain": "BH", "The Scoop Brunei": "BN", "Opinion Bolivia": "BO", "Bahamas Press": "BS", "The Voice Botswana": "BW", "Breaking Belize News": "BZ", "Actualite.cd": "CD", "Radio Ndeke Luka": "CF", "ADIAC Congo": "CG", "La Tercera": "CL", "Journal du Cameroun": "CM", "Expresso das Ilhas": "CV", "Dominica News Online": "DM", "El Comercio Ecuador": "EC", "Awate": "ER", "Gabon Review": "GA", "Now Grenada": "GD", "Civil.ge": "GE", "Guinee Matin": "GN", "Greek Reporter": "GR", "Proceso Honduras": "HN", "Le Nouvelliste": "HT", "Antara": "ID", "Iraqi News": "IQ", "Roya News": "JO", "AKIpress": "KG", "St Lucia Times": "LC", "Lie:zeit": "LI", "Ada Derana": "LK", "FrontPage Africa": "LR", "MeteoAlarm Lithuania": "LT", "Libya Herald": "LY", "Hespress English": "MA", "Monaco Life": "MC", "Vijesti": "ME", "Madagascar Tribune": "MG", "Marshall Islands Journal": "MH", "Meta.mk English": "MK", "Studio Tamani": "ML", "News.mn": "MN", "Times of Malta": "MT", "Defi Media": "MU", "Club of Mozambique": "MZ", "The Namibian": "NA", "Confidencial": "NI", "Times of Oman": "OM", "TVN Panama": "PA", "Andina": "PE", "Island Times Palau": "PW", "ABC Color": "PY", "Romania Insider": "RO", "N1 Serbia": "RS", "KT Press": "RW", "Solomon Islands Broadcasting": "SB", "The Slovak Spectator": "SK", "Sierra Leone Telegraph": "SL", "Libertas San Marino": "SM", "Seneweb": "SN", "Waterkant": "SR", "Eye Radio": "SS", "STP-Press": "ST", "Asia-Plus Tajikistan": "TJ", "Tatoli": "TL", "Mosaique FM": "TN", "Matangi Tonga": "TO", "The Independent Uganda": "UG", "La Diaria": "UY", "Gazeta.uz English": "UZ", "iWN SVG": "VC", "Cronica Uno": "VE", "Vanuatu Daily Post": "VU", "Yemen Press Agency": "YE"})  # CD-35 Wave 1 national mini-feeds
+# Dec 2 2026 (CD-27): homes for official political / figures feeds (public event locations still come from the story text)
+CTX.update({
+    "White House news": "US", "White House presidential actions": "US",
+    "White House remarks": "US", "White House fact sheets": "US",
+    "White House briefings and statements": "US",
+    "Federal Register presidential documents RSS": "US",
+    "Federal Register executive orders": "US",
+    "Federal Register proclamations": "US",
+    "Federal Register presidential memoranda": "US",
+    "U.S. Air Force news": "US", "DoD releases": "US",
+    "U.S. Department of Defense": "US",
+    "U.S. Marine Corps news": "US", "U.S. Space Force news": "US",
+    "USTR RSS": "US", "DOJ speeches": "US", "VA news": "US",
+    "Congress.gov most-viewed bills": "US",
+    "Speaker of the House": "US",
+    "Office of the Director of National Intelligence": "US",
+    "SEC EDGAR Tesla filings": "US", "SEC EDGAR Apple filings": "US",
+    "SEC EDGAR Microsoft filings": "US", "SEC EDGAR Amazon filings": "US",
+    "SEC EDGAR Meta filings": "US", "SEC EDGAR Alphabet filings": "US",
+    "SEC EDGAR NVIDIA filings": "US",
+    "NPR Politics": "US", "CBS News Politics": "US", "ABC News Politics": "US",
+    "Fox News Politics": "US", "The New York Times Politics": "US",
+    "Roll Call": "US", "The Hill Administration": "US",
+    "Microsoft news": "US", "Microsoft blog": "US", "Amazon news": "US",
+    "Google The Keyword": "US", "Apple Newsroom": "US", "NVIDIA blog": "US",
+    "OpenAI news": "US", "Meta newsroom": "US",
+})
+COUNTRY.update({
+    "UK Prime Minister's Office": "GB", "UK Cabinet Office": "GB",
+    "gov.uk FCDO": "GB", "BBC News Politics": "GB", "The Guardian Politics": "GB",
+    "Governo italiano": "IT",
+    "Australian Prime Minister RSS": "AU",
+    "Presidencia do Brasil (Planalto)": "BR",
+    "New Zealand Beehive (ministerial)": "NZ",
+    "Presidency of South Africa": "ZA", "Government of South Africa": "ZA",
+    "President of Kenya": "KE",
+    "Indonesia Cabinet Secretariat": "ID",
+    "Canada PM news": "CA",
+})
 
 def source_home(name):
     """{'cc', 'a1', 'a1s', 'city', 'mode'} for a hub source name, or {}. a1 = the market's own state; a1s = every state it covers."""
