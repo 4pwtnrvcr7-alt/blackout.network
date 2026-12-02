@@ -91,10 +91,6 @@ def _upsert(c, path, table, rows, track_new=False):
 def _apply(d, journal=True):
     """Apply one delta dict {clusters, alerts, scans, geo}. Returns (changed cluster ids, new cluster ids, changed geo ids, scans)."""
     ch_c = new_c = ch_g = []; n_sc = 0
-    try:   # Dec 1 2026 (Matt t191u): once Render scans blackout.db/geo.db itself (render_scan.py), the Mac's row deltas are ignored
-        import render_scan
-        if render_scan.ignore_mac_rows(): return [], [], [], 0
-    except Exception: pass
     with ST["db"]:
         if os.path.exists(DB) and any(d.get(t) for t in ("clusters", "alerts", "scans")):
             c = sqlite3.connect(DB, timeout=20)
