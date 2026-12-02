@@ -7,7 +7,7 @@ var $=function(id){return d.getElementById(id)};
 var list=$("tl_list"),foot=$("tl_foot"),ctl=$("tl_ctl"),pill=$("tl_now"),stat=$("tl_stat"),qIn=$("tl_q"),qX=$("tl_qx"),
     bCond=$("tl_cond"),bWhen=$("tl_when"),jump=$("tl_jump"),jq=$("tl_jq"),dIn=$("tl_date"),bTop=$("tl_top"),bClear=$("tl_clear"),
     bFilt=$("tl_filt"),sheet=$("tl_sheet"),chipsC=$("tl_chips_c"),chipsR=$("tl_chips_r"),badge=$("tl_fbadge"),
-    locF=$("tl_locf"),locIn=$("tl_loc"),locLab=$("tl_loclab"),radBox=$("tl_rad"),timeBox=$("tl_time"),sevBox=$("tl_sev"),
+    locF=$("tl_locf"),locIn=$("tl_loc"),locLab=$("tl_loclab"),radBox=$("tl_rad"),timeBox=$("tl_time"),
     bar=$("w2_bar"),bRef=$("tl_ref"),bNew=$("tl_new"),elUpd=$("tl_upd");
 if(!list)return;
 var CAT={},REG={};CFG.cats.forEach(function(c){CAT[c.k]=c});CFG.regions.forEach(function(r){REG[r.k]=r});
@@ -15,7 +15,10 @@ var DAYH=60,BUF=1.25,DBG={};
 /* ---------- state */
 var items=[],seen={},rows=[],rendered=new Map(),Hc={},He={},exp=new Set();
 var topCur=null,topEnd=true,botCur=null,botEnd=false,loading={o:0,n:0},gen=0;
-var F={cats:new Set(),regs:new Set(),time:"",sev:(W.BNRankFilter?W.BNRankFilter.fromURL().join(","):""),loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
+/* Dec 2 2026 (Matt pt338u): every shared filter (Type, Region, Time, Rank) restores from the page URL, same keys as the Heat Map. */
+var U0=W.BNFilterURL?W.BNFilterURL.read():{types:[],regions:[],time:"",ranks:[]},okC={},okR={};
+(CFG.cats||[]).forEach(function(c){okC[c.k]=1});(CFG.regions||[]).forEach(function(r){okR[r.k]=1});
+var F={cats:new Set(U0.types.filter(function(k){return okC[k]})),regs:new Set(U0.regions.filter(function(k){return okR[k]})),time:U0.time==="all"?"":U0.time,sev:U0.ranks.join(","),loc:null,r:25},condensed=false,Q="",meta=null,total=0,tlTop=0,listH=0,padX=0,anim=false,crimeItems=[];
 var NEW={},UPD={},GLOW={},SCANMSG="",pending=0,pollT=0,POLL=12000;
 var SEEN_KEY="bn.wire.ref.v1";
 /* Nov 27 2026 (Matt 11:09 PM ET: NEW on stories he had already seen). NEW now means: the id is not one this browser has already
@@ -51,6 +54,10 @@ function ticks(r){var n=rkDisp(r),h="";for(var i=1;i<=10;i++)h+='<i class="'+(n!
 /* Dec 2 2026 (Matt pt328u): F.sev is the 0-10 multi-select as a canonical list ("2,8,10"), "" = every rank. */
 var RKS={},RKK=null;function rkSet(){if(RKK!==F.sev){RKK=F.sev;RKS={};String(F.sev||"").split(",").forEach(function(x){if(x!=="")RKS[+x]=1})}return RKS}
 function rkArr(){return F.sev?String(F.sev).split(",").map(Number):[]}
+/* time chip token -> earliest allowed ms: 1h, 6h, 24h, 7d, 30d (a bare number is days) */
+function tCut(t){var m=String(t).match(/^(\d+(?:\.\d+)?)([hd])?$/);if(!m)return 0;return Date.now()-(+m[1])*(m[2]==="h"?36e5:864e5)}
+var TLAB={"1h":"1 hour","6h":"6 hours","today":"Today","24h":"24 hours","7d":"7 days","30d":"30 days","1":"24 hours","7":"7 days","30":"30 days"};
+function writeURL(){if(W.BNFilterURL)W.BNFilterURL.write({types:Array.from(F.cats),regions:Array.from(F.regs),time:F.time||"all",ranks:rkArr()},"all")}
 function nFilt(){return F.cats.size+F.regs.size+(F.time?1:0)+(F.sev?1:0)+(F.loc?1:0)}
 function active(){return nFilt()>0}
 function miles(a,b,c,d){var p=Math.PI/180,x=0.5-Math.cos((c-a)*p)/2+Math.cos(a*p)*Math.cos(c*p)*(1-Math.cos((d-b)*p))/2;return 3958.8*2*Math.asin(Math.sqrt(Math.max(0,x)))}
@@ -58,7 +65,7 @@ function match(it){
   if(F.cats.size&&!F.cats.has(it.k))return false;
   if(F.regs.size&&!F.regs.has(it.g))return false;
   if(F.sev){var r=rkDisp(it.r);if(r==null||!rkSet()[r])return false}
-  if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<Date.now()-Number(F.time)*864e5)return false}
+  if(F.time){var tw=seenAt(it);if(F.time==="today"){if(dayKey(tw)!==todayK)return false}else if(new Date(tw).getTime()<tCut(F.time))return false}
   if(F.loc){if(it.crime)return true;if(it.lat==null||it.lon==null)return false;if(miles(F.loc.lat,F.loc.lon,it.lat,it.lon)>F.loc.r)return false}
   return true;
 }
@@ -1022,7 +1029,7 @@ function loadedMatch(){var n=0,a=0;for(var i=0;i<items.length;i++){a++;if(match(
 function filtNames(){
   var names=[];F.cats.forEach(function(k){names.push((CAT[k]||{}).label)});F.regs.forEach(function(k){names.push((REG[k]||{}).label)});
   if(F.loc)names.push(F.loc.label+" · "+F.loc.r+" mi");
-  if(F.time)names.push(F.time==="today"?"Today":F.time==="1"?"24 hours":F.time+" days");
+  if(F.time)names.push(TLAB[F.time]||F.time);
   if(F.sev)names.push(W.BNRankFilter?W.BNRankFilter.label(rkArr()):"Rank "+F.sev);
   return names;
 }
@@ -1090,7 +1097,7 @@ function applyPool(){
   return true;
 }
 function setFilter(fn){
-  fn();
+  fn();writeURL();
   if(!active()&&condensed){condensed=false;bCond.setAttribute("aria-pressed","false");bCond.querySelector(".tl-cl").textContent="Condense"}
   syncChips();
   if(applyPool()){scrollToList();return}
@@ -1098,7 +1105,9 @@ function setFilter(fn){
 }
 function syncChips(){
   if(sheet)sheet.querySelectorAll("#tl_chips_c .tl-chip, #tl_chips_r .tl-chip").forEach(function(b){var on=(b.dataset.g==="c"?F.cats:F.regs).has(b.dataset.k);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
-  if(timeBox)timeBox.querySelectorAll(".tl-chip").forEach(function(b){var on=String(b.dataset.t||"")===String(F.time||"");b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
+  if(timeBox)timeBox.querySelectorAll(".tl-chip").forEach(function(b){var t=b.dataset.t||"all",on=t==="all"?!F.time:t===F.time;b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
+  var aT=$("tl_alltypes"),aR=$("tl_allregs");if(aT)aT.setAttribute("aria-pressed",F.cats.size?"false":"true");if(aR)aR.setAttribute("aria-pressed",F.regs.size?"false":"true");
+  if(chipsC)chipsC.classList.toggle("tl-allon",!F.cats.size);if(chipsR)chipsR.classList.toggle("tl-allon",!F.regs.size);
   if(RKF&&RKF.get().join(",")!==String(F.sev||""))RKF.set(rkArr(),true);
   if(radBox)radBox.querySelectorAll(".tl-chip").forEach(function(b){var on=Number(b.dataset.r)===(F.loc?F.loc.r:F.r);b.setAttribute("aria-pressed",on?"true":"false");b.classList.toggle("on",on)});
 }
@@ -1108,17 +1117,18 @@ function clearFilters(refetch){
   if(locIn)locIn.value="";if(locLab){locLab.hidden=true;locLab.textContent=""}
   crimeItems=[];
 }
-if(sheet)sheet.addEventListener("click",function(e){var b=e.target.closest(".tl-chip");if(!b)return;
+if(sheet)sheet.addEventListener("click",function(e){var mn=e.target.closest(".tl-mini");if(mn){setFilter(function(){(mn.id==="tl_alltypes"?F.cats:F.regs).clear()});return}
+  var b=e.target.closest(".tl-chip");if(!b)return;
   if(b.closest("#tl_chips_c")||b.closest("#tl_chips_r")){var S=b.dataset.g==="c"?F.cats:F.regs,k=b.dataset.k;setFilter(function(){S.has(k)?S.delete(k):S.add(k)});return}
-  if(b.closest("#tl_time")){var t=b.dataset.t||"";setFilter(function(){F.time=(F.time===t?"":t)});return}
-  if(b.closest("#tl_sev")){var s=b.dataset.s||"";setFilter(function(){F.sev=(F.sev===s?"":s)});return}
+  if(b.closest("#tl_time")){var t=b.dataset.t==="all"?"":(b.dataset.t||"");setFilter(function(){F.time=(F.time===t?"":t)});return}
   if(b.closest("#tl_rad")){F.r=Number(b.dataset.r)||25;if(F.loc){F.loc.r=F.r;syncChips();status();reset();scrollToList();loadOlder();loadCrime()}else syncChips()}
 });
 /* Dec 2 2026 (Matt pt328u): colour-coded 0-10 rank pills (shared with the Heat Map). With All on, tapping 7 shows only 7;
    tap 8 and 9 to add them; tap a lit rank to drop it; the last one off returns to All. Kept in the URL as ?ranks=. */
-var RKF=W.BNRankFilter?W.BNRankFilter.mount($("tl_rkf"),{value:rkArr(),url:true,onChange:function(a){setFilter(function(){F.sev=a.join(",")})}}):null;
+var RKF=W.BNRankFilter?W.BNRankFilter.mount($("tl_rkf"),{value:rkArr(),url:false,onChange:function(a){setFilter(function(){F.sev=a.join(",")})}}):null;
 if(bFilt)bFilt.addEventListener("click",function(){openSheet(sheet.hidden)});
 bClear.addEventListener("click",function(){clearFilters(false)});
+syncChips();
 var bFclear=$("tl_fclear");if(bFclear)bFclear.addEventListener("click",function(){clearFilters(false)});
 function setLocLab(ok,msg){if(!locLab)return;locLab.hidden=!msg;locLab.textContent=msg||"";locLab.classList.toggle("err",!ok)}
 function applyPlace(p,r){
@@ -1713,7 +1723,7 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   fetch("/api/wire_tl/meta?_="+Date.now(),{credentials:"same-origin",cache:"no-store",headers:{"Cache-Control":"no-store","Pragma":"no-cache"}}).then(function(r){return r.json()}).then(function(m){meta=m;total=m.total||0;buildJump();status()}).catch(function(){buildJump()});
   var hs=(location.hash||"").match(/^#d=(\d{4}-\d{2}-\d{2})$/);
   var B=W.BN_TL_BOOT;W.BN_TL_BOOT=null;
-  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(F.sev){dropSsr();dropBoot();loadOlder();status()}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
+  if(hs){dropSsr();dropBoot();jumpTo(endOfDayET(hs[1]))}else if(active()){dropSsr();dropBoot();loadOlder();status()}else if(!(B&&adoptBoot(B))){dropSsr();loadOlder()}
   loadPool();
   startPipe();hbPoll();
   startPoll();

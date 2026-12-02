@@ -48,7 +48,7 @@ class Page(unittest.TestCase):
         self.assertEqual(len(re.findall(r'class="m3-c" data-g=', body)), 9)
         for lab in ("War &amp; conflict", "Quakes &amp; volcanoes", "UFO / UAP", "Religion", "Oceans &amp; poles", "Global"):
             self.assertIn(lab, body)
-        for v in ('data-v="10"', 'data-v="25"', 'data-v="50"', 'data-v="100"', 'data-v="1h"', 'data-v="6h"', 'data-v="24h"', 'data-v="7d"', 'data-v="30d"', 'data-v="all"', 'data-v="7-10"', 'id="m3_q"', 'id="m3_loc"', 'id="m3_clear"', 'id="m3_north"'):
+        for v in ('data-v="10"', 'data-v="25"', 'data-v="50"', 'data-v="100"', 'data-v="1h"', 'data-v="6h"', 'data-v="24h"', 'data-v="7d"', 'data-v="30d"', 'data-v="all"', 'data-v="today"', 'data-p="7"', 'id="m3_q"', 'id="m3_loc"', 'id="m3_clear"', 'id="m3_north"'):
             self.assertIn(v, body)
         self.assertIn('id="bnm_ref"', body)
         self.assertIn("/api/signal/map3.js?v=", body)

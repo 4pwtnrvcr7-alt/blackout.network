@@ -20,7 +20,12 @@
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
   var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
-  var st = { q: "", k: {}, g: {}, loc: null, rad: 100, time: "24h", sev: "", sevs: {}, heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false, theme: "dark", labels: false, santa: false };
+  var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "24h", sev: "", sevs: {}, heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false, theme: "dark", labels: false, santa: false };
+  /* Dec 2 2026 (Matt pt338u): Type, Region, Time and Rank restore from the page URL, same keys as /wire (?types= &regions= &time= &ranks=) */
+  var U0 = W.BNFilterURL ? W.BNFilterURL.read() : null;
+  if (U0) { U0.types.forEach(function (k) { if (TL[k]) st.k[k] = true; }); U0.regions.forEach(function (k) { if (RL[k]) st.g[k] = true; }); if (U0.time) st.time = U0.time; U0.ranks.forEach(function (r) { st.sevs[r] = true; }); }
+  function writeURL() { if (W.BNFilterURL) W.BNFilterURL.write({ types: Object.keys(st.k).filter(function (k) { return st.k[k]; }), regions: Object.keys(st.g).filter(function (k) { return st.g[k]; }),
+    time: st.time, ranks: Object.keys(st.sevs).filter(function (k) { return st.sevs[k]; }).map(Number).sort(function (a, b) { return a - b; }) }, "24h"); }
   var ripples = [], rafOn = false, counts = null, rtMode = "off", warming = false, inWin = 0, snapUsed = false, preT = 0;
   function W0() { return innerWidth; }
   function small() { return W0() < 700; }
@@ -103,6 +108,7 @@
       e.textContent = n ? n.toLocaleString() : (warming ? "…" : "0"); e.parentNode.classList.toggle("m3-zero", !n && !warming); }); }
     put("#m3_types", ck); put("#m3_regs", cg);
     ["m3_types", "m3_regs"].forEach(function (id, i) { var on = !anyOn(i ? st.g : st.k); $(id).classList.toggle("m3-allon", on); var b = $(i ? "m3_allregs" : "m3_alltypes"); if (b) b.setAttribute("aria-pressed", String(on)); });
+    writeURL();
     var n = nActive(); $("m3_fn").hidden = !n; $("m3_fn").textContent = n;
     $("m3_dn").textContent = shown.length.toLocaleString();
     $("m3_pn").textContent = n ? n + " active" : "";
@@ -847,6 +853,9 @@
     $("m3_pclose").onclick = $("m3_done").onclick = function () { setPanel(false); };
     var qt = 0; $("m3_q").addEventListener("input", function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { st.q = v.trim().slice(0, 80); apply(); }, 160); });
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
+    d.querySelectorAll("#m3_types button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.k[x.getAttribute("data-k")])); });
+    d.querySelectorAll("#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.g[x.getAttribute("data-g")])); });
+    d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); });
     d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
       d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
     seg("m3_rad", "rad"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
@@ -943,8 +952,8 @@
   var RKF = null;
   function sevSet(a) { st.sevs = {}; (a || []).forEach(function (r) { st.sevs[r] = true; }); st.sev = ""; }
   function sevPills() { var g = $("m3_rkf"); if (!g || !W.BNRankFilter) return;
-    var a0 = W.BNRankFilter.fromURL(); sevSet(a0);
-    RKF = W.BNRankFilter.mount(g, { value: a0, url: true, onChange: function (a) { sevSet(a); apply();
+    var a0 = U0 ? U0.ranks : W.BNRankFilter.fromURL(); sevSet(a0);
+    RKF = W.BNRankFilter.mount(g, { value: a0, url: false, onChange: function (a) { sevSet(a); apply();
       try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "rank_filter", content_category: a.join(",") || "all" }); } catch (e) {} } });
   }
   function paintFollow() {
