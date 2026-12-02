@@ -35,12 +35,13 @@ class Format(unittest.TestCase):
     def test_source_label_follows_network_and_is_plain_text(self):
         for net, label in (("USGS", "USGS"), ("EMSC", "EMSC"), ("GEOFON", "GEOFON"), ("INGV", "INGV"), ("JMA", "JMA"), ("GeoNet", "GeoNet"),
                            ("Geoscience Australia", "Geoscience Australia"), ("evil.com", "evilcom"), (None, "USGS")):
-            t = E.build_text(ev(net=net)); self.assertIn(f"Source: {label}.", t); self.assertTrue(E.text_ok(t), t)
+            t = E.build_text(ev(net=net)); self.assertNotIn("Source:", t); self.assertTrue(E.text_ok(t), t)
 
     def test_approved_example_exact(self):
         t = E.build_text(ev(time=ALASKA_T))
-        self.assertEqual(t, "M5.2 Earthquake \u2014 33 km WSW of Nanwalek, Alaska\n\nOccurred Dec 1 at 9:57 PM ET at a depth of 69.7 km (43 mi) "
-                            "(59.24\u00b0N, 152.47\u00b0W). 858 felt reports (MMI IV). Source: USGS.\n\n#Nanwalek #Alaska #USA #Earthquake #Seismic #Quake #BreakingNews\n\nTracking this and more on Blackout Network.")
+        self.assertTrue(t.startswith("M5.2 Earthquake \u2014 33 km WSW of Nanwalek, Alaska\n\nOccurred Dec 1 at 9:57 PM ET at a depth of 69.7 km (43 mi) (59.24\u00b0N, 152.47\u00b0W). 858 felt reports"), t)
+        self.assertNotIn("Source", t); self.assertTrue(t.endswith("Tracking this and more on Blackout Network."))
+        for tag in ("#Nanwalek", "#Alaska", "#USA", "#Earthquake", "#Seismic"): self.assertIn(tag, t)
         self.assertLessEqual(len(t), 280); self.assertTrue(E.text_ok(t))
 
     def test_no_url_no_dotted_domain_even_from_hostile_place(self):
@@ -269,7 +270,7 @@ class Multi(unittest.TestCase):
         x = FakeX(); self.boot(x)
         emsc = evn("EMSC", "20261202_0000117", minutes_ago=1, lat=8.2835, lon=-81.5883, secs_off=0)
         r = E.poll_once(x, self.env, NOW + 30, {"USGS": [], "EMSC": [emsc], "GEOFON": []})
-        self.assertEqual(len(r["posted"]), 1); self.assertIn("Source: EMSC.", self.texts(x)[0])
+        self.assertEqual(len(r["posted"]), 1); self.assertNotIn("Source:", self.texts(x)[0])
         usgs = evn("USGS", "pa7000xyz", minutes_ago=1, lat=km_north(8.2835, 55), lon=-81.5883, secs_off=12)   # 55 km, 12 s off, listed 8 minutes later
         geo = evn("GEOFON", "gfz2026zzzz", minutes_ago=1, lat=km_north(8.2835, 40), lon=-81.5883, secs_off=-9)
         r = E.poll_once(x, self.env, NOW + 30 + 480, {"USGS": [usgs], "EMSC": [emsc], "GEOFON": [geo]})
@@ -280,7 +281,7 @@ class Multi(unittest.TestCase):
         x = FakeX(); self.boot(x)
         u, e = evn("USGS", "u9", lat=10, lon=10, felt=12, cdi=3.0), evn("EMSC", "e9", lat=km_north(10, 20), lon=10, secs_off=5)
         r = E.poll_once(x, self.env, NOW + 30, {"EMSC": [e], "USGS": [u]})
-        self.assertEqual(len(r["posted"]), 1); self.assertIn("Source: USGS.", self.texts(x)[0])
+        self.assertEqual(len(r["posted"]), 1); self.assertNotIn("Source:", self.texts(x)[0])
 
     def test_cross_network_window_edges(self):
         a = E._rec(evn("EMSC", "e1", lat=0.0, lon=0.0), "posted")

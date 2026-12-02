@@ -31,6 +31,7 @@ CARDS = ["a", "b", "c", "d", "f", "g", "h", "i", "j", "k"]          # E (radar c
 BASE_TAGS = ["UFO", "UAP", "Aliens", "Disclosure", "Sightings"]
 SIGNOFF = X.SIGNOFF
 LIMIT = 280
+LONG_LIMIT = 600                                   # @BlkoutNtw is Premium; a refused long post is retried once at <= LIMIT
 UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"     # the user agent every feed was verified with
 HTTP_TIMEOUT = 12
 KEEP_S = 4 * 86400
@@ -170,17 +171,88 @@ def location_hashtags(label, title=""):
     return out
 
 
-def build_text(headline, label=None):
-    """Headline + 5-7 crisp CamelCase hashtags (core + location + subject) + sign-off, always <= 280. Only the headline is ever trimmed. Never #latest."""
-    loc = [t for t in location_hashtags(label, headline) if t.lower() not in {b.lower() for b in BASE_TAGS}]
+_AI_DAY = {"day": None, "n": 0}
+_UFO_SYS = ("You rewrite UFO / UAP news headlines in the sharp, urgent, original breaking-news voice of BLACKOUT.NETWORK, a global "
+            "threat-monitoring wire. One sentence, 60 to 150 characters, punchy, direct, high stakes, clickable. Use ONLY facts in the "
+            "STORY fields: never add names, numbers, dates, places or causes. Never copy the headline word for word. WE ARE THE SOURCE: "
+            "never name any outlet, website, platform or account, no 'according to', no hashtags, emoji, URLs or quotes. Answer with ONLY "
+            'a JSON object: {"headline": "<the sentence>"}')
+
+
+def rewrite_headline(headline, summary=None, opener=None):
+    """Our-own-voice headline: grok rewrite when an xAI key is set (grounded: every number must be in the story, no outlet, not a copy),
+    else / on any failure the deterministic own_voice cleanup. Never raises. Capped at UFO_X_AI_MAX calls per ET day."""
+    import x_attrib as AT, json, time as _t, os as _o
+    base = AT.own_voice(clean_headline(headline))
+    if (headline, summary) in _RW_CACHE: return _RW_CACHE[(headline, summary)]
+    out = _rewrite(base, summary, opener)
+    if len(_RW_CACHE) > 200: _RW_CACHE.clear()
+    _RW_CACHE[(headline, summary)] = out
+    return out
+
+
+_RW_CACHE = {}
+
+
+def _rewrite(base, summary, opener):
+    import x_attrib as AT, json, time as _t, os as _o
+    try:
+        if _o.environ.get("UFO_X_AI", "1") == "0" or not (_o.environ.get("XAI_API_KEY") or "").strip(): return base
+        day = _t.strftime("%Y-%m-%d", _t.gmtime(_t.time() - 5 * 3600))
+        if _AI_DAY["day"] != day: _AI_DAY.update(day=day, n=0)
+        if _AI_DAY["n"] >= int(_o.environ.get("UFO_X_AI_MAX", "150")): return base
+        _AI_DAY["n"] += 1
+        import wire_x_poster as W
+        story = {"headline": base, "summary": clean_headline(AT.strip_attribution(summary or ""))[:500]}
+        msgs = [{"role": "system", "content": _UFO_SYS}, {"role": "user", "content": "STORY: " + json.dumps(story, ensure_ascii=False)}]
+        content, _usd = W.call_xai(msgs, (_o.environ.get("WIRE_X_MODEL") or "grok-4.3").strip(), opener=opener)
+        m = re.search(r"\{.*\}", content or "", re.S)
+        new = clean_headline(AT.strip_attribution(str((json.loads(m.group(0)) if m else {}).get("headline") or "")))
+        src = base + " " + story["summary"]
+        if not (40 <= len(new) <= 170) or AT.is_verbatim(new, base) or AT.has_attribution(new) or X.has_link(new) or "#" in new or "@" in new: return base
+        if not set(W._numbers(new)) <= set(W._numbers(src)): return base
+        return new
+    except Exception:
+        return base
+
+
+def _body_sentences(summary, head):
+    """Up to 3 whole, attribution-free summary sentences that add something beyond the headline."""
+    import x_attrib as AT
+    s = clean_headline(AT.strip_attribution(clean_headline(summary)))
+    parts = [x.strip() for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", s) if x.strip()]
+    seen = set(re.findall(r"[a-z0-9]+", head.lower())); out = []
+    for x in parts:
+        if len(x) < 30 or not re.search(r"[.!?]$", x) or re.search(r"(?:read more|appeared first|click here|subscribe)", x, re.I): continue
+        w = set(re.findall(r"[a-z0-9]+", x.lower()))
+        if w and len(w & seen) / len(w) > 0.6: continue
+        out.append(x); seen |= w
+        if len(out) >= 3: break
+    return out
+
+
+def build_text(headline, label=None, summary=None, max_chars=None, rewrite=False, opener=None):
+    """Headline (+ up to 3 summary sentences when `summary` and room allow) + 5-7 crisp CamelCase hashtags + sign-off. Only the headline is
+    ever trimmed. No outside outlet is ever named (Matt t384u). Never #latest."""
+    import x_attrib as AT
+    max_chars = max_chars or LIMIT
+    base = [b for b in BASE_TAGS]
+    loc = [t for t in location_hashtags(label, " ".join(x for x in (headline, summary or "") if x)) if t.lower() not in {b.lower() for b in base}]
     tags, seen = [], set()
-    for t in (["UFO", "UAP"] + loc + [b for b in BASE_TAGS if b not in ("UFO", "UAP")]):
+    for t in (["UFO", "UAP"] + loc + [b for b in base if b not in ("UFO", "UAP")]):
         if t and t.lower() not in seen and t.lower() != "latest" and len(tags) < 7:
             seen.add(t.lower()); tags.append(t)
     tagline = " ".join("#" + t for t in tags)
-    head = clean_headline(headline) or "UFO / UAP report"
-    fixed = len(tagline) + len(SIGNOFF) + 4          # two blank lines
-    room = LIMIT - fixed
+    head = (rewrite_headline(headline, summary, opener=opener) if rewrite else AT.own_voice(clean_headline(headline))) or "UFO / UAP report"
+    sents = _body_sentences(summary, head) if summary else []
+    while True:
+        body = " ".join(sents)
+        mid = f"{head}\n\n{body}" if body else head
+        out = f"{mid}\n\n{tagline}\n\n{SIGNOFF}"
+        if len(out) <= max_chars: return out
+        if sents: sents.pop(); continue
+        break
+    room = max_chars - (len(tagline) + len(SIGNOFF) + 4)
     if len(head) > room:
         cut = head[:max(10, room - 1)]
         sp = cut.rfind(" ")
@@ -192,8 +264,9 @@ def build_text(headline, label=None):
 _TAG_RX = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*")
 
 
-def text_ok(t):
-    if len(t) > LIMIT or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
+def text_ok(t, max_chars=None):
+    import x_attrib as AT
+    if len(t) > (max_chars or LIMIT) or AT.has_attribution(t) or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
     tags = _TAG_RX.findall(t)
     if not (5 <= len(tags) <= 7): return False
     if any(x.lower() == "#latest" for x in tags): return False
@@ -463,7 +536,9 @@ def poll_once(requests=None, env=None, now=None, feeds=None):
                 continue                                       # not recorded: it waits for the next poll while it is still fresh
             if live and last_post and now - last_post < c["min_gap_s"]: continue
             label = locate(it, src)
-            text = build_text(it["title"], label)
+            text = build_text(it["title"], label, summary=it.get("summary"), max_chars=LONG_LIMIT, rewrite=True)
+            if not text_ok(text, LONG_LIMIT):
+                text = build_text(it["title"], label, rewrite=True)
             if not text_ok(text):
                 remember(st, it, src, "badtext", now); out["skipped"] += 1; _log(f"refusing {src['id']}: text failed the checks"); continue
             if not live:
@@ -475,7 +550,12 @@ def poll_once(requests=None, env=None, now=None, feeds=None):
             save_state(c["state"], st)                         # write-ahead: a crash after this point can never re-post
             try:
                 mid = X.upload_image(requests, kind, cr, card_path(card, c["image_dir"]))
-                pid = X.create_post(requests, kind, cr, text, mid)
+                try:
+                    pid = X.create_post(requests, kind, cr, text, mid)
+                except X.Failed:
+                    if len(text) <= LIMIT: raise
+                    text = build_text(it["title"], label, rewrite=True)   # long post refused, nothing exists: one short retry
+                    pid = X.create_post(requests, kind, cr, text, mid)
                 rec["status"] = "posted"; rec["ts"] = int(now); rec["post_id"] = pid
                 out["posted"].append(pid); out["cards"].append(card); STATUS["posted"] += 1; sent_today += 1; n_poll += 1; last_post = now
                 advance_card(st)
