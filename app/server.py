@@ -500,6 +500,10 @@ def ga_head(b, country=None, ga=True, headers=None, path=""):
     try:
         lo = b[:6000].lower(); h = lo.find(b"<head>")
         if h < 0 or b"<html" not in lo: return b
+        # Hidden Comms Lab v1.0 test page: never load the public analytics tag.
+        pth = (path or "").split("?", 1)[0].rstrip("/") or "/"
+        if pth == "/comms/lab":
+            ga = False
         skip = ga_skip_reason(headers, path) if ga else ""
         if skip and b"BN_GA_SKIP" not in b[:60000]:
             # Decision lives on the HTML (no-store), not on cached /bn-ga.js.

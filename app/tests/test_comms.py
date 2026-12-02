@@ -34,3 +34,163 @@ class CommsLander(unittest.TestCase):
         self.assertEqual(code, 200)
         code, _, _ = comms.handle_get("/other", {})
         self.assertEqual(code, 404)
+
+
+# ---------------------------------------------------------------- Comms Lab v1.0 (hidden /comms/lab)
+import base64, hashlib, json, os, re
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LAB_FILES = ["app.css", "app.js", "serial.js", "flasher.js", "relay.js"]
+import codecs
+# Terms that must never appear on the Comms Lab (third-party product names), stored rot13 so they are not written here either.
+FORBIDDEN = re.compile(codecs.decode("zrfu|zrfugnfgvp|zrfupber|ergvphyhz|tbgraan|ornegbbgu", "rot13"), re.I)
+
+
+class CommsLab(unittest.TestCase):
+    def setUp(self):
+        comms._reset_relay()
+
+    def test_lander_untouched(self):
+        code, body, typ = comms.handle_get("/comms", {})
+        self.assertEqual(code, 200)
+        self.assertIn("<h1>Comms</h1>", body)
+        self.assertNotIn("comms/lab", body)
+        self.assertNotIn("noindex", body)
+
+    def test_lab_page_hidden_and_clean(self):
+        r = comms.handle_get("/comms/lab", {})
+        self.assertEqual(r[0], 200)
+        self.assertIn("text/html", r[2])
+        html = r[1]
+        self.assertIn('<meta name="robots" content="noindex, nofollow">', html)
+        self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
+        self.assertIn("Plug In &amp; Connect Device", html)
+        self.assertIn("Open Comms (Online Relay)", html)
+        self.assertIn("BLACKOUT.NETWORK", html)
+        self.assertIsNone(FORBIDDEN.search(html))
+        self.assertEqual(comms.handle_get("/comms/lab/", {})[0], 200)
+
+    def test_lab_assets_and_terms(self):
+        for name in LAB_FILES:
+            r = comms.handle_get("/api/comms/" + name, {})
+            self.assertEqual(r[0], 200, name)
+            self.assertIn("css" if name.endswith(".css") else "javascript", r[2])
+            self.assertIsNone(FORBIDDEN.search(r[1].decode("utf-8")), name)
+        self.assertIsNone(FORBIDDEN.search(open(os.path.join(HERE, "comms.py"), encoding="utf-8").read()))
+        self.assertEqual(comms.handle_get("/api/comms/esptool-js.bundle.js", {})[0], 200)
+        for bad in ("/api/comms/../server.py", "/api/comms/firmware/../../server.py", "/api/comms/x.py", "/api/comms/.env"):
+            self.assertEqual(comms.handle_get(bad, {})[0], 404, bad)
+
+    def test_buttons_are_full_pills(self):
+        css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read().replace(" ", "")
+        self.assertIn("body.cl-bodybutton,body.cl-body.cl-btn{border-radius:9999px!important", css)
+        self.assertIn("height:var(--bn-pill-h)!important", css)
+        self.assertNotRegex(css, r"button[^{}]*\{[^}]*border-radius:(?!9999px)\d")
+
+    def test_firmware_manifest_matches_bins(self):
+        code, raw, typ, hdr = comms.handle_get("/api/comms/firmware/manifest.json", {})
+        self.assertEqual(code, 200)
+        self.assertIn("application/json", typ)
+        m = json.loads(raw)
+        self.assertEqual(m["version"], "1.0.0")
+        self.assertEqual({t["id"] for t in m["targets"]}, {"xiao_esp32s3", "heltec_v3", "esp32_generic"})
+        for t in m["targets"]:
+            self.assertEqual(t["offset"], "0x0")
+            self.assertIn(t["chip"], ("ESP32-S3", "ESP32"))
+            self.assertEqual(t["url"], "/api/comms/firmware/" + t["file"])
+            r = comms.handle_get(t["url"], {})
+            self.assertEqual(r[0], 200, t["file"])
+            self.assertEqual(r[2], "application/octet-stream")
+            self.assertEqual(len(r[1]), t["size"])
+            self.assertLess(len(r[1]), 1_200_000)
+            self.assertEqual(hashlib.sha256(r[1]).hexdigest(), t["sha256"])
+            self.assertEqual(r[1][0x10000], 0xE9)                  # app image magic
+            self.assertEqual(r[1][0x8000:0x8002], b"\xaa\x50")     # partition table magic
+
+    # ---- blind relay
+    ROOM = "0123456789abcdef0123456789abcdef"
+
+    def env(self, n=0, **kw):
+        d = {"room": self.ROOM, "sender_id": "abcd1234", "iv": base64.b64encode(os.urandom(12)).decode(),
+             "ct": base64.b64encode(b"sealed-%d-" % n + os.urandom(24)).decode()}
+        d.update(kw)
+        return d
+
+    def test_relay_send_and_poll(self):
+        code, body, typ, hdr = comms.handle_post("/api/comms/relay/send", self.env(1), ip="1.1.1.1")
+        self.assertEqual(code, 200)
+        self.assertEqual(body["id"], 1)
+        self.assertIsInstance(body["ts"], int)
+        comms.handle_post("/api/comms/relay/send", self.env(2), ip="1.1.1.1")
+        code, body, typ, hdr = comms.handle_get("/api/comms/relay/poll", {"room": [self.ROOM], "after": ["0"]})
+        self.assertEqual(code, 200)
+        self.assertEqual(body["last_id"], 2)
+        self.assertEqual([e["id"] for e in body["events"]], [1, 2])
+        self.assertEqual(set(body["events"][0]), {"id", "ts", "sender_id", "iv", "ct"})
+        code, body, _, _ = comms.handle_get("/api/comms/relay/poll", {"room": [self.ROOM], "after": ["1"]})
+        self.assertEqual([e["id"] for e in body["events"]], [2])
+        code, body, _, _ = comms.handle_get("/api/comms/relay/poll", {"room": ["f" * 32], "after": ["0"]})
+        self.assertEqual(body, {"events": [], "last_id": 0, "epoch": body["epoch"]})
+        # cursor ahead of the server (restart): replay what is held
+        code, body, _, _ = comms.handle_get("/api/comms/relay/poll", {"room": [self.ROOM], "after": ["99"]})
+        self.assertEqual(len(body["events"]), 2)
+
+    def test_relay_ring_buffer_keeps_last_100(self):
+        for i in range(130):
+            comms.relay_send(self.env(i), ip="10.0.0.%d" % (i // 25))
+        code, body = comms.relay_poll({"room": [self.ROOM], "after": ["0"]})
+        self.assertEqual(len(body["events"]), 100)
+        self.assertEqual(body["events"][0]["id"], 31)
+        self.assertEqual(body["last_id"], 130)
+
+    def test_relay_validation_and_limits(self):
+        bad = [self.env(room="NOT-HEX"), self.env(room="ab"), self.env(sender_id="x"), self.env(sender_id="bad id!"),
+               self.env(iv=""), self.env(ct="A" * 3000), self.env(ct="<script>"), "notadict"]
+        for d in bad:
+            self.assertEqual(comms.relay_send(d, ip="2.2.2.2")[0], 400, d)
+        for i in range(comms.RELAY_SEND_PER_MIN):
+            self.assertEqual(comms.relay_send(self.env(i), ip="3.3.3.3")[0], 200)
+        self.assertEqual(comms.relay_send(self.env(), ip="3.3.3.3")[0], 429)
+        self.assertEqual(comms.relay_send(self.env(), ip="4.4.4.4")[0], 200)
+        self.assertEqual(comms.relay_poll({"room": ["zz"]})[0], 400)
+        self.assertEqual(comms.handle_post("/api/comms/other", {})[0], 404)
+
+    def test_relay_stores_no_plaintext_and_nothing_on_disk(self):
+        src = open(os.path.join(HERE, "comms.py"), encoding="utf-8").read()
+        relay = src[src.index("# ---------------------------------------------------------------- blind relay"):]
+        self.assertNotIn("open(", relay.split("def handle_get")[0])
+        self.assertNotIn("sqlite", relay)
+        comms.relay_send(self.env(text="hello"), ip="5.5.5.5")
+        _, body = comms.relay_poll({"room": [self.ROOM]})
+        self.assertNotIn("text", body["events"][0])
+
+    def test_relay_registered_and_public_post_allowed(self):
+        import addons
+        self.assertEqual(addons.ROUTES.get("/api/comms"), "comms")
+        ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
+        self.assertIn('"/api/comms/relay"', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
+
+    def test_lab_not_listed(self):
+        for f in ("sitenav.py", "menu5.py", "growth.py", "sitenav_ui.py"):
+            self.assertNotIn("/comms/lab", open(os.path.join(HERE, f), encoding="utf-8").read(), f)
+
+    def test_lab_does_not_load_analytics(self):
+        import server
+        html = comms.handle_get("/comms/lab", {})[1]
+        if isinstance(html, str):
+            html = html.encode("utf-8")
+        for path in ("/comms/lab", "/comms/lab/", "/comms/lab?x=1"):
+            out = server.ga_head(html, path=path)
+            self.assertNotIn(b"/bn-ga.js", out, path)
+            self.assertNotIn(b"/bn-ga-events.js", out, path)
+            self.assertNotIn(b"BN_GA_REGION", out, path)
+            self.assertNotIn(b"googletagmanager", out, path)
+        # Public lander keeps the site analytics tag (unless the global kill switch is on).
+        if not server._flag("BN_GA_OFF"):
+            lander = comms.handle_get("/comms", {})[1]
+            if isinstance(lander, str):
+                lander = lander.encode("utf-8")
+            out = server.ga_head(lander, path="/comms")
+            self.assertIn(b"/bn-ga.js", out)
+            self.assertIn(b"/bn-ga-events.js", out)
+
