@@ -537,7 +537,13 @@ def _corpus(item, headline=None):
             n = e.get("name") or e.get("text") or e.get("label") or ""
             if n:
                 parts.append(str(n))
-    return loc, title, where, " \n ".join(p for p in parts if p), display
+    blob = " \n ".join(p for p in parts if p)
+    try:   # "the other two men are from Australia" names an origin, not the place of the event
+        import location_tags as _LT
+        blob = _LT.strip_origin(blob)
+    except Exception:
+        pass
+    return loc, title, where, blob, display
 
 
 def _find_places(text, loc):
