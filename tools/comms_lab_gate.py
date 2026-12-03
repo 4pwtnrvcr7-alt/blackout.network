@@ -43,7 +43,7 @@ def check(name, cond, info=""):
 
 def errors(page):
     errs = []
-    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    page.on("console", lambda m: errs.append(m.text) if m.type == "error" and not (re.search(r"\b(401|409)\b", m.text) and "/comms/auth/" in (m.location.get("url") or "")) else None)
     page.on("pageerror", lambda e: errs.append("pageerror: " + str(e)))
     return errs
 
@@ -132,15 +132,19 @@ IDB_GET = """([store, key]) => new Promise(res => { const q = indexedDB.open('bn
     const g = key == null ? db.transaction(store).objectStore(store).getAll() : db.transaction(store).objectStore(store).get(key);
     g.onsuccess = () => { db.close(); res(g.result); }; g.onerror = () => { db.close(); res(null); }; }; })"""
 
+RUN = "".join(__import__("random").choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5))
+def uname(name):
+    return (re.sub(r"[^a-z0-9_.-]", "", name.lower().replace(" ", "_"))[:13] or "gate") + "-" + RUN
+
 def onboard(page, name="gate", nick="", photo=None, wait=True):
-    """Finish the first-visit set up (no-op when it is not showing)."""
+    """Finish the first-visit Create Account (no-op when it is not showing). Username = name + a per-run suffix, so live runs never collide."""
     page.wait_for_function("window.BNBooted === true", timeout=10000)
     if page.is_visible("#cl_onb"):
         if photo:
             page.set_input_files("#onb_file", photo); page.wait_for_selector("#onb_av img", timeout=5000)
-        page.fill("#onb_name", name)
+        page.fill("#onb_name", uname(name)); page.fill("#onb_pw1", PASS + " 1")
         if nick: page.fill("#onb_nick", nick)
-        page.click("#onb_go"); page.wait_for_selector("#cl_onb", state="hidden", timeout=5000)
+        page.click("#onb_go"); page.wait_for_selector("#cl_onb", state="hidden", timeout=15000)
     if wait: page.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=6000)
 
 def choose_backup(page, button, path):
@@ -152,8 +156,132 @@ def choose_backup(page, button, path):
 def open_settings(page):
     page.click("#cl_set"); page.wait_for_selector("#cl_sheet_set:not([hidden])")
 
+
+IDB_PUT = """([store, key, val]) => new Promise(res => { const q = indexedDB.open('bn_comms_v1'); q.onerror = () => res(false);
+  q.onsuccess = () => { const db = q.result, t = db.transaction(store, 'readwrite'); t.objectStore(store).put(val, key); t.oncomplete = () => { db.close(); res(true); }; t.onerror = () => { db.close(); res(false); }; }; })"""
+ACCT_KEY = """() => new Promise(res => { const q = indexedDB.open('bn_comms_v1'); q.onsuccess = () => { const g = q.result.transaction('profile').objectStore('profile').get('acct');
+  g.onsuccess = () => { const r = g.result || {}; q.result.close(); res({user: r.user || '', hasAuth: !!r.auth, cryptoKey: typeof CryptoKey !== 'undefined' && r.vkey instanceof CryptoKey, extractable: r.vkey ? r.vkey.extractable : null, raw: !!r.vraw}); }; }; })"""
+
+def auth_e2e(browser, eng, ua, mobile):
+    """Username + Password: Create Account (photo) -> conversation + message -> Sign Out -> Sign In (same + brand-new context) restores everything."""
+    T = eng + "_auth"; U = uname("e2e-" + eng); PW1 = PASS + " one"; PW2 = PASS + " two"
+    vp = {"width": 390, "height": 844} if mobile else {"width": 1280, "height": 800}
+    kw = dict(viewport=vp, user_agent=ua)
+    if mobile: kw.update(device_scale_factor=2, is_mobile=True, has_touch=True)
+    def newp():
+        c = browser.new_context(**kw); pg = c.new_page(); er = []
+        pg.on("console", lambda m: er.append(m.text) if m.type == "error" and not (re.search(r"\b(401|409)\b", m.text) and "/comms/auth/" in (m.location.get("url") or "")) and "Content Security Policy" not in m.text else None)
+        pg.on("pageerror", lambda e: er.append("pageerror: " + str(e)))
+        pg.goto(BASE + "/comms/lab", wait_until="domcontentloaded"); pg.wait_for_function("window.BNBooted === true", timeout=12000)
+        return c, pg, er
+    def signin(pg, u, pw):
+        pg.click("#onb_t_in"); pg.fill("#onb_iu", u); pg.fill("#onb_ip", pw); pg.click("#onb_in_go")
+        pg.wait_for_selector("#cl_onb", state="hidden", timeout=25000)
+        pg.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=8000)
+    def snap(pg):
+        return pg.evaluate("""() => { const S = BNComms.state, ms = []; S.convs.forEach(c => (S.msgs[c.id] || []).forEach(m => ms.push(m.text)));
+          return {handle: S.prof && S.prof.handle, nick: S.prof && S.prof.nickname, av: !!(S.prof && S.prof.avatarDataUrl), avLen: S.prof ? (S.prof.avatarDataUrl || '').length : 0, tag: S.ident && S.ident.tag,
+                  convs: S.convs.map(c => c.name), msgs: ms, contacts: Object.keys(S.contacts).length}; }""")
+    def synced(pg, t=20000):
+        pg.wait_for_function("(() => { const a = BNComms.acct(); return a.state === 'on' && !a.dirty && a.pushed > 0; })()", timeout=t)
+    # 1. Create Account with username + password + photo
+    c1, p1, e1 = newp()
+    p1.set_input_files("#onb_file", PHOTO_A); p1.wait_for_selector("#onb_av img", timeout=5000)
+    p1.fill("#onb_name", U.upper()); p1.fill("#onb_pw1", PW1); p1.fill("#onb_nick", "E2E Nick")
+    p1.click("#onb_go"); p1.wait_for_selector("#cl_onb", state="hidden", timeout=30000)
+    p1.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=8000)
+    s1 = snap(p1)
+    check(T + "_create_account_lowercases_username_and_keeps_photo", s1["handle"] == U and s1["nick"] == "E2E Nick" and s1["av"], s1)
+    k = p1.evaluate(ACCT_KEY); REPORT[T + "_key_storage"] = k
+    check(T + "_vault_key_stored_locally_and_non_extractable_or_raw_fallback", k["user"] == U and k["hasAuth"] and ((k["cryptoKey"] and k["extractable"] is False) or k["raw"]), k)
+    # 2. conversation + message
+    p1.click("#cl_new"); p1.fill("#cl_to", "Vault Friends"); p1.press("#cl_to", "Enter"); p1.wait_for_selector("#cl_tonew", state="hidden")
+    p1.wait_for_timeout(1200); p1.fill("#cl_in", "Vault hello " + RUN); p1.press("#cl_in", "Enter")
+    p1.wait_for_selector(".cl-out .cl-bub", timeout=6000)
+    synced(p1)
+    a1 = p1.evaluate("BNComms.acct()"); check(T + "_auto_sync_pushed_after_changes", a1["state"] == "on" and not a1["dirty"] and a1["pushed"] > 0, a1)
+    # 3. settings: account state, forbidden words, pills
+    if mobile: p1.click("#cl_back"); p1.wait_for_timeout(300)
+    open_settings(p1)
+    st = p1.inner_text("#cl_acct_s")
+    check(T + "_settings_shows_encrypted_sync_on", st == "Encrypted Sync On \u00b7 " + U and p1.is_visible("#cl_acct_chg") and p1.is_visible("#cl_acct_out") and not p1.is_visible("#cl_acct_setf"), st)
+    words_ok(p1, T + "_settings"); pills_ok(p1, T + "_settings")
+    # 4. Sign Out (inline confirmation) -> local data gone
+    p1.click("#cl_acct_out"); check(T + "_sign_out_needs_confirmation", p1.inner_text("#cl_acct_out") == "Tap Again to Sign Out")
+    p1.click("#cl_acct_out"); p1.wait_for_function("document.readyState === 'complete'", timeout=15000)
+    p1.wait_for_function("window.BNBooted === true", timeout=15000); p1.wait_for_selector("#cl_onb:not([hidden])", timeout=10000)
+    left = p1.evaluate(IDB_GET, ["profile", "me"]); left2 = p1.evaluate(IDB_GET, ["profile", "acct"]); left3 = p1.evaluate(IDB_GET, ["messages", None])
+    check(T + "_sign_out_clears_local_session", left is None and left2 is None and not left3, [left is None, left2 is None, len(left3 or [])])
+    # 5. wrong password, then Sign In with the same username + password restores everything
+    p1.click("#onb_t_in"); p1.fill("#onb_iu", U); p1.fill("#onb_ip", "wrong " + PW1); p1.click("#onb_in_go")
+    p1.wait_for_function("document.getElementById('onb_msg').textContent.length > 0", timeout=15000)
+    check(T + "_wrong_password_generic", p1.inner_text("#onb_msg") == "Incorrect username or password.", p1.inner_text("#onb_msg"))
+    shot(p1, "auth-%s-signin.png" % eng)
+    signin(p1, U, PW1)
+    s2 = snap(p1)
+    check(T + "_sign_in_restores_profile_avatar_identity_conversations_messages", s2["handle"] == U and s2["nick"] == "E2E Nick" and s2["av"] and s2["avLen"] == s1["avLen"] and s2["tag"] == s1["tag"]
+          and "Vault Friends" in s2["convs"] and ("Vault hello " + RUN) in s2["msgs"], s2)
+    check(T + "_zero_console_errors_session1", not e1, e1)
+    # 6. brand-new browser context (empty IndexedDB) signs in with the same username + password
+    c2, p2, e2 = newp()
+    check(T + "_fresh_context_starts_signed_out", p2.is_visible("#cl_onb"))
+    signin(p2, U.upper(), PW1)
+    s3 = snap(p2)
+    check(T + "_fresh_context_sign_in_restores_everything", s3["handle"] == U and s3["av"] and s3["tag"] == s1["tag"] and "Vault Friends" in s3["convs"] and ("Vault hello " + RUN) in s3["msgs"], s3)
+    # page reload stays signed in (session in IndexedDB)
+    p2.reload(wait_until="domcontentloaded"); p2.wait_for_function("window.BNBooted === true", timeout=12000); p2.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=8000)
+    a2 = p2.evaluate("BNComms.acct()"); check(T + "_reload_stays_signed_in", a2["user"] == U and not p2.is_visible("#cl_onb"), a2)
+    # 7. an edit auto-syncs (debounced) and shows up on the next sign in
+    open_settings(p2); p2.fill("#cl_nick_in", "Edited Nick"); p2.click("#cl_prof_save"); p2.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
+    p2.wait_for_function("(() => { const a = BNComms.acct(); return a.dirty || a.state !== 'on' || a.pushed > 0; })()", timeout=4000)
+    p2.wait_for_timeout(2500); synced(p2)
+    # 8. Change Password
+    p2.click("#cl_acct_chg"); p2.fill("#cl_acct_op", "not it"); p2.fill("#cl_acct_np2", PW2); p2.click("#cl_acct_pgo")
+    p2.wait_for_function("document.getElementById('cl_acct_m').textContent.length > 0 && document.getElementById('cl_acct_m').textContent !== 'Changing\u2026'", timeout=20000)
+    check(T + "_change_password_wrong_current_rejected", p2.inner_text("#cl_acct_m") == "Your current password is not right.", p2.inner_text("#cl_acct_m"))
+    p2.fill("#cl_acct_op", PW1); p2.click("#cl_acct_pgo")
+    p2.wait_for_function("document.getElementById('cl_acct_m').textContent === 'Password changed.'", timeout=20000)
+    shot(p2, "auth-%s-settings.png" % eng)
+    p2.click("#cl_acct_out"); p2.click("#cl_acct_out"); p2.wait_for_selector("#cl_onb:not([hidden])", timeout=20000)
+    p2.click("#onb_t_in"); p2.fill("#onb_iu", U); p2.fill("#onb_ip", PW1); p2.click("#onb_in_go")
+    p2.wait_for_function("document.getElementById('onb_msg').textContent.length > 0", timeout=15000)
+    check(T + "_old_password_no_longer_works", p2.inner_text("#onb_msg") == "Incorrect username or password.", p2.inner_text("#onb_msg"))
+    signin(p2, U, PW2)
+    s4 = snap(p2)
+    check(T + "_new_password_works_and_synced_edit_restored", s4["nick"] == "Edited Nick" and "Vault Friends" in s4["convs"] and s4["tag"] == s1["tag"], s4)
+    check(T + "_zero_console_errors_session2", not e2, e2)
+    words_ok(p2, T + "_after_sign_in"); pills_ok(p2, T + "_after_sign_in")
+    # 9. duplicate username is refused
+    c3, p3, e3 = newp()
+    p3.fill("#onb_name", U); p3.fill("#onb_pw1", "another password"); p3.click("#onb_go")
+    p3.wait_for_function("document.getElementById('onb_msg').textContent.length > 0", timeout=15000)
+    check(T + "_duplicate_username_refused", p3.inner_text("#onb_msg") == "That username is taken." and p3.is_visible("#cl_onb"), p3.inner_text("#onb_msg"))
+    # 10. legacy local-only profile can claim a username without losing data
+    c4, p4, e4 = newp(); L = uname("legacy-" + eng)
+    ident = p4.evaluate("BNComms.state.ident")
+    prof = {"handle": L, "tag": ident["tag"], "uniqueHandle": L + "#" + ident["tag"], "nickname": "", "avatarDataUrl": "", "nodeId": "!abcd1234", "sid": "abcd1234", "discoverable": True, "soundOn": True, "createdAt": 1}
+    p4.evaluate(IDB_PUT, ["profile", "me", prof]); p4.reload(wait_until="domcontentloaded"); p4.wait_for_function("window.BNBooted === true", timeout=12000)
+    p4.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=8000); open_settings(p4)
+    check(T + "_legacy_profile_shows_local_only_and_set_password", p4.inner_text("#cl_acct_s") == "Local Only" and p4.is_visible("#cl_acct_setf") and p4.inner_text("#cl_acct_set") == "Set Sign-In Password" and not p4.is_visible("#cl_acct_out"), p4.inner_text("#cl_acct_s"))
+    p4.fill("#cl_acct_np", PW1); p4.click("#cl_acct_set")
+    p4.wait_for_function("document.getElementById('cl_acct_s').textContent.indexOf('Encrypted Sync On') === 0", timeout=25000)
+    check(T + "_legacy_claim_enables_sync_keeps_data", p4.inner_text("#cl_acct_s") == "Encrypted Sync On \u00b7 " + L and snap(p4)["handle"] == L, p4.inner_text("#cl_acct_s"))
+    shot(p4, "auth-%s-legacy.png" % eng)
+    check(T + "_zero_console_errors_session3", not e3 and not e4, [e3, e4])
+    for c in (c1, c2, c3, c4): c.close()
+    # 11. visual: Create Account / Sign In at a desktop or phone size
+    c5, p5, e5 = newp()
+    pills_ok(p5, T + "_create_view"); words_ok(p5, T + "_create_view")
+    p5.click("#onb_t_in"); pills_ok(p5, T + "_signin_view"); words_ok(p5, T + "_signin_view")
+    c5.close()
+
+IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+    if "--auth-only" in sys.argv:   # quick loop: only the Username + Password E2E, Chromium then WebKit
+        PHOTO_A = TMP_A = tempfile.mkdtemp() + "/a.png"; make_png(PHOTO_A, 400, 300, 1)
+        auth_e2e(b, "chromium", UA, False); wk = p.webkit.launch(); auth_e2e(wk, "webkit", IPHONE_UA, True)
+        print(json.dumps({"base": BASE, "fails": FAILS}, indent=1)); sys.exit(1 if FAILS else 0)
     # 1-5. desktop boot straight into Messages
     ctx = b.new_context(viewport={"width": 1440, "height": 900}, user_agent=UA)
     pg = ctx.new_page(); errs = errors(pg)
@@ -164,34 +292,50 @@ with sync_playwright() as p:
     pg.goto(BASE + "/comms/lab", wait_until="domcontentloaded")
     pg.wait_for_function("window.BNBooted === true", timeout=8000)
 
-    # 0. first visit: one-screen set up
-    ob = pg.evaluate("""() => { const r = document.querySelector('.cl-onbc').getBoundingClientRect(), t = id => document.getElementById(id);
-      return {h2: document.getElementById('onb_h').textContent, h2tt: getComputedStyle(document.getElementById('onb_h')).textTransform,
-        eyebrow: document.querySelector('.cl-eyebrow2').textContent, sub: document.querySelector('.cl-sub').textContent,
+    # 0. first visit: Create Account / Sign In (Username + Password)
+    MYH = uname("gate_mac")
+    ob = pg.evaluate("""() => { const r = document.querySelector('.cl-onbc').getBoundingClientRect(), t = id => document.getElementById(id), vis = id => { const e = t(id), b = e.getBoundingClientRect(); return !e.hidden && b.width > 0; };
+      return {h2: t('onb_h').textContent, h2tt: getComputedStyle(t('onb_h')).textTransform, eyebrow: document.querySelector('.cl-eyebrow2').textContent,
         cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), w: Math.round(r.width),
-        goDis: t('onb_go').disabled, go: t('onb_go').textContent, restore: t('onb_restore').textContent, addPhoto: t('onb_av').textContent.trim(),
-        namePh: t('onb_name').placeholder, nickPh: t('onb_nick').placeholder, accept: t('onb_file').getAttribute('accept'),
-        helper: [...document.querySelectorAll('.cl-onbc .cl-note')].map(n => n.textContent).join('|'), side: t('cl_side').inert, thread: t('cl_thread').inert,
-        hasId: !!t('onb_id'), onbText: document.getElementById('cl_onb').innerText, h2top: Math.round(document.getElementById('onb_h').getBoundingClientRect().top)}; }""")
+        seg: [t('onb_t_new').textContent, t('onb_t_in').textContent], segTop: t('onb_t_new').getBoundingClientRect().top < t('onb_name').getBoundingClientRect().top,
+        go: t('onb_go').textContent, goType: t('onb_go').type, restore: t('onb_restore').textContent, addPhoto: t('onb_av').textContent.trim(),
+        u: ['name', 'autocomplete', 'autocapitalize', 'autocorrect', 'spellcheck', 'placeholder'].map(a => t('onb_name').getAttribute(a)),
+        p: ['name', 'type', 'autocomplete', 'placeholder'].map(a => t('onb_pw1').getAttribute(a)), dn: t('onb_nick').placeholder, accept: t('onb_file').getAttribute('accept'),
+        formAuto: [t('onb_f_new').getAttribute('autocomplete'), t('onb_f_in').getAttribute('autocomplete')], showBtn: t('onb_show').textContent,
+        inVisible: vis('onb_f_in'), priv: document.querySelector('.cl-priv').textContent, side: t('cl_side').inert, thread: t('cl_thread').inert,
+        hasId: !!t('onb_id'), onbText: t('cl_onb').innerText}; }""")
     REPORT["onboarding_desktop"] = ob
-    check("onboarding_first_visit_copy", ob["h2"] == "Set up Messages" and ob["h2tt"] == "none" and ob["eyebrow"] == "BLACKOUT.NETWORK"
-          and ob["sub"] == "Everything stays on your device. No account needed." and ob["go"] == "Start Messaging" and ob["restore"] == "Restore from Backup"
-          and ob["addPhoto"] == "Add Photo" and ob["namePh"] == "Your name" and ob["nickPh"] == "Nickname (optional)"
-          and "Shown to people you message. Can be anything." in ob["helper"], ob)
+    check("onboarding_create_account_copy", ob["h2"] == "Messages" and ob["h2tt"] == "none" and ob["eyebrow"] == "BLACKOUT.NETWORK" and ob["seg"] == ["Create Account", "Sign In"] and ob["segTop"]
+          and ob["go"] == "Create Account" and ob["goType"] == "submit" and ob["restore"] == "Restore from Backup" and ob["addPhoto"] == "Add Photo"
+          and ob["priv"] == "No email or phone number. Your account is encrypted on this device." and ob["dn"] == "Display Name (optional)" and ob["showBtn"] == "Show" and not ob["inVisible"], ob)
+    check("onboarding_autofill_attributes", ob["u"] == ["username", "username", "none", "off", "false", "Username"] and ob["p"] == ["password", "password", "new-password", "Password (8+ characters)"] and ob["formAuto"] == ["on", "on"], ob)
     check("onboarding_card_centered_desktop", abs(ob["cx"] - 720) <= 2 and abs(ob["cy"] - 450) <= 8 and ob["w"] <= 440, ob)
     check("onboarding_photo_picker_is_image_only_and_messages_locked_behind", ob["accept"] == "image/*" and ob["side"] and ob["thread"], ob)
-    check("onboarding_start_disabled_until_name", ob["goDis"] and pg.is_disabled("#onb_go"))
-    check("onboarding_hides_unique_id", (not ob["hasId"]) and "unique ID" not in (ob["onbText"] or "").lower() and not re.search(r"#[0-9A-HJKMNP-TV-Z]{4}", ob["onbText"] or ""), ob["onbText"])
     words_ok(pg, "onboarding"); pills_ok(pg, "onboarding"); chrome_ok(pg, "onboarding"); no_public_id(pg, "onboarding")
-    shot(pg, "live-onboard-desktop.png"); shot(pg, "live-onboard-v2-desktop.png")
+    check("onboarding_hides_unique_id", (not ob["hasId"]) and "unique ID" not in (ob["onbText"] or "").lower() and not re.search(r"#[0-9A-HJKMNP-TV-Z]{4}", ob["onbText"] or ""), ob["onbText"])
+    shot(pg, "live-onboard-desktop.png")
+    pg.click("#onb_t_in"); pg.wait_for_timeout(100)
+    si = pg.evaluate("""() => { const t = id => document.getElementById(id); return {go: t('onb_in_go').textContent, type: t('onb_in_go').type, newHidden: t('onb_f_new').hidden,
+        u: ['name', 'autocomplete', 'autocapitalize', 'autocorrect', 'placeholder'].map(a => t('onb_iu').getAttribute(a)), p: ['name', 'type', 'autocomplete'].map(a => t('onb_ip').getAttribute(a)),
+        pressed: [t('onb_t_new').getAttribute('aria-pressed'), t('onb_t_in').getAttribute('aria-pressed')]}; }""")
+    check("onboarding_sign_in_tab_autofill_attributes", si["go"] == "Sign In" and si["type"] == "submit" and si["newHidden"] and si["u"] == ["username", "username", "none", "off", "Username"]
+          and si["p"] == ["password", "password", "current-password"] and si["pressed"] == ["false", "true"], si)
+    words_ok(pg, "onboarding_signin"); pills_ok(pg, "onboarding_signin"); shot(pg, "live-onboard-signin-desktop.png")
+    pg.fill("#onb_iu", "nobody-" + RUN); pg.fill("#onb_ip", "wrong password"); pg.click("#onb_in_go")
+    pg.wait_for_function("document.getElementById('onb_msg').textContent.length > 0", timeout=15000)
+    check("sign_in_wrong_password_generic_message", pg.inner_text("#onb_msg") == "Incorrect username or password.", pg.inner_text("#onb_msg"))
+    pg.click("#onb_t_new")
     tag0 = pg.evaluate("BNComms.state.ident && BNComms.state.ident.tag")
     check("onboarding_identity_tag_ready", bool(re.match(r"^[0-9A-HJKMNP-TV-Z]{4}$", tag0 or "")), tag0)
     pg.set_input_files("#onb_file", PHOTO_A); pg.wait_for_selector("#onb_av img", timeout=5000)
     ph = pg.evaluate("""() => { const i = document.querySelector('#onb_av img'); return {src: i.src.slice(0, 23), bytes: Math.round((i.src.length - i.src.indexOf(',') - 1) * 0.75), w: i.naturalWidth, h: i.naturalHeight,
         shape: getComputedStyle(document.getElementById('onb_av')).borderTopLeftRadius, rm: !document.getElementById('onb_rm').hidden}; }""")
     check("onboarding_photo_cropped_160_jpeg_under_16kb", ph["src"] == "data:image/jpeg;base64," and ph["w"] == 160 and ph["h"] == 160 and 1000 < ph["bytes"] < 16384 and ph["rm"], ph)
-    pg.fill("#onb_name", "Gate Mac!")
-    check("onboarding_start_enabled_after_name", not pg.is_disabled("#onb_go"))
+    pg.fill("#onb_name", MYH); pg.fill("#onb_pw1", PASS + " 1")
+    pg.click("#onb_show"); check("onboarding_password_show_hide", pg.get_attribute("#onb_pw1", "type") == "text" and pg.inner_text("#onb_show") == "Hide")
+    pg.click("#onb_show")
+    pg.wait_for_function("document.getElementById('onb_uhint').textContent.length > 0", timeout=8000)
+    check("onboarding_username_hint_available", pg.inner_text("#onb_uhint") == "Username is available.", pg.inner_text("#onb_uhint"))
     no_public_id(pg, "onboarding_named")
     pg.fill("#onb_nick", "Mac Matt")
     shot(pg, "live-onboard-filled-desktop.png")
@@ -199,13 +343,17 @@ with sync_playwright() as p:
     tag_reload = pg.evaluate("BNComms.state.ident && BNComms.state.ident.tag")
     check("onboarding_tag_stable_across_reload_same_identity", tag_reload == tag0, (tag0, tag_reload))
     check("onboarding_no_profile_saved_before_start", pg.evaluate(IDB_GET, ["profile", "me"]) is None)
+    pg.fill("#onb_name", MYH); pg.fill("#onb_pw1", PASS + " 1")
+    pg.fill("#onb_pw1", "short"); pg.click("#onb_go"); pg.wait_for_timeout(300)
+    check("create_account_short_password_rejected", "at least 8" in pg.inner_text("#onb_msg") and pg.is_visible("#cl_onb"), pg.inner_text("#onb_msg"))
+    pg.fill("#onb_pw1", PASS + " 1")
     pg.set_input_files("#onb_file", PHOTO_A); pg.wait_for_selector("#onb_av img", timeout=5000)
-    pg.fill("#onb_name", "Gate Mac!"); pg.fill("#onb_nick", "Mac Matt")
-    pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=5000)
+    pg.fill("#onb_nick", "Mac Matt")
+    pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=20000)
     pg.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=5000)
-    MYUID = "gate_mac#" + tag0
+    MYUID = MYH + "#" + tag0
     prof = pg.evaluate(IDB_GET, ["profile", "me"])
-    check("profile_saved_in_indexeddb", prof and prof["handle"] == "gate_mac" and prof["tag"] == tag0 and prof["uniqueHandle"] == MYUID and prof["nickname"] == "Mac Matt"
+    check("profile_saved_in_indexeddb", prof and prof["handle"] == MYH and prof["tag"] == tag0 and prof["uniqueHandle"] == MYUID and prof["nickname"] == "Mac Matt"
           and prof["avatarDataUrl"].startswith("data:image/jpeg") and prof["nodeId"].startswith("!") and prof["sid"] and prof["discoverable"] is True and prof["soundOn"] is True and prof["createdAt"], {k: (str(v)[:40]) for k, v in (prof or {}).items()})
     stores = pg.evaluate("() => new Promise(res => { const q = indexedDB.open('bn_comms_v1'); q.onsuccess = () => { const n = [...q.result.objectStoreNames].sort(); q.result.close(); res(n); }; })")
     check("indexeddb_bn_comms_v1_stores", stores == ["contacts", "conversations", "identity", "messages", "profile"], stores)
@@ -236,7 +384,7 @@ with sync_playwright() as p:
         prof: {nick: document.getElementById('cl_nick_in').value, av: !!document.querySelector('#cl_pav img'), bk: [document.getElementById('cl_bk_save').textContent, document.getElementById('cl_bk_restore').textContent],
                uid: document.getElementById('cl_uid').textContent, copy: document.getElementById('cl_uid_copy').textContent,
                uidUnderQr: !!document.getElementById('cl_uid').closest('.cl-nodet'), uidInProfile: !!document.querySelector('.cl-prof #cl_uid')}})""")
-    check("settings_sheet_contents", sh["node"].startswith("!") and sh["qr"] and sh["qrW"] > 100 and sh["disc"] == "Discoverable" and sh["snd"] == "On" and sh["name"] == "gate_mac" and sh["plug"] == "Plug In & Connect Device", sh)
+    check("settings_sheet_contents", sh["node"].startswith("!") and sh["qr"] and sh["qrW"] > 100 and sh["disc"] == "Discoverable" and sh["snd"] == "On" and sh["name"] == MYH and sh["plug"] == "Plug In & Connect Device", sh)
     check("settings_says_device_id_never_node", sh["label"] == "Device ID" and sh["discNote"] == "Discoverable: your device ID is shared with messages you send.", sh)
     check("settings_profile_and_backup_sections", sh["prof"]["nick"] == "Mac Matt" and sh["prof"]["av"] and sh["prof"]["bk"] == ["Save Backup", "Restore Backup"], sh["prof"])
     qr = pg.evaluate("""() => { const uri = BNComms.contactURI(), P = BNComms.state.prof;
@@ -259,7 +407,7 @@ with sync_playwright() as p:
     pg.fill("#cl_name_in", "Gate Edit"); pg.fill("#cl_nick_in", "Edited Nick"); pg.click("#cl_prof_save"); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
     ed = pg.evaluate(IDB_GET, ["profile", "me"])
     check("settings_name_edit_keeps_tag", ed["uniqueHandle"] == "gate_edit#" + tag0 and ed["nickname"] == "Edited Nick" and pg.inner_text("#cl_uid") == ed["uniqueHandle"], ed["uniqueHandle"])
-    pg.fill("#cl_name_in", "Gate Mac"); pg.fill("#cl_nick_in", "Mac Matt"); pg.click("#cl_prof_save"); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
+    pg.fill("#cl_name_in", MYH); pg.fill("#cl_nick_in", "Mac Matt"); pg.click("#cl_prof_save"); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Saved'", timeout=3000)
     pg.set_input_files("#cl_pfile", PHOTO_B); pg.wait_for_function("document.getElementById('cl_prof_msg').textContent === 'Photo saved'", timeout=5000)
     chg = pg.evaluate(IDB_GET, ["profile", "me"])
     check("settings_change_photo", chg["avatarDataUrl"] != prof["avatarDataUrl"] and chg["avatarDataUrl"].startswith("data:image/jpeg"))
@@ -315,10 +463,10 @@ with sync_playwright() as p:
     words_ok(pg, "thread"); pills_ok(pg, "thread")
     shot(pg, "live-imessage-desktop.png")
     pg.wait_for_selector(".cl-inc .cl-av-s img", timeout=6000)
-    av = pg.evaluate("""() => { const c = BNComms.state.contacts, k = Object.keys(c).filter(u => u.indexOf('phone#') === 0), li = document.querySelector('.cl-inc.cl-g'), im = document.querySelector('.cl-inc .cl-av-s img');
+    av = pg.evaluate("""(pre) => { const c = BNComms.state.contacts, k = Object.keys(c).filter(u => u.indexOf(pre) === 0), li = document.querySelector('.cl-inc.cl-g'), im = document.querySelector('.cl-inc .cl-av-s img');
       return {contacts: k, who: (document.querySelector('.cl-who') || {}).textContent, imgW: im ? im.getBoundingClientRect().width : 0, round: getComputedStyle(document.querySelector('.cl-inc .cl-av-s')).borderTopLeftRadius,
-              msgUh: BNComms.state.msgs[BNComms.state.active].filter(m => m.dir === 'in').map(m => m.uh), av: k.length ? c[k[0]].av.slice(0, 23) : ''}; }""")
-    check("contact_sees_senders_photo_and_clean_name", len(av["contacts"]) == 1 and UID_RE.match(av["contacts"][0]) and av["contacts"][0].startswith("phone#") and av["imgW"] == 28 and av["av"] == "data:image/jpeg;base64,"
+              msgUh: BNComms.state.msgs[BNComms.state.active].filter(m => m.dir === 'in').map(m => m.uh), av: k.length ? c[k[0]].av.slice(0, 23) : ''}; }""", uname("phone") + "#")
+    check("contact_sees_senders_photo_and_clean_name", len(av["contacts"]) == 1 and UID_RE.match(av["contacts"][0]) and av["contacts"][0].startswith(uname("phone") + "#") and av["imgW"] == 28 and av["av"] == "data:image/jpeg;base64,"
           and all(u == av["contacts"][0] for u in av["msgUh"]) and (av["who"] or "").strip() == "Phone" and "#" not in (av["who"] or ""), av)
     pg2.wait_for_selector(".cl-inc .cl-av-s img", timeout=6000)
     check("phone_sees_mac_photo_and_name", pg2.evaluate("() => { const c = BNComms.state.contacts[%s]; return !!c && c.av.indexOf('data:image/jpeg') === 0 && c.name === 'Mac Matt'; }" % json.dumps(MYUID)))
@@ -571,7 +719,7 @@ with sync_playwright() as p:
     ma.click("#cl_share"); ma.wait_for_function("document.getElementById('cl_share').getAttribute('aria-checked') === 'true'")
     ma.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => j.people.some(p => p.id === id))", arg=my_a, timeout=10000)
     st1 = ma.evaluate("fetch('/comms/map/state').then(r => r.json())"); pa = [p for p in st1["people"] if p["id"] == my_a][0]
-    check("map_share_on_posts_ephemeral_presence_approx_fuzzed", pa["approx"] is True and pa["name"] == "map_mac" and (pa["lat"], pa["lng"]) != (GEO_A["latitude"], GEO_A["longitude"])
+    check("map_share_on_posts_ephemeral_presence_approx_fuzzed", pa["approx"] is True and pa["name"] == uname("Map Mac") and (pa["lat"], pa["lng"]) != (GEO_A["latitude"], GEO_A["longitude"])
           and abs(pa["lat"] - GEO_A["latitude"]) < 0.0136 and abs(pa["lng"] - GEO_A["longitude"]) < 0.02 and pa["invite_code"].startswith("BN-") and pa["dh"]["x"] and "key" not in pa and "avatar" not in pa and st1["ttl_s"] == 900, pa)
     mb.click("#cl_mapb"); mb.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'", timeout=20000)
     mb.click(".cl-pp[data-p=exact]"); mb.click("#cl_share")
@@ -583,7 +731,7 @@ with sync_playwright() as p:
     ma.evaluate("(id) => { const m = BNMap.state.mk[id]; BNMap.state.map.setView(m.getLatLng(), 13); }", my_b); ma.wait_for_timeout(500)
     ma.evaluate("(id) => BNMap.state.mk[id].getElement().click()", my_b); ma.wait_for_selector("#cl_pcard:not([hidden])", timeout=4000)
     pc = ma.evaluate("() => ({n: document.getElementById('cl_pc_n').textContent, s: document.getElementById('cl_pc_s').textContent, d: document.getElementById('cl_pc_d').textContent, msg: document.getElementById('cl_pc_msg').textContent, av: !!document.querySelector('#cl_pc_av'), pins: document.querySelectorAll('#cl_mapc .cl-pinp').length})")
-    check("map_person_pin_card_avatar_name_status_distance_message", pc["n"] == "map_phone" and pc["s"] == "Online" and re.search(r"mi away|Right nearby", pc["d"]) and pc["msg"] == "Message" and pc["av"] and pc["pins"] >= 2, pc)
+    check("map_person_pin_card_avatar_name_status_distance_message", pc["n"] == uname("Map Phone") and pc["s"] == "Online" and re.search(r"mi away|Right nearby", pc["d"]) and pc["msg"] == "Message" and pc["av"] and pc["pins"] >= 2, pc)
     words_ok(ma, "map_person_card"); pills_ok(ma, "map_person_card")
     ma.click("#cl_pc_x")
     # + Add Booster: tap the map, name + note, save -> rendered + persisted
@@ -595,13 +743,13 @@ with sync_playwright() as p:
     ma.click("#cl_bs_save"); ma.wait_for_selector("#cl_bsheet", state="hidden", timeout=8000)
     bid = ma.evaluate("BNMap.state.boosters.filter(b => b.name === 'Gate Rooftop').map(b => b.id)[0] || ''")
     st2 = ma.evaluate("fetch('/comms/map/state').then(r => r.json())"); sb = [x for x in st2["boosters"] if x["id"] == bid]
-    check("add_booster_creates_pin_on_server", bid and sb and sb[0]["note"] == "Solar powered, 915 MHz" and sb[0]["added_by"] == "map_mac" and sb[0]["created_at"] > 0 and "key" not in sb[0], sb)
+    check("add_booster_creates_pin_on_server", bid and sb and sb[0]["note"] == "Solar powered, 915 MHz" and sb[0]["added_by"] == uname("Map Mac") and sb[0]["created_at"] > 0 and "key" not in sb[0], sb)
     check("booster_rendered_as_white_diamond_marker", ma.evaluate("(id) => { const m = BNMap.state.bmk[id], e = m && m.getElement(); return !!(e && e.querySelector('.cl-pinb i') && getComputedStyle(e.querySelector('.cl-pinb i')).backgroundColor === 'rgb(255, 255, 255)'); }", bid))
     mb.evaluate("BNMap.refresh()"); mb.wait_for_function("(id) => !!BNMap.state.bmk[id]", arg=bid, timeout=8000)
     mb.evaluate("(id) => { BNMap.state.map.setView(BNMap.state.bmk[id].getLatLng(), 6); }", bid); mb.wait_for_timeout(400)
     mb.evaluate("(id) => BNMap.state.bmk[id].getElement().click()", bid); mb.wait_for_selector("#cl_bcard:not([hidden])", timeout=4000)
     bc = mb.evaluate("() => ({n: document.getElementById('cl_bc_n').textContent, note: document.getElementById('cl_bc_note').textContent, by: document.getElementById('cl_bc_by').textContent, k: document.querySelector('#cl_bcard .cl-pck').textContent, rm: document.getElementById('cl_bc_rm').hidden})")
-    check("other_browser_sees_booster_card", bc["n"] == "Gate Rooftop" and bc["note"] == "Solar powered, 915 MHz" and bc["by"].startswith("Added by map_mac") and bc["k"] == "Public Booster" and bc["rm"], bc)
+    check("other_browser_sees_booster_card", bc["n"] == "Gate Rooftop" and bc["note"] == "Solar powered, 915 MHz" and bc["by"].startswith("Added by " + uname("Map Mac")) and bc["k"] == "Public Booster" and bc["rm"], bc)
     mb.click("#cl_bc_x")
     # filters
     ma.click(".cl-fp[data-f=people]"); fp = ma.evaluate("() => ({p: document.querySelectorAll('#cl_mapc .cl-pinp').length, b: document.querySelectorAll('#cl_mapc .cl-pinb').length, c: document.getElementById('cl_mcount').textContent})")
@@ -625,15 +773,15 @@ with sync_playwright() as p:
     # Message from a pin: ECDH-sealed invite -> private conversation on both sides
     ma.evaluate("(id) => BNMap.state.mk[id].getElement().click()", my_b); ma.wait_for_selector("#cl_pcard:not([hidden])")
     ma.click("#cl_pc_msg"); ma.wait_for_selector("#cl_map", state="hidden", timeout=5000)
-    try: ma.wait_for_function("document.getElementById('cl_tname').textContent === 'map_phone'", timeout=8000)
+    try: ma.wait_for_function("document.getElementById('cl_tname').textContent === '%s'" % uname("Map Phone"), timeout=8000)
     except Exception: pass
-    check("map_message_opens_conversation", ma.inner_text("#cl_tname") == "map_phone" and ma.is_visible("#cl_comp"), ma.inner_text("#cl_tname"))
+    check("map_message_opens_conversation", ma.inner_text("#cl_tname") == uname("Map Phone") and ma.is_visible("#cl_comp"), ma.inner_text("#cl_tname"))
     ma.wait_for_timeout(1500)
     ma.fill("#cl_in", "Hello from the map"); ma.press("#cl_in", "Enter")
     mb.click("#cl_map_back"); mb.wait_for_selector("#cl_map", state="hidden")
     mb.wait_for_function("document.getElementById('cl_list').textContent.includes('Hello from the map')", timeout=15000)
-    inv = mb.evaluate("() => { const S = BNComms.state, c = S.convs.filter(x => x.name === 'map_mac')[0]; return {c: !!c, code: c && c.code, kind: c && c.kind, t: c ? (S.msgs[c.id] || []).map(m => m.text) : []}; }")
-    acode = ma.evaluate("BNComms.state.convs.filter(x => x.name === 'map_phone')[0].code")
+    inv = mb.evaluate("() => { const S = BNComms.state, c = S.convs.filter(x => x.name === '%s')[0]; return {c: !!c, code: c && c.code, kind: c && c.kind, t: c ? (S.msgs[c.id] || []).map(m => m.text) : []}; }" % uname("Map Mac"))
+    acode = ma.evaluate("BNComms.state.convs.filter(x => x.name === '%s')[0].code" % uname("Map Phone"))
     check("map_message_reaches_person_via_sealed_invite", inv["c"] and inv["code"] == acode and inv["kind"] == "direct" and inv["t"] == ["Hello from the map"], inv)
     # cleanup: Share Off -> DELETE; remove the test booster
     ma.click("#cl_mapb"); ma.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'")
@@ -663,7 +811,7 @@ with sync_playwright() as p:
     check("onboarding_iphone_full_bleed_fits_390x844", io["w"] == 390 and io["x"] == 0 and io["br"] == "0px" and io["fit"] and io["go"] < 844 and io["h2top"] >= 32 and not io["hasId"] and float(io["padTop"].replace("px", "") or 0) >= 32, io)
     words_ok(pg, "onboarding_iphone"); pills_ok(pg, "onboarding_iphone"); chrome_ok(pg, "onboarding_iphone"); no_public_id(pg, "onboarding_iphone")
     shot(pg, "live-onboard-iphone.png"); shot(pg, "live-onboard-v2-iphone.png")
-    pg.fill("#onb_name", "Phone Legacy"); pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=5000)
+    pg.fill("#onb_name", uname("Phone Legacy")); pg.fill("#onb_pw1", PASS + " 1"); pg.click("#onb_go"); pg.wait_for_selector("#cl_onb", state="hidden", timeout=20000)
     pg.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=5000)
     mig = pg.evaluate("""() => { const S = BNComms.state, c = S.convs.filter(x => x.id === 'legacy1')[0]; return {conv: !!c && c.pinned, texts: c ? (S.msgs.legacy1 || []).map(m => m.text) : []}; }""")
     check("legacy_localstorage_conversations_migrated_to_indexeddb", mig["conv"] and mig["texts"] == ["Saved before the update", "Still here"]
@@ -757,7 +905,7 @@ with sync_playwright() as p:
     pg.goto(BASE + "/comms/lab", wait_until="domcontentloaded")
     pg.wait_for_function("window.BNBooted === true", timeout=10000)
     words_ok(pg, "iphone_onboarding"); pills_ok(pg, "iphone_onboarding")
-    check("iphone_onboarding_visible_" + eng, pg.is_visible("#onb_name") and pg.is_visible("#onb_go"))
+    check("iphone_onboarding_visible_" + eng, pg.is_visible("#onb_name") and pg.is_visible("#onb_go") and pg.is_visible("#onb_t_in"))
     onboard(pg, name="iphoneweb", wait=False)
     pg.wait_for_selector("#cl_list .cl-row", timeout=6000)
     check("iphone_boot_" + eng, pg.is_visible("#cl_side") and pg.evaluate("document.getElementById('cl_app').dataset.pane") == "list" and not pg.query_selector("#cl_connect"))
@@ -768,6 +916,14 @@ with sync_playwright() as p:
     REPORT["iphone_csp_notices"] = [e[-160:] for e in ierrs if e not in real]
     check("iphone_webkit_zero_console_errors", not real, real)
     ctx.close()
+    auth_e2e(b, "chromium", UA, False)
+    try:
+        wk = p.webkit.launch()
+    except Exception as ex:
+        wk = None; check("webkit_available_for_auth_e2e", False, str(ex)[:200])
+    if wk:
+        auth_e2e(wk, "webkit", IPHONE_UA, True)
+        wk.close()
     b.close()
 
 print(json.dumps({"base": BASE, "fails": FAILS}, indent=1))

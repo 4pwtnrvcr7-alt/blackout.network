@@ -892,7 +892,7 @@ class H(BaseHTTPRequestHandler):
         except Exception: pass
         return super().end_headers()
     def body(self):
-        n = min(int(self.headers.get("Content-Length") or 0), 2_000_000 if self.path.startswith("/api/reports/") else 16000 if self.path.startswith("/api/report") else 64000 if self.path.startswith("/api/translate/wire") else 96000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 40000 if self.path.startswith("/comms/map/") else 10000)
+        n = min(int(self.headers.get("Content-Length") or 0), 2_000_000 if self.path.startswith("/api/reports/") else 16000 if self.path.startswith("/api/report") else 64000 if self.path.startswith("/api/translate/wire") else 96000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 40000 if self.path.startswith("/comms/map/") else 3_000_000 if self.path.startswith("/comms/auth/") else 10000)
         self._raw = self.rfile.read(n)   # kept for add-ons that accept form posts (newsletter: no-JS forms, RFC 8058 one-click unsubscribe)
         try: return json.loads(self._raw or b"{}")
         except Exception: return {}
@@ -1105,6 +1105,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         except Exception as ex:
             traceback.print_exc(); return self.send(500, {"error": str(ex)})
+
+    def do_PUT(self):   # Comms Lab encrypted vault upload only: PUT /comms/auth/vault
+        try:
+            import bot_shield
+            if bot_shield.enforce(self):
+                return
+        except Exception:
+            pass
+        u = urlparse(self.path); d = self.body()
+        try:
+            if u.path.rstrip("/") != "/comms/auth/vault": return self.send(405, {"error": "method not allowed"})
+            return self.send(*_addon_mod("comms").handle_put(u.path, d if isinstance(d, dict) else {}, ip=self.ip(), headers={k.lower(): v for k, v in self.headers.items()}))
+        except Exception as ex:
+            traceback.print_exc(); return self.send(500, {"error": "server error"})
 
     def do_DELETE(self):   # Comms Map only: remove your own ephemeral pin (/comms/map/presence) or Public Booster (/comms/map/boosters)
         try:
