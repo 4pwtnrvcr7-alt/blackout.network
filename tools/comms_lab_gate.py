@@ -16,6 +16,11 @@ Checks, against a live or local server:
   7. iPhone 390x844: Messages list -> Thread -> back, safe-area composer.
   8. Same page boots when every /api/* request is 429, and when navigator.serial throws.
   9. esptool-js import, writeFlash Uint8Array contract, chip matching, firmware manifest + bins (flasher code unchanged).
+  6b. v3: live character count (500 / 180 with a USB radio), in-chat photos (canvas shrink, encrypted send, IndexedDB, lightbox),
+      double-click / double-tap Tapback round trip, inline reply quote + scroll-to-original, swipe-right reply, swipe-left times, scroll physics,
+      offline photo notice.
+  6c. Comms Map: toolbar Map button, vendored map library, dark tiles, Share Location (Off by default, Approximate / Exact) + presence API,
+      person card + Message (sealed invite), + Add Booster create / render / persist / remove, All / People / Boosters filters.
 Exit code 0 = all pass.
 """
 import json, os, re, sys, tempfile, zlib, struct
@@ -217,7 +222,7 @@ with sync_playwright() as p:
     REPORT["desktop_layout"] = lay
     check("desktop_split_pane", 320 <= lay["sideW"] <= 345 and lay["threadLeft"] >= lay["sideRight"] - 1 and lay["threadW"] > 900 and lay["h"] == 900, lay)
     check("desktop_divider_1px_222", lay["divider"].startswith("1px") and "rgb(34, 34, 34)" in lay["divider"], lay["divider"])
-    check("desktop_toolbar_and_to_bar", lay["hdrBtns"] == ["Settings", "New Message"] and lay["toVis"] and lay["to"] == "To:" and lay["search"] == "Search" and lay["ph"] == "Message" and lay["name"] == "BLACKOUT.NETWORK", lay)
+    check("desktop_toolbar_and_to_bar", lay["hdrBtns"] == ["Settings", "Map", "New Message"] and lay["toVis"] and lay["to"] == "To:" and lay["search"] == "Search" and lay["ph"] == "Message" and lay["name"] == "BLACKOUT.NETWORK", lay)
     words_ok(pg, "desktop"); pills_ok(pg, "desktop"); chrome_ok(pg, "desktop")
     tt = pg.evaluate("(() => { const h = document.querySelector('.cl-ttl h1'); return [h.textContent, getComputedStyle(h).textTransform, getComputedStyle(h).letterSpacing]; })()")
     check("title_is_Messages_not_uppercased", tt[0] == "Messages" and tt[1] == "none" and tt[2] in ("normal", "-0.17px"), tt)
@@ -328,6 +333,132 @@ with sync_playwright() as p:
     pg2.wait_for_function("document.getElementById('cl_list').textContent.includes('Ping while you are on the list') || document.getElementById('cl_pins').textContent.includes('Ping')", timeout=6000)
     check("unread_dot_and_preview_update", pg2.evaluate("""() => { const r = [...document.querySelectorAll('.cl-row')].find(x => x.textContent.includes('Ping while')); return !!(r && r.querySelector('.cl-un') && r.querySelector('.cl-rt').textContent); }"""))
 
+    # 6b. v3 iMessage set: live character count, in-chat photos, Tapback reactions, inline replies, swipe-left times, scroll physics
+    pg2.click("#cl_list .cl-row:has-text('Ping while')"); pg2.wait_for_selector("#cl_feed .cl-inc .cl-bub", timeout=5000)
+    pg.fill("#cl_in", "x" * 14)
+    cnt = pg.evaluate("() => { const c = document.getElementById('cl_cnt'); return {t: c.textContent, vis: !c.hidden && c.offsetParent !== null, max: document.getElementById('cl_in').maxLength, warn: c.classList.contains('is-warn')}; }")
+    check("char_counter_live_14_of_500", cnt["t"] == "14 / 500" and cnt["vis"] and cnt["max"] == 500 and not cnt["warn"], cnt)
+    pg.fill("#cl_in", "y" * 485)
+    w1 = pg.evaluate("() => [document.getElementById('cl_cnt').textContent, document.getElementById('cl_cnt').className]")
+    pg.fill("#cl_in", "z" * 640)
+    w2 = pg.evaluate("() => [document.getElementById('cl_cnt').textContent, document.getElementById('cl_cnt').className, document.getElementById('cl_in').value.length, getComputedStyle(document.getElementById('cl_cnt')).color]")
+    check("char_counter_warns_near_limit_and_enforces_500", w1[0] == "485 / 500" and "is-warn" in w1[1] and w2[0] == "500 / 500" and "is-max" in w2[1] and w2[2] == 500, (w1, w2))
+    radio = pg.evaluate("""() => { const S = BNComms.state; S.link = {send: async () => ({}), close: async () => {}, on: () => {}}; S.dev = {node_id: '!gate', fw: '1.0.0', radio: 'ok'};
+        const i = document.getElementById('cl_in'); i.value = 'r'.repeat(14); i.dispatchEvent(new Event('input')); const a = [document.getElementById('cl_cnt').textContent, i.maxLength];
+        i.value = 'r'.repeat(300); i.dispatchEvent(new Event('input')); const b = [document.getElementById('cl_cnt').textContent, i.value.length];
+        S.link = null; S.dev = null; i.value = ''; i.dispatchEvent(new Event('input')); return {a, b, after: [document.getElementById('cl_cnt').hidden, i.maxLength]}; }""")
+    check("char_counter_switches_to_180_with_usb_radio", radio["a"] == ["14 / 180", 180] and radio["b"] == ["180 / 180", 180] and radio["after"] == [True, 500], radio)
+    check("char_counter_hidden_when_empty", pg.evaluate("document.getElementById('cl_cnt').hidden"))
+    # photo: + button left of the bar, canvas shrink, preview with remove pill, encrypted send, render, IndexedDB, lightbox
+    lay3 = pg.evaluate("""() => { const p = document.getElementById('cl_photo').getBoundingClientRect(), i = document.getElementById('cl_in').getBoundingClientRect();
+        return {left: p.right <= i.left + 1, round: getComputedStyle(document.getElementById('cl_photo')).borderTopLeftRadius, w: p.width, h: p.height, accept: document.getElementById('cl_mfile').getAttribute('accept'), label: document.getElementById('cl_photo').getAttribute('aria-label')}; }""")
+    check("photo_plus_button_left_of_message_bar", lay3["left"] and lay3["round"] == "9999px" and abs(lay3["w"] - lay3["h"]) < 1 and lay3["accept"] == "image/*" and lay3["label"] == "Add Photo", lay3)
+    BIG = make_png(TMP + "/big.png", 1600, 1200, 30)
+    pg.set_input_files("#cl_mfile", BIG); pg.wait_for_selector("#cl_att:not([hidden]) #cl_att_im img", timeout=8000)
+    pv = pg.evaluate("""() => new Promise(res => { const a = BNComms.state.att, im = new Image(); im.onload = () => res({len: a.length, w: im.naturalWidth, h: im.naturalHeight, jpeg: a.indexOf('data:image/jpeg;base64,') === 0,
+        rm: !document.getElementById('cl_att_x').hidden && getComputedStyle(document.getElementById('cl_att_x')).borderTopLeftRadius}); im.src = a; })""")
+    check("photo_compressed_on_canvas_720px_jpeg_under_28kb", pv["jpeg"] and max(pv["w"], pv["h"]) <= 720 and pv["w"] == 720 and pv["len"] <= 38000 and pv["rm"] == "9999px", pv)
+    pg.click("#cl_att_x"); check("photo_preview_remove_pill", pg.is_hidden("#cl_att") and not pg.evaluate("BNComms.state.att"))
+    pg.set_input_files("#cl_mfile", PHOTO_A); pg.wait_for_selector("#cl_att:not([hidden]) #cl_att_im img", timeout=8000)
+    pg.fill("#cl_in", "Photo from the Mac"); pg.press("#cl_in", "Enter")
+    pg.wait_for_selector(".cl-out .cl-media img", timeout=6000)
+    pg2.wait_for_selector(".cl-inc .cl-media img", timeout=8000)
+    ph2 = pg2.evaluate("""async () => { const S = BNComms.state, m = S.msgs[S.active].filter(x => x.img).slice(-1)[0], im = document.querySelector('.cl-inc .cl-media img'), r = im.getBoundingClientRect();
+        return {src: im.src.slice(0, 23), text: m && m.text, img: m && m.img.length, w: Math.round(r.width), cap: document.getElementById('cl_feed').textContent.includes('Photo from the Mac'),
+                radius: getComputedStyle(document.querySelector('.cl-inc .cl-media')).borderTopLeftRadius, mid: m && m.mid}; }""")
+    stored = [r for r in (pg2.evaluate(IDB_GET, ["messages", None]) or []) if r.get("mid") == ph2.get("mid")]
+    check("photo_received_encrypted_rendered_in_media_bubble", ph2["src"] == "data:image/jpeg;base64," and ph2["text"] == "Photo from the Mac" and ph2["cap"] and ph2["w"] > 100 and ph2["radius"] == "18px", ph2)
+    check("photo_saved_in_indexeddb_both_sides", len(stored) == 1 and stored[0].get("img", "").startswith("data:image/jpeg") and any(r.get("img") for r in pg.evaluate(IDB_GET, ["messages", None]) or []), len(stored))
+    pg2.click(".cl-inc .cl-media"); pg2.wait_for_selector("#cl_lb:not([hidden]) #cl_lb_im img", timeout=3000)
+    lb = pg2.evaluate("() => ({bg: getComputedStyle(document.getElementById('cl_lb')).backgroundColor, close: document.getElementById('cl_lb_x').textContent, r: getComputedStyle(document.getElementById('cl_lb_x')).borderTopLeftRadius})")
+    check("photo_tap_opens_fullscreen_monochrome_lightbox", lb["close"] == "Close" and lb["r"] == "9999px" and lb["bg"].startswith("rgba(0, 0, 0"), lb)
+    words_ok(pg2, "lightbox"); pills_ok(pg2, "lightbox")
+    pg2.click("#cl_lb_x"); check("lightbox_close_pill", pg2.is_hidden("#cl_lb"))
+    # Tapback: double-click (desktop) and double-tap -> bar with 6 reactions + Reply; badge; encrypted react event both ways
+    tgt = pg2.locator(".cl-inc .cl-bub:not(.cl-media)").filter(has_text="Ping while you are on the list").last
+    tgt.dblclick(); pg2.wait_for_selector("#cl_tbw:not([hidden])", timeout=3000)
+    tb = pg2.evaluate("() => ({labels: [...document.querySelectorAll('#cl_tb .cl-tbb')].map(b => b.getAttribute('aria-label')), keys: [...document.querySelectorAll('#cl_tb .cl-tbb')].map(b => b.dataset.e), reply: document.getElementById('cl_tb_reply').textContent.trim(), dim: document.getElementById('cl_feed').classList.contains('has-tb')})")
+    check("tapback_bar_six_reactions_plus_reply", tb["labels"] == ["Heart", "Like", "Dislike", "Laugh", "Emphasize", "Question"]
+          and tb["keys"] == ["\u2764\ufe0f", "\U0001f44d", "\U0001f44e", "\U0001f602", "!!", "?"] and tb["reply"] == "Reply" and tb["dim"], tb)
+    words_ok(pg2, "tapback"); pills_ok(pg2, "tapback")
+    pg2.click("#cl_tb [aria-label=Like]")
+    pg.wait_for_selector(".cl-out .cl-tbk[aria-label='Reactions: Like']", timeout=8000)
+    r1 = pg.evaluate("""() => { const S = BNComms.state, m = S.msgs[S.active].filter(x => x.text === 'Ping while you are on the list')[0]; return {reacts: m && m.reacts, badge: !!document.querySelector('.cl-out .cl-tbk svg')}; }""")
+    mine2 = pg2.evaluate("() => { const S = BNComms.state, m = S.msgs[S.active].filter(x => x.text === 'Ping while you are on the list')[0]; return m && m.reacts; }")
+    check("tapback_round_trip_live_to_other_browser", r1["badge"] and list((r1["reacts"] or {}).values()) == ["\U0001f44d"] and "me" not in (r1["reacts"] or {}) and mine2 == {"me": "\U0001f44d"}, (r1, mine2))
+    idb_r = [r for r in pg.evaluate(IDB_GET, ["messages", None]) if r.get("text") == "Ping while you are on the list"]
+    check("tapback_persists_in_indexeddb", idb_r and list((idb_r[0].get("reacts") or {}).values()) == ["\U0001f44d"], idb_r and idb_r[0].get("reacts"))
+    tgt.dblclick(); pg2.wait_for_selector("#cl_tbw:not([hidden]) .cl-tbb.is-on[aria-label=Like]", timeout=3000)
+    pg2.click("#cl_tb [aria-label=Like]")
+    pg.wait_for_function("!document.querySelector('.cl-out .cl-tbk')", timeout=8000)
+    check("tapback_toggles_off_live", pg.evaluate("() => { const S = BNComms.state, m = S.msgs[S.active].filter(x => x.text === 'Ping while you are on the list')[0]; return !m.reacts || !Object.keys(m.reacts).length; }"))
+    pg.locator(".cl-inc .cl-bub").filter(has_text="Got it, replying from the phone").last.dblclick(); pg.wait_for_selector("#cl_tbw:not([hidden])", timeout=3000)
+    pg.click("#cl_tb [aria-label=Heart]")
+    pg2.wait_for_selector(".cl-out .cl-tbk[aria-label='Reactions: Heart']", timeout=8000)
+    check("tapback_desktop_double_click_heart_reaches_phone", pg.is_visible(".cl-inc .cl-tbk.is-mine"))
+    # inline reply: Reply pill -> banner -> reply_to in the sealed payload -> quoted pill -> tap scrolls + pulses the original
+    tgt.dblclick(); pg2.wait_for_selector("#cl_tbw:not([hidden])"); pg2.click("#cl_tb_reply")
+    rb = pg2.evaluate("() => ({vis: !document.getElementById('cl_rpb').hidden, k: document.querySelector('.cl-rpbk').textContent, t: document.getElementById('cl_rpb_t').textContent, tb: document.getElementById('cl_tbw').hidden, x: getComputedStyle(document.getElementById('cl_rpb_x')).borderTopLeftRadius})")
+    check("reply_banner_replying_to_name_preview_cancel_pill", rb["vis"] and rb["k"].startswith("Replying to ") and rb["t"] == "Ping while you are on the list" and rb["tb"] and rb["x"] == "9999px", rb)
+    words_ok(pg2, "reply_banner"); pills_ok(pg2, "reply_banner")
+    pg2.fill("#cl_in", "Inline reply from the phone"); pg2.press("#cl_in", "Enter")
+    pg.wait_for_selector(".cl-inc .cl-q", timeout=8000)
+    rq = pg.evaluate("""() => { const q = [...document.querySelectorAll('.cl-inc .cl-q')].slice(-1)[0], S = BNComms.state, m = S.msgs[S.active].filter(x => x.text === 'Inline reply from the phone')[0];
+        return {q: q.textContent, goto: q.dataset.goto, rt: m && m.reply_to, next: (() => { const k = [...q.parentElement.children]; const bw = q.parentElement.querySelector('.cl-bw'); return bw && k.indexOf(bw) > k.indexOf(q) ? 'cl-bw' : ''; })(), r: getComputedStyle(q).borderTopLeftRadius}; }""")
+    orig_mid = pg.evaluate("() => { const S = BNComms.state; return S.msgs[S.active].filter(x => x.text === 'Ping while you are on the list')[0].mid; }")
+    check("reply_renders_quoted_pill_above_reply_bubble", "Ping while you are on the list" in rq["q"] and rq["goto"] == orig_mid and rq["rt"] and rq["rt"]["mid"] == orig_mid and "cl-bw" in (rq["next"] or "") and rq["r"] == "9999px", rq)
+    pg.evaluate("document.getElementById('cl_feed').scrollTop = document.getElementById('cl_feed').scrollHeight")
+    pg.click(".cl-inc .cl-q >> nth=-1"); pg.wait_for_timeout(250)
+    hl = pg.evaluate("(mid) => { const h = document.querySelector('.cl-m.is-hl'); return {mid: h && h.dataset.mid, anim: h ? getComputedStyle(h.querySelector('.cl-bub')).animationName : ''}; }", orig_mid)
+    check("reply_quote_tap_scrolls_to_original_and_pulses", hl["mid"] == orig_mid and hl["anim"] == "clhl", hl)
+    # swipe right on one bubble = reply (desktop pointer drag)
+    bb = pg.locator(".cl-inc .cl-bub").filter(has_text="Got it, replying from the phone").last.bounding_box()
+    pg.mouse.move(bb["x"] + 20, bb["y"] + bb["height"] / 2); pg.mouse.down()
+    pg.mouse.move(bb["x"] + 60, bb["y"] + bb["height"] / 2, steps=4); pg.mouse.move(bb["x"] + 150, bb["y"] + bb["height"] / 2, steps=6); pg.mouse.up(); pg.wait_for_timeout(200)
+    check("swipe_right_on_bubble_starts_reply", pg.is_visible("#cl_rpb") and pg.inner_text("#cl_rpb_t") == "Got it, replying from the phone", pg.inner_text("#cl_rpb_t") if pg.is_visible("#cl_rpb") else "")
+    pg.click("#cl_rpb_x"); check("reply_cancel_pill_clears_banner", pg.is_hidden("#cl_rpb"))
+    # swipe left anywhere on the feed reveals per-message times, then springs back
+    fb = pg.locator("#cl_feed").bounding_box(); cy = fb["y"] + fb["height"] * 0.55
+    pg.mouse.move(fb["x"] + fb["width"] * 0.6, cy); pg.mouse.down()
+    pg.mouse.move(fb["x"] + fb["width"] * 0.6 - 30, cy, steps=3); pg.mouse.move(fb["x"] + fb["width"] * 0.6 - 140, cy, steps=6); pg.wait_for_timeout(80)
+    sw = pg.evaluate("""() => { const f = document.getElementById('cl_feed'), fr = f.getBoundingClientRect(), o = [...f.querySelectorAll('.cl-out')].slice(-1)[0], t = o.querySelector('.cl-mt').getBoundingClientRect(),
+        ti = [...f.querySelectorAll('.cl-inc .cl-mt')].slice(-1)[0].getBoundingClientRect();
+        return {sx: getComputedStyle(f).getPropertyValue('--sx').trim(), tr: getComputedStyle(o).transform, inT: t.right <= fr.right + 1 && t.left >= fr.left, inc: ti.right <= fr.right + 1,
+                txt: o.querySelector('.cl-mt').textContent, drag: f.classList.contains('is-drag')}; }""")
+    shot(pg, "live-v3-desktop-swipe.png")
+    pg.mouse.up(); pg.wait_for_timeout(650)
+    back = pg.evaluate("""() => { const f = document.getElementById('cl_feed'), fr = f.getBoundingClientRect(), o = [...f.querySelectorAll('.cl-out')].slice(-1)[0], t = o.querySelector('.cl-mt').getBoundingClientRect();
+        return {sx: getComputedStyle(f).getPropertyValue('--sx').trim(), hidden: t.left >= fr.right - 18, ease: getComputedStyle(o).transitionTimingFunction}; }""")
+    check("swipe_left_reveals_per_message_times", abs(float(sw["sx"].replace("px", "") or 0) + 64) < 0.01 and "-64" in sw["tr"] and sw["inT"] and sw["inc"] and re.match(r"^\d{1,2}:\d{2} (AM|PM)$", sw["txt"] or "") and sw["drag"], sw)
+    check("swipe_release_springs_back_cubic_bezier", abs(float(back["sx"].replace("px", "") or 1)) < 0.01 and back["hidden"] and "cubic-bezier(0.22, 1, 0.36, 1)" in back["ease"], back)
+    sp = pg.evaluate("""() => { const f = getComputedStyle(document.getElementById('cl_feed')), l = getComputedStyle(document.getElementById('cl_list')), b = getComputedStyle(document.body);
+        return {fo: f.overscrollBehaviorY, fy: f.overflowY, ta: f.touchAction, lo: l.overscrollBehaviorY, bo: b.overflow, bh: Math.round(parseFloat(b.height)), vh: innerHeight, html: getComputedStyle(document.documentElement).overscrollBehaviorY}; }""")
+    check("scroll_physics_native_momentum_body_locked", sp["fo"] == "auto" and sp["fy"] == "auto" and sp["ta"] == "pan-y" and sp["lo"] == "auto" and sp["bo"] == "hidden" and sp["bh"] == sp["vh"] and sp["html"] == "none", sp)
+    # offline: photos need the internet, text still works over radio
+    ctx2.set_offline(True)
+    pg2.evaluate("window.dispatchEvent(new Event('offline'))")
+    pg2.wait_for_function("!BNComms.isOnline()", timeout=8000)
+    pg2.click("#cl_photo", force=True); pg2.wait_for_timeout(200)
+    off = pg2.evaluate("() => ({vis: !document.getElementById('cl_offn').hidden, t: document.getElementById('cl_offn').textContent, dis: document.getElementById('cl_photo').getAttribute('aria-disabled')})")
+    check("offline_photo_notice_text_still_works_over_radio", off["vis"] and off["t"] == "Photos need an internet connection. Text still works over radio." and off["dis"] == "true", off)
+    words_ok(pg2, "offline_notice")
+    ctx2.set_offline(False); pg2.evaluate("window.dispatchEvent(new Event('online'))")
+    pg2.wait_for_function("BNComms.isOnline() && document.getElementById('cl_offn').hidden", timeout=10000)
+    check("online_again_hides_photo_notice", pg2.is_hidden("#cl_offn"))
+    # final strict checks with every v3 element on screen, then the two chat shots
+    words_ok(pg, "thread_v3"); pills_ok(pg, "thread_v3"); no_public_id(pg, "thread_v3"); chrome_ok(pg, "thread_v3")
+    words_ok(pg2, "iphone_thread_v3"); pills_ok(pg2, "iphone_thread_v3"); no_public_id(pg2, "iphone_thread_v3")
+    pg.evaluate("document.getElementById('cl_feed').scrollTop = document.getElementById('cl_feed').scrollHeight"); pg.wait_for_timeout(150)
+    pg.fill("#cl_in", "Typing a reply with a live count"); pg.wait_for_timeout(200)
+    shot(pg, "live-v3-desktop-chat.png")
+    pg.fill("#cl_in", ""); pg.evaluate("document.getElementById('cl_in').dispatchEvent(new Event('input'))")
+    pg2.evaluate("document.getElementById('cl_feed').scrollTop = document.getElementById('cl_feed').scrollHeight"); pg2.wait_for_timeout(200)
+    fb2 = pg2.locator("#cl_feed").bounding_box(); cy2 = fb2["y"] + fb2["height"] * 0.6
+    pg2.mouse.move(fb2["x"] + fb2["width"] * 0.7, cy2); pg2.mouse.down(); pg2.mouse.move(fb2["x"] + fb2["width"] * 0.7 - 30, cy2, steps=3); pg2.mouse.move(fb2["x"] + fb2["width"] * 0.7 - 140, cy2, steps=6); pg2.wait_for_timeout(80)
+    shot(pg2, "live-v3-iphone-chat.png")
+    pg2.mouse.up(); pg2.wait_for_timeout(600)
+    pg2.click("#cl_back"); pg2.wait_for_selector("#cl_side", state="visible")
+
     # 0b. IndexedDB persistence across a full reload (profile, photo, messages) with no set-up prompt
     before = pg.evaluate("""() => { const S = BNComms.state, id = S.convs.filter(c => c.name.indexOf('Gate Test') === 0)[0].id;
         return {uid: S.prof.uniqueHandle, avLen: S.prof.avatarDataUrl.length, cid: id, texts: S.msgs[id].map(m => m.text), contacts: Object.keys(S.contacts), sid: BNRelay.sid(), pinned: S.convs.filter(c => c.pinned).map(c => c.id)}; }""")
@@ -403,8 +534,122 @@ with sync_playwright() as p:
     shot(pg2, "live-imessage-iphone-thread.png")
     pg2.click("#cl_back"); pg2.wait_for_timeout(500)
     check("iphone_back_returns_to_list", pg2.evaluate("document.getElementById('cl_app').dataset.pane") == "list")
+    errs2 = [e for e in errs2 if "ERR_INTERNET_DISCONNECTED" not in e]  # the offline photo test drops the network on purpose
     check("iphone_zero_console_errors", not errs2, errs2)
     ctx2.close()
+
+    # 6c. Comms Map: opt-in Nearby People + Public Boosters, zero user database
+    GEO_A, GEO_B = {"latitude": 40.71272, "longitude": -74.00602}, {"latitude": 40.72851, "longitude": -73.99512}
+    cA = b.new_context(viewport={"width": 1440, "height": 900}, user_agent=UA, permissions=["geolocation"], geolocation=GEO_A)
+    cB = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA, permissions=["geolocation"], geolocation=GEO_B)
+    ma, mb = cA.new_page(), cB.new_page(); ea, eb = errors(ma), errors(mb)
+    for mp in (ma, mb):
+        mp.add_init_script("localStorage.removeItem('bnc_map_view')")
+        mp.goto(BASE + "/comms/lab", wait_until="domcontentloaded")
+    onboard(ma, name="Map Mac"); onboard(mb, name="Map Phone")
+    tool = ma.evaluate("() => [...document.querySelectorAll('.cl-tool .cl-ic')].map(b => [b.getAttribute('aria-label'), getComputedStyle(b).borderTopLeftRadius, Math.round(b.getBoundingClientRect().width)])")
+    check("map_button_in_toolbar_next_to_settings_and_compose", [t[0] for t in tool] == ["Settings", "Map", "New Message"] and all(t[1] == "9999px" for t in tool), tool)
+    ma.click("#cl_mapb"); ma.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'", timeout=20000)
+    ma.wait_for_function("document.querySelectorAll('#cl_mapc .leaflet-tile-loaded').length >= 4", timeout=20000)
+    m0 = ma.evaluate("""() => { const r = document.getElementById('cl_map').getBoundingClientRect(), srcs = [...document.scripts].map(s => s.src).filter(Boolean);
+        return {w: Math.round(r.width), h: Math.round(r.height), lib: srcs.filter(s => s.indexOf('/comms/assets/leaflet.js') >= 0).length, third: srcs.filter(s => new URL(s).origin !== location.origin),
+          css: [...document.querySelectorAll('link[rel=stylesheet]')].map(l => l.href).filter(h => h.indexOf('/comms/assets/leaflet.css') >= 0).length,
+          tile: (document.querySelector('#cl_mapc .leaflet-tile') || {}).src || '', back: document.getElementById('cl_map_back').textContent, side: document.getElementById('cl_side').offsetParent !== null,
+          share: [document.getElementById('cl_share').textContent, document.getElementById('cl_share').getAttribute('aria-checked')], prec: [...document.querySelectorAll('.cl-pp.is-on')].map(b => b.textContent),
+          filt: [...document.querySelectorAll('.cl-fp')].map(b => b.textContent + (b.classList.contains('is-on') ? '*' : '')), add: document.getElementById('cl_add_b').textContent,
+          bg: getComputedStyle(document.querySelector('.cl-mbot')).backgroundColor, grid: getComputedStyle(document.getElementById('cl_mapc')).backgroundImage.indexOf('linear-gradient') >= 0}; }""")
+    REPORT["map_open"] = m0
+    check("map_opens_full_viewport_from_toolbar", m0["w"] == 1440 and m0["h"] == 900 and m0["back"] == "Messages", m0)
+    check("map_library_vendored_same_origin_no_cdn", m0["lib"] == 1 and m0["css"] == 1 and not m0["third"], m0)
+    check("map_dark_monochrome_tiles_with_offline_grid", "World_Dark_Gray_Base" in m0["tile"] and m0["grid"], m0["tile"])
+    check("map_share_location_off_by_default_approximate", m0["share"] == ["Off", "false"] and m0["prec"] == ["Approximate"] and m0["add"] == "+ Add Booster", m0)
+    check("map_filter_pills_all_people_boosters", m0["filt"] == ["All*", "People", "Boosters"], m0["filt"])
+    words_ok(ma, "map"); pills_ok(ma, "map"); chrome_ok(ma, "map")
+    st0 = ma.evaluate("fetch('/comms/map/state').then(r => r.json())")
+    my_a = ma.evaluate("BNComms.state.prof.mapId")
+    check("map_presence_off_by_default_not_on_server", not any(p["id"] == my_a for p in st0["people"]), len(st0["people"]))
+    ma.click("#cl_share"); ma.wait_for_function("document.getElementById('cl_share').getAttribute('aria-checked') === 'true'")
+    ma.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => j.people.some(p => p.id === id))", arg=my_a, timeout=10000)
+    st1 = ma.evaluate("fetch('/comms/map/state').then(r => r.json())"); pa = [p for p in st1["people"] if p["id"] == my_a][0]
+    check("map_share_on_posts_ephemeral_presence_approx_fuzzed", pa["approx"] is True and pa["name"] == "map_mac" and (pa["lat"], pa["lng"]) != (GEO_A["latitude"], GEO_A["longitude"])
+          and abs(pa["lat"] - GEO_A["latitude"]) < 0.0136 and abs(pa["lng"] - GEO_A["longitude"]) < 0.02 and pa["invite_code"].startswith("BN-") and pa["dh"]["x"] and "key" not in pa and "avatar" not in pa and st1["ttl_s"] == 900, pa)
+    mb.click("#cl_mapb"); mb.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'", timeout=20000)
+    mb.click(".cl-pp[data-p=exact]"); mb.click("#cl_share")
+    my_b = mb.evaluate("BNComms.state.prof.mapId")
+    mb.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => j.people.some(p => p.id === id))", arg=my_b, timeout=10000)
+    pb_ = [p for p in mb.evaluate("fetch('/comms/map/state').then(r => r.json())")["people"] if p["id"] == my_b][0]
+    check("map_exact_precision_shares_real_spot", pb_["approx"] is False and abs(pb_["lat"] - GEO_B["latitude"]) < 1e-4 and abs(pb_["lng"] - GEO_B["longitude"]) < 1e-4, pb_)
+    ma.evaluate("BNMap.refresh()"); ma.wait_for_function("(id) => !!BNMap.state.mk[id]", arg=my_b, timeout=8000)
+    ma.evaluate("(id) => { const m = BNMap.state.mk[id]; BNMap.state.map.setView(m.getLatLng(), 13); }", my_b); ma.wait_for_timeout(500)
+    ma.evaluate("(id) => BNMap.state.mk[id].getElement().click()", my_b); ma.wait_for_selector("#cl_pcard:not([hidden])", timeout=4000)
+    pc = ma.evaluate("() => ({n: document.getElementById('cl_pc_n').textContent, s: document.getElementById('cl_pc_s').textContent, d: document.getElementById('cl_pc_d').textContent, msg: document.getElementById('cl_pc_msg').textContent, av: !!document.querySelector('#cl_pc_av'), pins: document.querySelectorAll('#cl_mapc .cl-pinp').length})")
+    check("map_person_pin_card_avatar_name_status_distance_message", pc["n"] == "map_phone" and pc["s"] == "Online" and re.search(r"mi away|Right nearby", pc["d"]) and pc["msg"] == "Message" and pc["av"] and pc["pins"] >= 2, pc)
+    words_ok(ma, "map_person_card"); pills_ok(ma, "map_person_card")
+    ma.click("#cl_pc_x")
+    # + Add Booster: tap the map, name + note, save -> rendered + persisted
+    ma.click("#cl_add_b"); ma.wait_for_selector("#cl_bsheet:not([hidden])")
+    check("add_booster_sheet_save_disabled_until_pin_and_name", ma.is_disabled("#cl_bs_save") and ma.inner_text("#cl_bs_h") == "Add Public Booster")
+    words_ok(ma, "map_add_booster"); pills_ok(ma, "map_add_booster")
+    mbx = ma.locator("#cl_mapc").bounding_box(); ma.mouse.click(mbx["x"] + mbx["width"] * 0.42, mbx["y"] + mbx["height"] * 0.42)
+    ma.fill("#cl_bs_name", "Gate Rooftop"); ma.fill("#cl_bs_note", "Solar powered, 915 MHz")
+    ma.click("#cl_bs_save"); ma.wait_for_selector("#cl_bsheet", state="hidden", timeout=8000)
+    bid = ma.evaluate("BNMap.state.boosters.filter(b => b.name === 'Gate Rooftop').map(b => b.id)[0] || ''")
+    st2 = ma.evaluate("fetch('/comms/map/state').then(r => r.json())"); sb = [x for x in st2["boosters"] if x["id"] == bid]
+    check("add_booster_creates_pin_on_server", bid and sb and sb[0]["note"] == "Solar powered, 915 MHz" and sb[0]["added_by"] == "map_mac" and sb[0]["created_at"] > 0 and "key" not in sb[0], sb)
+    check("booster_rendered_as_white_diamond_marker", ma.evaluate("(id) => { const m = BNMap.state.bmk[id], e = m && m.getElement(); return !!(e && e.querySelector('.cl-pinb i') && getComputedStyle(e.querySelector('.cl-pinb i')).backgroundColor === 'rgb(255, 255, 255)'); }", bid))
+    mb.evaluate("BNMap.refresh()"); mb.wait_for_function("(id) => !!BNMap.state.bmk[id]", arg=bid, timeout=8000)
+    mb.evaluate("(id) => { BNMap.state.map.setView(BNMap.state.bmk[id].getLatLng(), 6); }", bid); mb.wait_for_timeout(400)
+    mb.evaluate("(id) => BNMap.state.bmk[id].getElement().click()", bid); mb.wait_for_selector("#cl_bcard:not([hidden])", timeout=4000)
+    bc = mb.evaluate("() => ({n: document.getElementById('cl_bc_n').textContent, note: document.getElementById('cl_bc_note').textContent, by: document.getElementById('cl_bc_by').textContent, k: document.querySelector('#cl_bcard .cl-pck').textContent, rm: document.getElementById('cl_bc_rm').hidden})")
+    check("other_browser_sees_booster_card", bc["n"] == "Gate Rooftop" and bc["note"] == "Solar powered, 915 MHz" and bc["by"].startswith("Added by map_mac") and bc["k"] == "Public Booster" and bc["rm"], bc)
+    mb.click("#cl_bc_x")
+    # filters
+    ma.click(".cl-fp[data-f=people]"); fp = ma.evaluate("() => ({p: document.querySelectorAll('#cl_mapc .cl-pinp').length, b: document.querySelectorAll('#cl_mapc .cl-pinb').length, c: document.getElementById('cl_mcount').textContent})")
+    ma.click(".cl-fp[data-f=boosters]"); fb_ = ma.evaluate("() => ({p: document.querySelectorAll('#cl_mapc .cl-pinp').length, b: document.querySelectorAll('#cl_mapc .cl-pinb').length, c: document.getElementById('cl_mcount').textContent})")
+    ma.click(".cl-fp[data-f=all]"); fa = ma.evaluate("() => ({p: document.querySelectorAll('#cl_mapc .cl-pinp').length, b: document.querySelectorAll('#cl_mapc .cl-pinb').length, on: document.querySelector('.cl-fp.is-on').textContent})")
+    check("map_filter_pills_people_boosters_all", fp["p"] >= 2 and fp["b"] == 0 and re.search(r"Nearby (Person|People)", fp["c"]) and fb_["p"] == 0 and fb_["b"] >= 1 and "Public Booster" in fb_["c"] and fa["p"] >= 2 and fa["b"] >= 1 and fa["on"] == "All", (fp, fb_, fa))
+    # persistence across a reload
+    ma.reload(wait_until="domcontentloaded"); ma.wait_for_function("window.BNBooted === true", timeout=10000); ma.wait_for_selector("#cl_list .cl-row, #cl_pins .cl-pin", timeout=8000)
+    ma.click("#cl_mapb"); ma.wait_for_function("(id) => document.getElementById('cl_map').dataset.ready === '1' && !!BNMap.state.bmk[id]", arg=bid, timeout=20000)
+    try: ma.wait_for_function("document.getElementById('cl_share').getAttribute('aria-checked') === 'true'", timeout=8000)
+    except Exception: pass
+    check("booster_persists_and_renders_after_reload_share_resumes", ma.evaluate("document.getElementById('cl_share').getAttribute('aria-checked')") == "true", ma.evaluate("document.getElementById('cl_share').textContent"))
+    ma.wait_for_function("(id) => !!BNMap.state.mk[id]", arg=my_b, timeout=12000)
+    ma.evaluate("(ids) => { const pts = [BNMap.state.mk[ids[0]].getLatLng(), BNMap.state.bmk[ids[1]].getLatLng()]; if (BNMap.state.mk[ids[2]]) pts.push(BNMap.state.mk[ids[2]].getLatLng()); BNMap.state.map.fitBounds(pts, {padding: [160, 160], maxZoom: 12}); }", [my_b, bid, my_a])
+    ma.wait_for_timeout(1500)
+    shot(ma, "live-v3-desktop-map.png")
+    mb.evaluate("(ids) => { const pts = [BNMap.state.bmk[ids[1]].getLatLng()]; if (BNMap.state.mk[ids[0]]) pts.push(BNMap.state.mk[ids[0]].getLatLng()); if (BNMap.state.mk[ids[2]]) pts.push(BNMap.state.mk[ids[2]].getLatLng()); BNMap.state.map.fitBounds(pts, {padding: [70, 70], maxZoom: 12}); }", [my_a, bid, my_b])
+    mb.evaluate("BNMap.refresh()"); mb.wait_for_timeout(1800)
+    words_ok(mb, "iphone_map"); pills_ok(mb, "iphone_map"); chrome_ok(mb, "iphone_map")
+    shot(mb, "live-v3-iphone-map.png")
+    # Message from a pin: ECDH-sealed invite -> private conversation on both sides
+    ma.evaluate("(id) => BNMap.state.mk[id].getElement().click()", my_b); ma.wait_for_selector("#cl_pcard:not([hidden])")
+    ma.click("#cl_pc_msg"); ma.wait_for_selector("#cl_map", state="hidden", timeout=5000)
+    try: ma.wait_for_function("document.getElementById('cl_tname').textContent === 'map_phone'", timeout=8000)
+    except Exception: pass
+    check("map_message_opens_conversation", ma.inner_text("#cl_tname") == "map_phone" and ma.is_visible("#cl_comp"), ma.inner_text("#cl_tname"))
+    ma.wait_for_timeout(1500)
+    ma.fill("#cl_in", "Hello from the map"); ma.press("#cl_in", "Enter")
+    mb.click("#cl_map_back"); mb.wait_for_selector("#cl_map", state="hidden")
+    mb.wait_for_function("document.getElementById('cl_list').textContent.includes('Hello from the map')", timeout=15000)
+    inv = mb.evaluate("() => { const S = BNComms.state, c = S.convs.filter(x => x.name === 'map_mac')[0]; return {c: !!c, code: c && c.code, kind: c && c.kind, t: c ? (S.msgs[c.id] || []).map(m => m.text) : []}; }")
+    acode = ma.evaluate("BNComms.state.convs.filter(x => x.name === 'map_phone')[0].code")
+    check("map_message_reaches_person_via_sealed_invite", inv["c"] and inv["code"] == acode and inv["kind"] == "direct" and inv["t"] == ["Hello from the map"], inv)
+    # cleanup: Share Off -> DELETE; remove the test booster
+    ma.click("#cl_mapb"); ma.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'")
+    ma.click("#cl_share"); ma.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => !j.people.some(p => p.id === id))", arg=my_a, timeout=8000)
+    check("map_share_off_deletes_presence_immediately", ma.evaluate("document.getElementById('cl_share').textContent") == "Off")
+    ma.evaluate("(id) => { BNMap.state.map.setView(BNMap.state.bmk[id].getLatLng(), 8); }", bid); ma.wait_for_timeout(400)
+    ma.evaluate("(id) => BNMap.state.bmk[id].getElement().click()", bid); ma.wait_for_selector("#cl_bcard:not([hidden]) #cl_bc_rm:not([hidden])", timeout=4000)
+    ma.click("#cl_bc_rm"); ma.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => !j.boosters.some(b => b.id === id))", arg=bid, timeout=8000)
+    check("booster_owner_can_remove_test_pin", not ma.evaluate("(id) => !!BNMap.state.bmk[id]", bid))
+    mb.click("#cl_mapb"); mb.wait_for_function("document.getElementById('cl_map').dataset.ready === '1'"); mb.click("#cl_share")
+    mb.wait_for_function("(id) => fetch('/comms/map/state').then(r => r.json()).then(j => !j.people.some(p => p.id === id))", arg=my_b, timeout=8000)
+    ma.click("#cl_map_back"); ma.wait_for_selector("#cl_map", state="hidden")
+    check("map_close_returns_to_messages", ma.is_visible("#cl_side") and ma.is_visible("#cl_thread"))
+    real_a = [e for e in ea if "Failed to load resource" not in e]; real_b = [e for e in eb if "Failed to load resource" not in e]
+    check("map_zero_console_errors", not real_a and not real_b, (real_a, real_b))
+    cA.close(); cB.close()
 
     # 0d. iPhone first visit: full-bleed set up, then legacy localStorage conversations carry over
     ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True, user_agent=UA)
