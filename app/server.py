@@ -501,6 +501,16 @@ def ga_head(b, country=None, ga=True):
     except Exception: pass
     return b
 
+def radial_menu(b):
+    """Preview-only prototype: global page-aware radial menu (bn-radial-menu.js/css). BN_RADIAL_OFF=1 removes it."""
+    try:
+        if os.environ.get("BN_RADIAL_OFF") == "1" or b"bn-radial-menu.js" in b: return b
+        lo = b.lower(); k = lo.rfind(b"</body>")
+        if k < 0 or b"<html" not in lo[:6000]: return b
+        tag = b'<link rel="stylesheet" href="/bn-radial-menu.css?v=p1"><script src="/bn-radial-menu.js?v=p1" defer></script>'
+        return b[:k] + tag + b[k:]
+    except Exception: return b
+
 def _deactivated_off(path):
     try:
         import deactivated
@@ -747,6 +757,7 @@ class H(BaseHTTPRequestHandler):
             if ctype.startswith("text/html; "): b = theme_assets(b)   # Nov 17 push B: shared theme on "text/html; charset=utf-8" pages (/stats, /midterms, /mesh*)
             if ctype.startswith("text/html"): b = menu_fallback(b, self.path)   # Nov 17: menu on every full page
             if ctype.startswith("text/html"): b = ga_head(b, self.headers.get("CF-IPCountry"))   # GA4 also on pages returned as "text/html; charset=utf-8" (e.g. /stats)
+            if ctype.startswith("text/html"): b = radial_menu(b)   # preview-only radial menu prototype
             if ctype.startswith("text/html"): b = credits_link(b, self.path)   # Nov 17 (Matt 12:07): "Image credits" footer link on every page
             if ctype.startswith("text/html"): b = hit_beacon(b)   # own visitor counter (public node only)
             if ctype.startswith("text/html"):
