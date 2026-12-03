@@ -4,20 +4,37 @@
   --cl-out:#fff;--cl-outtx:#0a0a0a;--cl-in:#262629;
   --cl-ui:"Montserrat",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cl-body:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,"Segoe UI",Roboto,sans-serif}
 html,html.bna-pg{background:#000!important;height:100%;overscroll-behavior:none}
-/* Standalone Messages: never show site chrome (footer, newsletter, follow, alerts, install, legal) */
-html[data-bn-standalone] body.cl-body > :not(#cl_app):not(script):not(style){display:none!important}
+/* Standalone Messages: no site footer, newsletter, follow, alerts, or install chrome.
+   Keep the shared global site menu (#bn_topbar + #bn-menu) so users can reach the rest of the site. */
+html[data-bn-standalone] body.cl-body > :not(#cl_app):not(#bn_topbar):not(#bn-menu):not(script):not(style){display:none!important}
 html[data-bn-standalone] footer,html[data-bn-standalone] .bn-legal-ft,html[data-bn-standalone] .bn-cred-ft,
 html[data-bn-standalone] .bna-foot,html[data-bn-standalone] .bng-foot,html[data-bn-standalone] #bng_follow,
 html[data-bn-standalone] .bng-bar,html[data-bn-standalone] .bn-fbm,html[data-bn-standalone] .bn-alerts,
 html[data-bn-standalone] #bng_bar,html[data-bn-standalone] .ig-banner,html[data-bn-standalone] .bn-install{display:none!important}
-html body.cl-body{margin:0!important;padding:0!important;background:#000!important;color:var(--cl-tx);font:15px/1.35 var(--cl-body);
-  height:100dvh;overflow:hidden;overscroll-behavior:none;color-scheme:dark;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+html body.cl-body{margin:0!important;padding:0!important;background:#000!important;color:var(--cl-tx);font:15px/1.35 var(--cl-body)!important;
+  height:100dvh;max-height:100dvh;overflow:hidden;overscroll-behavior:none;color-scheme:dark;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+  display:flex;flex-direction:column}
 body.cl-body *{box-sizing:border-box}
 [hidden]{display:none!important}
-/* every button on the page is a full pill */
-body.cl-body button,body.cl-body .cl-btn{border-radius:9999px!important;-webkit-appearance:none;appearance:none;cursor:pointer;font-family:inherit;color:inherit;margin:0}
-body.cl-body button:focus-visible,body.cl-body input:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.cl-app{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr);height:100dvh;width:100%;overflow:hidden;background:var(--cl-pane)}
+/* Comms buttons stay full pills; do not restyle the shared site menu. */
+body.cl-body .cl-app button,body.cl-body .cl-app .cl-btn{border-radius:9999px!important;-webkit-appearance:none;appearance:none;cursor:pointer;font-family:inherit;color:inherit;margin:0}
+body.cl-body .cl-app button:focus-visible,body.cl-body .cl-app input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* Site header sits above the iMessage app; the app fills the remaining viewport (no double scrollbars). */
+body.cl-body > header.bn-top,body.cl-body > header#bn_topbar{flex:none;position:relative;width:100%;z-index:var(--bn-z-bar,2000)}
+.cl-app{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr);flex:1 1 auto;min-height:0;width:100%;height:auto;overflow:hidden;background:var(--cl-pane)}
+/* Wordmark matches the rest of the site if theme.css is not layered on this standalone page. */
+body.cl-body .bn-logo .bnt-wm,body.cl-body .bn-logo .bn-word{font-family:var(--bn-font-ui,Montserrat,system-ui,sans-serif)!important;font-weight:700!important;letter-spacing:.08em!important;text-transform:lowercase!important;white-space:nowrap;line-height:1!important;font-size:17px!important;color:inherit!important}
+@media (max-width:560px){body.cl-body .bn-logo .bnt-wm,body.cl-body .bn-logo .bn-word{font-size:15px!important;letter-spacing:.06em!important}}
+/* Site typography from sitenav.css must not restyle the Messages app. */
+html body.cl-body .cl-app,html body.cl-body .cl-app button,html body.cl-body .cl-app h1,html body.cl-body .cl-app h2,html body.cl-body .cl-app h3{font-family:var(--cl-body)}
+/* The site header already clears the notch; drop extra safe-area padding inside the app. */
+body.cl-body:has(> header.bn-top) .cl-side{padding-top:0}
+body.cl-body:has(> header.bn-top) .cl-thead{padding-top:10px}
+body.cl-body:has(> header.bn-top) .cl-onb{height:100%;padding-top:32px}
+body.cl-body:has(> header.bn-top) .cl-map .leaflet-top.leaflet-left{top:58px}
+body.cl-body:has(> header.bn-top) .cl-mtop{top:12px}
+body.cl-body:has(> header.bn-top) .cl-mside{top:68px}
+body.cl-body:has(> header.bn-top) .cl-mcount{top:64px}
 /* ---------- sidebar ---------- */
 .cl-side{display:flex;flex-direction:column;min-height:0;background:var(--cl-side);border-right:1px solid var(--cl-line);padding-top:env(safe-area-inset-top)}
 .cl-tool{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 14px 8px;flex:none}
@@ -224,7 +241,7 @@ body.cl-body .cl-av-btn:hover{border-color:#fff}
 .cl-avt{font:600 13px/1.2 var(--cl-body);color:#d1d1d6;text-align:center;padding:0 10px}
 .cl-m.cl-g{position:relative;padding-left:38px}
 .cl-m.cl-g .cl-av-s{position:absolute;left:0;bottom:0;z-index:3}
-.cl-onb{position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;overflow-y:auto;height:100dvh;box-sizing:border-box;
+.cl-onb{position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;overflow-y:auto;height:100%;box-sizing:border-box;
   padding:max(32px,calc(env(safe-area-inset-top) + 20px)) 24px max(20px,env(safe-area-inset-bottom));background:#000;-webkit-overflow-scrolling:touch}
 .cl-onbc{width:100%;max-width:420px;margin:0 auto;display:flex;flex-direction:column;flex:none;background:var(--cl-side);border:1px solid #2c2c2e;border-radius:26px;padding:28px 28px 24px;box-shadow:0 24px 80px rgba(0,0,0,.7)}
 .cl-eyebrow2{text-align:center;margin:0 0 8px}
@@ -269,6 +286,7 @@ body.cl-body .cl-ghost{margin-top:10px;color:#d1d1d6!important}
   .cl-app[data-pane="thread"] .cl-side{transform:translateX(-28%)}
   .cl-av-t,.cl-back{display:inline-flex!important}
   .cl-thead{display:grid;grid-template-columns:44px 1fr 44px;gap:6px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;min-height:0}
+  body.cl-body:has(> header.bn-top) .cl-thead{padding-top:8px}
   .cl-tonew{display:flex}
   .cl-tc{flex-direction:column;justify-content:center;gap:2px;text-align:center}
   .cl-tt{flex-direction:column;align-items:center;gap:1px}
@@ -351,6 +369,7 @@ body.cl-body .cl-wide2{width:100%;gap:8px}
   .cl-map.has-card .cl-mcount,.cl-map.is-pick .cl-mcount{display:none}
   .cl-mbot,.cl-mcard{bottom:calc(10px + env(safe-area-inset-bottom));width:calc(100% - 20px);border-radius:22px;padding:14px}
   .cl-mside{top:calc(64px + env(safe-area-inset-top))}
+  body.cl-body:has(> header.bn-top) .cl-mside{top:64px}
   body.cl-body .cl-mf .cl-fp{padding:0 10px!important}
 }
 /* ---------- accounts: Create Account / Sign In, Settings > Account ---------- */
