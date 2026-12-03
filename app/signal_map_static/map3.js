@@ -207,7 +207,7 @@
 
   /* ---------- map ---------- */
   function boot() {
-    tlStart(); ldLog("Initializing globe engine");
+    tlStart();
     if (!W.maplibregl) { $("m3_count").textContent = "The map could not start in this browser."; veil(false); return; }
     var h = HOME();
     try {
@@ -218,7 +218,7 @@
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
     W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
-    ldSet(0.18, "Initializing globe engine", "Map engine online");
+    ldSet(0.18, "Loading map");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
@@ -290,7 +290,7 @@
     var x = TH.w / 2 + Math.cos(ang) * r * 1.1, y = TH.h / 2 + Math.sin(ang) * r * 0.8;
     x = Math.max(0, Math.min(TH.w, x)); y = Math.max(0, Math.min(TH.h, y));
     var prev = TH.pings[TH.pings.length - 1]; if (prev && !reduce) TH.trail.push({ x0: prev.x, y0: prev.y, x1: x, y1: y, t: 0 }); if (TH.trail.length > 6) TH.trail.shift();
-    TH.pings.push({ x: x, y: y, t: 0, s: strength || 1 }); if (TH.pings.length > 7) TH.pings.shift();
+    TH.pings.push({ x: x, y: y, t: 0, s: strength || 1 }); if (TH.pings.length > 5) TH.pings.shift();
   }
   function tlFrame(now) {
     if (!TH.on) return; TH.raf = requestAnimationFrame(tlFrame);
@@ -301,7 +301,7 @@
     LD.disp += (tgt - LD.disp) * Math.min(1, dt * 4);
     var p = LD.disp, boost = LD.peak ? Math.max(0, 1 - (now - LD.peak) / 260) : 0;
     var pctEl = TH.pe; var n = Math.round(p * 100); if (TH.shown !== n) { TH.shown = n; if (pctEl) pctEl.textContent = n; var bb = $("m3_vb"); if (bb) bb.style.width = (p * 100).toFixed(1) + "%"; var br = $("m3_vbar"); if (br) br.setAttribute("aria-valuenow", String(n)); }
-    if (!reduce) { TH.nextPing -= dt; while (TH.nextPing <= 0) { tlPing(1); TH.nextPing += 1 / (0.5 + 2.4 * p) * (0.9 + Math.random() * 1.1); } }
+    if (!reduce) { TH.nextPing -= dt; while (TH.nextPing <= 0) { tlPing(1); TH.nextPing += 1 / (0.35 + 1.4 * p) * (1.0 + Math.random() * 1.2); } }
     else if (!TH.pings.length) { tlPing(.6); }
     var cx = TH.cx, g = TH.gap, dpr = TH.dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = "#050507"; cx.fillRect(0, 0, TH.w, TH.h);
     var R = (0.2 + 0.38 * p), halfD = Math.hypot(TH.w, TH.h) / 2, sweep = (t * (reduce ? .15 : .45)) % 6.283;
@@ -347,14 +347,9 @@
     TH.on = false; if (TH.raf) cancelAnimationFrame(TH.raf); TH.raf = 0; W.removeEventListener("resize", tlSize);
     var cv = TH.cv; if (cv && cv.parentNode) cv.parentNode.removeChild(cv); TH.cv = TH.cx = null; TH.pings = []; TH.trail = [];
   }
-  function ldLog(label) {
-    var ul = $("m3_vlog"); if (!ul || !label || LD.last === label) return; LD.last = label;
-    var li = d.createElement("li"); li.textContent = label; ul.appendChild(li); while (ul.children.length > 4) ul.removeChild(ul.firstChild);
-  }
   function ldSet(p, label, sub) {
     if (LD.done) return; if (p > LD.pct) { LD.pct = p; LD.at = (performance.now() - TH.t0) / 1000; }
-    var l = $("m3_vl"), s = $("m3_vs"); if (l && label) l.textContent = label; if (s && sub) s.textContent = sub;
-    if (label) ldLog(sub ? label + " · " + sub : label);
+    var l = $("m3_vl"); if (l && label) l.textContent = label;
     if (!TH.on) tlStart();
   }
   function latestRow() { var b = null; shown.forEach(function (o) { if (!b || (o.ts || 0) > (b.ts || 0)) b = o; }); return b; }
@@ -364,7 +359,7 @@
     var n = shown.length, lt = n ? latestRow() : null;
     /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe */
     if (lt && map && ready && !st.userMoved) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
-    ldSet(1, "Live tracking active", n ? n.toLocaleString() + " signals live" + (lt && lt.loc ? " · latest: " + lt.loc : "") : "Pins will appear as the Wire fills");
+    ldSet(1, "Live");
     LD.pct = 1; LD.done = true; LD.peak = performance.now();
     var cut = forced && !n ? 0 : 280;
     setTimeout(function () {
@@ -376,13 +371,13 @@
     if (LD.done || LD.armed || !ready) return;
     if (!(shown.length > 0 && (loadedOnce || (snapUsed && Date.now() - LD.t0 > 2500)))) return;
     LD.armed = true; var lt = latestRow();
-    ldSet(0.78, "Plotting " + shown.length.toLocaleString() + " live signals across the globe");
-    setTimeout(function () { ldSet(0.9, "Locking onto latest signal", lt && lt.loc ? lt.loc : "Newest story in the feed"); }, 350);
+    ldSet(0.78, "Placing live signals");
+    setTimeout(function () { ldSet(0.9, "Locking latest signal"); }, 350);
     map.once("idle", function () { requestAnimationFrame(function () { ldFinish(false); }); });
     try { map.triggerRepaint(); } catch (e) {}
     setTimeout(function () { ldFinish(false); }, 4500);
   }
-  function veilWhenDrawn() { ldSet(0.42, "Loading map style & vector tiles", "Base map online"); ldCheck(); }
+  function veilWhenDrawn() { ldSet(0.42, "Loading map"); ldCheck(); }
   setTimeout(function () { ldFinish(true); }, LD_MAX);
   /* Matt t213u: Heat glow, Pins and City lights are three independent switches. Each one reads only its own state, sets only its own layers,
      and the map is asked to repaint at once (iOS Safari could keep showing the old frame behind the open Filters sheet until the next change). */
@@ -683,7 +678,7 @@
   /* Dec 1 2026 (Matt t180u): the Wire can be warming up right after a deploy (the server then says so); retry soon and show "…", never a false empty map. */
   var warmT = 0;
   function setWarm() { warming = !!(counts && counts.warming);
-    if (warming) ldSet(0.5, "Warming up the live Wire", "Waking the feed. This can take a few seconds");
+    if (warming) ldSet(0.5, "Loading live signals");
     if (warming && !warmT) warmT = setTimeout(function () { warmT = 0; load(false); }, 8000); }
   /* the last good 24 h read is kept in this browser: a returning visit paints its pins and Type counts at once, before the network answers */
   var SNAP = "bnm3.snap.v1";
@@ -691,7 +686,7 @@
     localStorage.setItem(SNAP, JSON.stringify({ t: Date.now(), cols: j.cols, rows: j.rows })); } catch (e) {} }
   function snapLoad() { try { var x = JSON.parse(localStorage.getItem(SNAP) || "null");
     if (!x || !x.rows || Date.now() - x.t > 36 * 3600000) return;
-    fromCols(x.cols, x.rows).forEach(function (o) { add(o, false); }); if (rows.length) { snapUsed = true; apply(); ldSet(0.5, "Signals restored", rows.length.toLocaleString() + " pins from your last visit"); } } catch (e) {} }
+    fromCols(x.cols, x.rows).forEach(function (o) { add(o, false); }); if (rows.length) { snapUsed = true; apply(); ldSet(0.5, "Loading live signals"); } } catch (e) {} }
   /* one quiet read of every window right after the first paint, so Type chips can answer for 7 days, 30 days and All without another wait */
   function preloadAll() { preT = 0; if (haveWin.all || !loadedOnce) return;
     if (warming) { preT = setTimeout(preloadAll, 8000); return; }
@@ -721,7 +716,7 @@
     var q = "?win=" + encodeURIComponent(win) + (first ? "" : "&v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000));
     return fetch("/api/signal/map3" + q, { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
       if (j.same) { counts = j.counts || counts; setWarm(); return; }
-      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.6, "Fetching live global threat feed", (j.rows ? j.rows.length : 0).toLocaleString() + " signals received"); if (!warming) haveWin[j.win || win] = true; snapSave(j);
+      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.6, "Loading live signals"); if (!warming) haveWin[j.win || win] = true; snapSave(j);
       var list = fromCols(j.cols, j.rows), fresh = [];
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;

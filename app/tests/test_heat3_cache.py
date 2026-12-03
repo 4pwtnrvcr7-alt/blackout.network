@@ -169,7 +169,7 @@ class T196Client(unittest.TestCase):
         import heat3
         r = heat3.page({}); html = r[1] if isinstance(r, tuple) else r
         html = html.decode() if isinstance(html, bytes) else str(html)
-        for k in ('id="m3_vl"', 'id="m3_vb"', 'role="progressbar"', "m3_tc", "m3_vp", "m3-log"):
+        for k in ('id="m3_vl"', 'id="m3_vb"', 'role="progressbar"', "m3_tc", "m3_vp", "bnCssRetry"):
             self.assertIn(k, html)
         self.assertNotIn("Loading the globe", html)
         self.assertIn("m3-tc", self.CSS)
