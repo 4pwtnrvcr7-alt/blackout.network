@@ -26,7 +26,7 @@
 #bn-rm-search input{background:transparent;border:0;outline:0;color:#fff;font:500 16px Inter,system-ui,sans-serif;width:min(54vw,260px)}
 #bn-rm-search button{border:0;border-radius:9999px;background:#38bdf8;color:#06121a;font:700 12px Inter,system-ui,sans-serif;height:36px;padding:0 16px;cursor:pointer}
 #bn-rm-drawer{position:fixed;right:0;top:0;bottom:0;width:272px;overflow:hidden;pointer-events:none;z-index:99995}
-#bn-rm-drawer .di{position:absolute;right:0;top:50%;transform:translate(240px,-50%);display:flex;align-items:center;transition:transform .32s cubic-bezier(.2,.9,.25,1.05);touch-action:manipulation;pointer-events:auto}
+#bn-rm-drawer .di{position:absolute;right:0;top:64%;transform:translate(240px,-50%);display:flex;align-items:center;transition:transform .32s cubic-bezier(.2,.9,.25,1.05);touch-action:manipulation;pointer-events:auto}
 #bn-rm-drawer.open .di{transform:translate(0,-50%)}
 #bn-rm-drawer .dt{position:absolute;right:100%;top:50%;transform:translateY(-50%);width:30px;height:104px;border-radius:9999px 0 0 9999px;border:1px solid rgba(255,255,255,.12);border-right:0;background:#1C1F26;color:#c9ced8;font:700 9px Inter,system-ui,sans-serif;letter-spacing:.18em;cursor:pointer;padding:0;box-shadow:-3px 3px 8px rgba(0,0,0,.6)}
 #bn-rm-drawer .dt span{display:block;transform:rotate(-90deg);white-space:nowrap}

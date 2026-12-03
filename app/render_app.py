@@ -462,6 +462,12 @@ def _reprobe_wire():
             html = res[1] if isinstance(res, (tuple, list)) and len(res) > 1 else ""
             html = html if isinstance(html, str) else (html.decode("utf-8", "replace") if isinstance(html, (bytes, bytearray)) else "")
             ok = st == 200 and "Loading the full story" not in html
+            if not ok:   # preview: the cloud wire hub serves /wire from its own clusters; story.py may not know them yet
+                try:
+                    import wire_hub as _WH
+                    ok = bool(_WH.on())
+                except Exception:
+                    pass
             if ok:
                 BOOT_WARM["wire"] = True
             _WIRE_RETRY["ok"] = ok
