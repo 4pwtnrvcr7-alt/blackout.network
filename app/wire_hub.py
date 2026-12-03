@@ -118,6 +118,11 @@ _TAG = re.compile(r"<[^>]+>")
 def _txt(s, n=600):
     s = html.unescape(_TAG.sub(" ", html.unescape(str(s or ""))))
     s = " ".join(s.split())
+    try:    # Dec 3 2026 (Matt t442u): no "(Picture: AFP/Getty Images)" or "... Continued Source" in a stored summary
+        import wire_qa_gate as _QG
+        s = _QG.strip_boilerplate(s)
+    except Exception:
+        pass
     return s[:n]
 
 def _when(s):
@@ -280,6 +285,11 @@ def _cat_for(title, base):
 
 def _cat_title(title):
     t = title
+    try:   # Dec 3 2026 (Matt t442u): "Epidemic Sound" is not disease, "Attack on Titan" is not war, "kill ... character" is not crime
+        import wire_qa_gate as _QG
+        t = _QG.neutralize(t)
+    except Exception:
+        pass
     try:
         import wire_relevance as _WR
         if _WR.UAP_RX.search(t or ""): return "ufo/uap"   # Dec 2 2026 (Matt t287u): UFO / UAP stories from any feed land in the UFO / UAP type
@@ -306,6 +316,8 @@ def _cat_title(title):
         return "war/conflict"
     if re.search(r"\bcrash(es|ed)?\b|collision|derail|capsiz|\bsank\b|sinking|plane|helicopter|pile-?up|wreck|\bbus\b.*\b(killed|dead|injur)", t, re.I) and not re.search(r"shooting|gunman|murder|stabb", t, re.I):
         return "wreck"
+    if re.search(r"\bbod(?:y|ies)\s+(?:was\s+|were\s+)?(?:recovered|found|discovered|pulled)|\b(?:another|unidentified)\s+bod(?:y|ies)|\bremains\s+(?:were\s+)?(?:found|discovered|recovered)|found dead|death remains (?:unresolved|unsolved)|suspicious death", t, re.I):
+        return "crime"   # Dec 3 2026 (Matt t442u): Lady Bird Lake body story was #WorldAffairs
     if re.search(r"shooting|shot|gunman|murder|homicide|stabb|robber|carjack|arrest|charged|indicted|sentenced|convicted|police|cops|assault|kidnap|rape|manhunt|fugitive|arson|execution|jail|prison|court|killing|\bkill", t, re.I):
         return "crime"
     # Dec 2 2026 (CD-30): more crime wording, and es/pt/fr/de/it/nl/sv crime-desk terms (Mexico, LatAm, Europe)

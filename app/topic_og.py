@@ -94,7 +94,7 @@ _TOPIC_SET = frozenset(TOPICS)
 _PATH_RE = re.compile(r"^/og/topic/([a-z]{2,20})/(\d{2})\.jpg$", re.I)
 _LOCK = threading.Lock()
 _CACHE: OrderedDict[tuple, bytes] = OrderedDict()
-_CACHE_MAX = 128
+_CACHE_MAX = 256    # Dec 3 2026 (Matt t442u): 20 topics x up to 10 variants = 195 cards; 128 thrashed, so cards re-rendered cold (~2 s) while Twitterbot waited
 _SOURCES: dict[str, list[str]] | None = None
 
 
@@ -366,3 +366,49 @@ def jpeg_meta(url: str, alt: str = "BLACKOUT.NETWORK") -> str:
         f'<meta name="twitter:image" content="{u}">'
         f'<meta name="twitter:image:alt" content="{a}">'
     )
+
+
+# ------------------------------------------------------------------ warm cache (Dec 3 2026, Matt t442u)
+# A cold render decodes a 4096x4096 catalog JPEG and LANCZOS-resizes it: ~2 s on the 1c-2g plan, against ~60 ms warm. A story's share
+# card is fetched by Twitterbot / iMessage / Slack within seconds of the post, so a cold variant is the slowest link in the card. Render every
+# approved variant once, in the background, a minute after boot (and again after any deploy), spaced out so it never starves a request.
+_PREWARM = {"started": False, "done": 0, "total": 0, "at": None}
+
+
+def prewarm(step_s: float = 0.6, stop=None) -> int:
+    """Render and cache every catalog card. Returns how many are cached. Safe to call any time; each render is skipped when already cached."""
+    import time
+    n = 0
+    plan = [(k, v) for k in TOPICS for v in range(1, variant_count(k) + 1)]
+    _PREWARM["total"] = len(plan)
+    for k, v in plan:
+        if stop is not None and stop():
+            break
+        with _LOCK:
+            have = (k, v, VERSION) in _CACHE
+        if not have:
+            if render_bytes(k, v):
+                n += 1
+            if step_s:
+                time.sleep(step_s)
+        _PREWARM["done"] += 1
+    _PREWARM["at"] = time.time()
+    return n
+
+
+def start_prewarm(delay_s: float = 45.0, step_s: float = 0.6):
+    """Daemon thread: wait delay_s, then prewarm(). One per process. Kill switch BN_OG_PREWARM=0."""
+    if os.environ.get("BN_OG_PREWARM", "1") == "0" or _PREWARM["started"]:
+        return None
+    _PREWARM["started"] = True
+    import time
+
+    def _run():
+        try:
+            time.sleep(delay_s)
+            prewarm(step_s)
+        except Exception:
+            pass
+    t = threading.Thread(target=_run, name="bn-og-prewarm", daemon=True)
+    t.start()
+    return t

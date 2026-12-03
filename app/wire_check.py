@@ -40,7 +40,7 @@ EV = {
     "cyber": _W(r"\b(cyber\w*|ransomware|malware|vulnerabilit\w*|cve-?\d*|security (?:advisory|update|flaw|breach)|advisory \(av\d|zero[- ]day|hack\w*|data breach|breach\w*|phishing|botnet|ddos|exploit\w*|spyware|leak\w*|outage|outages|internet|software|patch\w*|encrypt\w*|credentials|passwords?|intrusion|threat actors?|apt\d*|infosec|ioda)\b"),
     "politics": _W(r"\b(president|presidential|prime minister|minister\w*|ministry|parliament\w*|congress\w*|senat\w*|lawmakers?|legislat\w*|election\w*|vote\w*|voters?|ballot|campaign|governor|mayor|government|cabinet|party|parties|opposition|coup|diplomat\w*|summit|treaty|policy|bill|law|court|judge|ruling|white house|kremlin|trump|biden|vance|putin|zelensk\w*|netanyahu|kushner|rubio|hegseth|labor|labour|tory|republican\w*|democrat\w*|officials?|state of emergency|sanctions?|tariffs?|bundestag|referendum|protest\w*|ouster|ousted|purge\w*|politburo|communist party|xi jinping|xi)\b"),
     "markets": _W(r"\b(stocks?|shares|markets?|crude|brent|oil prices?|gas prices?|inflation|interest rates?|fed\b|federal reserve|treasury|bonds?|yields?|nasdaq|dow|s&p|gdp|recession|bank\w*|financ\w*|earnings|investors?|currency|dollar|euro|yen|bitcoin|crypto\w*|tariffs?|economy|economic|fincen|lending|loans?|mortgage|price\w*)\b"),
-    "crime": _W(r"\b(homicides?|murder\w*|manslaughter|shooting|shot|stabb\w*|robbery|burglar\w*|carjack\w*|kidnapp\w*|arrest\w*|charged|charges|police|suspects?|sheriff|indicted|convicted|sentenced|prison|jail\w*|gangs?|assault\w*|fraud|trafficking|smuggl\w*|crime\w*|criminal\w*|curfew)\b"),
+    "crime": _W(r"\b(homicides?|murder\w*|manslaughter|shooting|shot|stabb\w*|robbery|burglar\w*|carjack\w*|kidnapp\w*|arrest\w*|charged|charges|police|suspects?|sheriff|indicted|convicted|sentenced|prison|jail\w*|gangs?|assault\w*|fraud|trafficking|smuggl\w*|crime\w*|criminal\w*|curfew|bod(?:y|ies) (?:was |were |has been )?(?:recovered|found|discovered|pulled)|(?:another|unidentified) bod(?:y|ies)|remains (?:were |was )?(?:found|discovered|recovered)|found dead|death remains (?:unresolved|unsolved)|suspicious death)\b"),
     "unrest": _W(r"\b(unrest|riot\w*|protest\w*|demonstrat\w*|looting|curfew|martial law|clashes|tear gas|anti-government|march\w*|rally|rallies|vigil|gathering|strike action|walkout)\b"),
     "wreck": _W(r"\b(crash\w*|collision|collided|derail\w*|shipwreck|capsiz\w*|sank|sinking|sunk|pile-?up|overturn\w*|plane|aircraft|flight|ferry|bus|train|truck|tanker|highway|road|vehicle|accident\w*|emergency landing|ground stop|runway|explosion|fire)\b"),
     "infra": _W(r"\b(power|outages?|blackouts?|grid|substation|water main|boil[- ]water|pipeline|bridge|dam|internet|fiber|gas leak|sewage|runway|ports?|rail|transformer|nuclear (?:plant|power)|reactor|electric\w*|utility|utilities|telecom|cable|ioda)\b"),
@@ -76,6 +76,11 @@ _HAZARD_WEATHER = _W(
 )
 
 def _defig(text):
+    try:    # Dec 3 2026 (Matt t442u): brand / title collisions ("Epidemic Sound", "Attack on Titan") and in-game "kill" phrases are not evidence
+        import wire_qa_gate as _QG
+        text = _QG.neutralize(text)
+    except Exception:
+        pass
     for rx, rep in _FIG:
         text = rx.sub(rep, text)
     return text

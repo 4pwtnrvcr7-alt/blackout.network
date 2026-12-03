@@ -747,7 +747,14 @@ def fetch_wire(c, requests):
 def eligible(it, c):
     try: r = int(it.get("r") or 0)
     except (TypeError, ValueError): r = 0
-    return it.get("k") in c["cats"] and it.get("k") not in EXCLUDED and r >= c["min_rank"]
+    if not (it.get("k") in c["cats"] and it.get("k") not in EXCLUDED and r >= c["min_rank"]):
+        return False
+    try:    # Dec 3 2026 (Matt t442u): a game / music-licensing / film / celebrity story is never posted to X, even if an old row slipped through
+        import wire_qa_gate as QG
+        if QG.entertainment_reason(it.get("h") or it.get("title") or ""): return False
+    except Exception:
+        pass
+    return True
 
 
 # ------------------------------------------------------------------ one poll

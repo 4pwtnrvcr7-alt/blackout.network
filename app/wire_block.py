@@ -44,7 +44,13 @@ def source_blocked(name):
 def title_blocked(title):
     if not on():
         return False
-    return bool(title and _TITLE_RX.search(title))
+    if title and _TITLE_RX.search(title):
+        return True
+    try:    # Dec 3 2026 (Matt t442u): games / music licensing / film / TV / celebrity / sports scores are not threat news (wire_qa_gate)
+        import wire_qa_gate as QG
+        return bool(title and QG.entertainment_reason(title))
+    except Exception:
+        return False
 
 def _names(sources=None, links=None):
     names = []

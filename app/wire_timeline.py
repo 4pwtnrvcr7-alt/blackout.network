@@ -140,6 +140,12 @@ def _is_obit(t):
     return bool(_OBIT.search(t)) and not _OBIT_INC.search(t)
 _CRIME = re.compile(r"\b(homicide|murder(?:ed)?|manslaughter|mass shooting|shooting|shot dead|stabbed|stabbing|robbery|burglary|carjack\w*|kidnapp\w*|arrested|serial (?:killer|rapist)|gang (?:violence|shooting)|sexual assault)\b", re.I)
 _SCANDAL = re.compile(r"\b(scandal|corruption|embezzl\w*|bribery|kickback|impeach\w*|ethics (?:probe|investigation)|cover-?up|campaign finance|resigned amid)\b", re.I)
+# Dec 3 2026 (Matt t442u, Lady Bird Lake): local death stories with no crime verb ("Another body recovered from Lady Bird Lake as October death remains unresolved")
+_BODY_FOUND = re.compile(r"\b(?:bod(?:y|ies)\s+(?:was\s+|were\s+|has\s+been\s+|have\s+been\s+)?(?:recovered|found|discovered|pulled|located|identified)|"
+                         r"(?:another|second|third|unidentified|decomposed|partially\s+\w+)\s+bod(?:y|ies)|"
+                         r"(?:human\s+)?remains\s+(?:were\s+|was\s+)?(?:found|discovered|recovered|identified)|"
+                         r"found\s+dead|death\s+(?:remains\s+)?(?:unresolved|unsolved|unexplained)|(?:suspicious|unexplained)\s+death|"
+                         r"(?:bod(?:y|ies)|remains)\s+(?:recovered\s+)?(?:from|in)\s+(?:the\s+)?(?:lake|river|creek|pond|bayou|canal|woods|field))\b", re.I)
 _UNREST = re.compile(r"\b(civil unrest|riot\w*|protest\w*|demonstrat\w*|looting|curfew|martial law|clashes with police|tear gas|anti-government)\b", re.I)
 _PEOPLE = re.compile(r"\b(assassina\w*|assassination attempt)\b", re.I)
 _RW = re.compile(r"^[^:]{2,60}:\s*(.+?)\s+-\s+[A-Z][a-z]{2} \d{4}$")   # ReliefWeb "Country: Floods - Aug 2026"
@@ -179,6 +185,11 @@ import war_cue as _WAR
 def cat_key(category, title, archive):
     """Display category. Title rules run first so a stored war/conflict tag on a quake (or similar mislabel) is corrected."""
     c = (category or "").lower(); t = title or ""
+    try:   # Dec 3 2026 (Matt t442u): "Epidemic Sound", "Attack on Titan", "kill ... World of Warcraft character" are names, not disease / war / crime
+        import wire_qa_gate as _QG
+        t = _QG.neutralize(t)
+    except Exception:
+        pass
     if c == "cyber" and re.search(r"\bcyber\s?(?:monday|week)\b", t, re.I) and not re.search(r"\b(?:breach\w*|hack\w*|ransom\w*|malware|attack\w*|phishing|vulnerab\w*|scam\w*|fraud\w*|exploit\w*|leak\w*)\b", t, re.I):
         c = "other"       # Nov 29 2026: "Cyber Monday" is a shopping day, not the Cyber category
     tw = t
@@ -226,6 +237,7 @@ def cat_key(category, title, archive):
         if _PEOPLE.search(t): return "people"
     if _SCANDAL.search(t): return "scandal"
     if _WX.search(_wx_hay(tw)) and c not in ("war/conflict", "political"): return "weather"
+    if c != "war/conflict" and _BODY_FOUND.search(t): return "crime"   # Dec 3 2026 (Matt t442u): a body recovered / remains found is a Crime story, not #WorldAffairs
     if c in ("figures",):
         return "people"
     if c in ("gov", "government"):
@@ -323,6 +335,11 @@ def headline(t):
 
 def _brief(b):
     b = b or ""; out = {}
+    try:
+        import wire_qa_gate as _QG
+        b = _QG.strip_boilerplate(b)
+    except Exception:
+        pass
     for k in ("WHAT", "WHERE", "WHEN", "CONFIDENCE", "VERIFY"):
         m = re.search(k + r":\s*(.+?)(?=\s+(?:WHAT|WHERE|WHEN|CONFIDENCE|VERIFY):|$)", b, re.S)
         if m: out[k.lower()] = m.group(1).strip()
@@ -330,6 +347,11 @@ def _brief(b):
     return out
 
 def _sent(s, n):
+    try:
+        import wire_qa_gate as _QG
+        s = _QG.strip_boilerplate(s)     # Dec 3 2026: "(Picture: AFP/Getty Images)", "... Continued Source"
+    except Exception:
+        pass
     s = re.sub(r"\[[^\]]*\]", "", _clean(s)).strip()
     if len(s) <= n: return s
     m = re.match(r"^(.{40,%d}?[.!?])(\s|$)" % n, s)
@@ -1606,6 +1628,12 @@ def _lg_save(out):
 
 def _item_junk(d):
     """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
+    try:
+        import wire_qa_gate as _QG
+        if _QG.entertainment_reason(d.get("h") or ""):      # Dec 3 2026 (Matt t442u): the last-good page is served from stored items
+            return True
+    except Exception:
+        pass
     try:
         if clerical_junk(d.get("h") or "", " ".join([str(d.get("s") or ""), str(d.get("d") or "")])):
             return True
