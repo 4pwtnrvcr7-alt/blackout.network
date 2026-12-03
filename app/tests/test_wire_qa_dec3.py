@@ -3,6 +3,7 @@
 1. Lady Bird Lake body story: Crime (not #WorldAffairs), and its /wire/<id> X card meta + pre-post card check.
 2. World of Warcraft "kill ... character" -> not Crime, not on the Wire.   3. Roblox / Epidemic Sound -> not Health, not on the Wire.
 4. PS5 / Attack on Titan -> not War & conflict, not on the Wire.   Plus summary boilerplate ("(Picture: ...)", "... Continued Source")."""
+from unittest import mock
 import os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import wire_qa_gate as QG, wire_block as WB, wire_timeline as WT, wire_check as WC, x_card_check as XC, topic_og
@@ -185,6 +186,10 @@ class XCard(unittest.TestCase):
 
     def test_card_cache_holds_the_whole_catalog_and_prewarms(self):
         self.assertGreaterEqual(topic_og._CACHE_MAX, 200)       # 20 topics x <=10 variants = 195
+        # Dec 3 2026 (t447u): cards baked into the image need no prewarm (a request is a file read), so exercise the render path with no baked set.
+        import tempfile, pathlib
+        _empty = tempfile.TemporaryDirectory(); _bk = mock.patch.object(topic_og, "BAKED_DIR", pathlib.Path(_empty.name)); _bk.start(); self.addCleanup(_bk.stop); self.addCleanup(_empty.cleanup)
+        topic_og._BAKED_VER.clear(); self.addCleanup(topic_og._BAKED_VER.clear)
         topic_og._CACHE.clear()
         n = topic_og.prewarm(step_s=0, stop=lambda: len(topic_og._CACHE) >= 3)
         self.assertGreaterEqual(len(topic_og._CACHE), 3)

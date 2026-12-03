@@ -12,6 +12,7 @@ GET /api/wire_tl               items, newest first by last activity (COALESCE(up
                                The server keeps reading until it fills `limit` matches or the true end;
                                end is true only when no older/newer matching row remains.
 GET /api/wire_tl/xu?id=         Post-on-X URL (5 entity tags) for one live row the warm thread has not reached yet.
+GET /api/wire_tl/xwarm?id=      pre-builds the crawler page + topic card for a story the visitor is about to share on X (fire and forget).
 GET /api/wire_tl/meta          totals, earliest/latest, per-category and per-region counts, per-month histogram.
 GET /api/wire_tl/geo?q=        keyless ZIP/place geocode (US Census ZCTA table + offline gazetteer).
 GET /api/wire_tl/crime?q=      local crime headlines for a US place when BN_CRIME_NEWS is on (cached).
@@ -3345,6 +3346,16 @@ def handle_get(path, qs):
         if n == "xu":
             try: return 200, {"xu": xu_for_id((g("id", "") or "")[:80])}
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
+        if n == "xwarm":   # Dec 3 2026 (Matt t447u/t448u): opening Post on X pre-builds the crawler page + card so X's own crawl is a cache hit
+            try:
+                import wire_v2, threading as _th
+                _cid = (g("id", "") or "")[:80]
+                if wire_v2._STORY_ID_RE.match(_cid):
+                    _th.Thread(target=wire_v2.warm_share, args=(_cid,), name="bn-xwarm", daemon=True).start()
+                    return 200, {"ok": True}
+                return 400, {"error": "bad id"}
+            except Exception as ex:
+                return 503, {"error": "xwarm: " + str(ex)[:120]}
         if n == "geo":
             return 200, geocode_q((g("q", "") or "")[:80])
         if n == "crime":

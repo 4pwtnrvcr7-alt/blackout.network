@@ -3,7 +3,7 @@
 Dispatched from story.handle_get (/wire, /wire/<id>) and addons ROUTES (/wire2/static). BN_WIRE_V2=0 turns it off.
 Data: the same dict /api/state returns (read-only). Images: wire_v2_static/img (see IMAGE_LEDGER in the preview folder).
 """
-import html, json, os, re, time
+import html, json, os, re, threading, time
 from datetime import datetime, timezone, timedelta
 
 E = lambda s: html.escape(str(s if s is not None else ""), quote=True)
@@ -411,7 +411,7 @@ def _build(key, list_path, noindex):
         _INFL.pop(key, None)
 
 
-def _light_story(cid):
+def _light_story(cid, redirect=True):
     """Instant page for crawlers and first-time visitors while the full page builds: complete og:/twitter: tags from the DB (title, summary, card URL)."""
     try:
         import story, og
@@ -426,13 +426,89 @@ def _light_story(cid):
         fall = f"/wire/{cid}?full=1"
         return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 f"<title>{E(h)} | BLACKOUT.NETWORK</title><link rel=\"canonical\" href=\"{E(og.SITE)}/wire/{E(cid)}\">{meta}"
-                f"<meta http-equiv=\"refresh\" content=\"3;url={E(fall)}\"></head>"
+                + (f"<meta http-equiv=\"refresh\" content=\"3;url={E(fall)}\">" if redirect else "") + "</head>"
                 f"<body style=\"background:#05060a;color:#ECEEF5;font:16px/1.5 Inter,system-ui,sans-serif;padding:48px 24px\">"
-                f"<h1 style=\"font-size:22px\">{E(h)}</h1><p style=\"color:#9aa0aa\">Loading the full story…</p>"
+                f"<h1 style=\"font-size:22px\">{E(h)}</h1><p style=\"color:#9aa0aa\">{'Loading the full story…' if redirect else E(desc)}</p>"
                 f"<p><a href=\"{E(fall)}\" style=\"color:#ECEEF5\">Open the full story</a></p>"
-                f"<script>setTimeout(function(){{location.replace({json.dumps(fall)});}},3000);</script></body></html>")
+                + (f"<script>setTimeout(function(){{location.replace({json.dumps(fall)});}},3000);</script>" if redirect else "") + "</body></html>")
     except Exception:
         return None
+
+
+# Dec 3 2026 (Matt t447u/t448u: "Post on X" shared /wire links that showed NO image card). A social-preview crawler (Twitterbot, facebookexternalhit,
+# Slackbot ...) only needs the og:/twitter: tags, but until now each cold crawl also queued a full api_state() board build on the 1-vCPU box (the
+# page this crawler never uses) and re-read the story from the DB every time, so a share made while the core was busy answered in 2-4 s and X gave
+# up on the card. These crawlers now always get the OG-complete light page from a long-lived cache: fresh for 30 min, served stale (and refreshed in
+# the background, single-flight) for 24 h. The Wire's "Post on X" drawer pre-warms the same entry (/api/wire_tl/xwarm) while the visitor is still
+# typing the post, so X's own crawl is a dict lookup. No redirect script/meta for these bots: they never need the full page.
+SOCIAL_RE = re.compile(r"(Twitterbot|facebookexternalhit|Facebot|FacebookBot|LinkedInBot|Slackbot|Slack-ImgProxy|Discordbot|WhatsApp|TelegramBot|"
+                       r"Pinterest|SkypeUriPreview|redditbot|vkShare|Embedly|Quora Link Preview|BitlyBot|Iframely|Viber|Line/|QQBot)", re.I)
+_LIGHT = {}            # cid -> (built_at, html)
+_LIGHT_INFL = set()
+_LIGHT_FRESH, _LIGHT_STALE_MAX, _LIGHT_MAX = 1800, 86400, 600
+_LIGHT_LOCK = threading.Lock()
+_STORY_ID_RE = re.compile(r"^(?:[0-9a-f]{16}|h-[0-9a-f]{6,40})$")
+
+
+def is_social_crawler(ua):
+    return bool(ua and SOCIAL_RE.search(ua))
+
+
+def _light_refresh(cid):
+    try:
+        body = _light_story(cid, redirect=False)
+        if body:
+            with _LIGHT_LOCK:
+                if len(_LIGHT) > _LIGHT_MAX:
+                    for k, _v in sorted(_LIGHT.items(), key=lambda kv: kv[1][0])[:_LIGHT_MAX // 4]:
+                        _LIGHT.pop(k, None)
+                _LIGHT[cid] = (time.time(), body)
+        return body
+    finally:
+        with _LIGHT_LOCK:
+            _LIGHT_INFL.discard(cid)
+
+
+def light_cached(cid, wait=True):
+    """OG-complete page for a social crawler: cached 30 min, stale-while-revalidate to 24 h. None when the story is unknown."""
+    now = time.time()
+    with _LIGHT_LOCK:
+        hit = _LIGHT.get(cid)
+        busy = cid in _LIGHT_INFL
+        if hit and now - hit[0] < _LIGHT_FRESH:
+            return hit[1]
+        if hit and now - hit[0] < _LIGHT_STALE_MAX:
+            if not busy:
+                _LIGHT_INFL.add(cid)
+                threading.Thread(target=_light_refresh, args=(cid,), name="wire-light-refresh", daemon=True).start()
+            return hit[1]
+        if not busy:
+            _LIGHT_INFL.add(cid)
+    if busy:   # someone is already building it: do not stack a second DB read, just wait for theirs (max 4 s)
+        for _ in range(40):
+            time.sleep(0.1)
+            with _LIGHT_LOCK:
+                hit = _LIGHT.get(cid)
+            if hit:
+                return hit[1]
+        return None
+    return _light_refresh(cid)
+
+
+def warm_share(cid):
+    """Build the crawler page for a story now and make sure its topic card is in memory. Called when a visitor opens Post on X."""
+    cid = str(cid or "")
+    if not _STORY_ID_RE.match(cid):
+        return False
+    body = light_cached(cid)
+    try:
+        import re as _re, topic_og
+        m = _re.search(r'og:image" content="[^"]*?/og/topic/([a-z]+)/(\d{2})\.jpg', body or "")
+        if m:
+            topic_og.render_bytes(m.group(1), int(m.group(2)))
+    except Exception:
+        pass
+    return bool(body)
 
 
 def _ua(headers):
@@ -463,6 +539,9 @@ def handle(path, qs=None, headers=None):
         m = re.match(r"^/wire/([0-9a-f]{16}|h-[0-9a-f]{6,40})/?$", path)
         if not m or (qs or {}).get("since") or _qs_flag(qs, "full"): return None
         key = m.group(1)
+        if is_social_crawler(_ua(headers)):   # Dec 3 2026 (t447u/t448u): X / Slack / iMessage-style preview bots get the cached OG-complete page at once
+            light = light_cached(key)
+            if light: return 200, light, "text/html"
     now = time.time()
     force = _qs_flag(qs, "fresh") and key == "/wire-classic"
     if force:

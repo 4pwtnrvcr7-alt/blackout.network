@@ -96,6 +96,13 @@ _LOCK = threading.Lock()
 _CACHE: OrderedDict[tuple, bytes] = OrderedDict()
 _CACHE_MAX = 256    # Dec 3 2026 (Matt t442u): 20 topics x up to 10 variants = 195 cards; 128 thrashed, so cards re-rendered cold (~2 s) while Twitterbot waited
 _SOURCES: dict[str, list[str]] | None = None
+# Dec 3 2026 (Matt t447u/t448u: "Post on X" shares showed NO image card). Cold cards were framed inside Twitterbot's request: decode a
+# 4096x4096 JPEG + LANCZOS resize + JPEG encode, ~0.4 s on an idle 8-core box but 2-5+ s on the 1-vCPU web service that sits at 100% CPU after
+# every boot (map / wire warm builds), and the in-memory cache is empty after every deploy. Twitterbot gives up in a few seconds and posts the
+# link with no image. So every approved 1200x630 card is framed ONCE at build time (tools/bake_og_topic_cards.py) and committed under
+# og_topic_cards/<topic>/<NN>.jpg; a request is a ~70 KB file read, never PIL. frame_jpeg() below is still the single framing routine and the
+# fallback for any card that is not baked; tests.test_topic_og_baked fails if a baked file no longer matches its source art.
+BAKED_DIR = HERE / "og_topic_cards"
 
 
 def _norm(s: str) -> str:
@@ -288,6 +295,36 @@ def frame_jpeg(src: bytes, quality: int = JPEG_QUALITY) -> bytes:
     return buf.getvalue()
 
 
+def baked_path(topic: str, variant: int) -> Path:
+    return BAKED_DIR / topic / f"{int(variant):02d}.jpg"
+
+
+def baked_bytes(topic: str, variant: int) -> bytes | None:
+    """The pre-framed 1200x630 JPEG committed for this card, or None (never decodes or resizes anything)."""
+    try:
+        if _baked_version() != VERSION:
+            return None
+        body = baked_path(topic, variant).read_bytes()
+    except OSError:
+        return None
+    if len(body) < 1024 or body[:2] != b"\xff\xd8" or len(body) > MAX_BYTES:
+        return None
+    return body
+
+
+_BAKED_VER: list = []
+
+
+def _baked_version() -> str | None:
+    """VERSION the committed cards were framed for (og_topic_cards/VERSION). A framing change bumps VERSION, so stale files are ignored, not served."""
+    if not _BAKED_VER:
+        try:
+            _BAKED_VER.append((BAKED_DIR / "VERSION").read_text().strip())
+        except OSError:
+            _BAKED_VER.append(None)
+    return _BAKED_VER[0]
+
+
 def render_bytes(topic: str, variant: int) -> bytes | None:
     srcs = _load_sources().get(topic) or []
     if not srcs:
@@ -301,11 +338,13 @@ def render_bytes(topic: str, variant: int) -> bytes | None:
         if hit is not None:
             _CACHE.move_to_end(key)
             return hit
-    try:
-        raw = _read_source(srcs[variant - 1])
-        body = frame_jpeg(raw)
-    except Exception:
-        return None
+    body = baked_bytes(topic, variant)
+    if body is None:
+        try:
+            raw = _read_source(srcs[variant - 1])
+            body = frame_jpeg(raw)
+        except Exception:
+            return None
     with _LOCK:
         _CACHE[key] = body
         _CACHE.move_to_end(key)
@@ -383,7 +422,9 @@ def prewarm(step_s: float = 3.0, stop=None, busy_frac: float = 0.5, max_backoff:
     sleeps) instead of competing with visitors and the map build."""
     import time
     n = 0
-    plan = [(k, v) for k in TOPICS for v in range(1, variant_count(k) + 1)]
+    # Dec 3 2026 (t447u): a baked card is a file read, so only cards with no baked file need a background render. With the full set
+    # committed the plan is empty and this thread never touches the CPU.
+    plan = [(k, v) for k in TOPICS for v in range(1, variant_count(k) + 1) if not baked_path(k, v).is_file() or _baked_version() != VERSION]
     _PREWARM["total"] = len(plan)
     for k, v in plan:
         if stop is not None and stop():

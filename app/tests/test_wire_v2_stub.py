@@ -12,7 +12,7 @@ PATH = "/wire/" + CID
 class NoStubForHumans(unittest.TestCase):
     def setUp(self):
         W.ON = True
-        W._C.clear(); W._NEG.clear(); W._INFL.clear()
+        W._C.clear(); W._NEG.clear(); W._INFL.clear(); W._LIGHT.clear(); W._LIGHT_INFL.clear()
         self._srv = __import__("theme")._srv
         __import__("theme")._srv = lambda: type("S", (), {"api_state": staticmethod(lambda: time.sleep(8) or {})})()
         self._rs = getattr(W, "render_story", None)
@@ -53,7 +53,7 @@ class NoStubForHumans(unittest.TestCase):
         story.load = lambda cid: ({"title": "Riyadh tower fire", "rank": 7, "brief": "WHAT: A fire.", "category": "hazard"}, [])
         try:
             t = time.time()
-            r = W.handle(PATH, headers={"user-agent": "Twitterbot/1.0"})
+            r = W.handle(PATH, headers={"user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"})   # search bot: stub + hard fallback
             dt = time.time() - t
             self.assertIsNotNone(r)
             self.assertEqual(r[0], 200)
@@ -69,6 +69,25 @@ class NoStubForHumans(unittest.TestCase):
             self.assertIn(f"/wire/{CID}?full=1", body)
             self.assertIn("content=\"3;url=", body)
             self.assertLess(dt, W._BUDGET + 1.0)
+        finally:
+            story.load = old
+
+    def test_social_crawler_gets_cached_og_page_without_redirect_or_board_build(self):
+        """Dec 3 2026 (t447u/t448u): Twitterbot never waits on (or queues) the api_state board build and the page needs no redirect."""
+        import story, topic_og
+        old = story.load
+        story.load = lambda cid: ({"title": "Riyadh tower fire", "rank": 7, "brief": "WHAT: A fire.", "category": "hazard"}, [])
+        try:
+            for _ in range(3):
+                t = time.time()
+                r = W.handle(PATH, headers={"user-agent": "Twitterbot/1.0"})
+                self.assertLess(time.time() - t, 0.5)
+                self.assertEqual(r[0], 200)
+                want = topic_og.story_image_url(CID, category="hazard", title="Riyadh tower fire")
+                self.assertIn(f'name="twitter:image" content="{want}"', r[1])
+                self.assertIn('name="twitter:card" content="summary_large_image"', r[1])
+                self.assertNotIn('http-equiv="refresh"', r[1])
+            self.assertEqual(W._INFL, {})   # no board build was queued
         finally:
             story.load = old
 
