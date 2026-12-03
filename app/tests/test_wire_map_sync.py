@@ -16,6 +16,7 @@ ROWS = [
     item("hou", "Months-long search for missing Houston teen ends with sex trafficking arrest in Delaware", "Houston, TX, USA", 29.7633, -95.3633),
     item("nj", "Man killed daughter, stepson and officer in NJ shootings: officials", "New York, NY, USA"),
     item("nws", "Winter Storm Watch for Salt River and Wyoming Ranges, USA, WY through Dec 5", "Salt River and Wyoming Ranges, USA"),
+    item("lf", "Winter Storm Watch for Lander Foothills, WY through Dec 6", "Lander Foothills"),
     item("hz", "Shipowners resort to double oil transfers to evade Iranian threats", "Strait of Hormuz"),
     item("ctry", "Luque: He robbed a pharmacy with a knife", "Paraguay"),
     item("city", "Fire in Phoenix", "Phoenix, AZ, USA"),
@@ -36,6 +37,7 @@ class Resolve(unittest.TestCase):
         self.assertEqual(out["nj"][8], "New Jersey, USA")               # pin contradicted the headline: placed at the state it names
         self.assertEqual(out["nj"][11], "state")
         self.assertEqual(out["nws"][8], "Wyoming, USA")
+        self.assertEqual(out["lf"][8], "Wyoming, USA")
         self.assertAlmostEqual(out["hz"][1], 26.5667, 3)
         self.assertTrue(30 < out["city"][1] < 36)
 
