@@ -127,7 +127,7 @@
     if (M.busy) return; M.busy = true;
     try {
       var q = M.me ? "?lat=" + M.me.lat.toFixed(3) + "&lng=" + M.me.lng.toFixed(3) : "";
-      var r = await fetch("/comms/map/state" + q, { cache: "no-store" });
+      var r = await fetch("/comms/map/state" + q, { credentials: "same-origin", cache: "no-store" });
       if (!r.ok) throw new Error("state " + r.status);
       var j = await r.json(), ppl = {};
       (j.people || []).forEach(function (p) { if (p && p.id) ppl[p.id] = p; });
@@ -153,7 +153,7 @@
     Object.keys(M.people).forEach(function (id) {
       var p = M.people[id]; if (!p.has_avatar || M.av[id] !== undefined || avBusy[id] || n >= 12) return;
       n++; avBusy[id] = 1;
-      fetch("/comms/map/person?id=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      fetch("/comms/map/person?id=" + encodeURIComponent(id), { cache: "no-store", credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         var a = j && j.person && j.person.avatar; M.av[id] = typeof a === "string" && /^data:image\/(jpeg|png|webp);base64,/.test(a) ? a : "";
         delete avBusy[id]; paintMarkers(); if (M.sel === id) openPerson(id);
       }).catch(function () { delete avBusy[id]; });
@@ -177,7 +177,7 @@
                  invite_code: C().inboxCode ? C().inboxCode() : "", dh: C().dhPub ? C().dhPub() : null };
     if (av) body.avatar = av;
     try {
-      var r = await fetch("/comms/map/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var r = await fetch("/comms/map/presence", { credentials: "same-origin", method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error("presence " + r.status);
       M.shared = at; M.av[id.id] = av;
       M.people[id.id] = { id: id.id, name: body.name, lat: at.lat, lng: at.lng, approx: !M.exact, has_radio: body.has_radio, has_avatar: !!av, age_s: 0 };
@@ -186,7 +186,7 @@
   }
   async function unshare() {
     var id = ident(); if (!id) return;
-    try { await fetch("/comms/map/presence", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id.id, key: id.key }) }); } catch (e) {}
+    try { await fetch("/comms/map/presence", { credentials: "same-origin", method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id.id, key: id.key }) }); } catch (e) {}
     delete M.people[id.id]; M.shared = null; paintMarkers();
   }
   function setShare(on, quiet) {
@@ -255,7 +255,7 @@
     var name = $("cl_bs_name").value.trim(); if (!name) { $("cl_bs_msg").textContent = "Add a short name."; return; }
     $("cl_bs_save").disabled = true; $("cl_bs_msg").textContent = "Saving\u2026";
     try {
-      var r = await fetch("/comms/map/boosters", { method: "POST", headers: { "Content-Type": "application/json" },
+      var r = await fetch("/comms/map/boosters", { credentials: "same-origin", method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name, note: $("cl_bs_note").value.trim(), lat: M.draft.lat, lng: M.draft.lng, added_by: C().myName ? C().myName() : "" }) });
       var j = await r.json().catch(function () { return {}; });
       if (!r.ok || !j.booster) throw new Error(j.error || "save");
@@ -266,7 +266,7 @@
   async function removeBooster(id) {
     var k = boosterKeys(); if (!k[id]) return;
     try {
-      var r = await fetch("/comms/map/boosters", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id, key: k[id] }) });
+      var r = await fetch("/comms/map/boosters", { credentials: "same-origin", method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id, key: k[id] }) });
       if (!r.ok && r.status !== 404) throw new Error("rm");
       delete k[id]; lset("bnc_map_bkeys", k);
       M.boosters = M.boosters.filter(function (b) { return b.id !== id; }); closeCards(); paintMarkers(); msg("Public Booster removed.");

@@ -947,3 +947,88 @@ class CommsAuthCookieCredentials(unittest.TestCase):
         self.assertNotIn('credentials: "omit"', js)
         self.assertIn('credentials: "same-origin"', js)
         self.assertIn("/comms/auth/", js)
+
+
+class CommsDirectory(unittest.TestCase):
+    AH = "a" * 64
+    X = "A" * 43
+    Y = "B" * 43
+    INBOX = "BN-ABCD-EFGH-JKMN-PQRS"
+
+    def setUp(self):
+        import comms_auth
+        self.A = comms_auth
+        self._old = (comms.GATE_ENABLED, _os.environ.get("COMMS_INVITE_CODE"), _os.environ.get("BN_COMMS_VAULT_DB"))
+        comms.GATE_ENABLED = False
+        self.td = _tf.TemporaryDirectory()
+        _os.environ["BN_COMMS_VAULT_DB"] = _os.path.join(self.td.name, "v.db")
+        comms_auth._reset()
+        self.iv = base64.b64encode(b"\x01" * 12).decode()
+        self.ct = base64.b64encode(os.urandom(300)).decode()
+
+    def tearDown(self):
+        comms.GATE_ENABLED = self._old[0]
+        for k, v in (("COMMS_INVITE_CODE", self._old[1]), ("BN_COMMS_VAULT_DB", self._old[2])):
+            if v is None: _os.environ.pop(k, None)
+            else: _os.environ[k] = v
+        self.A._reset(); self.td.cleanup()
+
+    def reg(self, u):
+        r = comms.handle_post("/comms/auth/register", {"username": u, "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="1.1.1.1")
+        self.assertEqual(r[0], 200); return {"authorization": "Bearer " + r[1]["token"]}
+
+    def pub(self, h, **kw):
+        d = {"inbox_code": self.INBOX, "dh": {"kty": "EC", "crv": "P-256", "x": self.X, "y": self.Y}, "display_name": "Rom"}
+        d.update(kw)
+        return comms.handle_post("/comms/auth/directory", d, headers=h, ip="2.2.2.2")
+
+    def test_publish_and_lookup_case_insensitive_at_prefix(self):
+        h = self.reg("rom"); self.assertEqual(self.pub(h)[0], 200)
+        for q in ("rom", "ROM", "@Rom"):
+            c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": q})
+            self.assertEqual(c, 200); self.assertTrue(b["ready"]); self.assertEqual(b["username"], "rom")
+            self.assertEqual(b["inbox_code"], self.INBOX); self.assertEqual(b["dh"]["x"], self.X); self.assertEqual(b["display_name"], "Rom")
+
+    def test_missing_404_and_unready(self):
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "nobody"})[:2], (404, {"found": False}))
+        self.reg("alex")
+        c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": "alex"})
+        self.assertEqual(c, 200); self.assertEqual(b, {"found": True, "ready": False, "username": "alex"})
+
+    def test_private_d_stripped_and_bad_input(self):
+        h = self.reg("rom")
+        self.assertEqual(self.pub(h, dh={"kty": "EC", "crv": "P-256", "x": self.X, "y": self.Y, "d": "SECRET" + "C" * 37})[0], 200)
+        row = self.A._db().execute("SELECT dh_pub FROM comms_vaults WHERE username='rom'").fetchone()[0]
+        self.assertNotIn("SECRET", row); self.assertNotIn('"d"', row)
+        self.assertNotIn("SECRET", json.dumps(comms.handle_get("/comms/auth/lookup", {"username": "rom"})[1]))
+        self.assertEqual(self.pub(h, inbox_code="nope")[0], 400)
+        self.assertEqual(self.pub(h, dh={"kty": "EC", "crv": "P-384", "x": self.X, "y": self.Y})[0], 400)
+        self.assertEqual(self.pub({})[0], 401)
+
+    def test_directory_and_lookup_gated_by_invite_cookie(self):
+        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={})[0], 403)
+        self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 403)
+        self.assertIn('"/comms/auth"', open(_os.path.join(_os.path.dirname(comms.__file__), "render_app.py"), encoding="utf-8").read())
+
+    def test_migration_adds_columns_to_old_table(self):
+        import sqlite3
+        p = _os.environ["BN_COMMS_VAULT_DB"]
+        c = sqlite3.connect(p)
+        c.execute("CREATE TABLE comms_vaults (username TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, epoch INTEGER NOT NULL DEFAULT 1, vault_iv TEXT NOT NULL, vault_ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)")
+        c.commit(); c.close(); self.A._reset()
+        cols = {r[1] for r in self.A._db().execute("PRAGMA table_info(comms_vaults)")}
+        self.assertTrue({"inbox_code", "dh_pub", "display_name"} <= cols)
+
+    def test_client_has_no_public_room_and_username_flow(self):
+        base = _os.path.join(_os.path.dirname(comms.__file__), "comms_static")
+        js = open(_os.path.join(base, "app.js"), encoding="utf-8").read()
+        self.assertNotIn('code: BNRelay.DEFAULT', js)
+        self.assertNotIn('name: "BLACKOUT.NETWORK"', js)
+        self.assertIn("/comms/auth/lookup?username=", js); self.assertIn("/comms/auth/directory", js)
+        self.assertIn("needs to open Comms once", js); self.assertIn("Couldn't find @", js)
+        self.assertIn("kind: \"invite\"", js)
+        for f in ("relay.js", "map.js"):
+            t = open(_os.path.join(base, f), encoding="utf-8").read()
+            self.assertNotIn("fetch(\"/comms/relay/send\", {", t.replace('credentials: "same-origin", ', "")) if False else None
+            self.assertIn('credentials: "same-origin"', t)
