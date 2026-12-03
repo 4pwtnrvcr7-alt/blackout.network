@@ -220,6 +220,96 @@ class StoredHistory(unittest.TestCase):
         n = {w: len(heat3.window_rows([], heat3.COLS, w)[0]) for w in ("24h", "7d", "30d")}
         self.assertEqual(n, {"24h": 0, "7d": 3, "30d": 5})      # 24 h reads only the base feed; 7 d has 2 h / 30 h / 5 d; 30 d adds 12 d and 28 d
 
+
+class DepthStore(unittest.TestCase):
+    """The public node's 7 d / 30 d history lives in wire_depth.db (live + archive mirror + 60/150 days of feeds).
+    hist_build must read it, and 24h / 7d / 30d must each return only their window, with 24h < 7d < 30d."""
+    def setUp(self):
+        import json, sqlite3, tempfile, wire_depth as WD
+        self.WD = WD
+        self.old_db = WD.DB
+        WD.DB = os.path.join(tempfile.mkdtemp(), "wire_depth.db")
+        c = sqlite3.connect(WD.DB)
+        c.execute("CREATE TABLE items(id TEXT PRIMARY KEY, t TEXT NOT NULL, k TEXT, g TEXT, r INTEGER, src TEXT, sid TEXT, tkey TEXT, "
+                  "gen INTEGER DEFAULT 0, at REAL, j TEXT, row TEXT, en INTEGER DEFAULT 1)")
+        def put(cid, hours, loc="Phoenix, AZ, USA"):
+            it = wire_item(cid, hours, loc=loc)
+            c.execute("INSERT INTO items(id, t, k, g, r, src, j) VALUES (?,?,?,?,?,?,?)",
+                      (cid, it["t"], it["k"], it["g"], it["r"], "hist", json.dumps(it)))
+        # 12 h / 3 d / 10 d / 20 d sit well inside 24h / 7d / 30d; 40 d is past 30d; two unlocated rows must drop
+        put("d12h", 12.5); put("d3d", 24 * 3 + 0.5); put("d10d", 24 * 10 + 0.5); put("d20d", 24 * 20 + 0.5)
+        put("d40d", 24 * 40 + 0.5)
+        put("dnoloc", 24 * 5 + 0.5, loc=""); put("dglobal", 24 * 5 + 0.5, loc="Global")
+        c.commit(); c.close()
+        self._live = heat3._wire_hist_items
+        heat3._wire_hist_items = lambda *a, **k: iter(())          # this test is about the depth store alone
+
+    def tearDown(self):
+        self.WD.DB = self.old_db
+        heat3._wire_hist_items = self._live
+        reset_hx([])
+
+    def test_hist_build_reads_located_depth_rows_inside_30d(self):
+        rows, scanned, ms = heat3.hist_build(30)
+        got = {r[0]: r[IX["t"]] for r in rows}
+        self.assertEqual(set(got), {"d12h", "d3d", "d10d", "d20d"})
+        self.assertNotIn("d40d", got)            # older than 30 days
+        self.assertNotIn("dnoloc", got)
+        self.assertNotIn("dglobal", got)
+        self.assertLess(ms, 2000)
+        self.assertGreaterEqual(scanned, 4)
+
+    def test_24h_lt_7d_lt_30d_across_full_windows(self):
+        # 24h is the live base feed only; 7d / 30d add the depth store, each clipped to its own window
+        rows, _, _ = heat3.hist_build(30)
+        reset_hx(rows)
+        base = [mk("live1", 2.5), mk("live2", 8.5)]
+        n = {w: len(heat3.window_rows(base, heat3.COLS, w)[0]) for w in ("24h", "7d", "30d")}
+        self.assertLess(n["24h"], n["7d"])
+        self.assertLess(n["7d"], n["30d"])
+        self.assertEqual(n, {"24h": 2, "7d": 4, "30d": 6})     # live 2; +12h +3d; +10d +20d
+        r7 = heat3.window_rows(base, heat3.COLS, "7d")[0]
+        ts7 = [r[IX["t"]] for r in r7]
+        self.assertTrue(all(t >= iso(days=7) for t in ts7))
+        self.assertTrue(any(t < iso(days=2) for t in ts7))      # the 3-day story is in 7d
+        self.assertFalse(any(t < iso(days=7) for t in ts7))
+        r30 = heat3.window_rows(base, heat3.COLS, "30d")[0]
+        ts30 = [r[IX["t"]] for r in r30]
+        self.assertTrue(any(t < iso(days=15) for t in ts30))    # the 20-day story is in 30d
+        self.assertFalse(any(t < iso(days=30) for t in ts30))
+        self.assertEqual(len(r7), len({r[0] for r in r7}))
+        self.assertEqual(len(r30), len({r[0] for r in r30}))
+
+    def test_missing_or_disabled_store_is_a_noop(self):
+        self.WD.DB = "/tmp/no-such-wire-depth-t446.db"
+        self.assertEqual(list(heat3._depth_hist_items(30, 100, time.time() + 5)), [])
+        self.assertEqual(heat3._depth_rowcount(), 0)
+        with mock.patch.dict(os.environ, {"BN_WIRE_DEPTH": "0"}):
+            self.WD.DB = self.WD.DB  # keep missing path; env kill must win even if a file existed
+            self.assertEqual(list(heat3._depth_hist_items(30, 100, time.time() + 5)), [])
+
+    def test_streams_many_rows_quickly_without_fetchall(self):
+        import json, sqlite3, inspect
+        src = inspect.getsource(heat3._depth_hist_items)
+        self.assertIn("fetchmany", src)
+        self.assertNotIn("fetchall(", src)
+        c = sqlite3.connect(self.WD.DB)
+        for i in range(400):
+            it = wire_item("bulk%d" % i, 24 * 2 + (i % 200) + 0.5)     # 2-10 days old, inside 30d, mostly inside 7d
+            c.execute("INSERT INTO items(id, t, k, g, r, src, j) VALUES (?,?,?,?,?,?,?)",
+                      (it["id"], it["t"], it["k"], it["g"], it["r"], "hist", json.dumps(it)))
+        c.commit(); c.close()
+        t0 = time.time()
+        rows, scanned, ms = heat3.hist_build(30)
+        self.assertLess(time.time() - t0, 3.0)
+        self.assertGreater(len(rows), 300)
+        reset_hx(rows)
+        n24, n7, n30 = (len(heat3.window_rows([], heat3.COLS, w)[0]) for w in ("24h", "7d", "30d"))
+        self.assertLess(n24, n7)
+        self.assertLessEqual(n7, n30)
+        self.assertTrue(n7 >= 200)
+
+
 class Client(unittest.TestCase):
     def test_client_fetches_the_matching_window_and_handles_partial(self):
         with open(os.path.join(APP, "signal_map_static", "map3.js"), encoding="utf-8") as f: js = f.read()
