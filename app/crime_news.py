@@ -65,7 +65,9 @@ NOT_CRIME_RX = re.compile(r"\b(weather|forecast|flood(ing)?|rain|hurricane|storm
 INCIDENT_RX = re.compile(r"\b(arrest(s|ed)?|charged|charges|indicted|accused|suspects?|shoot(ing|ings|er)?|shot|stabb(ed|ing)|murder(ed|s)?|homicide|killed|"
                          r"manslaughter|robber(y|ies)|robbed|burglar(y|ies|ized)?|theft|stole[n]?|carjack(ing|ed)?|assault(ed)?|battery|kidnapp(ing|ed)|abduct(ed|ion)|"
                          r"traffick(ing|ed)|fraud|DUI|hit-and-run|hit and run|gunfire|gunman|standoff|manhunt|missing|amber alert|arson|vandal(ism|ized)|"
-                         r"sentenced|convicted|pleads? guilty|deadly|dead|death investigation|crash)\b", re.I)
+                         r"sentenced|convicted|pleads? guilty|deadly|dead|death investigation|crash|"
+                         r"expos(ed|es|ing) (him|her)self|indecent|lewd|peeping|voyeur|molest(ed|ing|ation)?|trespass(ing|ed)?|threat(s|en|ens|ened|ening)|overdos(e|ed)|"
+                         r"drug bust|busted|police (say|said|investigat\w+)|deputies (say|said|investigat\w+)|(police|deputies|sheriff)\s*:)\b", re.I)
 SKIP_RX = re.compile(r"\bmug ?shots?\b|\bbooking photos?\b|\bjail log\b", re.I)
 
 _mem = {}; _lock = threading.Lock()
@@ -328,6 +330,14 @@ def _collect(a):
         jobs.append(("news", "Google News", lambda: _gnews(f"({sites}) ({ors}) {terms}")))
         jobs.append(("news", "Google News", lambda: _gnews(f"({sites}) ({ors}) {terms}", DAYS_BACKFILL)))
     elif len(pl) > 1: jobs.append(("news", "Google News", lambda: _gnews(f"({ors}) {stn} {terms}")))
+    # Dec 2 2026 (Sanford brief had 0 local crime): one broad OR query is capped at 100 rows and a week of flood coverage filled them all, so
+    # crime stories never reached the filters. Also ask per town, crime terms only, last 7 days, limited to the area's outlets when it has them.
+    if reg.get("sites"):
+        sites_q = "(" + " OR ".join("site:" + d for d in reg["sites"]) + ") "
+        for tw in [x for x in pl if not x.endswith("County")][:6]:
+            jobs.append(("news", "Google News", lambda tw=tw: _gnews(f'{sites_q}"{tw}" {terms}', DAYS_NEWS)))
+    elif a["city"]:
+        jobs.append(("news", "Google News", lambda: _gnews(f'"{a["city"]}" {stn} {terms}', DAYS_NEWS)))
     if a["city"]: jobs.append(("news", "Google News", lambda: _gnews(f'"{a["city"]}" {stn} {terms}', DAYS_BACKFILL)))
     if a["county"]: jobs.append(("news", "Google News", lambda: _gnews(f'"{a["county"]}" {stn} {terms}', DAYS_BACKFILL)))
     rows, errs, t0 = [], [], time.time()
