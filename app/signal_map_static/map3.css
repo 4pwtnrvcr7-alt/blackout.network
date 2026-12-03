@@ -464,8 +464,8 @@ body.m3-th-hc .m3-card .m3-zoomto,body.m3-th-hc .m3-card .m3-post{border:2px sol
 .m3-tog{display:none}
 .m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:8px;right:56px;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;
  border:1px solid rgba(240,240,250,.28);background:rgba(240,240,250,.06);color:#F0F0FA;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(180deg);transition:transform .28s cubic-bezier(.4,0,.2,1)}
-.m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(0deg)}
+.m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(0deg);transition:transform .28s cubic-bezier(.4,0,.2,1)}
+.m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(180deg)}
 .m3-card.m3-acc .m3-tog:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
 .m3-card.m3-acc .m3-cx{top:8px;right:8px;width:44px;height:44px}
 .m3-card.m3-acc .m3-tt{padding-right:108px;min-height:28px}
