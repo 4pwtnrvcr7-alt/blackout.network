@@ -107,6 +107,12 @@ def wire_honest(lat, lon, prec, loc, title):
     if prec in ("city", "county", "point") and _pin_city_named(loc, title): return True
     return honest(lat, lon, tier, prec, loc, _WATER.sub(" ", title or ""), "")
 
+_NWS_ST = re.compile(r",\s*[A-Z]{2}\s+(?:through|until|from|till)\b")
+
+def _is_us(loc, title):
+    """A "...USA" label, or an NWS zone label with no country ("Lander Foothills") whose headline ends ", WY through Dec 6"."""
+    return bool(re.search(r"(?:^|,\s*)(?:USA|United States)$", (loc or "").strip(), re.I) or _NWS_ST.search(title or ""))
+
 _ST_CODE = re.compile(r"(?:,|\()\s*([A-Z]{2})\b(?!\.)")
 
 def title_state(title, loc):
@@ -147,14 +153,14 @@ def _wire_row(it, seen, cut):
             g = None
         if not g:
             g = heat3_geo.named_water(loc)
-            if not g and re.search(r"(?:^|,\s*)(?:USA|United States)$", loc.strip(), re.I):
+            if not g and _is_us(loc, title):
                 ts = title_state(title, loc)
                 if ts: g, loc = ts[:3], (ts[3] or loc)
         if not g: return None
         lat, lon, prec = g
     if not wire_honest(lat, lon, prec, loc, title):
         # the pin contradicts the state the headline names (NYC pin, "NJ shootings"): the story is still located, at the state the headline names
-        ts = title_state(title, loc) if re.search(r"(?:^|,\s*)(?:USA|United States)$", loc.strip(), re.I) else None
+        ts = title_state(title, loc) if _is_us(loc, title) else None
         if not ts or not ts[3] or not located(ts[0], ts[1], "approx", "state", ts[3], title): return None
         lat, lon, prec, loc = ts
     ls = it.get("l") or []
