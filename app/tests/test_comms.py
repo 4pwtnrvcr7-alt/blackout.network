@@ -242,12 +242,12 @@ class CommsLabBootFix(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(body["events"]), 1)
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
-        self.assertIn('"/comms/relay", "/comms/map"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
+        self.assertIn('"/comms/relay", "/comms/map", "/comms/auth"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
 
     def test_render_gates_exempt_comms(self):
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
         self.assertIn('"/api/report/", "/api/reports/", "/api/comms/")):   # problem reports + Comms', ra)
-        self.assertIn('"/api/comms/", "/comms/assets/", "/comms/relay/", "/comms/map/")) and not', ra)
+        self.assertIn('"/api/comms/", "/comms/assets/", "/comms/relay/", "/comms/map/", "/comms/auth/")) and not', ra)
         src = open(os.path.join(HERE, "bot_shield.py"), encoding="utf-8").read()
         self.assertIn('path_only.startswith("/api/")', src)   # the per-IP cap only covers /api/*; /comms/assets is outside it
 
@@ -406,12 +406,15 @@ class CommsLabOnboarding(unittest.TestCase):
 
     def test_onboarding_markup_plain_language(self):
         m = self._markup()
-        for needle in ('id="cl_onb"', "Set up Messages", "Everything stays on your device. No account needed.", 'aria-label="Add Photo"', 'accept="image/*"',
-                       'placeholder="Your name"', "Choose your name", 'placeholder="Nickname (optional)"',
-                       "Shown to people you message. Can be anything.", ">Start Messaging</button>", ">Restore from Backup</button>",
-                       'accept=".blackout"', "Pick a passcode to lock your backup", "Enter your backup passcode"):
+        for needle in ('id="cl_onb"', ">Create Account</button>", ">Sign In</button>", "No email or phone number. Your account is encrypted on this device.",
+                       'aria-label="Add Photo"', 'accept="image/*"', 'placeholder="Username"', 'autocomplete="username"', 'autocapitalize="none"', 'autocorrect="off"',
+                       'placeholder="Password (8+ characters)"', 'autocomplete="new-password"', 'autocomplete="current-password"', 'placeholder="Display Name (optional)"',
+                       ">Restore from Backup</button>", 'accept=".blackout"', "Pick a passcode to lock your backup", "Enter your backup passcode",
+                       "Set Sign-In Password", ">Change Password</button>", ">Sign Out</button>"):
             self.assertIn(needle, m, needle)
-        self.assertRegex(m, r'id="onb_go" type="button" disabled')           # disabled until a name is typed
+        self.assertEqual(len(re.findall(r'<form class="cl-onbf"[^>]*autocomplete="on"', m)), 2)
+        self.assertRegex(m, r'id="onb_go" type="submit"')
+        self.assertRegex(m, r'id="onb_in_go" type="submit"')
         self.assertIn("BLACKOUT.NETWORK", m)
         # unique ID is backend-only on this screen (and never in chat); it lives quietly under the Settings QR
         self.assertNotIn("Your unique ID", m)
@@ -486,7 +489,7 @@ class CommsLabOnboarding(unittest.TestCase):
         body = comms.relay_send(dict(one, ct="A" * (comms.RELAY_MAX_CT + 1)), ip="6.6.6.7")
         self.assertEqual(body[0], 400)
         srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
-        self.assertIn('96000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 40000 if self.path.startswith("/comms/map/") else 10000', srv)
+        self.assertIn('96000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 40000 if self.path.startswith("/comms/map/") else 3_000_000 if self.path.startswith("/comms/auth/") else 10000', srv)
         self.assertGreater(96000, len(json.dumps(one)))
 
     def test_room_memory_is_bounded_by_bytes(self):
@@ -679,8 +682,8 @@ class CommsLabV3(unittest.TestCase):
         srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
         self.assertIn("def do_DELETE(self):", srv)
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
-        self.assertIn('"/comms/map"]', ra)
-        self.assertIn('"/comms/map/"))', ra)
+        self.assertIn('"/comms/map", "/comms/auth"]', ra)
+        self.assertIn('"/comms/map/", "/comms/auth/"))', ra)
         self.assertEqual(comms.handle_delete("/comms/map/other", {})[0], 404)
 
     def test_map_words_and_pills(self):
@@ -691,3 +694,144 @@ class CommsLabV3(unittest.TestCase):
             self.assertIsNone(bad.search(l), l)
         self.assertIn("Nearby People", m); self.assertIn("Public Booster", m)
         self.assertIn("border-radius:9999px", self._read("app.css").replace(" ", ""))
+
+
+# ---------------------------------------------------------------- Comms Lab accounts (CD-5): Username + Password, zero-knowledge vault
+import tempfile, shutil, time, hmac as _hmac
+
+class CommsAuth(unittest.TestCase):
+    AH = "a" * 64
+    def setUp(self):
+        import comms_auth
+        self.A = comms_auth
+        self.tmp = tempfile.mkdtemp()
+        os.environ["BN_COMMS_VAULT_DB"] = os.path.join(self.tmp, "sub", "comms_vaults.db")
+        self.A._reset()
+        self.iv = base64.b64encode(b"\x01" * 12).decode()
+        self.ct = base64.b64encode(os.urandom(300)).decode()
+    def tearDown(self):
+        self.A._reset(); os.environ.pop("BN_COMMS_VAULT_DB", None); shutil.rmtree(self.tmp, ignore_errors=True)
+    def reg(self, u="matt", ah=None, ip="1.1.1.1", ct=None):
+        return comms.handle_post("/comms/auth/register", {"username": u, "auth_hash": ah or self.AH, "vault_iv": self.iv, "vault_ct": ct or self.ct}, ip=ip)
+    def login(self, u="matt", ah=None, ip="1.1.1.1"):
+        return comms.handle_post("/comms/auth/login", {"username": u, "auth_hash": ah or self.AH}, ip=ip)
+    def bearer(self, tok): return {"authorization": "Bearer " + tok}
+
+    def test_register_login_roundtrip_and_headers(self):
+        r = self.reg(); self.assertEqual(r[0], 200); self.assertTrue(r[1]["ok"]); self.assertIn(".", r[1]["token"])
+        self.assertIn("noindex", r[3]["X-Robots-Tag"])
+        l = self.login(); self.assertEqual(l[0], 200)
+        self.assertEqual((l[1]["vault_iv"], l[1]["vault_ct"]), (self.iv, self.ct)); self.assertTrue(l[1]["token"])
+
+    def test_duplicate_username_409(self):
+        self.assertEqual(self.reg()[0], 200); r = self.reg(ah="b" * 64)
+        self.assertEqual(r[0], 409); self.assertEqual(self.login(ah="b" * 64)[0], 401)
+
+    def test_validation_400_413(self):
+        for u in ("", "a", "UPPER", "has space", "x" * 21, "a/b", "ünï"): self.assertEqual(self.reg(u=u)[0], 400, u)
+        self.assertEqual(self.reg(ah="zz")[0], 400); self.assertEqual(self.reg(ah="A" * 64)[0], 400)
+        self.assertEqual(self.reg(ct="not base64!!")[0], 400)
+        self.assertEqual(self.reg(ct="QUJD" * 750_000)[0], 413)
+        self.assertEqual(self.reg(ct="QUJD" * 600_000)[0], 200)   # 2.4M chars (about 1.8 MB) fits
+        self.assertEqual(comms.handle_post("/comms/auth/register", "x", ip="2.2.2.2")[0], 400)
+
+    def test_wrong_password_and_unknown_user_are_identical(self):
+        self.reg()
+        a = self.login(ah="c" * 64); b = self.login(u="nobody")
+        self.assertEqual((a[0], a[1]), (401, {"error": "Incorrect username or password."})); self.assertEqual((b[0], b[1]), (a[0], a[1]))
+        self.assertEqual(self.login(u="BAD NAME")[0], 401)
+
+    def test_check_availability(self):
+        g = lambda u: comms.handle_get("/comms/auth/check", {"username": [u]}, headers={"cf-connecting-ip": "3.3.3.3"})
+        self.assertEqual(g("matt")[1], {"available": True}); self.reg()
+        self.assertEqual(g("matt")[1], {"available": False}); self.assertEqual(g("Bad Name")[0], 400)
+        self.assertEqual(comms.handle_get("/comms/auth/nope", {})[0], 404)
+
+    def test_server_never_stores_plaintext_or_the_raw_auth_hash(self):
+        self.reg(); import sqlite3
+        raw = open(os.environ["BN_COMMS_VAULT_DB"], "rb").read() + (open(os.environ["BN_COMMS_VAULT_DB"] + "-wal", "rb").read() if os.path.exists(os.environ["BN_COMMS_VAULT_DB"] + "-wal") else b"")
+        self.assertNotIn(self.AH.encode(), raw); self.assertNotIn(bytes.fromhex(self.AH), raw)
+        row = sqlite3.connect(os.environ["BN_COMMS_VAULT_DB"]).execute("SELECT salt, verifier FROM comms_vaults").fetchone()
+        self.assertEqual(len(row[0]), 16); self.assertEqual(len(row[1]), 32)
+        self.assertEqual(oct(os.stat(os.environ["BN_COMMS_VAULT_DB"]).st_mode & 0o777), "0o600")
+        self.assertFalse(os.path.exists(os.path.join(HERE, "blackout.db.comms")))
+
+    def test_vault_update_requires_valid_token(self):
+        tok = self.reg()[1]["token"]; ct2 = base64.b64encode(os.urandom(500)).decode()
+        r = comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": ct2}, headers=self.bearer(tok), ip="4.4.4.4")
+        self.assertEqual(r[0], 200); self.assertTrue(r[1]["ok"])
+        self.assertEqual(self.login()[1]["vault_ct"], ct2)
+        for hd in ({}, self.bearer("junk"), self.bearer(tok[:-3] + "AAA"), {"authorization": "Basic " + tok}):
+            self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": ct2}, headers=hd, ip="4.4.4.4")[0], 401)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": "x"}, headers=self.bearer(tok), ip="4.4.4.4")[0], 400)
+        r = comms.handle_post("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="4.4.4.4")
+        self.assertEqual(r[0], 200)   # POST alias for clients that cannot PUT
+
+    def test_expired_token_is_rejected(self):
+        tok = self.reg()[1]["token"]; real = time.time
+        try:
+            time.time = lambda: real() + 31 * 86400
+            self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="5.5.5.5")[0], 401)
+        finally: time.time = real
+
+    def test_password_change(self):
+        tok = self.reg()[1]["token"]; nh = "d" * 64; ct2 = base64.b64encode(os.urandom(200)).decode()
+        bad = comms.handle_post("/comms/auth/password", {"old_auth_hash": "e" * 64, "new_auth_hash": nh, "vault_iv": self.iv, "vault_ct": ct2}, headers=self.bearer(tok), ip="6.6.6.6")
+        self.assertEqual(bad[0], 401)
+        ok = comms.handle_post("/comms/auth/password", {"old_auth_hash": self.AH, "new_auth_hash": nh, "vault_iv": self.iv, "vault_ct": ct2}, headers=self.bearer(tok), ip="6.6.6.6")
+        self.assertEqual(ok[0], 200); self.assertNotEqual(ok[1]["token"], tok)
+        self.assertEqual(self.login()[0], 401); l = self.login(ah=nh); self.assertEqual(l[0], 200); self.assertEqual(l[1]["vault_ct"], ct2)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="6.6.6.6")[0], 401)   # old token dies
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(ok[1]["token"]), ip="6.6.6.6")[0], 200)
+        self.assertEqual(comms.handle_post("/comms/auth/password", {"old_auth_hash": nh, "new_auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="6.6.6.6")[0], 401)
+
+    def test_rate_limits(self):
+        self.reg()
+        for i in range(10): self.assertEqual(self.login(ah="%064x" % (i + 1), ip="7.7.7.%d" % i)[0], 401)   # 10 failures for one username from 10 IPs
+        self.assertEqual(self.login(ip="7.7.7.99")[0], 429)                  # username locked, even with the right password
+        self.assertEqual(self.login(u="other", ip="7.7.7.98")[0], 401)       # other usernames are unaffected
+        for i in range(25): code = self.reg(u="u%d" % i, ip="8.8.8.8")[0]
+        self.assertEqual(code, 429)
+        self.assertEqual(self.reg(u="fine", ip="8.8.8.9")[0], 200)           # per IP, not global
+        for i in range(61): c = comms.handle_get("/comms/auth/check", {"username": "zz"}, headers={"cf-connecting-ip": "9.9.9.9"})[0]
+        self.assertEqual(c, 429)
+
+    def test_persistence_across_restart(self):
+        self.reg(); tok = self.login()[1]["token"]
+        self.A._reset()                                     # new process: drop the connection and caches, keep the file
+        self.assertEqual(self.login()[0], 200)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="1.2.3.4")[0], 200)   # token secret persisted too
+        self.assertEqual(self.reg()[0], 409)
+
+    def test_storage_location_rules(self):
+        os.environ.pop("BN_COMMS_VAULT_DB", None)
+        try:
+            self.assertTrue(self.A.db_path().endswith("comms_vaults.db")); self.assertNotIn("blackout.db", self.A.db_path())
+            old = os.path.ismount; os.path.ismount = lambda d: d == "/var/data"
+            old_a = os.access; os.access = lambda p, m: True
+            try: self.assertEqual(self.A.db_path(), "/var/data/comms/comms_vaults.db"); self.assertEqual(self.A.backing()["path_kind"], "persistent_disk")
+            finally: os.path.ismount = old; os.access = old_a
+        finally: os.environ["BN_COMMS_VAULT_DB"] = os.path.join(self.tmp, "sub", "comms_vaults.db")
+
+    def test_wiring_and_client_contract(self):
+        ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read(); srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+        self.assertIn("def do_PUT(self):", srv); self.assertIn('"/comms/auth"]', ra)
+        js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
+        for needle in ('"BN-COMMS-AUTH-V1|"', '"BN-COMMS-VAULT-V1|"', 'iterations: PBKDF_ITER', "PBKDF_ITER = 150000", "/comms/auth/register", "/comms/auth/login", "/comms/auth/vault", "/comms/auth/password"):
+            self.assertIn(needle, js, needle)
+        self.assertNotIn("<img", js)
+        page = comms.handle_get("/comms/lab", {})[1]
+        for w in ("channel", "relay", "mesh", "meshtastic"):
+            self.assertIsNone(re.search(r"<(?:button|label|p|h\d|span|input)[^>]*>[^<]*\b" + w + r"\b", re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.S), re.I), w)
+        self.assertEqual(comms.handle_get("/comms", {})[1].count("Create Account"), 0)   # public lander untouched
+
+    def test_handle_put_unknown_path(self):
+        self.assertEqual(comms.handle_put("/comms/auth/other", {}, headers={}, ip="1.1.1.1")[0], 404)
+
+    def test_wiped_server_state_is_recoverable_by_the_signed_in_client(self):
+        tok = self.reg()[1]["token"]
+        os.unlink(os.environ["BN_COMMS_VAULT_DB"]); self.A._reset()            # ephemeral instance lost its file (no Render disk)
+        self.assertEqual(self.login()[0], 401)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="1.1.1.1")[0], 401)
+        self.assertEqual(self.reg()[0], 200)                                    # the client re-registers from its local copy (app.js reauth)
+        self.assertEqual(self.login()[0], 200)

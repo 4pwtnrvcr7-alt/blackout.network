@@ -6,7 +6,7 @@
   var CODE_RE = /^BN-[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/;
   var S = { link: null, dev: null, busy: false, phase: "idle", convs: [], msgs: {}, rooms: {}, active: null, compose: false, q: "",
             pendingRadio: [], recent: {}, fresh: {}, sheet: null, sound: true, disc: true, confirmDel: false, bannerT: 0,
-            prof: null, ident: null, signKey: null, contacts: {}, onb: false, pendingJoin: "", pend: {} };
+            prof: null, ident: null, signKey: null, contacts: {}, onb: false, pendingJoin: "", pend: {}, acct: null };
   var te = new TextEncoder(), td = new TextDecoder(), HIST_MAX = 3000, PHOTO_MAX = 21800, PBKDF_ITER = 150000,
       CHAT_IMG_MAX = 38000, TXT_MAX = 500, RADIO_MAX = 180;
   var app = $("cl_app");
@@ -48,12 +48,14 @@
   function dbGet(store, key) { if (!DB.db) return Promise.resolve(mem(store)[key]); return dbReq(store, "readonly", function (o) { return o.get(key); }); }
   function dbAll(store) { if (!DB.db) { var m = mem(store); return Promise.resolve(Object.keys(m).map(function (k) { return m[k]; })); } return dbReq(store, "readonly", function (o) { return o.getAll(); }); }
   function dbPut(store, val, key) {
+    if (!(store === "profile" && key === "acct")) markDirty();
     if (!DB.db) { mem(store)[key != null ? key : val[KP[store]]] = val; memSave(store); return Promise.resolve(); }
     return dbReq(store, "readwrite", function (o) { return key != null ? o.put(val, key) : o.put(val); });
   }
-  function dbDel(store, key) { if (!DB.db) { delete mem(store)[key]; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.delete(key); }); }
-  function dbClear(store) { if (!DB.db) { DB.mem[store] = {}; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.clear(); }); }
+  function dbDel(store, key) { markDirty(); if (!DB.db) { delete mem(store)[key]; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.delete(key); }); }
+  function dbClear(store) { if (store !== "profile") markDirty(); if (!DB.db) { DB.mem[store] = {}; memSave(store); return Promise.resolve(); } return dbReq(store, "readwrite", function (o) { return o.clear(); }); }
   function dbDelMsgs(cid) {
+    markDirty();
     if (!DB.db) { var m = mem("messages"); Object.keys(m).forEach(function (k) { if (m[k].cid === cid) delete m[k]; }); memSave("messages"); return Promise.resolve(); }
     return new Promise(function (res, rej) {
       var t = DB.db.transaction("messages", "readwrite"), o = t.objectStore("messages"), q = o.index("cid").openKeyCursor(IDBKeyRange.only(cid));
@@ -718,6 +720,7 @@
     setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
   }
   async function applySnapshot(snap) {
+    ACC.applying = true;
     await Promise.all(STORES.map(dbClear));
     await dbPut("profile", snap.profile, "me"); await dbPut("identity", snap.identity, "me");
     for (var i = 0; i < snap.conversations.length; i++) { var c = snap.conversations[i]; if (c && c.id && c.name && c.code) await dbPut("conversations", c); }
@@ -727,6 +730,8 @@
     Object.keys(S.rooms).forEach(function (id) { try { BNRelay.untrack(S.rooms[id]); } catch (e) {} });
     BNRelay.reset(); S.inboxR = null; S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
     await loadState();
+    ACC.applying = false;
+    if (S.acct) await saveAcct();
     closeSheet(); hideOnboarding(); app.setAttribute("data-pane", "list");
     await enterApp();
   }
@@ -792,13 +797,13 @@
     var id = nodeId(); $("cl_node").textContent = id; $("cl_node_s").textContent = S.link ? "Your connected device" : "This browser \u00b7 no device connected";
     $("cl_uid").textContent = (S.prof && S.prof.uniqueHandle) || "";
     try { $("cl_qr").innerHTML = qrSvg(contactURI()); } catch (e) { $("cl_qr").textContent = ""; }
-    paintHardware();
+    paintHardware(); paintAcctSettings();
   }
   function paintAll() { renderHead(); renderList(); paintBadges(); paintComposer(); if (S.sheet === "set") paintSettings(); }
 
   /* ---------------- sheets ---------------- */
   function openSheet(which) {
-    closeSheet(); S.sheet = which; S.confirmDel = false;
+    closeSheet(); S.sheet = which; S.confirmDel = false; ACC.confirmOut = false; ACC.forceOut = false;
     var id = which === "set" ? "cl_sheet_set" : "cl_sheet_info";
     if (which === "set") { paintProfile(); bkReset(); paintSettings(); } else paintInfo();
     $(id).hidden = false; app.classList.add("has-sheet");
@@ -922,32 +927,250 @@
     if (S.pendingJoin) { var j = S.pendingJoin; S.pendingJoin = ""; createFromTo(j); }
   }
 
-  /* ---------------- first-visit set up ---------------- */
-  var ONB = { av: "" };
+  function netUp() { return navigator.onLine !== false; }
+  /* ---------------- accounts: Username + Password, zero-knowledge encrypted vault (/comms/auth/*) ---------------- */
+  /* The password never leaves this device. PBKDF2-SHA-256 (150,000) derives two independent keys: an auth string the server re-hashes, and an AES-GCM vault key that stays here. */
+  var ACC = { applying: false, busy: false, again: false, timer: 0, last: 0, dirty: false, pushed: 0, state: "off" };
+  var USER_RE = /^[a-z0-9_.-]{2,20}$/, VAULT_PLAIN_MAX = 1400000, VAULT_PER_CONV = 300;
+  function hex(u8) { var t = ""; for (var i = 0; i < u8.length; i++) t += (u8[i] < 16 ? "0" : "") + u8[i].toString(16); return t; }
+  function normUser(v) { return String(v || "").trim().toLowerCase(); }
+  async function deriveAcct(user, pass) {
+    var base = await crypto.subtle.importKey("raw", te.encode(pass), "PBKDF2", false, ["deriveBits"]);
+    function bits(tag) { return crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: te.encode(tag + user), iterations: PBKDF_ITER }, base, 256); }
+    var a = new Uint8Array(await bits("BN-COMMS-AUTH-V1|")), v = new Uint8Array(await bits("BN-COMMS-VAULT-V1|"));
+    var vk = await crypto.subtle.importKey("raw", v, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    return { auth: hex(a), vk: vk, vraw: b64(v) };
+  }
+  async function saveAcct() {
+    var A = S.acct; if (!A) return;
+    var rec = { user: A.user, auth: A.auth, token: A.token || "", at: A.at || 0, fb: 0 };
+    if (DB.db && A.vk) { try { rec.vkey = A.vk; await dbPut("profile", rec, "acct"); A.keyMode = "cryptokey"; return; } catch (e) { delete rec.vkey; } }
+    rec.vraw = A.vraw || ""; rec.fb = 1; A.keyMode = "raw"; await dbPut("profile", rec, "acct");
+  }
+  async function loadAcct() {
+    var r = await dbGet("profile", "acct");
+    if (!(r && r.user && r.auth)) { S.acct = null; return; }
+    var vk = r.vkey && typeof CryptoKey !== "undefined" && r.vkey instanceof CryptoKey ? r.vkey : null;
+    if (!vk && r.vraw) { try { vk = await crypto.subtle.importKey("raw", unb64(r.vraw), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]); } catch (e) { vk = null; } }
+    if (!vk) { S.acct = null; return; }
+    S.acct = { user: r.user, auth: r.auth, vk: vk, vraw: r.vraw || "", token: r.token || "", at: r.at || 0, keyMode: r.vkey ? "cryptokey" : "raw" };
+  }
+  function vaultSnapshot() {
+    var snap = snapshot(), by = {};
+    snap.messages.forEach(function (m) { (by[m.cid] = by[m.cid] || []).push(m); });
+    var keep = [];
+    Object.keys(by).forEach(function (c) { by[c].sort(function (x, y) { return (x.ts || 0) - (y.ts || 0); }); keep = keep.concat(by[c].slice(-VAULT_PER_CONV)); });
+    keep.sort(function (x, y) { return (y.ts || 0) - (x.ts || 0); });
+    snap.messages = keep; var txt = JSON.stringify(snap);
+    while (txt.length > VAULT_PLAIN_MAX && snap.messages.length) { snap.messages = snap.messages.slice(0, Math.floor(snap.messages.length * 0.8)); txt = JSON.stringify(snap); }
+    return txt;
+  }
+  async function sealVault(vk) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, vk, te.encode(vaultSnapshot())));
+    return { vault_iv: b64(iv), vault_ct: b64(ct) };
+  }
+  async function openVault(vk, iv, ct) {
+    var plain;
+    try { plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, vk, unb64(ct)); } catch (e) { throw new Error("vault"); }
+    var snap = JSON.parse(td.decode(plain));
+    if (!snap || snap.v !== 1 || !snap.profile || !snap.profile.handle || !snap.identity || !snap.identity.jwk || !Array.isArray(snap.conversations) || !Array.isArray(snap.messages)) throw new Error("vault");
+    return snap;
+  }
+  async function api(method, path, body, token) {
+    var h = { "Content-Type": "application/json" }; if (token) h.Authorization = "Bearer " + token;
+    var r = await fetch(path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store", credentials: "omit" });
+    var j = {}; try { j = await r.json(); } catch (e) {}
+    return { status: r.status, body: j || {} };
+  }
+  function markDirty() {
+    if (!S.acct || ACC.applying) return;
+    ACC.dirty = true; paintAcctLine();
+    clearTimeout(ACC.timer);
+    var wait = Math.max(2000, ACC.last + 5000 - Date.now());
+    ACC.timer = setTimeout(pushVault, wait);
+  }
+  async function reauth() {
+    var A = S.acct; if (!A) return false;
+    var r = await api("POST", "/comms/auth/login", { username: A.user, auth_hash: A.auth });
+    if (r.status === 200 && r.body.token) { A.token = r.body.token; A.at = Date.now(); await saveAcct(); return true; }
+    if (r.status === 401) {   /* account is missing on the server (or the password changed elsewhere): re-create it from this device */
+      var sealed = await sealVault(A.vk);
+      var g = await api("POST", "/comms/auth/register", { username: A.user, auth_hash: A.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      if (g.status === 200 && g.body.token) { A.token = g.body.token; A.at = Date.now(); ACC.dirty = false; await saveAcct(); return true; }
+      if (g.status === 409) { ACC.state = "relogin"; paintAcctLine(); return false; }
+    }
+    return false;
+  }
+  async function pushVault() {
+    clearTimeout(ACC.timer);
+    var A = S.acct; if (!A || ACC.state === "relogin") return;
+    if (ACC.busy) { ACC.again = true; return; }
+    if (!netUp()) { ACC.state = "wait"; paintAcctLine(); return; }
+    ACC.busy = true; ACC.state = "sync"; paintAcctLine();
+    try {
+      var sealed = await sealVault(A.vk), r = await api("PUT", "/comms/auth/vault", sealed, A.token);
+      if (r.status === 401) { if (await reauth()) r = await api("PUT", "/comms/auth/vault", sealed, A.token); }
+      if (r.status === 200) { ACC.dirty = false; ACC.state = "on"; ACC.pushed = Date.now(); }
+      else if (ACC.state !== "relogin") ACC.state = r.status === 429 ? "wait" : "err";
+    } catch (e) { ACC.state = "wait"; }
+    ACC.last = Date.now(); ACC.busy = false;
+    paintAcctLine();
+    if (ACC.again || (ACC.dirty && ACC.state === "wait")) { var ag = ACC.again; ACC.again = false; if (ag) ACC.timer = setTimeout(pushVault, 3000); }
+  }
+  function acctSetup(A) { S.acct = A; ACC.state = "on"; ACC.dirty = false; }
+  function msgIn(id, t) { var m = $(id); if (m) m.textContent = t || ""; }
+  function acctErr(code, fallback) {
+    return code === 409 ? "That username is taken." : code === 429 ? "Too many tries. Wait a few minutes." : code === 401 ? "Incorrect username or password." : code === 413 ? "Your account data is too large to sync." : fallback;
+  }
+  function pwOk(p) { return typeof p === "string" && p.length >= 8 && p.length <= 128; }
+
+  /* ---------------- first-visit: Create Account / Sign In ---------------- */
+  var ONB = { av: "", tab: "new", busy: false, chk: 0 };
+  function onbTab(t) {
+    ONB.tab = t; $("onb_f_new").hidden = t !== "new"; $("onb_f_in").hidden = t !== "in";
+    $("onb_t_new").classList.toggle("is-on", t === "new"); $("onb_t_in").classList.toggle("is-on", t === "in");
+    $("onb_t_new").setAttribute("aria-pressed", String(t === "new")); $("onb_t_in").setAttribute("aria-pressed", String(t === "in"));
+    $("onb_msg").textContent = "";
+    if (isDesktop()) setTimeout(function () { $(t === "new" ? "onb_name" : "onb_iu").focus(); }, 30);
+  }
   function showOnboarding() {
     S.onb = true; ONB.av = ""; $("cl_onb").hidden = false; $("cl_side").inert = true; $("cl_thread").inert = true;
     var legacy = ""; try { legacy = localStorage.getItem("bnc_name") || ""; } catch (e) {}
     if (legacy && !/^Guest/.test(legacy)) $("onb_name").value = normHandle(legacy);
-    paintOnb();
-    if (isDesktop()) setTimeout(function () { $("onb_name").focus(); }, 40);
+    paintOnb(); onbTab("new");
   }
   function hideOnboarding() { S.onb = false; $("cl_onb").hidden = true; $("cl_side").inert = false; $("cl_thread").inert = false; }
   function paintOnb() {
     var h = normHandle($("onb_name").value);
-    $("onb_go").disabled = !h || !S.ident;
     paintAv($("onb_av"), { id: "me", name: h || "?", av: ONB.av });
     if (!ONB.av) { $("onb_av").textContent = ""; $("onb_av").appendChild(el("span", "cl-avt", "Add Photo")); $("onb_av").style.background = ""; $("onb_av").style.color = ""; }
     $("onb_rm").hidden = !ONB.av;
   }
-  async function startMessaging() {
-    var h = normHandle($("onb_name").value); if (!h || !S.ident) return;
-    var sid = BNRelay.sid();
-    S.prof = { handle: h, tag: S.ident.tag, uniqueHandle: h + "#" + S.ident.tag, nickname: cleanNick($("onb_nick").value), avatarDataUrl: ONB.av || "",
-               nodeId: "!" + sid, sid: sid, discoverable: S.disc, soundOn: S.sound, createdAt: Date.now() };
-    await dbPut("profile", S.prof, "me");
-    unlock(); await enterApp();
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  function onbBusy(on, label, id) { ONB.busy = on; ["onb_go", "onb_in_go"].forEach(function (b) { $(b).disabled = on; }); $(id).textContent = on ? label : (id === "onb_go" ? "Create Account" : "Sign In"); }
+  async function createAccount() {
+    if (ONB.busy) return;
+    var u = normUser($("onb_name").value), p = $("onb_pw1").value, msg = $("onb_msg");
+    if (!hasCrypto() || !S.ident) { msg.textContent = "This browser cannot create a secure account."; return; }
+    if (!USER_RE.test(u)) { msg.textContent = "Username: 2 to 20 letters, numbers, dots, dashes or underscores."; return; }
+    if (!pwOk(p)) { msg.textContent = "Use a password with at least 8 characters."; return; }
+    if (!netUp()) { msg.textContent = "You need an internet connection to create an account."; return; }
+    onbBusy(true, "Creating\u2026", "onb_go"); msg.textContent = "";
+    try {
+      var chk = await api("GET", "/comms/auth/check?username=" + encodeURIComponent(u));
+      if (chk.status === 200 && chk.body.available === false) { msg.textContent = "That username is taken."; return; }
+      if (chk.status === 429) { msg.textContent = acctErr(429); return; }
+      var sid = BNRelay.sid();
+      var prof = { handle: u, tag: S.ident.tag, uniqueHandle: u + "#" + S.ident.tag, nickname: cleanNick($("onb_nick").value), avatarDataUrl: ONB.av || "",
+                   nodeId: "!" + sid, sid: sid, discoverable: S.disc, soundOn: S.sound, createdAt: Date.now() };
+      var keys = await deriveAcct(u, p), prev = S.prof; S.prof = prof;
+      var sealed;
+      try { sealed = await sealVault(keys.vk); } finally { S.prof = prev; }
+      var r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      if (r.status !== 200 || !r.body.token) { msg.textContent = acctErr(r.status, "Could not create the account. Please try again."); return; }
+      S.prof = prof; await dbPut("profile", prof, "me");
+      acctSetup({ user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() }); await saveAcct();
+      $("onb_pw1").value = ""; unlock(); await enterApp();
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+    } catch (e) { console.warn(e); msg.textContent = "Could not reach the server. Check your connection and try again."; }
+    finally { onbBusy(false, "", "onb_go"); }
   }
+  async function signIn() {
+    if (ONB.busy) return;
+    var u = normUser($("onb_iu").value), p = $("onb_ip").value, msg = $("onb_msg");
+    if (!hasCrypto()) { msg.textContent = "This browser cannot sign in securely."; return; }
+    if (!USER_RE.test(u) || !p) { msg.textContent = "Incorrect username or password."; return; }
+    if (!netUp()) { msg.textContent = "You need an internet connection to sign in."; return; }
+    onbBusy(true, "Signing In\u2026", "onb_in_go"); msg.textContent = "";
+    try {
+      var keys = await deriveAcct(u, p);
+      var r = await api("POST", "/comms/auth/login", { username: u, auth_hash: keys.auth });
+      if (r.status !== 200 || !r.body.token) { msg.textContent = acctErr(r.status, "Could not sign in. Please try again."); return; }
+      var snap = await openVault(keys.vk, r.body.vault_iv, r.body.vault_ct);
+      S.acct = { user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() };
+      await applySnapshot(snap);
+      acctSetup(S.acct); await saveAcct();
+      $("onb_ip").value = "";
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+    } catch (e) { console.warn(e); S.acct = null; ACC.applying = false; msg.textContent = e && e.message === "vault" ? "This account could not be opened on this device." : "Could not reach the server. Check your connection and try again."; }
+    finally { onbBusy(false, "", "onb_in_go"); }
+  }
+  var uchkT = 0;
+  function uhint() {
+    var u = normUser($("onb_name").value), h = $("onb_uhint"); clearTimeout(uchkT); h.textContent = "";
+    if (!u) return;
+    if (!USER_RE.test(u)) { h.textContent = u.length < 2 ? "" : "Letters, numbers, dots, dashes and underscores only."; return; }
+    if (!netUp()) return;
+    var n = ++ONB.chk;
+    uchkT = setTimeout(async function () {
+      try { var r = await api("GET", "/comms/auth/check?username=" + encodeURIComponent(u)); if (n === ONB.chk && r.status === 200) h.textContent = r.body.available ? "Username is available." : "That username is taken."; } catch (e) {}
+    }, 450);
+  }
+
+  /* ---------------- settings: account ---------------- */
+  function paintAcctLine() {
+    var st = $("cl_acct_s"); if (!st) return;
+    var A = S.acct;
+    st.textContent = A ? (ACC.state === "relogin" ? "Sign in again to resume sync" : "Encrypted Sync On \u00b7 " + A.user) : "Local Only";
+    st.setAttribute("data-s", A ? ACC.state : "local");
+    var n = $("cl_acct_n");
+    n.textContent = A ? (ACC.state === "wait" ? "Waiting for a connection. Changes sync automatically." : ACC.state === "sync" ? "Syncing\u2026" : ACC.state === "err" ? "Sync paused. It will try again." : ACC.state === "relogin" ? "Your password was changed on another device. Sign out, then sign in with the new one." : ACC.dirty ? "Changes sync in a moment." : "Everything is encrypted before it leaves this device.")
+      : "Your account is only on this device. Set a password to sign in anywhere with your username.";
+  }
+  function paintAcctSettings() {
+    var A = S.acct; paintAcctLine();
+    $("cl_acct_setf").hidden = !!A || !S.prof; $("cl_acct_chg").hidden = !A; $("cl_acct_out").hidden = !A;
+    if (A) $("cl_acct_pwf").hidden = $("cl_acct_pwf").hidden; else $("cl_acct_pwf").hidden = true;
+    if (!A && S.prof) $("cl_acct_set").textContent = "Set Sign-In Password";
+    $("cl_acct_out").textContent = ACC.confirmOut ? "Tap Again to Sign Out" : "Sign Out";
+  }
+  async function setPassword() {
+    var m = "cl_acct_m", p = $("cl_acct_np").value, P = S.prof;
+    if (!P || S.acct || ACC.busy) return;
+    var u = normUser(P.handle);
+    if (!USER_RE.test(u)) { msgIn(m, "Change your name first: 2 to 20 letters, numbers, dots, dashes or underscores."); return; }
+    if (!pwOk(p)) { msgIn(m, "Use a password with at least 8 characters."); return; }
+    if (!netUp()) { msgIn(m, "You need an internet connection."); return; }
+    $("cl_acct_set").disabled = true; msgIn(m, "Setting up\u2026");
+    try {
+      var keys = await deriveAcct(u, p), sealed = await sealVault(keys.vk);
+      var r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      if (r.status !== 200 || !r.body.token) { msgIn(m, r.status === 409 ? "That username is taken. Change your name above, then try again." : acctErr(r.status, "Could not set the password. Please try again.")); return; }
+      acctSetup({ user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() }); await saveAcct();
+      $("cl_acct_np").value = ""; msgIn(m, "Encrypted sync is on. Sign in anywhere with " + u + "."); paintAcctSettings();
+    } catch (e) { console.warn(e); msgIn(m, "Could not reach the server. Try again."); }
+    finally { $("cl_acct_set").disabled = false; }
+  }
+  async function changePassword() {
+    var A = S.acct, m = "cl_acct_m", op = $("cl_acct_op").value, np = $("cl_acct_np2").value;
+    if (!A || ACC.busy) return;
+    if (!op) { msgIn(m, "Enter your current password."); return; }
+    if (!pwOk(np)) { msgIn(m, "Use a new password with at least 8 characters."); return; }
+    if (!netUp()) { msgIn(m, "You need an internet connection."); return; }
+    $("cl_acct_pgo").disabled = true; msgIn(m, "Changing\u2026"); ACC.busy = true;
+    try {
+      var oldK = await deriveAcct(A.user, op), newK = await deriveAcct(A.user, np), sealed = await sealVault(newK.vk);
+      var r = await api("POST", "/comms/auth/password", { old_auth_hash: oldK.auth, new_auth_hash: newK.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct }, A.token);
+      if (r.status === 401 && A.token) { ACC.busy = false; if (await reauth()) { ACC.busy = true; r = await api("POST", "/comms/auth/password", { old_auth_hash: oldK.auth, new_auth_hash: newK.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct }, A.token); } }
+      if (r.status !== 200 || !r.body.token) { msgIn(m, r.status === 401 ? "Your current password is not right." : acctErr(r.status, "Could not change the password. Please try again.")); return; }
+      A.auth = newK.auth; A.vk = newK.vk; A.vraw = newK.vraw; A.token = r.body.token; A.at = Date.now(); ACC.state = "on"; ACC.dirty = false; await saveAcct();
+      $("cl_acct_op").value = ""; $("cl_acct_np2").value = ""; $("cl_acct_pwf").hidden = true; msgIn(m, "Password changed."); paintAcctSettings();
+    } catch (e) { console.warn(e); msgIn(m, "Could not reach the server. Try again."); }
+    finally { ACC.busy = false; $("cl_acct_pgo").disabled = false; }
+  }
+  async function signOut() {
+    if (!S.acct) return;
+    if (!ACC.confirmOut) { ACC.confirmOut = true; paintAcctSettings(); msgIn("cl_acct_m", "Your encrypted account stays safe on the server. Sign in again with your username and password."); return; }
+    msgIn("cl_acct_m", "Signing out\u2026"); $("cl_acct_out").disabled = true;
+    if (ACC.dirty && netUp()) { try { ACC.busy = false; await pushVault(); } catch (e) {} }
+    if (ACC.dirty && !ACC.forceOut) { ACC.forceOut = true; $("cl_acct_out").disabled = false; msgIn("cl_acct_m", "Some changes have not synced yet. Tap again to sign out anyway."); return; }
+    try { Object.keys(S.rooms).forEach(function (id) { try { BNRelay.untrack(S.rooms[id]); } catch (e) {} }); } catch (e) {}
+    ACC.applying = true; S.acct = null;
+    try { await Promise.all(STORES.map(dbClear)); } catch (e) { console.warn(e); }
+    try { Object.keys(localStorage).forEach(function (k) { if (/^bnc_/.test(k)) localStorage.removeItem(k); }); } catch (e) {}
+    location.reload();
+  }
+
   async function pickPhoto(file, apply, msgEl) {
     if (!file) return;
     var d = "";
@@ -988,7 +1211,7 @@
         bkMsg(""); $("cl_bk_msg").textContent = "Restored.";
       }
     } catch (e) {
-      console.warn(e);
+      console.warn(e); ACC.applying = false;
       bkMsg(e && e.message === "pass" ? "That passcode did not work. Try again." : e && e.message === "file" ? "That file is not a BLACKOUT.NETWORK backup." : "Something went wrong. Please try again.");
     }
   }
@@ -1120,17 +1343,25 @@
     });
     $("cl_snd").addEventListener("click", function () { S.sound = !S.sound; if (S.prof) { S.prof.soundOn = S.sound; saveProfile(); } paintSettings(); unlock(); if (S.sound) play("received"); });
     $("cl_disc").addEventListener("click", function () { S.disc = !S.disc; if (S.prof) { S.prof.discoverable = S.disc; saveProfile(); } paintSettings(); });
-    /* first-visit set up */
-    $("onb_name").addEventListener("input", paintOnb);
-    $("onb_name").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("onb_nick").focus(); } });
-    $("onb_nick").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (!$("onb_go").disabled) startMessaging(); } });
+    /* first-visit: Create Account / Sign In */
+    $("onb_name").addEventListener("input", function () { paintOnb(); uhint(); });
+    $("onb_t_new").addEventListener("click", function () { onbTab("new"); }); $("onb_t_in").addEventListener("click", function () { onbTab("in"); });
+    $("onb_f_new").addEventListener("submit", function (e) { e.preventDefault(); createAccount(); });
+    $("onb_f_in").addEventListener("submit", function (e) { e.preventDefault(); signIn(); });
+    $("onb_show").addEventListener("click", function () { var f = $("onb_pw1"), on = f.type === "password"; f.type = on ? "text" : "password"; this.textContent = on ? "Hide" : "Show"; this.setAttribute("aria-pressed", String(on)); });
     $("onb_av").addEventListener("click", function () { $("onb_file").click(); });
     $("onb_file").addEventListener("change", function () {
       var f = this.files && this.files[0]; this.value = "";
       pickPhoto(f, function (d) { ONB.av = d; paintOnb(); }, $("onb_msg"));
     });
     $("onb_rm").addEventListener("click", function () { ONB.av = ""; paintOnb(); });
-    $("onb_go").addEventListener("click", startMessaging);
+    /* settings: account */
+    $("cl_acct_setf").addEventListener("submit", function (e) { e.preventDefault(); setPassword(); });
+    $("cl_acct_chg").addEventListener("click", function () { var f = $("cl_acct_pwf"); f.hidden = !f.hidden; msgIn("cl_acct_m", ""); if (!f.hidden) setTimeout(function () { $("cl_acct_op").focus(); }, 30); });
+    $("cl_acct_pcancel").addEventListener("click", function () { $("cl_acct_pwf").hidden = true; $("cl_acct_op").value = ""; $("cl_acct_np2").value = ""; msgIn("cl_acct_m", ""); });
+    $("cl_acct_pwf").addEventListener("submit", function (e) { e.preventDefault(); changePassword(); });
+    $("cl_acct_out").addEventListener("click", signOut);
+    window.addEventListener("online", function () { if (S.acct && (ACC.dirty || ACC.state === "wait")) pushVault(); });
     $("onb_restore").addEventListener("click", function () { BK.where = "onb"; BK.mode = "restore"; $("onb_msg").textContent = ""; $("bk_file").click(); });
     $("onb_pw_go").addEventListener("click", function () { bkGo("onb"); });
     $("onb_pw").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); bkGo("onb"); } });
@@ -1168,8 +1399,9 @@
     S.sound = lget("bnc_sound", 1) !== 0; S.disc = lget("bnc_disc", 1) !== 0;   /* only seeds first-visit defaults; the profile owns these afterwards */
     window.BNComms = { send: send, state: S, play: play, contactURI: contactURI, messagePerson: messagePerson, myName: myName, hasRadio: hasRadio,
                        dhPub: dhPub, inboxCode: inboxCode, saveProfile: saveProfile, react: react, startReply: startReply, gotoMsg: gotoMsg, openTapback: openTapback,
-                       limit: limit, isOnline: isOnline, closeSheet: closeSheet };
-    await storeOpen(); await migrateLegacy(); await loadState();
+                       limit: limit, isOnline: isOnline, closeSheet: closeSheet,
+                       acct: function () { return { user: S.acct ? S.acct.user : "", state: S.acct ? ACC.state : "local", dirty: ACC.dirty, keyMode: S.acct ? S.acct.keyMode || "" : "", pushed: ACC.pushed }; } };
+    await storeOpen(); await migrateLegacy(); await loadState(); try { await loadAcct(); } catch (e) { S.acct = null; }
     bind();
     var hashStr = (location.hash || "").indexOf("#join=") === 0 ? location.hash : "";
     if (hashStr) { try { history.replaceState(null, "", location.pathname); } catch (e) {} S.pendingJoin = hashStr; }
@@ -1177,6 +1409,7 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     window.BNBooted = true;
     if (S.prof) await enterApp(); else showOnboarding();
+    if (S.acct && S.prof) { ACC.state = "on"; setTimeout(function () { if (netUp()) reauth().then(function (ok) { if (ok && ACC.dirty) pushVault(); }).catch(function () {}); }, 2500); }
     if (window.BNSerialOK) try {
       navigator.serial.addEventListener("connect", function (e) { pipeline(e.target || e.port); });
       navigator.serial.addEventListener("disconnect", function (e) {

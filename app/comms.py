@@ -254,6 +254,18 @@ def _lab_page():
         '<label class="cl-lbl cl-lbl2" for="cl_name_in">Name</label><input class="cl-fld cl-fldw" id="cl_name_in" type="text" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false">'
         '<label class="cl-lbl cl-lbl2" for="cl_nick_in">Nickname (optional)</label><input class="cl-fld cl-fldw" id="cl_nick_in" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Nickname (optional)">'
         '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_prof_save" type="button">Save</button><span class="cl-note cl-note0" id="cl_prof_msg" role="status"></span></div></div>'
+        '<div class="cl-grp" id="cl_acct"><span class="cl-lbl">Account</span>'
+        '<p class="cl-status cl-acs" id="cl_acct_s" role="status"></p><p class="cl-note cl-note00" id="cl_acct_n"></p>'
+        '<form class="cl-acf" id="cl_acct_setf" autocomplete="on" hidden novalidate><label class="cl-lbl cl-lbl2" for="cl_acct_np">Set Sign-In Password</label>'
+        '<input class="cl-fld cl-fldw" id="cl_acct_np" name="password" type="password" maxlength="128" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false">'
+        '<button class="cl-btn cl-pri cl-wide" id="cl_acct_set" type="submit">Set Sign-In Password</button></form>'
+        '<button class="cl-btn cl-wide" id="cl_acct_chg" type="button" hidden>Change Password</button>'
+        '<form class="cl-acf" id="cl_acct_pwf" autocomplete="on" hidden novalidate>'
+        '<input class="cl-fld cl-fldw" id="cl_acct_op" name="old_password" type="password" maxlength="128" placeholder="Current password" aria-label="Current password" autocomplete="current-password" autocapitalize="none" spellcheck="false">'
+        '<input class="cl-fld cl-fldw" id="cl_acct_np2" name="password" type="password" maxlength="128" placeholder="New password (8+ characters)" aria-label="New password" autocomplete="new-password" autocapitalize="none" spellcheck="false">'
+        '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_acct_pgo" type="submit">Change Password</button><button class="cl-btn cl-sm" id="cl_acct_pcancel" type="button">Cancel</button></div></form>'
+        '<button class="cl-btn cl-wide" id="cl_acct_out" type="button" hidden>Sign Out</button>'
+        '<p class="cl-note" id="cl_acct_m" role="status"></p></div>'
         '<div class="cl-grp"><span class="cl-lbl">Backup &amp; Restore</span>'
         '<p class="cl-note cl-note00">Your messages and photo live only on this device. Save a backup to keep them safe.</p>'
         '<div class="cl-bkb"><button class="cl-btn cl-wide" id="cl_bk_save" type="button">Save Backup</button><button class="cl-btn cl-wide" id="cl_bk_restore" type="button">Restore Backup</button></div>'
@@ -285,24 +297,36 @@ def _lab_page():
         '<button class="cl-btn cl-wide" id="cl_clear" type="button">Clear Messages</button>'
         '<button class="cl-btn cl-wide cl-danger" id="cl_del" type="button">Delete Conversation</button>'
         '</div></div></section></div>'
-        # ---- first-visit set up
+        # ---- first-visit: Create Account / Sign In (Username + Password, encrypted vault)
         '<section class="cl-onb" id="cl_onb" hidden aria-labelledby="onb_h"><div class="cl-onbc">'
-        '<span class="cl-eyebrow cl-eyebrow2">BLACKOUT.NETWORK</span><h2 id="onb_h">Set up Messages</h2>'
-        '<p class="cl-sub">Everything stays on your device. No account needed.</p>'
+        '<span class="cl-eyebrow cl-eyebrow2">BLACKOUT.NETWORK</span><h2 id="onb_h">Messages</h2>'
+        '<div class="cl-seg" role="group" aria-label="Account">'
+        '<button class="cl-btn cl-seg-b is-on" id="onb_t_new" type="button" aria-pressed="true">Create Account</button>'
+        '<button class="cl-btn cl-seg-b" id="onb_t_in" type="button" aria-pressed="false">Sign In</button></div>'
+        # create account
+        '<form class="cl-onbf" id="onb_f_new" autocomplete="on" novalidate>'
         '<div class="cl-onbav"><button class="cl-av cl-av-xl cl-av-btn" id="onb_av" type="button" aria-label="Add Photo" title="Add Photo"><span class="cl-avt">Add Photo</span></button>'
         '<button class="cl-btn cl-sm" id="onb_rm" type="button" hidden>Remove Photo</button></div>'
         '<input id="onb_file" type="file" accept="image/*" hidden>'
-        '<label class="cl-lbl cl-lbl2" for="onb_name">Choose your name</label>'
-        '<input class="cl-fld cl-fldw" id="onb_name" type="text" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next">'
-        '<label class="cl-lbl cl-lbl2" for="onb_nick">Nickname (optional)</label>'
-        '<input class="cl-fld cl-fldw" id="onb_nick" type="text" maxlength="24" placeholder="Nickname (optional)" aria-label="Nickname (optional)" autocomplete="off" spellcheck="false" enterkeyhint="done">'
-        '<p class="cl-note cl-note00">Shown to people you message. Can be anything.</p>'
-        '<button class="cl-btn cl-pri cl-wide" id="onb_go" type="button" disabled>Start Messaging</button>'
-        '<button class="cl-btn cl-wide cl-ghost" id="onb_restore" type="button">Restore from Backup</button>'
+        '<input class="cl-fld cl-fldw" id="onb_name" name="username" type="text" maxlength="20" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">'
+        '<p class="cl-note cl-note00 cl-uhint" id="onb_uhint" role="status"></p>'
+        '<div class="cl-pww"><input class="cl-fld cl-fldw" id="onb_pw1" name="password" type="password" maxlength="128" placeholder="Password (8+ characters)" aria-label="Password" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">'
+        '<button class="cl-btn cl-sm cl-pwt" id="onb_show" type="button" aria-pressed="false">Show</button></div>'
+        '<input class="cl-fld cl-fldw" id="onb_nick" name="display_name" type="text" maxlength="24" placeholder="Display Name (optional)" aria-label="Display Name (optional)" autocomplete="off" spellcheck="false" enterkeyhint="done">'
+        '<button class="cl-btn cl-pri cl-wide cl-sub1" id="onb_go" type="submit">Create Account</button>'
+        '</form>'
+        # sign in
+        '<form class="cl-onbf" id="onb_f_in" autocomplete="on" novalidate hidden>'
+        '<input class="cl-fld cl-fldw" id="onb_iu" name="username" type="text" maxlength="20" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">'
+        '<input class="cl-fld cl-fldw" id="onb_ip" name="password" type="password" maxlength="128" placeholder="Password" aria-label="Password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">'
+        '<button class="cl-btn cl-pri cl-wide cl-sub1" id="onb_in_go" type="submit">Sign In</button>'
+        '</form>'
+        '<p class="cl-note cl-note00 cl-priv">No email or phone number. Your account is encrypted on this device.</p>'
+        '<p class="cl-note cl-err" id="onb_msg" role="status"></p>'
+        '<button class="cl-btn cl-sm cl-ghost cl-lnk" id="onb_restore" type="button">Restore from Backup</button>'
         '<div class="cl-bkp" id="onb_panel" hidden><label class="cl-lbl cl-lbl2" for="onb_pw">Enter your backup passcode</label>'
         '<input class="cl-fld cl-fldw" id="onb_pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode">'
         '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="onb_pw_go" type="button">Restore</button><button class="cl-btn cl-sm" id="onb_pw_cancel" type="button">Cancel</button></div></div>'
-        '<p class="cl-note cl-err" id="onb_msg" role="status"></p>'
         '</div></section>'
         '<input id="bk_file" type="file" accept=".blackout" hidden>'
         '</div>'
@@ -647,6 +671,9 @@ def handle_delete(path, data, ip=None):
 
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/") or "/"
+    if p.startswith("/comms/auth/"):
+        import comms_auth
+        return comms_auth.handle_get(p, qs, headers)
     if p == "/comms":
         return 200, _page(), "text/html"
     if p == "/comms/lab":
@@ -672,8 +699,16 @@ def handle_get(path, qs, headers=None):
     return 404, "Not found", "text/plain"
 
 
-def handle_post(path, data, ip=None):
+def handle_put(path, data, ip=None, qs=None, headers=None, raw=None):
+    import comms_auth
+    return comms_auth.handle_put(path, data, headers, ip=ip)
+
+
+def handle_post(path, data, ip=None, qs=None, headers=None, raw=None):
     p = (path or "").rstrip("/")
+    if p.startswith("/comms/auth/"):
+        import comms_auth
+        return comms_auth.handle_post(p, data, headers, ip=ip)
     if p in ("/api/comms/relay/send", "/comms/relay/send"):
         code, body = relay_send(data, ip=ip)
         return code, body, "application/json", dict(NO_STORE)
