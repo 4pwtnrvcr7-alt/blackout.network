@@ -1441,11 +1441,15 @@ def backfill_places():
     try:
         with c:
             c.execute("CREATE TABLE IF NOT EXISTS hub_loc(cid TEXT PRIMARY KEY, v INTEGER, orig_loc TEXT, orig_lat REAL, orig_lon REAL, label TEXT, how TEXT, at REAL)")
-        rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links FROM clusters k
+        rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links, h.v FROM clusters k
                             LEFT JOIN hub_loc h ON h.cid = k.cluster_id WHERE k.cluster_id LIKE 'h-%' AND (h.v IS NULL OR h.v < ?)""",
                          (HP.VERSION,)).fetchall()
         done = []
-        for cid, title, brief, loc, lat, lon, links in rows:
+        import location_tags as _LT
+        bumped = []
+        for cid, title, brief, loc, lat, lon, links, hv in rows:
+            if hv is not None and hv >= 2 and not (_LT.has_origin(title) or _LT.has_origin(brief)):
+                bumped.append(cid); continue          # already placed by v2 and no origin phrase: nothing can change, just mark it v3
             try: src = (json.loads(links or "[]") or [{}])[0].get("source") or ""
             except Exception: src = ""
             prev = c.execute("SELECT orig_loc, orig_lat, orig_lon FROM hub_loc WHERE cid=?", (cid,)).fetchone()
@@ -1457,6 +1461,9 @@ def backfill_places():
             nl = g.get("label") or o_loc
             nla, nlo = (o_lat, o_lon) if o_lat is not None else (g.get("lat"), g.get("lon"))
             done.append((cid, o_loc, o_lat, o_lon, g, nl, nla, nlo))
+        for i in range(0, len(bumped), 500):
+            with c:
+                c.executemany("UPDATE hub_loc SET v=? WHERE cid=?", [(HP.VERSION, x) for x in bumped[i:i + 500]])
         for i in range(0, len(done), 200):
             with c:
                 for cid, o_loc, o_lat, o_lon, g, nl, nla, nlo in done[i:i + 200]:

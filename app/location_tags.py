@@ -334,7 +334,10 @@ for _ln in _DEMONYM_SRC.strip().splitlines():
     _t, _al = _ln.split(":", 1)
     for _a in _al.strip().split("|"):
         _DEMONYM[_a.strip()] = _t.strip()
-_DEMONYM_RX = re.compile(r"(?<![A-Za-z#@$.-])(" + "|".join(re.escape(k) for k in sorted(_DEMONYM, key=len, reverse=True)) + r")(?![A-Za-z]|\s+(?:Airlines?|Express|Samoa|Ocean|Dutch|Revolution|Pie|Idol|Eagle|Football|Ocean))")
+_DEMONYM_NEXT_SKIP = (r"(?:Airlines?|Express|Samoa|Ocean|Revolution|Pie|Idol|Eagle|Football|Legion|Dream|Psycho|Beauty|Girl|Gothic|Pale|Reservations?|Affairs|Country|Territory|Columbia|"
+                      r"Quarter|Open|fries|toast|Polynesia|Guiana|Riviera|Kiss|Dressing|Press|Bulldog|Shepherd|Army|cheese|Re|Harbor|Oven|Hollow|Delight|Bath|Coffee|Sandwich|Fork|Harlem|"
+                      r"Springs|Fever|Lottery|New Year|Theatre|Theater|Whiskey|Setter|Sea|Wolfhound|Orthodox|yogurt|salad|Salad|restaurants?|food|cuisine|Cuisine)\b")
+_DEMONYM_RX = re.compile(r"(?<![A-Za-z#@$.-])(" + "|".join(re.escape(k) for k in sorted(_DEMONYM, key=len, reverse=True)) + r")(?![A-Za-z]|\s+" + _DEMONYM_NEXT_SKIP + ")")
 _DEMONYM_SKIP_CTX = re.compile(r"\b(?:Georgian)\s+(?:era|architecture)\b")
 
 
@@ -346,6 +349,48 @@ def demonym_tags(text):
         if tag and tag not in out: out.append(tag)
     return out
 
+
+# ---- origin phrases are not locations ("the other two men are from Australia and the Dominican Republic") -------------------------
+# Hub story h-eea832683b272f (Dec 2 2026): ICE detains three men; the summary said two of them came from Australia and the Dominican
+# Republic, so the story was placed in Australia and tagged #Australia #DominicanRepublic #Oceania. A country named as someone's origin
+# is not where the event happened, so it is removed before any place is read (demonyms in the headline still earn their own tag).
+_SPANISH_COUNTRY = ["República Dominicana", "Estados Unidos", "México", "España", "Canadá", "Brasil", "Perú", "Alemania", "Francia", "Rusia", "Ucrania", "Irán",
+                    "Japón", "Panamá", "Haití", "Nicaragua", "Honduras", "Guatemala", "El Salvador", "Colombia", "Venezuela", "Cuba", "Ecuador", "Chile", "Argentina"]
+_ORIGIN_RX = None
+
+
+def _origin_rx():
+    global _ORIGIN_RX
+    if _ORIGIN_RX is None:
+        names = {a for a in _country_map() if len(a) > 3 and a not in _TEXT_SKIP} | {n.lower() for n in _SPANISH_COUNTRY}
+        names |= {"australia", "the dominican republic", "dominican republic", "the netherlands", "the philippines", "the united states"}
+        alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        ctry = r"(?:the\s+|la\s+|el\s+)?(?:%s)(?![A-Za-z])" % alt
+        verb = (r"(?:(?:is|are|was|were|come|comes|came|coming|hail|hails|hailed|hailing|arrived|traveled|travelled|migrated|fled)\s+(?:originally\s+)?from"
+                r"|natives?\s+of|citizens?\s+of|nationals?\s+of|born\s+in|originally\s+from|originating\s+(?:from|in)|"
+                r"(?:son|es|eran|era|vienen|viene|proceden|procede)\s+de(?:l)?|originarios?\s+de(?:l)?|naturales?\s+de(?:l)?|nacidos?\s+en|ciudadanos?\s+de(?:l)?|nacionales?\s+de(?:l)?)")
+        _ORIGIN_RX = re.compile(r"(?<![A-Za-z])" + verb + r"\s+" + ctry + r"(?:\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s+y\s+|\s*&\s*)" + ctry + r")*", re.I)
+    return _ORIGIN_RX
+
+
+def strip_origin(text):
+    """Remove 'are from <countries>' / 'son de <países>' style origin phrases so those countries are not read as places."""
+    t = str(text or "")
+    if not t: return t
+    return _origin_rx().sub(" ", t)
+
+
+def has_origin(text):
+    return bool(text) and bool(_origin_rx().search(str(text)))
+
+
+# US institutions that put a story in the United States on their own ("ICE detains ...").
+_US_CUE_RX = re.compile(
+    r"\bImmigration and Customs Enforcement\b|\bHomeland Security\b|\bBorder Patrol\b|\bU\.?S\.? Customs\b|\bSecret Service\b|\bWhite House\b|"
+    r"\bDepartment of (?:Justice|Homeland Security|Defense|State|Education|Veterans Affairs)\b|\bSeguridad Nacional\b|\bServicio de Inmigraci[oó]n y Control de Aduanas\b|"
+    r"\b(?:FBI|DEA|ATF|CBP|TSA|DHS|FEMA|NWS)\b|"
+    r"\bICE\b(?=\s+(?:agents?|officers?|detain\w*|arrest\w*|raid\w*|custody|deport\w*|says|said|announce\w*|officials?|operation|enforcement|facility|detention|release\w*|apprehend\w*))|"
+    r"(?<=[a-z]\s)\bICE\b(?=\s+(?:detain|arrest|deport|raid))|\bby ICE\b|\bwith ICE\b|\bto ICE\b")
 
 _COUNTRY_RX = None
 _COUNTRY_MAP_CACHE = None
@@ -374,6 +419,12 @@ def _country_map():
         m.setdefault(_norm_key(alias).replace(" ", ""), tag)
     _COUNTRY_MAP_CACHE = m
     return m
+
+
+def _names_country(text, cc):
+    """True when `text` itself spells the country tag `cc` (so "Rome, Italy" or a story that names Italy may keep Rome)."""
+    names = [re.escape(a) for a, t in _country_map().items() if t == cc and len(a) > 2] + [re.escape(cc)]
+    return bool(re.search(r"(?<![A-Za-z])(?:" + "|".join(names) + r")(?![A-Za-z])", text or "", re.I))
 
 
 def _country_rx():
@@ -550,9 +601,9 @@ def _from_label(label):
         known = _known_city(city_part)
         if known:
             _add(hits, known[0], "city")
-            if known[2] and not state:
+            if known[2] and not state and (country is None or not known[1] or country == known[1]):
                 state = known[2]
-            if known[1] and not country:
+            if known[1] and not country and len(rest) == 1:      # "Manchester, Jamaica": a trailing unknown place means the city table's country (England) is not the label's
                 country = known[1]
         else:
             # maybe the first rest part is itself a county / landmark / several words
@@ -620,12 +671,13 @@ def _is_said_name(text, start, end):
     return bool(_SAID_RX.match(text[end:end + 20] if end is not None else ""))
 
 
-def _from_text(text):
+def _from_text(text, label_cc=None):
     """All City, ST / in City ST / known-city / full state / country / county / landmark hits in title+body."""
     if not text:
         return []
     hits = []
-    if _US_ALIAS_RX.search(text):
+    text = strip_origin(text)
+    if _US_ALIAS_RX.search(text) or _US_CUE_RX.search(text):
         _add(hits, "USA", "country")
     # "in Fairbanks AK" / "in Pueblo, CO" first (strong context, including ambiguous abbrev)
     for m in _IN_CITY_ADMIN.finditer(text):
@@ -677,6 +729,8 @@ def _from_text(text):
                 if _is_said_name(text, m.start(), m.end()):
                     continue
                 nm, cc, st = WT._CITY[m.group(1).lower()]
+                if label_cc and cc and cc != label_cc and not _names_country(text, cc):
+                    continue   # "Birmingham, AL, USA" must not become #England, "Rome, GA" must not become #Italy, "Melbourne, FL" must not become #Australia
                 _add(hits, nm, "city")
                 if st:
                     _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
@@ -781,8 +835,10 @@ def core_and_extras(label="", title="", body=""):
     """((city, state/province, country) core tags, extra discussed-place tags). Missing slots omitted."""
     text = " ".join(x for x in (title or "", body or "") if x)
     hits = []
-    hits.extend(_from_label(label))
-    hits.extend(_from_text(text))
+    lab = _from_label(label)
+    hits.extend(lab)
+    label_cc = next((t for t, r in lab if r == "country"), "?" if lab else None)   # "?": the label names a place but no country, so a city table must not invent one
+    hits.extend(_from_text(text, label_cc))
     return _dedupe(hits)
 
 

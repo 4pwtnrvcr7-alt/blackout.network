@@ -918,6 +918,9 @@ def build(title, summary="", cat="", loc="", region_key="", extra=""):
         core_l = {t.lower() for t in core}
         loc_core = [t for t in locs if t.lower() in core_l]
         loc_extra = [t for t in locs if t.lower() not in {x.lower() for x in loc_core}]
+        hl = {t.lower() for t in LT.demonym_tags(LT.strip_origin(title))}      # a country the HEADLINE names by demonym ("Mexicans" -> #Mexico) outranks subject tags
+        loc_core += [t for t in loc_extra if t.lower() in hl]
+        loc_extra = [t for t in loc_extra if t.lower() not in hl]
         if len(loc_core) < 2:
             # a region fallback (#MiddleEast) belongs in the location block, not after the subject
             loc_core, loc_extra = list(locs), []

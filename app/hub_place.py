@@ -12,7 +12,7 @@ Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Cou
 import re, sqlite3, threading
 import geo
 
-VERSION = 2
+VERSION = 3          # v3 (Dec 2 2026): origin phrases ("are from Australia") are not places; published rows with one are re-located
 _LK = threading.RLock()
 
 # ------------------------------------------------------------------ outlet homes (wire_hub_sources names)
@@ -773,6 +773,13 @@ _WORLD_ORG = re.compile(r"\bNATO\b|\bUnited Nations\b|\bU\.N\.\b|\bthe WHO\b|\bW
 def _nation_cue(title, summary=""):
     """A locate-style country/city hit from a well-known figure or institution, or None."""
     text = "%s %s" % (title or "", summary or "")
+    try:
+        import location_tags as _LT
+        us_cue = bool(_LT._US_CUE_RX.search(text))      # ICE / DHS / FBI / "Seguridad Nacional" ...
+    except Exception:
+        us_cue = False
+    if not (_US_FED.search(text) or _US_FED_NAME.search(title or "") or _US_FED_NAME.search(summary or "")) and us_cue:
+        return {"cc": "US", "a1": None, "city": None, "how": "cue", "level": "country"}      # ICE / FBI / DHS: the country, not Washington
     if _US_FED.search(text) or _US_FED_NAME.search(title or "") or _US_FED_NAME.search(summary or ""):
         return {"cc": "US", "a1": "US.DC", "city": "Washington", "how": "cue", "level": "city"}
     for rx, cc, a1, city in _NATION[1:]:
@@ -866,6 +873,11 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
     fl = from_field(loc, title, src)
     if fl:
         return {"label": fl[:200], "lat": None, "lon": None, "how": "feed"}
+    try:   # "the other two men are from Australia and the Dominican Republic" names where people come from, not where it happened
+        import location_tags as _LT
+        title, summary = _LT.strip_origin(title), _LT.strip_origin(summary)
+    except Exception:
+        pass
     hit = from_text(title, home)
     if not hit or hit["level"] in ("state", "country", "region"):
         s = re.sub(r"\s+", " ", re.sub(r"^WHAT:\s*", "", summary or "")).strip()[:600]

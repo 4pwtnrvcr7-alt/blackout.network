@@ -305,7 +305,10 @@ def region_key(loc, title, lat=None, lon=None):
     if r: return r
     k = _best(txt) if txt else None
     if k: return k
-    return _best(title or "", ("sea", "gl")) or "gl"
+    t = _PERSON_NAME.sub(" ", title or "")          # "Jordan Collins sentenced" is a person, not the Middle East
+    return _best(t, ("sea", "gl")) or "gl"
+
+_PERSON_NAME = re.compile(r"\bJordan\s+(?!Valley\b|River\b|Rift\b|Armed\b|Army\b|Hashemite\b|Times\b|Media\b|Border\b|Crisis\b)[A-Z][a-z]{2,}\b|\b(?<!Republic of )(?<!the )[A-Z][a-z]{2,}\s+Jordan\b(?!\s*(?:Valley|River))|\bChad\s+[A-Z][a-z]{2,}\b")
 
 # ------------------------------------------------------------------ text
 _EMO = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]")
