@@ -286,7 +286,7 @@
     TH.cols = Math.ceil(TH.w / TH.gap) + 1; TH.rows = Math.ceil(TH.h / TH.gap) + 1;
   }
   function tlPing(strength) {
-    var p = LD.disp, R = 0.2 + 0.85 * p, ang = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R * 0.5 * Math.max(TH.w, TH.h);
+    var p = LD.disp, R = 0.2 + 0.85 * p, ang = Math.random() * 6.283, r = (0.14 + Math.sqrt(Math.random()) * R * 0.9) * 0.5 * Math.max(TH.w, TH.h);
     var x = TH.w / 2 + Math.cos(ang) * r * 1.1, y = TH.h / 2 + Math.sin(ang) * r * 0.8;
     x = Math.max(0, Math.min(TH.w, x)); y = Math.max(0, Math.min(TH.h, y));
     var prev = TH.pings[TH.pings.length - 1]; if (prev && !reduce) TH.trail.push({ x0: prev.x, y0: prev.y, x1: x, y1: y, t: 0 }); if (TH.trail.length > 6) TH.trail.shift();
@@ -315,7 +315,7 @@
       var y = r * g;
       for (var c = 0; c < TH.cols; c++) {
         var x = c * g + (r % 2 ? g / 2 : 0), dx = x - TH.w / 2, dy = y - TH.h / 2, dn = Math.hypot(dx, dy) / halfD;
-        var cover = Math.max(0, Math.min(1, (R - dn) / 0.28 + 0.15));
+        var cover = Math.max(0, Math.min(1, (R - dn) / 0.28 + 0.35));
         var h = 0; for (var k2 = 0; k2 < 5; k2++) { var b = bl[k2], ddx = x - b.x, ddy = y - b.y, q = (ddx * ddx + ddy * ddy) / (b.r * b.r); if (q < 9) h += Math.exp(-q); }
         /* slow texture so clusters look organic rather than perfect blobs */
         h *= 0.78 + 0.22 * Math.sin(x * 0.045 + t * 0.7 * sp) * Math.sin(y * 0.05 - t * 0.5 * sp);
