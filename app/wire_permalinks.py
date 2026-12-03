@@ -25,7 +25,7 @@ SEED = os.path.join(BASE, "wire_permalinks_seed.json")
 HUB_DB = os.environ.get("BN_WIRE_HUB_DB") or os.path.join(BASE, "wire_hub.db")
 MAC_DB = os.path.join(BASE, "blackout.db")
 EVERY_S = max(15, int(os.environ.get("BN_PERMALINK_EVERY_S", "60")))
-SWEEP_S = max(300, int(os.environ.get("BN_PERMALINK_SWEEP_S", "1800")))
+SWEEP_S = max(120, int(os.environ.get("BN_PERMALINK_SWEEP_S", "300")))
 WANT_DAYS = 14
 WANT_MAX = 2000
 CID_RE = re.compile(r"^(?:[0-9a-f]{16}|h-[0-9a-f]{6,40})$")
@@ -298,7 +298,7 @@ def _wanted_ids():
     try:
         c = _conn(ro=True)
         try:
-            return {r[0] for r in c.execute("SELECT cid FROM wanted WHERE at >= ? AND tries < 4", (time.time() - WANT_DAYS * 86400,))}
+            return {r[0] for r in c.execute("SELECT cid FROM wanted WHERE at >= ? AND tries < 24", (time.time() - WANT_DAYS * 86400,))}
         finally:
             c.close()
     except Exception:
@@ -403,6 +403,26 @@ def _ledger_worker():
         except Exception as ex:
             ST["err"] = ("%s: %s" % (type(ex).__name__, ex))[:200]
         time.sleep(EVERY_S)
+
+
+_KICK = {"at": 0.0, "busy": False}
+
+
+def kick_sweep(min_gap=45):
+    """Run one self-heal sweep NOW in a background thread (debounced) when a visitor opens an id we lost. Never blocks the request."""
+    if not on() or _KICK["busy"] or time.time() - _KICK["at"] < min_gap:
+        return False
+    _KICK["busy"] = True; _KICK["at"] = time.time()
+
+    def _run():
+        try:
+            sweep()
+        except Exception:
+            traceback.print_exc()
+        finally:
+            _KICK["busy"] = False
+    threading.Thread(target=_run, name="bn-permalink-kick", daemon=True).start()
+    return True
 
 
 def start():

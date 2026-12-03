@@ -26,6 +26,11 @@ DIR = os.environ.get("BN_PERSIST_DIR") or "/var/data"
 MIRROR = os.path.join(DIR, "db")
 SAVE_S = max(30, int(os.environ.get("BN_DISK_SAVE_S", "300")))
 BASE_FILES = ["blackout.db", "geo.db", "trends_history.db"]
+# Dec 3 2026 (Matt t422u): shared X links landed on /wire because every deploy booted with an empty wire_hub.db + permalink ledger: the mirror
+# had never written a single file (save loop waited on has_data() and one slow big DB, then slept 5 min). These small files are saved FIRST,
+# every PRIORITY_S, independent of everything else, and once more on SIGTERM.
+PRIORITY_FILES = ["wire_permalinks.db", "wire_hub.db", "newsletter.db"]
+PRIORITY_S = max(15, int(os.environ.get("BN_DISK_PRIORITY_S", "30")))
 STATE = {"on": False, "dir": DIR, "restored": [], "saved": {}, "last_save": None, "last_error": None, "save_s": SAVE_S}
 _seen = {}
 
@@ -45,7 +50,7 @@ def files():
     except Exception:
         owned = []
     out = []
-    for f in BASE_FILES + owned:
+    for f in PRIORITY_FILES + BASE_FILES + owned:
         if f and f not in out and "/" not in f: out.append(f)
     return out
 
@@ -95,11 +100,11 @@ def restore_on_boot():
     return done
 
 
-def save_once(force=False):
+def save_once(force=False, only=None):
     import handoff_db
     os.makedirs(MIRROR, exist_ok=True)
     saved = []
-    for f in files():
+    for f in (only or files()):
         src = os.path.join(BASE, f)
         if not os.path.isfile(src): continue
         sig = _sig(src)
@@ -118,29 +123,55 @@ def save_once(force=False):
             os.replace(tmp, os.path.join(MIRROR, f)); tmp = None
             _seen[f] = _sig(src); saved.append(f)   # after the copy: its PASSIVE checkpoint touches the file and WAL itself
             STATE["saved"][f] = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+            STATE["last_save"] = STATE["saved"][f]
+            if f in PRIORITY_FILES:
+                print(f"disk persist: saved {f} ({os.path.getsize(os.path.join(MIRROR, f))} bytes)", flush=True)
         except Exception as ex:
             STATE["last_error"] = f"save {f}: {ex}"
         finally:
             if tmp:
                 try: os.unlink(tmp)
                 except OSError: pass
-    STATE["last_save"] = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+    if saved or not only: STATE["last_save"] = time.strftime("%Y-%m-%d %H:%M:%S %Z")
     return saved
 
 
-def _loop(ready):
+def _persist_worker(ready):   # NOT named "loop": render_app blocks any thread target containing "loop" (that silently disabled the mirror)
+    last_full = 0.0
     while True:
         try:
-            if ready is None or ready(): save_once()
+            save_once(only=PRIORITY_FILES)   # the small, story-critical files: never gated on ready(), never behind a big DB
+            if time.time() - last_full >= SAVE_S and (ready is None or ready()):
+                last_full = time.time()
+                save_once()
         except Exception:
             traceback.print_exc()
-        time.sleep(SAVE_S)
+            STATE["last_error"] = "loop: " + traceback.format_exc().splitlines()[-1][:200]
+        time.sleep(PRIORITY_S)
+
+
+def _install_sigterm():
+    """Render sends SIGTERM before replacing the instance: flush the priority files once, then hand over to the previous handler."""
+    try:
+        import signal
+        if threading.current_thread() is not threading.main_thread(): return
+        prev = signal.getsignal(signal.SIGTERM)
+
+        def _h(signum, frame):
+            try: save_once(force=True, only=PRIORITY_FILES)
+            except Exception: pass
+            if callable(prev): return prev(signum, frame)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL); os.kill(os.getpid(), signal.SIGTERM)
+        signal.signal(signal.SIGTERM, _h)
+    except Exception:
+        traceback.print_exc()
 
 
 def start(ready=None):
     STATE["on"] = on()
     if not STATE["on"]: return False
-    threading.Thread(target=_loop, args=(ready,), name="bn-disk-persist", daemon=True).start()
+    threading.Thread(target=_persist_worker, args=(ready,), name="bn-disk-persist", daemon=True).start()
+    _install_sigterm()
     return True
 
 
