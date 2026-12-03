@@ -38,6 +38,19 @@ class StrictLocation(unittest.TestCase):
         for r in out["rows"]:
             self.assertFalse(abs(r[ix["lat"]]) < 0.01 and abs(r[ix["lon"]]) < 0.01)
 
+
+    def test_convert_keeps_full_headline(self):
+        # Matt t445u: /api/signal/map3 must send the entire headline, not a 220-character slice.
+        long = ("US Army courts data center developers to keep military bases powered "
+                "in potential grid outages after a coastal storm plus additional context. " * 2)
+        self.assertGreater(len(long), 220)
+        body = {"generated": "2026-12-01T12:00:00Z", "cols": COLS, "coverage": {"total": 1},
+                "rows": [row("z", 40.71, -74.0, "New York, New York, United States", title=long)]}
+        out = heat3.convert(body)
+        ix = {c: i for i, c in enumerate(out["cols"])}
+        self.assertEqual(out["rows"][0][ix["h"]], long)
+        self.assertIn("additional context", out["rows"][0][ix["h"]])
+
 class Page(unittest.TestCase):
     def test_page_and_routes(self):
         with mock.patch.dict(os.environ, {"BN_MAP3": "1"}):
@@ -87,6 +100,31 @@ class Page(unittest.TestCase):
         self.assertIn("m3-showall", css)
         self.assertIn("border-radius:9999px", css)
         self.assertNotRegex(re.sub(r"/\*.*?\*/", "", css.lower(), flags=re.S), r"#ff[cd][0-9a-f]00|yellow|gold")
+
+    def test_map_title_css_wraps_instead_of_clamping(self):
+        # Matt t445u: every story preview headline on /map (card, collapsed accordion, hover tip) shows the full title.
+        css = open(os.path.join(APP, "signal_map_static", "map3.css"), encoding="utf-8").read()
+        bodies = []
+        for raw in css.split("}"):
+            head, _, body = raw.strip().partition("{")
+            sel = head.strip()
+            if re.search(r"\.m3-h\b", sel) or sel == ".m3-tip b":
+                bodies.append(body)
+        self.assertTrue(bodies, "missing .m3-h / tooltip headline rules")
+        joined = "\n".join(bodies)
+        self.assertNotIn("-webkit-line-clamp", joined)
+        self.assertNotIn("text-overflow:ellipsis", joined)
+        self.assertNotIn("white-space:nowrap", joined)
+        self.assertIn("overflow:visible", joined)
+        self.assertIn("overflow-wrap:anywhere", joined)
+        self.assertIn("white-space:normal", joined)
+        _, html, _ = signal_map.handle_get("/map", {})
+        self.assertIn("b=t445", html)
+        js = open(os.path.join(APP, "signal_map_static", "map3.js"), encoding="utf-8").read()
+        self.assertIn('\'<h2 class="m3-h">\' + esc(o.h) + "</h2>"', js)
+        self.assertIn('"<b>" + esc(o.h)', js)
+        # Previews must not ellipsize the headline. xIntent may still slice tweet text to 240.
+        self.assertNotIn("esc(o.h).slice", js)
 
 if __name__ == "__main__":
     unittest.main()
