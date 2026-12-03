@@ -1,4 +1,4 @@
-"""Nov 24 2026 (Matt): 21 pages deactivated (deactivated.py) + menu v5 (menu5.py); 7:50 AM: /mesh/chat off, newsletter-linked pages unlisted."""
+"""Deactivated / unlinked legacy pages (deactivated.py + menu v5). Dec 3 2026 t434u: all of them return HTTP 410 Gone with X-Robots-Tag noindex."""
 import os, sys, re, unittest, threading, http.client
 os.environ["NEWSLETTER_NO_WORKER"] = "1"   # never spawn newsletter_worker.py from a test
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -6,20 +6,25 @@ import deactivated as D
 
 ROUTES = ["/live", "/live/", "/dashboard", "/noise", "/solar", "/ai", "/crime", "/crime/zip/32771", "/grid/starlink", "/midterms", "/elections",
           "/politics", "/government", "/gunlaws", "/figures", "/elon", "/preppers", "/resources", "/maps", "/maps/x.pdf", "/medical",
-          "/bushcraft", "/sources", "/scoring", "/about/scoring", "/spacex", "/cern", "/lhc", "/jets", "/games", "/mesh/chat", "/mesh/chat/x"]
-UNLISTED = ["/sources", "/sources/", "/scoring", "/about/scoring", "/crime", "/crime/zip/32771", "/games", "/preppers", "/bushcraft", "/medical", "/first-aid", "/noise", "/politics", "/government", "/figures", "/elon", "/ai", "/aithreats", "/ai-threats", "/gunlaws", "/spacex"]   # + reworked pages (solo.py, pt1846u), unlisted until Matt approves   # hidden, but still served (newsletter links)
-KEEP = ["/", "/wire", "/map", "/weather", "/grid", "/grid/aws", "/markets", "/newsletter", "/privacy", "/tos", "/ready", "/api/live/summary",
-        "/api/sources/x", "/api/crime/x", "/livestream", "/sourcesx", "/mesh", "/mesh/guide", "/api/mesh/chat"]
+          "/bushcraft", "/sources", "/scoring", "/about/scoring", "/spacex", "/cern", "/lhc", "/jets", "/games", "/mesh/chat", "/mesh/chat/x",
+          "/wire-classic", "/thread", "/broadcasts", "/streams", "/radio", "/trends", "/intel", "/ranked", "/aithreats", "/first-aid"]
+# Former "unlisted" pages (kept in the list for documentation) now also 410, same as "off".
+FORMER_UNLISTED = ["/sources", "/sources/", "/scoring", "/about/scoring", "/crime", "/crime/zip/32771", "/games", "/preppers", "/bushcraft", "/medical", "/first-aid", "/noise", "/politics", "/government", "/figures", "/elon", "/ai", "/aithreats", "/ai-threats", "/gunlaws", "/spacex"]
+UNLISTED = FORMER_UNLISTED  # alias so older assertions can be updated in place
+KEEP = ["/", "/wire", "/map", "/weather", "/grid", "/grid/aws", "/grid/water", "/markets", "/newsletter", "/newsletter/sample",
+        "/privacy", "/tos", "/cookies", "/privacy-choices", "/ready", "/setup", "/credits", "/comms", "/api/live/summary",
+        "/api/sources/x", "/api/crime/x", "/livestream", "/sourcesx", "/mesh", "/mesh/guide", "/api/mesh/chat",
+        "/newsletter/sources", "/report-status"]
+SITEMAP_REQUIRED = ["/", "/wire", "/map", "/weather", "/markets", "/grid", "/newsletter", "/comms", "/setup", "/ready",
+                    "/privacy", "/tos", "/cookies", "/privacy-choices", "/credits"]
 
 class List(unittest.TestCase):
     def test_count_and_routes(self):
-        self.assertEqual(len(D.DEACTIVATED_PAGES), 24)   # 21 names + "local resources / offline maps" split in two + mesh chat + old /grid (merged into /grid)
+        self.assertEqual(len(D.DEACTIVATED_PAGES), 26)   # prior 24 + Wire Classic + old dashboard tab aliases
         for n, k, ps, st in D.DEACTIVATED_PAGES: self.assertIn(st, ("off", "unlisted"), n)
-        for p in ROUTES: self.assertTrue(D.is_off(p), p)
-        for p in KEEP: self.assertFalse(D.is_off(p), p); self.assertFalse(D.redirects(p), p)
-        for p in UNLISTED: self.assertTrue(D.is_off(p), p); self.assertFalse(D.redirects(p), p)
-        for p in ROUTES:
-            if p not in UNLISTED: self.assertTrue(D.redirects(p), p)
+        for p in ROUTES: self.assertTrue(D.is_off(p), p); self.assertTrue(D.gone(p), p); self.assertTrue(D.redirects(p), p)
+        for p in KEEP: self.assertFalse(D.is_off(p), p); self.assertFalse(D.gone(p), p); self.assertFalse(D.redirects(p), p)
+        for p in FORMER_UNLISTED: self.assertTrue(D.is_off(p), p); self.assertTrue(D.gone(p), p)
     def test_mesh_pages_have_no_chat_links(self):
         import meshnet
         for p in ("/mesh", "/mesh/guide"):
@@ -59,7 +64,12 @@ class Menus(unittest.TestCase):
     def test_sitemap(self):
         import growth
         r = growth.handle_get("/sitemap.xml", {}); b = r[1].decode() if isinstance(r[1], bytes) else str(r[1])
-        for loc in re.findall(r"<loc>https://blackout\.network(/[^<]*)</loc>", b): self.assertFalse(D.is_off(loc), loc)
+        locs = re.findall(r"<loc>https://blackout\.network(/[^<]*)</loc>", b)
+        for loc in locs: self.assertFalse(D.is_off(loc), loc)
+        for need in SITEMAP_REQUIRED: self.assertIn(need, locs, need)
+        for p in ROUTES:
+            self.assertNotIn(p.rstrip("/"), locs)
+            self.assertFalse(any(loc == p or loc.startswith(p.rstrip("/") + "/") for loc in locs if not p.startswith("/api")), p)
 
 class Server(unittest.TestCase):
     @classmethod
@@ -75,16 +85,47 @@ class Server(unittest.TestCase):
         try: c.request("GET", p)
         except RuntimeError as e:   # another test module blocks sockets for the rest of the run; this file passes on its own
             raise unittest.SkipTest(str(e))
-        r = c.getresponse(); b = r.read(); return r.status, r.getheader("Location"), b
-    def test_302(self):
-        for p in [x for x in ROUTES if x not in UNLISTED] + ["/LIVE?x=1", "/MESH/CHAT/"]:
-            s, loc, _ = self.get(p); self.assertEqual((s, loc), (302, "/"), p)
-    def test_unlisted_not_redirected(self):
-        for p in ("/sources", "/crime"):
-            s, loc, _ = self.get(p); self.assertNotEqual(loc, "/", p)
+        r = c.getresponse(); b = r.read(); return r.status, r.getheader("Location"), r.getheader("X-Robots-Tag"), r.getheader("Cache-Control"), b
+    def test_410_gone(self):
+        for p in ROUTES + ["/LIVE?x=1", "/MESH/CHAT/", "/sources", "/crime", "/games"]:
+            s, loc, robots, cache, b = self.get(p)
+            self.assertEqual(s, 410, p)
+            self.assertTrue(robots and "noindex" in robots.lower(), (p, robots))
+            self.assertIn("nofollow", (robots or "").lower(), p)
+            self.assertIn("noarchive", (robots or "").lower(), p)
+            self.assertIn("no-store", (cache or "").lower(), p)
+            self.assertNotIn(loc, ("/", "/live"), p)
+            self.assertIn(b"no longer available", b.lower())
+    def test_active_pages_still_200(self):
+        # None of the live linked pages may be locked down. Some handlers (map/setup/grid) 500 in this
+        # unit-test server when /workspace/blackout data files are missing; live QA covers those 200s.
+        for p in ("/", "/wire", "/map", "/weather", "/grid", "/markets", "/newsletter", "/setup",
+                  "/privacy", "/tos", "/cookies", "/privacy-choices", "/ready", "/credits", "/comms"):
+            s, loc, robots, cache, b = self.get(p)
+            self.assertNotEqual(s, 410, p)
+            if s in (301, 302, 307, 308):
+                self.assertNotIn(loc, ("/", "/live"), p)
+        for p in ("/", "/wire", "/newsletter", "/privacy", "/tos"):
+            s, loc, robots, cache, b = self.get(p)
+            self.assertEqual(s, 200, p)
+    def test_finance_renamed_to_markets(self):
+        s, loc, *_ = self.get("/finance")
+        self.assertEqual((s, loc), (302, "/markets"))
+    def test_network_still_renamed_to_grid(self):
+        s, loc, *_ = self.get("/network")
+        self.assertEqual((s, loc), (302, "/grid"))
+    def test_network_starlink_is_gone(self):
+        s, loc, robots, cache, b = self.get("/network/starlink")
+        self.assertEqual(s, 410)
+        self.assertIn("noindex", (robots or "").lower())
+    def test_tips_gone(self):
+        for p in ("/tips", "/support"):
+            s, loc, robots, *_ = self.get(p)
+            self.assertEqual(s, 410, p)
+            self.assertIn("noindex", (robots or "").lower(), p)
     def test_pages_have_no_dead_links(self):
         for p in ("/", "/privacy", "/tos"):
-            s, _, b = self.get(p); self.assertLess(s, 500, p)
+            s, loc, robots, cache, b = self.get(p); self.assertLess(s, 500, p)
             if s == 200 and b"<html" in b[:4000].lower():
                 self.assertIn(b"window.BN_OFF=", b)
                 for x in re.findall(rb'<a\b[^>]*href="([^"]+)"', b): self.assertFalse(D.href_off(x.decode()), (p, x))

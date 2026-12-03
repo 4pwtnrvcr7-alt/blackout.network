@@ -322,7 +322,7 @@ def links_for(row, c=None):
             "sources": f"{base}/newsletter/sources?token={mt}",     # "Find new sources" button
             "confirm": f"{base}/newsletter/confirm?token={sub_token('confirm', row)}",
             **({"stop_tracking": f"{base}/newsletter/stop_tracking?token={mt}"} if tracking_ok(row, c) else {}),
-            "scoring": f"{base}/scoring", "site": f"{base}/#wire", "signup": f"{base}/newsletter"}
+            "scoring": f"{base}/wire", "site": f"{base}/#wire", "signup": f"{base}/newsletter"}
 
 # ------------------------------------------------------------------ t373: subscriber location (offline geocoder; coarse centroid only)
 _GEO = {}
@@ -1264,7 +1264,7 @@ def _subscriber_crime(sub, at=None, c=None):
     if dropped: log(f"crime section for {sub.get('loc_label')}: kept {len(fresh)} report(s) from the last {int(max_h)} h, dropped {dropped} older or duplicate", "qa")
     if not cr:
         lab = str(sub.get("loc_label") or "").strip()
-        cr = {"label": lab, "url": f"{c['base_url'].rstrip('/')}/crime?place={urllib.parse.quote(lab)}", "lines": [], "rates": [],
+        cr = {"label": lab, "url": f"{c['base_url'].rstrip('/')}/wire", "lines": [], "rates": [],
               "source": "Local police and news reports"}
     return dict(cr, items=fresh[:5], fresh_hours=int(max_h))
 
@@ -1286,7 +1286,7 @@ def _global_crime(issue):
                             "place": it.get("where") or "", "source": "BLACKOUT.NETWORK wire", "rank": it.get("rank") or 0})
         its.sort(key=lambda x: -int(x["rank"] or 0))
         if len(its) < 1: return None
-        return {"label": "Major stories", "global": True, "url": "https://blackout.network/crime", "lines": [], "items": its[:5], "rates": [], "source": "BLACKOUT.NETWORK wire"}
+        return {"label": "Major stories", "global": True, "url": "https://blackout.network/wire", "lines": [], "items": its[:5], "rates": [], "source": "BLACKOUT.NETWORK wire"}
     except Exception:
         return None
 
@@ -3305,8 +3305,8 @@ def run_breaking(at=None, c=None, dry_run=False):
     finally: k.close()
     base = c["base_url"].rstrip("/")
     if status == "locked":
-        L = {"unsubscribe": f"{base}/newsletter", "manage": f"{base}/newsletter", "categories": f"{base}/newsletter", "sources": f"{base}/sources",
-             "scoring": f"{base}/scoring", "site": f"{base}/#wire", "_row": None}
+        L = {"unsubscribe": f"{base}/newsletter", "manage": f"{base}/newsletter", "categories": f"{base}/newsletter", "sources": f"{base}/newsletter",
+             "scoring": f"{base}/wire", "site": f"{base}/#wire", "_row": None}
         r_ = render_breaking(items, L, at, c, trend)
         if r_ is None: return [(f"breaking:{run_id}", _skip_run(run_id, trend))]
         subj, hb, tx = r_
@@ -3392,7 +3392,7 @@ def run_crime_alerts(at=None, c=None, dry_run=False, only_email=None):
                 f"Source: {inc[0]['source']}. These are initial police reports and may be reclassified. We never show names or addresses.",
                 "If you are in danger, call 911. You get this because you turned on crime alerts; change it in Manage preferences."]
             L = links_for(s, c)
-            url = f"{c['base_url'].rstrip('/')}/crime?place={urllib.parse.quote(s.get('loc_label') or city)}&utm_source=newsletter&utm_medium=email&utm_campaign=crime_alert&utm_content=crime_map"
+            url = f"{c['base_url'].rstrip('/')}/wire?utm_source=newsletter&utm_medium=email&utm_campaign=crime_alert&utm_content=crime_map"
             subj = f"Crime alert near {s.get('loc_label')}: {inc[0]['cat'].lower()}" + (f" and {len(inc) - 1} more" if len(inc) > 1 else "")
             if dry_run: out.append((mask_email(em), "dry_run", len(inc), subj, lines)); continue
             hb, tx = render_simple(subj, paras, ("See the map", url), c, ([("Police data source", inc[0]["src_url"])] if inc[0].get("src_url") else [])
@@ -3562,8 +3562,8 @@ def preview_issue(at=None, c=None):
     since = max(parse_t(last) or at - timedelta(hours=12), at - timedelta(hours=float(c["max_window_hours"])))
     issue = build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=at, since=since, slot=nxt["slot"], c=c)
     base = c["base_url"].rstrip("/")
-    L = {"unsubscribe": f"{base}/newsletter", "manage": f"{base}/newsletter", "categories": f"{base}/newsletter", "sources": f"{base}/sources",
-         "scoring": f"{base}/scoring", "site": f"{base}/#wire", "_row": None}
+    L = {"unsubscribe": f"{base}/newsletter", "manage": f"{base}/newsletter", "categories": f"{base}/newsletter", "sources": f"{base}/newsletter",
+         "scoring": f"{base}/wire", "site": f"{base}/#wire", "_row": None}
     subj, hb, tx = render(issue, L, c)
     return issue, subj, hb, tx, nxt
 
@@ -3754,7 +3754,7 @@ def page(title, body, robots="noindex"):
             '<link rel="stylesheet" href="/api/translate/app.css"></head><body class="nl-page"><a class="skip" href="#main">Skip to content</a>'
             + sitenav.site_top("newsletter") +
             f'<div class="nl-wrap" id="main" role="main">{body}</div>'
-            f'<footer>Research-only data · {BRAND} · <a href="/#wire">Dashboard</a> · <a href="/scoring">How we score</a> · <a href="/newsletter">Newsletter</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a><br>{BRAND} · PO Box 1228, Lake Mary, FL 32746</footer>'
+            f'<footer>Research-only data · {BRAND} · <a href="/#wire">Dashboard</a> · <a href="/wire">The Wire</a> · <a href="/newsletter">Newsletter</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a><br>{BRAND} · PO Box 1228, Lake Mary, FL 32746</footer>'
             '<script src="/api/translate/app.js"></script><script src="/api/search/app.js"></script></body></html>')
 
 NL_IMG_HERO = "https://images-assets.nasa.gov/image/iss073e0982450/iss073e0982450~medium.jpg"   # NASA, public domain (ISS, Oct 25 2025)
@@ -3841,7 +3841,7 @@ def signup_page():
             + _nlx_example() + '</section>'
             '<section class="nlx-fine"><details><summary>How it works</summary><ul>'
             '<li>Double opt-in: we email you a confirmation link. Nothing else is sent until you tap it.</li>'
-            f'<li>Top threats are rank {rmin}+ items confirmed by {smin}+ independent sources. <a href="/scoring">How we score</a>.</li>'
+            f'<li>Top threats are rank {rmin}+ items confirmed by {smin}+ independent sources. <a href="/wire">The Wire</a>.</li>'
             + ('<li>A short watchlist of single-source reports, each labeled UNCONFIRMED.</li>' if watchlist_enabled() else '') +
             '<li>Rare breaking alerts for truly major events only. Turn them off any time from Manage.</li>'
             '<li>Your area is stored as a place name and rough location (about 10 km), never your address.</li>'
@@ -3889,7 +3889,7 @@ def prefs_form(tok, r):
             f'<label class="nl-chk"><input type="checkbox" name="crime_alerts" value="1"{" checked" if _row_get(r, "crime_alerts", 0) else ""}> Real-time crime alerts for my area</label>'
             '<p class="nl-sm">Uses your area above. The summary uses official FBI rates and, in 16 US cities, recent police reports. Alerts cover serious violent reports '
             '(homicide, shooting, robbery, aggravated assault, kidnapping) within about 5 km in cities with near-real-time police data, and count toward the same 3-a-day limit as breaking alerts. '
-            '<a href="/crime">See the Crime page</a>.</p></fieldset>'
+            '<a href="/wire">See The Wire</a>.</p></fieldset>'
             '<fieldset><legend>Network outages</legend><input type="hidden" name="net_present" value="1">'
             f'<label class="nl-chk"><input type="checkbox" name="net_brief" value="1"{" checked" if _row_get(r, "net_brief", 0) else ""}> Include the network outage report in my briefs</label>'
             '<p class="nl-sm">Internet, mobile, cloud, payments and power outages from official status pages, IODA and ODIN. '
@@ -3910,12 +3910,12 @@ def sources_body(tok, r):
     S = suggestions(r); mt = E(tok)
     head = ('<section class="nl-card"><h2>Find new sources</h2>'
             f'<p>Picked for <b>{E(mask_email(r["email"]))}</b> from the categories you get: <b>{"all categories" if S["all"] else E(", ".join(S["have"]))}</b>. '
-            'Every suggestion links to the real source. They come from the BLACKOUT.NETWORK <a href="/sources">Sources catalog</a> (rated 7/10 or higher) '
+            'Every suggestion links to the real source. They come from the BLACKOUT.NETWORK <a href="/wire">The Wire</a> (rated 7/10 or higher) '
             'and its global directory of published registries.</p>'
             f'<p><a class="nl-btn" href="/newsletter/manage?token={mt}">Manage my subscription categories</a></p></section>')
     out = [head]
     if not S["mine"]:
-        out.append('<section class="nl-card"><p>Source suggestions are still loading. Try again in a few minutes, or <a href="/sources">browse all sources</a>.</p></section>')
+        out.append('<section class="nl-card"><p>Source suggestions are still loading. Try again in a few minutes, or <a href="/wire">open The Wire</a>.</p></section>')
     for cat, picks, dirs in S["mine"]:
         blk = [f'<section class="nl-card nl-src"><h3>Because you get {E(cat)}</h3>']
         if picks: blk.append('<p class="nl-sm">Top-rated sources in the catalog for this category:</p><ul class="nl-srclist">' + "".join(_src_li(p) for p in picks) + '</ul>')
@@ -3931,7 +3931,7 @@ def sources_body(tok, r):
                        + (('<ul class="nl-srclist">' + "".join(_src_li(p) for p in picks) + '</ul>') if picks else '<p class="nl-sm">No catalog sources rated 7+ for this category yet.</p>')
                        + '</div>')
         out.append('</section>')
-    out.append('<p class="nl-sm"><a href="/sources">Browse all sources</a> · <a href="/sources#sources">Search the global directory</a></p>'
+    out.append('<p class="nl-sm"><a href="/wire">Open The Wire</a></p>'
                '<script src="/api/newsletter/app.js"></script>')
     return "".join(out)
 
@@ -4052,7 +4052,7 @@ def handle_get(path, qs):
         tok = q1("token"); st, r = token_sub(tok, "manage")
         if st != "ok" or r is None:
             return 400, result_page("Link not valid", "This link is invalid, expired, or the subscription was erased. Use the Find new sources button in your latest email.", False,
-                                    '<p><a class="nl-btn" href="/sources">Browse all sources</a></p>'), "text/html"
+                                    '<p><a class="nl-btn" href="/wire">Open The Wire</a></p>'), "text/html"
         if r["status"] != "active":
             return 200, result_page("Not currently subscribed", "This address isn't receiving the newsletter. Sign up again to restart it.", False,
                                     '<p><a class="nl-btn" href="/newsletter">Sign up</a></p>'), "text/html"
@@ -4173,8 +4173,8 @@ def render_preview_html(notes, out, at=None, clean=False):
         return 1
     issue = build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=at, since=at - timedelta(hours=24), slot=("evening" if at.astimezone(ET).hour >= 12 else "morning"))
     links = {"unsubscribe": "https://blackout.network/newsletter", "manage": "https://blackout.network/newsletter",
-             "categories": "https://blackout.network/newsletter", "sources": "https://blackout.network/sources",
-             "scoring": "https://blackout.network/scoring", "site": "https://blackout.network/#wire", "_row": None}
+             "categories": "https://blackout.network/newsletter", "sources": "https://blackout.network/newsletter",
+             "scoring": "https://blackout.network/wire", "site": "https://blackout.network/#wire", "_row": None}
     _subj, html, _text = render(issue, links)
     qa = qa_gate(issue, _subj, html, _text, {"qa_gate": "block"})
     print("QA gate:", "PASS" if qa["ok"] else f"BLOCK ({len(qa['blockers'])})", file=sys.stderr)

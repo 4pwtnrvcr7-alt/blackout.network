@@ -111,8 +111,8 @@ class Newsletter(unittest.TestCase):
         import newsletter_qa as QA
         self.assertEqual(QA.duplicate_events(issue), [])
         subj, html, text = N.render(issue, {"unsubscribe": "https://blackout.network/newsletter/unsubscribe?token=x", "manage": "https://blackout.network/newsletter",
-                                            "categories": "https://blackout.network/newsletter", "sources": "https://blackout.network/sources",
-                                            "scoring": "https://blackout.network/scoring", "site": "https://blackout.network/", "_row": None})
+                                            "categories": "https://blackout.network/newsletter", "sources": "https://blackout.network/newsletter",
+                                            "scoring": "https://blackout.network/wire", "site": "https://blackout.network/", "_row": None})
         self.assertIn("Also: The Moscow bombing victim", html); self.assertIn("Also: The Moscow bombing victim", text)
         self.assertNotIn(f"/wire/{ANGLE[0]}", html)                              # the angle points to the kept story page only
         self.assertIsNotNone(N.qa_gate(issue, subj, html, text, {"qa_gate": "block"}))
