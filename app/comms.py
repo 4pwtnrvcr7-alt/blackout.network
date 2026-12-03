@@ -83,7 +83,7 @@ NO_STORE = {"X-Robots-Tag": "noindex, nofollow"}   # send() already marks non-ve
 
 
 ASSETS = "/comms/assets/"   # static assets + firmware live OUTSIDE /api/* so the per-IP /api rate limit and warm-up gate never touch them
-LAB_JS = ("qr.js", "serial.js", "flasher.js", "relay.js", "app.js")
+LAB_JS = ("qr.js", "serial.js", "flasher.js", "relay.js", "app.js", "map.js")
 _inline_cache = {}
 
 # Runs before the app bundle: any boot error lands on screen instead of freezing the page.
@@ -128,6 +128,12 @@ _SVG = {
     "back": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "info": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.2" fill="currentColor"/></svg>',
     "up": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "map": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.8"/></svg>',
+    "plus": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    "reply": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 8L5 12.5 10 17M5.5 12.5H14a5 5 0 0 1 5 5V19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "locate": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    "zin": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    "zout": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
     "close": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
 }
 
@@ -145,10 +151,11 @@ def _lab_page():
         '<div class="cl-app" id="cl_app" data-pane="list">'
         # ---- sidebar (conversations)
         '<aside class="cl-side" id="cl_side" aria-label="Messages">'
-        '<div class="cl-tool">'
-        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button>'
+        '<div class="cl-tool"><div class="cl-tg3">'
+        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button></div>'
         '<div class="cl-ttl"><span class="cl-eyebrow">BLACKOUT.NETWORK</span><h1>Messages</h1></div>'
-        '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button>'
+        '<div class="cl-tg3 cl-tg3r"><button class="cl-ic" id="cl_mapb" type="button" aria-label="Map" title="Map">' + S["map"] + '</button>'
+        '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button></div>'
         '</div>'
         '<div class="cl-search">' + S["search"] + '<input id="cl_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
         '<div class="cl-pins" id="cl_pins" hidden></div>'
@@ -172,11 +179,66 @@ def _lab_page():
         '</header>'
         '<p class="cl-toerr" id="cl_toerr" hidden></p>'
         '<ol class="cl-feed" id="cl_feed" aria-live="polite"></ol>'
+        '<div class="cl-tbw" id="cl_tbw" hidden><div class="cl-tb" id="cl_tb" role="group" aria-label="Reactions"></div>'
+        '<button class="cl-btn cl-sm cl-tbr" id="cl_tb_reply" type="button">' + S["reply"] + 'Reply</button></div>'
         '<form class="cl-comp" id="cl_comp" autocomplete="off">'
-        '<textarea class="cl-in" id="cl_in" rows="1" maxlength="180" placeholder="Message" enterkeyhint="send" aria-label="Message"></textarea>'
+        '<p class="cl-offn" id="cl_offn" hidden role="status">Photos need an internet connection. Text still works over radio.</p>'
+        '<div class="cl-rpb" id="cl_rpb" hidden><div class="cl-rpbt"><span class="cl-rpbk">Replying to <b id="cl_rpb_n"></b></span><span class="cl-rpbp" id="cl_rpb_t"></span></div>'
+        '<button class="cl-ic cl-ic-s" id="cl_rpb_x" type="button" aria-label="Cancel Reply" title="Cancel Reply">' + S["close"] + '</button></div>'
+        '<div class="cl-att" id="cl_att" hidden><span class="cl-attim" id="cl_att_im"></span>'
+        '<button class="cl-ic cl-ic-s cl-attx" id="cl_att_x" type="button" aria-label="Remove Photo" title="Remove Photo">' + S["close"] + '</button></div>'
+        '<div class="cl-crow">'
+        '<button class="cl-ic cl-plus" id="cl_photo" type="button" aria-label="Add Photo" title="Add Photo">' + S["plus"] + '</button>'
+        '<input id="cl_mfile" type="file" accept="image/*" hidden>'
+        '<div class="cl-inw"><textarea class="cl-in" id="cl_in" rows="1" maxlength="500" placeholder="Message" enterkeyhint="send" aria-label="Message"></textarea>'
+        '<span class="cl-cnt" id="cl_cnt" aria-live="polite" hidden>0 / 500</span></div>'
         '<button class="cl-send" id="cl_send" type="submit" aria-label="Send" title="Send">' + S["up"] + '</button>'
-        '</form>'
+        '</div></form>'
         '</main>'
+        # ---- Comms Map (Nearby People + Public Boosters)
+        '<section class="cl-map" id="cl_map" hidden aria-label="Map">'
+        '<div class="cl-mapc" id="cl_mapc"></div>'
+        '<div class="cl-mtop"><button class="cl-btn cl-sm cl-mback" id="cl_map_back" type="button">' + S["back"] + 'Messages</button>'
+        '<div class="cl-mf" role="group" aria-label="Show on map">'
+        '<button class="cl-btn cl-sm cl-fp is-on" type="button" data-f="all" aria-pressed="true">All</button>'
+        '<button class="cl-btn cl-sm cl-fp" type="button" data-f="people" aria-pressed="false">People</button>'
+        '<button class="cl-btn cl-sm cl-fp" type="button" data-f="boosters" aria-pressed="false">Boosters</button></div></div>'
+        '<div class="cl-mside">'
+        '<button class="cl-ic" id="cl_zin" type="button" aria-label="Zoom In" title="Zoom In">' + S["zin"] + '</button>'
+        '<button class="cl-ic" id="cl_zout" type="button" aria-label="Zoom Out" title="Zoom Out">' + S["zout"] + '</button>'
+        '<button class="cl-ic" id="cl_locate" type="button" aria-label="Center on Me" title="Center on Me">' + S["locate"] + '</button></div>'
+        '<p class="cl-mcount" id="cl_mcount" role="status"></p>'
+        '<div class="cl-mbot" id="cl_mbot">'
+        '<div class="cl-rowf cl-split"><span class="cl-mlbl">Share Location</span>'
+        '<button class="cl-btn cl-tg" id="cl_share" type="button" role="switch" aria-checked="false" aria-label="Share Location">Off</button></div>'
+        '<div class="cl-rowf cl-mrow2"><div class="cl-mprec" role="group" aria-label="Location precision">'
+        '<button class="cl-btn cl-sm cl-pp is-on" type="button" data-p="approx" aria-pressed="true">Approximate</button>'
+        '<button class="cl-btn cl-sm cl-pp" type="button" data-p="exact" aria-pressed="false">Exact</button></div>'
+        '<button class="cl-btn cl-pri cl-sm" id="cl_add_b" type="button">+ Add Booster</button></div>'
+        '<p class="cl-mnote" id="cl_mnote">Off by default. Approximate moves your pin about 1.5 km. Pins disappear 15 minutes after you stop.</p></div>'
+        '<div class="cl-mcard" id="cl_pcard" hidden role="dialog" aria-labelledby="cl_pc_n">'
+        '<div class="cl-pch"><span class="cl-av cl-av-lg" id="cl_pc_av" aria-hidden="true"></span>'
+        '<div class="cl-pct"><b id="cl_pc_n"></b><span class="cl-pcs" id="cl_pc_s"></span><span class="cl-pcd" id="cl_pc_d"></span></div></div>'
+        '<div class="cl-rowf cl-pcb"><button class="cl-btn cl-pri cl-sm" id="cl_pc_msg" type="button">Message</button>'
+        '<button class="cl-btn cl-sm" id="cl_pc_x" type="button">Close</button></div></div>'
+        '<div class="cl-mcard" id="cl_bcard" hidden role="dialog" aria-labelledby="cl_bc_n">'
+        '<div class="cl-pch"><span class="cl-bdia" aria-hidden="true"><i></i></span>'
+        '<div class="cl-pct"><span class="cl-pck">Public Booster</span><b id="cl_bc_n"></b><span class="cl-pcs" id="cl_bc_note"></span><span class="cl-pcd" id="cl_bc_by"></span></div></div>'
+        '<div class="cl-rowf cl-pcb"><button class="cl-btn cl-sm" id="cl_bc_rm" type="button" hidden>Remove</button>'
+        '<button class="cl-btn cl-sm" id="cl_bc_x" type="button">Close</button></div></div>'
+        '<div class="cl-mcard cl-msheet" id="cl_bsheet" hidden role="dialog" aria-labelledby="cl_bs_h">'
+        '<h3 id="cl_bs_h">Add Public Booster</h3>'
+        '<p class="cl-mnote cl-mnote0" id="cl_bs_hint">Tap the map to place the pin, or use your location.</p>'
+        '<button class="cl-btn cl-sm cl-wide2" id="cl_bs_loc" type="button">' + S["locate"] + 'Use My Location</button>'
+        '<input class="cl-fld cl-fldw" id="cl_bs_name" type="text" maxlength="40" placeholder="Name, like Downtown Rooftop" aria-label="Booster name" autocomplete="off" spellcheck="false">'
+        '<input class="cl-fld cl-fldw" id="cl_bs_note" type="text" maxlength="120" placeholder="Note (optional), like Solar powered, 915 MHz" aria-label="Note (optional)" autocomplete="off" spellcheck="false">'
+        '<p class="cl-mnote cl-merr" id="cl_bs_msg" role="status"></p>'
+        '<div class="cl-rowf cl-pcb"><button class="cl-btn cl-pri cl-sm" id="cl_bs_save" type="button" disabled>Save</button>'
+        '<button class="cl-btn cl-sm" id="cl_bs_x" type="button">Cancel</button></div></div>'
+        '</section>'
+        # ---- photo viewer
+        '<div class="cl-lb" id="cl_lb" hidden role="dialog" aria-modal="true" aria-label="Photo"><div class="cl-lbi" id="cl_lb_im"></div>'
+        '<button class="cl-btn cl-sm cl-lbx" id="cl_lb_x" type="button">Close</button></div>'
         # ---- banner (device setup progress)
         '<div class="cl-banner" id="cl_banner" hidden role="status"><span class="cl-banner-t" id="cl_banner_t"></span>'
         '<div class="cl-bar" id="cl_bar" hidden><div class="cl-bar-fill" id="cl_bar_fill"></div></div>'
@@ -277,7 +339,7 @@ RELAY_MAX_ROOMS = 5000
 RELAY_ROOM_TTL = 6 * 3600
 RELAY_SEND_PER_MIN = 30
 RELAY_POLL_PER_MIN = 240
-RELAY_MAX_CT = 40000          # a sealed message may carry the sender's small (<16 KB) profile photo
+RELAY_MAX_CT = 72000          # a sealed message may carry a small (<28 KB) in-chat photo, or the sender's (<16 KB) profile photo
 RELAY_MAX_ROOM_BYTES = 768 * 1024   # oldest sealed messages fall off first once a room holds more than this
 RELAY_MAX_TOTAL_BYTES = 48 * 1024 * 1024
 _ROOM_RE = re.compile(r"^[a-f0-9]{16,64}$")
@@ -386,6 +448,202 @@ def _reset_relay():   # tests
     with _lock:
         _rooms.clear(); _hits.clear()
 
+# ---------------------------------------------------------------- Comms Map (opt-in, ephemeral; zero user database)
+# Nearby People: in memory only, Off by default, each pin auto-expires MAP_PEOPLE_TTL after its last update.
+# Public Boosters: a tiny JSON file (never blackout.db), capped at MAP_MAX_BOOSTERS, plain text only.
+import hashlib, math, tempfile
+MAP_PEOPLE_TTL = 15 * 60
+MAP_MAX_PEOPLE = 4000
+MAP_STATE_PEOPLE = 400
+MAP_MAX_BOOSTERS = 500
+MAP_PRESENCE_PER_MIN = 20
+MAP_BOOSTER_PER_MIN = 4
+MAP_STATE_PER_MIN = 90
+MAP_AV_MAX = 24000
+_MAP_ID_RE = re.compile(r"^[a-f0-9]{16,32}$")
+_MAP_KEY_RE = re.compile(r"^[a-f0-9]{32,64}$")
+_INVITE_RE = re.compile(r"^BN-[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$")
+_B64URL_RE = re.compile(r"^[A-Za-z0-9_-]{40,48}$")
+_AV_RE = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{20,}$")
+_people = collections.OrderedDict()   # id -> pin (+ "key", "t")
+_boosters = None                       # list, loaded lazily from _boosters_file()
+_map_lock = threading.Lock()
+
+
+def _boosters_file():
+    f = os.environ.get("BN_COMMS_MAP_FILE")
+    if f: return f
+    d = os.environ.get("BN_PERSIST_DIR") or "/var/data"
+    try:
+        if os.path.ismount(d) and os.access(d, os.W_OK): return os.path.join(d, "comms", "boosters.json")
+    except Exception: pass
+    return os.path.join(os.environ.get("BN_STATE_DIR") or os.path.join(tempfile.gettempdir(), "bn_state"), "comms_boosters.json")
+
+
+def _load_boosters():
+    global _boosters
+    if _boosters is None:
+        try:
+            with open(_boosters_file(), encoding="utf-8") as fh: raw = json.load(fh)
+            _boosters = [b for b in raw if isinstance(b, dict) and _MAP_ID_RE.match(str(b.get("id") or ""))][-MAP_MAX_BOOSTERS:] if isinstance(raw, list) else []
+        except Exception:
+            _boosters = []
+    return _boosters
+
+
+def _save_boosters():
+    f = _boosters_file()
+    try:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        tmp = f + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh: json.dump(_boosters, fh)
+        os.replace(tmp, f)
+    except Exception as ex:
+        print("comms map: could not save boosters: %s" % ex, flush=True)
+
+
+def _plain(v, n):
+    t = re.sub(r"[\x00-\x1f\x7f<>]", " ", str(v or "")).replace("://", " ")
+    return re.sub(r"\s+", " ", t).strip()[:n]
+
+
+def _coord(d):
+    try: lat, lng = float(d.get("lat")), float(d.get("lng"))
+    except (TypeError, ValueError): return None
+    if not (math.isfinite(lat) and math.isfinite(lng) and -85.1 <= lat <= 85.1 and -180 <= lng <= 180): return None
+    return round(lat, 5), round(lng, 5)
+
+
+def _map_prune(now):
+    for k in [k for k, v in _people.items() if now - v["t"] > MAP_PEOPLE_TTL]:
+        _people.pop(k, None)
+    while len(_people) > MAP_MAX_PEOPLE:
+        _people.popitem(last=False)
+
+
+def _pub_person(v, now, av=False):
+    o = {k: v[k] for k in ("id", "name", "lat", "lng", "approx", "has_radio", "invite_code", "dh") if k in v}
+    o["age_s"] = int(now - v["t"]); o["has_avatar"] = bool(v.get("avatar"))
+    if av: o["avatar"] = v.get("avatar") or ""
+    return o
+
+
+def _pub_booster(b):
+    return {k: b[k] for k in ("id", "name", "lat", "lng", "note", "added_by", "created_at")}
+
+
+def map_presence(d, ip=None):
+    if not isinstance(d, dict): return 400, {"error": "bad request"}
+    pid, key = str(d.get("id") or ""), str(d.get("key") or "")
+    if not _MAP_ID_RE.match(pid) or not _MAP_KEY_RE.match(key): return 400, {"error": "bad id"}
+    c = _coord(d)
+    if not c: return 400, {"error": "bad location"}
+    name = _plain(d.get("name"), 32)
+    if not name: return 400, {"error": "bad name"}
+    av = d.get("avatar") or ""
+    if av and not (isinstance(av, str) and len(av) <= MAP_AV_MAX and _AV_RE.match(av)): av = ""
+    inv = str(d.get("invite_code") or "")
+    dh = d.get("dh") if isinstance(d.get("dh"), dict) else {}
+    if _limited("map_presence", ip, MAP_PRESENCE_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 10}
+    now = time.time()
+    pin = {"id": pid, "key": hashlib.sha256(key.encode()).hexdigest(), "name": name, "lat": c[0], "lng": c[1],
+           "approx": bool(d.get("approx", True)), "has_radio": bool(d.get("has_radio")), "avatar": av, "t": now}
+    if _INVITE_RE.match(inv): pin["invite_code"] = inv
+    if _B64URL_RE.match(str(dh.get("x") or "")) and _B64URL_RE.match(str(dh.get("y") or "")): pin["dh"] = {"x": dh["x"], "y": dh["y"]}
+    with _map_lock:
+        old = _people.get(pid)
+        if old and old["key"] != pin["key"]: return 403, {"error": "not yours"}
+        _people[pid] = pin; _people.move_to_end(pid)
+        _map_prune(now)
+    return 200, {"ok": True, "ttl_s": MAP_PEOPLE_TTL}
+
+
+def map_presence_delete(d, ip=None):
+    d = d if isinstance(d, dict) else {}
+    pid, key = str(d.get("id") or ""), str(d.get("key") or "")
+    if not _MAP_ID_RE.match(pid) or not _MAP_KEY_RE.match(key): return 400, {"error": "bad id"}
+    with _map_lock:
+        old = _people.get(pid)
+        if old and old["key"] != hashlib.sha256(key.encode()).hexdigest(): return 403, {"error": "not yours"}
+        _people.pop(pid, None)
+    return 200, {"ok": True}
+
+
+def map_booster_add(d, ip=None):
+    if not isinstance(d, dict): return 400, {"error": "bad request"}
+    c = _coord(d)
+    if not c: return 400, {"error": "bad location"}
+    name = _plain(d.get("name"), 40)
+    if not name: return 400, {"error": "add a name"}
+    if _limited("map_booster", ip, MAP_BOOSTER_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 30}
+    key = os.urandom(16).hex()
+    b = {"id": os.urandom(8).hex(), "name": name, "lat": c[0], "lng": c[1], "note": _plain(d.get("note"), 120),
+         "added_by": _plain(d.get("added_by"), 32), "created_at": int(time.time() * 1000), "key": hashlib.sha256(key.encode()).hexdigest()}
+    with _map_lock:
+        L = _load_boosters(); L.append(b)
+        del L[:-MAP_MAX_BOOSTERS]
+        _save_boosters()
+    return 200, {"ok": True, "booster": _pub_booster(b), "key": key}
+
+
+def map_booster_delete(d, ip=None):
+    d = d if isinstance(d, dict) else {}
+    bid, key = str(d.get("id") or ""), str(d.get("key") or "")
+    if not _MAP_ID_RE.match(bid) or not re.match(r"^[a-f0-9]{32}$", key): return 400, {"error": "bad id"}
+    h = hashlib.sha256(key.encode()).hexdigest()
+    with _map_lock:
+        L = _load_boosters(); n = len(L)
+        L[:] = [b for b in L if not (b["id"] == bid and b.get("key") == h)]
+        if len(L) == n: return 404, {"error": "not found"}
+        _save_boosters()
+    return 200, {"ok": True}
+
+
+def map_state(qs, ip=None):
+    g = lambda k: ((qs or {}).get(k) or [""])[0] if isinstance((qs or {}).get(k), list) else str((qs or {}).get(k) or "")
+    if ip and _limited("map_state", ip, MAP_STATE_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 10}
+    now = time.time()
+    with _map_lock:
+        _map_prune(now)
+        ppl = list(_people.values()); bst = [_pub_booster(b) for b in _load_boosters()]
+    c = _coord({"lat": g("lat"), "lng": g("lng")}) if g("lat") else None
+    if c and len(ppl) > MAP_STATE_PEOPLE:
+        ppl.sort(key=lambda v: (v["lat"] - c[0]) ** 2 + ((v["lng"] - c[1]) * math.cos(math.radians(c[0]))) ** 2)
+    else:
+        ppl.reverse()
+    return 200, {"people": [_pub_person(v, now) for v in ppl[:MAP_STATE_PEOPLE]], "boosters": bst, "ttl_s": MAP_PEOPLE_TTL, "now": int(now * 1000)}
+
+
+def map_person(qs, ip=None):
+    pid = (((qs or {}).get("id") or [""])[0]) if isinstance((qs or {}).get("id"), list) else str((qs or {}).get("id") or "")
+    if not _MAP_ID_RE.match(pid): return 400, {"error": "bad id"}
+    if ip and _limited("map_state", ip, MAP_STATE_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 10}
+    now = time.time()
+    with _map_lock:
+        _map_prune(now); v = _people.get(pid)
+        if not v: return 404, {"error": "not found"}
+        return 200, {"person": _pub_person(v, now, av=True)}
+
+
+def _reset_map():   # tests
+    global _boosters
+    with _map_lock:
+        _people.clear(); _boosters = []
+
+
+def _hdr_ip(headers):
+    h = headers or {}
+    return h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
+
+
+def handle_delete(path, data, ip=None):
+    p = (path or "").rstrip("/")
+    if p == "/comms/map/presence":
+        code, body = map_presence_delete(data, ip=ip); return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/map/boosters":
+        code, body = map_booster_delete(data, ip=ip); return code, body, "application/json", dict(NO_STORE)
+    return 404, {"error": "not found"}
+
 
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/") or "/"
@@ -403,6 +661,10 @@ def handle_get(path, qs, headers=None):
         ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
         code, body = relay_poll(qs, ip=ip)
         return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/map/state":
+        code, body = map_state(qs, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/map/person":
+        code, body = map_person(qs, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     if p.startswith(ASSETS):
         return _asset(p[len(ASSETS):])
     if p.startswith("/api/comms/"):   # legacy alias (v1.0 first push)
@@ -414,5 +676,11 @@ def handle_post(path, data, ip=None):
     p = (path or "").rstrip("/")
     if p in ("/api/comms/relay/send", "/comms/relay/send"):
         code, body = relay_send(data, ip=ip)
+        return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/map/presence":
+        code, body = (map_presence_delete if isinstance(data, dict) and data.get("off") else map_presence)(data, ip=ip)
+        return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/map/boosters":
+        code, body = map_booster_add(data, ip=ip)
         return code, body, "application/json", dict(NO_STORE)
     return 404, {"error": "not found"}

@@ -40,7 +40,7 @@ class CommsLander(unittest.TestCase):
 import base64, hashlib, json, os, re
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LAB_FILES = ["app.css", "app.js", "serial.js", "flasher.js", "relay.js", "qr.js"]
+LAB_FILES = ["app.css", "app.js", "serial.js", "flasher.js", "relay.js", "qr.js", "map.js"]
 import codecs
 # Terms that must never appear on the Comms Lab (third-party product names), stored rot13 so they are not written here either.
 FORBIDDEN = re.compile(codecs.decode("zrfu|zrfugnfgvp|zrfupber|ergvphyhz|tbgraan|ornegbbgu", "rot13"), re.I)
@@ -159,7 +159,7 @@ class CommsLab(unittest.TestCase):
     def test_relay_stores_no_plaintext_and_nothing_on_disk(self):
         src = open(os.path.join(HERE, "comms.py"), encoding="utf-8").read()
         relay = src[src.index("# ---------------------------------------------------------------- blind relay"):]
-        self.assertNotIn("open(", relay.split("def handle_get")[0])
+        self.assertNotIn("open(", relay.split("# ---------------------------------------------------------------- Comms Map")[0])   # the relay itself; Public Boosters live in their own JSON file
         self.assertNotIn("sqlite", relay)
         comms.relay_send(self.env(text="hello"), ip="5.5.5.5")
         _, body = comms.relay_poll({"room": [self.ROOM]})
@@ -242,12 +242,12 @@ class CommsLabBootFix(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(body["events"]), 1)
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
-        self.assertIn('"/comms/relay"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
+        self.assertIn('"/comms/relay", "/comms/map"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
 
     def test_render_gates_exempt_comms(self):
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
         self.assertIn('"/api/report/", "/api/reports/", "/api/comms/")):   # problem reports + Comms', ra)
-        self.assertIn('"/api/comms/", "/comms/assets/", "/comms/relay/")) and not', ra)
+        self.assertIn('"/api/comms/", "/comms/assets/", "/comms/relay/", "/comms/map/")) and not', ra)
         src = open(os.path.join(HERE, "bot_shield.py"), encoding="utf-8").read()
         self.assertIn('path_only.startswith("/api/")', src)   # the per-IP cap only covers /api/*; /comms/assets is outside it
 
@@ -283,7 +283,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         self.assertIsNone(self.BAD.search(re.search(r"<title>(.*?)</title>", comms.handle_get("/comms/lab", {})[1]).group(1)))
 
     def test_no_forbidden_words_in_js_strings(self):
-        for n in ("app.js", "flasher.js", "serial.js", "relay.js"):
+        for n in ("app.js", "flasher.js", "serial.js", "relay.js", "map.js"):
             with open(os.path.join(HERE, "comms_static", n), encoding="utf-8") as fh:
                 src = fh.read()
             for lit in re.findall(r'"((?:[^"\\\n]|\\.)*)"', src):
@@ -474,7 +474,7 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertIn("That file is not a BLACKOUT.NETWORK backup.", js)
 
     def test_photo_never_a_literal_img_tag(self):
-        for n in ("app.js", "relay.js"):
+        for n in ("app.js", "relay.js", "map.js"):
             self.assertIsNone(re.search(r"<img\b|<video\b", self._read(n), re.I), n)
         self.assertIn('document.createElement("img")', self._read("app.js"))
 
@@ -486,8 +486,8 @@ class CommsLabOnboarding(unittest.TestCase):
         body = comms.relay_send(dict(one, ct="A" * (comms.RELAY_MAX_CT + 1)), ip="6.6.6.7")
         self.assertEqual(body[0], 400)
         srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
-        self.assertIn('64000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 10000', srv)
-        self.assertGreater(64000, len(json.dumps(one)))
+        self.assertIn('96000 if self.path.startswith(("/comms/relay/", "/api/comms/relay/")) else 40000 if self.path.startswith("/comms/map/") else 10000', srv)
+        self.assertGreater(96000, len(json.dumps(one)))
 
     def test_room_memory_is_bounded_by_bytes(self):
         big = base64.b64encode(os.urandom(28000)).decode()
@@ -554,3 +554,140 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertIn(r"/^\/comms(\/|$)/.test(location.pathname", g) if False else None
         self.assertIn("data-bn-standalone", g)
         self.assertRegex(g, r"\\/comms")
+
+
+
+class CommsLabV3(unittest.TestCase):
+    """Dec 2 2026 v3 (Matt pt66u): photos, Tapbacks, inline replies, swipe times, sounds, and the Comms-only Map."""
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        os.environ["BN_COMMS_MAP_FILE"] = os.path.join(self.tmp, "boosters.json")
+        comms._reset_relay(); comms._reset_map()
+        comms._boosters = None
+        comms._hits.clear()
+
+    def tearDown(self):
+        os.environ.pop("BN_COMMS_MAP_FILE", None); comms._boosters = None
+
+    def _read(self, n):
+        with open(os.path.join(HERE, "comms_static", n), encoding="utf-8") as fh:
+            return fh.read()
+
+    def _pres(self, **kw):
+        d = {"id": "a1" * 8, "key": "b2" * 16, "name": "map_mac", "lat": 40.7128, "lng": -74.006, "approx": True,
+             "invite_code": "BN-AAAA-BBBB-CCCC-DDDD", "dh": {"x": "x" * 43, "y": "y" * 43}, "avatar": "data:image/jpeg;base64," + "A" * 40}
+        d.update(kw); return d
+
+    def test_markup_v3_controls(self):
+        html = comms.handle_get("/comms/lab", {})[1]
+        for needle in ('id="cl_mapb"', 'aria-label="Map"', 'id="cl_photo"', 'aria-label="Add Photo"', 'accept="image/*"', 'id="cl_cnt"',
+                       'id="cl_offn"', "Photos need an internet connection. Text still works over radio.", 'id="cl_tb"', 'id="cl_tb_reply"',
+                       'id="cl_rpb"', 'id="cl_lb"', 'id="cl_lb_x"', 'id="cl_map"', 'id="cl_share"', 'data-p="approx"', 'data-p="exact"',
+                       'data-f="all"', 'data-f="people"', 'data-f="boosters"', "+ Add Booster", "Add Public Booster", "Use My Location",
+                       'id="cl_pc_msg"', "Public Booster", 'maxlength="500"'):
+            self.assertIn(needle, html, needle)
+        self.assertNotIn("leaflet.js", re.sub(r"<script\b.*?</script>", "", html, flags=re.S))   # lazy-loaded on first map open, not on boot
+
+    def test_leaflet_vendored_and_served_same_origin(self):
+        for n in ("leaflet.js", "leaflet.css"):
+            r = comms.handle_get("/comms/assets/" + n, {})
+            self.assertEqual(r[0], 200, n)
+        js = self._read("leaflet.js")
+        self.assertIn("1.9.4", js)
+        self.assertIsNone(re.search(r"<img\b", js, re.I))
+        m = self._read("map.js")
+        self.assertIn("/comms/assets/leaflet.js", m); self.assertIn("/comms/assets/leaflet.css", m)
+        self.assertIn("World_Dark_Gray_Base", m)
+        self.assertNotIn("unpkg", m); self.assertNotIn("cdnjs", m)
+
+    def test_sounds_low_key_frequencies(self):
+        a = self._read("app.js")
+        self.assertRegex(a, r"thump\([^)]*240[^)]*140[^)]*0\.045")
+        self.assertRegex(a, r"thump\([^)]*420[^)]*320[^)]*0\.065")
+
+    def test_photo_compression_and_limits(self):
+        a = self._read("app.js")
+        self.assertIn("CHAT_IMG_MAX = 38000", a)
+        self.assertIn("720", a); self.assertIn("0.72", a)
+        self.assertIn("TXT_MAX = 500", a); self.assertIn("RADIO_MAX = 180", a)
+        self.assertIn('kind: "react"', a.replace("kind:\"react\"", 'kind: "react"'))
+        self.assertIn("reply_to", a); self.assertIn("target_mid", a)
+        c = self._read("app.css")
+        self.assertIn("cubic-bezier(0.22,1,0.36,1)", c.replace(" ", ""))
+
+    def test_presence_roundtrip_ttl_and_privacy(self):
+        code, body = comms.handle_post("/comms/map/presence", self._pres(), ip="9.9.9.1")[:2]
+        self.assertEqual((code, body["ttl_s"]), (200, 900))
+        st = comms.handle_get("/comms/map/state", {})[1]
+        p = st["people"][0]
+        self.assertEqual(p["name"], "map_mac"); self.assertTrue(p["has_avatar"])
+        self.assertNotIn("key", p); self.assertNotIn("avatar", p)
+        pr = comms.handle_get("/comms/map/person", {"id": ["a1" * 8]})[1]["person"]
+        self.assertTrue(pr["avatar"].startswith("data:image/jpeg"))
+        # someone else cannot overwrite or delete the pin
+        self.assertEqual(comms.handle_post("/comms/map/presence", self._pres(key="c3" * 16), ip="9.9.9.2")[0], 403)
+        self.assertEqual(comms.handle_delete("/comms/map/presence", {"id": "a1" * 8, "key": "c3" * 16})[0], 403)
+        # expiry after 15 minutes
+        comms._people["a1" * 8]["t"] -= 901
+        self.assertEqual(comms.handle_get("/comms/map/state", {})[1]["people"], [])
+
+    def test_presence_off_deletes_immediately(self):
+        comms.handle_post("/comms/map/presence", self._pres(), ip="9.9.9.3")
+        self.assertEqual(comms.handle_delete("/comms/map/presence", {"id": "a1" * 8, "key": "b2" * 16})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/map/state", {})[1]["people"], [])
+        comms.handle_post("/comms/map/presence", self._pres(), ip="9.9.9.4")
+        self.assertEqual(comms.handle_post("/comms/map/presence", {"off": True, "id": "a1" * 8, "key": "b2" * 16}, ip="9.9.9.4")[0], 200)
+        self.assertEqual(comms.handle_get("/comms/map/state", {})[1]["people"], [])
+
+    def test_presence_validation(self):
+        for bad in (self._pres(id="xyz"), self._pres(key="1"), self._pres(lat=200), self._pres(lat="nan"), self._pres(name="")):
+            self.assertEqual(comms.handle_post("/comms/map/presence", bad, ip="9.9.9.5")[0], 400, bad)
+        comms.handle_post("/comms/map/presence", self._pres(name="<b>hi</b> https://x", avatar="javascript:1", invite_code="evil", dh={"x": "<"}), ip="9.9.9.6")
+        p = comms.handle_get("/comms/map/state", {})[1]["people"][0]
+        self.assertNotIn("<", p["name"]); self.assertNotIn("://", p["name"])
+        self.assertFalse(p["has_avatar"]); self.assertNotIn("invite_code", p); self.assertNotIn("dh", p)
+
+    def test_boosters_add_persist_sanitize_delete(self):
+        code, body = comms.handle_post("/comms/map/boosters", {"name": "Rooftop <script>", "note": "Solar https://x", "added_by": "map_mac", "lat": 40.7, "lng": -74}, ip="9.9.8.1")[:2]
+        self.assertEqual(code, 200)
+        b, key = body["booster"], body["key"]
+        self.assertNotIn("<", b["name"]); self.assertNotIn("://", b["note"]); self.assertNotIn("key", b)
+        with open(os.environ["BN_COMMS_MAP_FILE"], encoding="utf-8") as fh:
+            disk = json.load(fh)
+        self.assertEqual(disk[0]["id"], b["id"]); self.assertNotEqual(disk[0]["key"], key)   # only a hash is stored
+        comms._boosters = None   # simulate a restart
+        self.assertEqual([x["id"] for x in comms.handle_get("/comms/map/state", {})[1]["boosters"]], [b["id"]])
+        self.assertEqual(comms.handle_delete("/comms/map/boosters", {"id": b["id"], "key": "0" * 32})[0], 404)
+        self.assertEqual(comms.handle_delete("/comms/map/boosters", {"id": b["id"], "key": key})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/map/state", {})[1]["boosters"], [])
+        self.assertEqual(comms.handle_post("/comms/map/boosters", {"name": "", "lat": 1, "lng": 1}, ip="9.9.8.2")[0], 400)
+        self.assertEqual(comms.handle_post("/comms/map/boosters", {"name": "x", "lat": 100, "lng": 1}, ip="9.9.8.3")[0], 400)
+
+    def test_boosters_capped_at_500(self):
+        for i in range(505):
+            self.assertEqual(comms.handle_post("/comms/map/boosters", {"name": "B%d" % i, "lat": 1, "lng": 1}, ip="9.%d.%d.9" % (i // 200, i % 200))[0], 200)
+        st = comms.handle_get("/comms/map/state", {})[1]["boosters"]
+        self.assertEqual(len(st), 500); self.assertEqual(st[-1]["name"], "B504")
+
+    def test_map_never_touches_the_scanner_db(self):
+        src = open(os.path.join(HERE, "comms.py"), encoding="utf-8").read()
+        code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotIn("blackout.db", code.split('"""', 2)[2]); self.assertNotIn("sqlite3", code)
+
+    def test_server_and_render_wiring(self):
+        srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+        self.assertIn("def do_DELETE(self):", srv)
+        ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
+        self.assertIn('"/comms/map"]', ra)
+        self.assertIn('"/comms/map/"))', ra)
+        self.assertEqual(comms.handle_delete("/comms/map/other", {})[0], 404)
+
+    def test_map_words_and_pills(self):
+        m = self._read("map.js") + comms.handle_get("/comms/lab", {})[1]
+        bad = re.compile(r"\bchannels?\b|\brelays?\b|\bmesh\b|\bnodes?\b", re.I)
+        vis = [l for l in re.findall(r'"((?:[^"\\\n]|\\.)*)"', self._read("map.js")) if not l.startswith("/comms/")]
+        for l in vis:
+            self.assertIsNone(bad.search(l), l)
+        self.assertIn("Nearby People", m); self.assertIn("Public Booster", m)
+        self.assertIn("border-radius:9999px", self._read("app.css").replace(" ", ""))
