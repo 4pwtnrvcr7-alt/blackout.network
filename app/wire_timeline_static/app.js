@@ -86,6 +86,11 @@ function lazyXu(it){
   if(!it._xp){it._xp=1;fetch("/api/wire_tl/xu?id="+encodeURIComponent(it.id),{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null}).then(function(j){
     if(!j||!j.xu)return;it.xu=j.xu;var a=document.querySelectorAll('a[data-xid="'+it.id+'"]');for(var i=0;i<a.length;i++)a[i].href=j.xu}).catch(function(){it._xp=0})}
   return""}
+function warmShare(it){
+  /* Dec 3 2026 (Matt t447u/t448u): X's crawler hit a cold story page / card and posted the link with no image. Opening the drawer (or touching Post on X)
+     builds the share page + card on the server while the visitor is still typing, so X's own crawl is a cache hit. Fire and forget, once per story. */
+  if(it&&!it.a&&it.id&&!it._xw){it._xw=1;try{fetch("/api/wire_tl/xwarm?id="+encodeURIComponent(it.id),{credentials:"omit",keepalive:true}).catch(function(){it._xw=0})}catch(e){}}
+  return""}
 function drawerHTML(it){
   var r=rkDisp(it.r),cnt={},src=(it.l||[]).map(function(l){var nm=l.s||l.u.replace(/^https?:\/\/(www\.)?/,"").split("/")[0];cnt[nm]=(cnt[nm]||0)+1;if(cnt[nm]>1)nm+=" ("+cnt[nm]+")";return'<li><a href="'+esc(l.u)+'" target="_blank" rel="noopener nofollow">'+esc(nm)+'<span aria-hidden="true"> &#8599;</span></a></li>'}).join("");
   var when=it["do"]?fU.format(dt(seenAt(it)))+" (date only)":fF.format(dt(seenAt(it)))+" ET";
@@ -93,6 +98,7 @@ function drawerHTML(it){
         ((it.l&&it.l[0])?'<a class="w2-btn tl-go" href="'+esc(it.l[0].u)+'" target="_blank" rel="noopener nofollow">View source record <span aria-hidden="true">&#8599;</span></a>':"");
   var xshare=(!it.a&&it.xu)?'<a class="w2-btn tl-go" href="'+esc(it.xu)+'" target="_blank" rel="noopener noreferrer">Post on X</a>':
     (!it.a?'<a class="w2-btn tl-go" data-xid="'+esc(it.id)+'" href="'+esc(it.xu||xIntent(it))+'" target="_blank" rel="noopener noreferrer">Post on X</a>'+lazyXu(it):"");
+  warmShare(it);
   var T=tv(it),nt=T!==it?' notranslate" translate="no':"";
   return'<div class="tl-dr"><div class="tl-dri">'+(T.d?'<p class="tl-d'+nt+'">'+hl(T.d)+"</p>":"")+
     '<dl class="tl-facts"><div><dt>'+(it.a?"Archive rank":"Rank")+'</dt><dd class="tl-rkf '+rkc(r)+'">'+ticks(r)+"<b>"+(r==null?"&ndash;":r)+"</b><span>"+(r==null?"":esc(RN[r]||""))+"</span></dd></div>"+
