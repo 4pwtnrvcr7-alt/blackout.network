@@ -276,21 +276,21 @@
   /* Thermal dot-matrix loader (Matt t423u): a 2D canvas (no WebGL, so it never fights MapLibre) of evenly spaced dots in the map-01 orange/red palette.
      Drifting heat clusters, live signal pings and a radar sweep all scale with the real loading fraction. Stops its rAF and drops the canvas when revealed. */
   var TH = { cv: null, cx: null, raf: 0, w: 0, h: 0, dpr: 1, gap: 13, cols: 0, rows: 0, pings: [], nextPing: 0, trail: [], t0: 0, last: 0, on: false };
-  var TH_PAL = (function () { var st = [[0, [255, 140, 60, .06]], [.2, [120, 50, 16, .5]], [.4, [184, 68, 20, .85]], [.62, [255, 107, 36, 1]], [.82, [255, 59, 48, 1]], [1, [255, 210, 125, 1]]], out = [];
+  var TH_PAL = (function () { var st = [[0, [36, 30, 26, .28]], [.22, [72, 34, 22, .42]], [.42, [118, 50, 28, .55]], [.62, [162, 68, 38, .68]], [.82, [196, 88, 58, .8]], [1, [225, 148, 112, .9]]], out = [];
     for (var i = 0; i <= 11; i++) { var v = i / 11, k = 0; while (k < st.length - 2 && v > st[k + 1][0]) k++; var A = st[k], B = st[k + 1], f = (v - A[0]) / (B[0] - A[0]), c = [];
       for (var q = 0; q < 4; q++) c.push(A[1][q] + (B[1][q] - A[1][q]) * f); out.push("rgba(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + "," + c[3].toFixed(2) + ")"); }
     return out; })();
   function tlSize() {
     var cv = TH.cv; if (!cv) return; TH.dpr = Math.min(W.devicePixelRatio || 1, 3); TH.w = W.innerWidth; TH.h = W.innerHeight;
-    cv.width = Math.round(TH.w * TH.dpr); cv.height = Math.round(TH.h * TH.dpr); TH.gap = TH.w < 700 ? 11 : 14;
+    cv.width = Math.round(TH.w * TH.dpr); cv.height = Math.round(TH.h * TH.dpr); TH.gap = TH.w < 700 ? 7 : 8;
     TH.cols = Math.ceil(TH.w / TH.gap) + 1; TH.rows = Math.ceil(TH.h / TH.gap) + 1;
   }
   function tlPing(strength) {
-    var p = LD.disp, R = 0.2 + 0.85 * p, ang = Math.random() * 6.283, r = (0.14 + Math.sqrt(Math.random()) * R * 0.9) * 0.5 * Math.max(TH.w, TH.h);
+    var p = LD.disp, R = 0.2 + 0.38 * p, ang = Math.random() * 6.283, r = (0.08 + Math.sqrt(Math.random()) * R) * 0.5 * Math.max(TH.w, TH.h);
     var x = TH.w / 2 + Math.cos(ang) * r * 1.1, y = TH.h / 2 + Math.sin(ang) * r * 0.8;
     x = Math.max(0, Math.min(TH.w, x)); y = Math.max(0, Math.min(TH.h, y));
     var prev = TH.pings[TH.pings.length - 1]; if (prev && !reduce) TH.trail.push({ x0: prev.x, y0: prev.y, x1: x, y1: y, t: 0 }); if (TH.trail.length > 6) TH.trail.shift();
-    TH.pings.push({ x: x, y: y, t: 0, s: strength || 1 }); if (TH.pings.length > 14) TH.pings.shift();
+    TH.pings.push({ x: x, y: y, t: 0, s: strength || 1 }); if (TH.pings.length > 7) TH.pings.shift();
   }
   function tlFrame(now) {
     if (!TH.on) return; TH.raf = requestAnimationFrame(tlFrame);
@@ -301,43 +301,43 @@
     LD.disp += (tgt - LD.disp) * Math.min(1, dt * 4);
     var p = LD.disp, boost = LD.peak ? Math.max(0, 1 - (now - LD.peak) / 260) : 0;
     var pctEl = TH.pe; var n = Math.round(p * 100); if (TH.shown !== n) { TH.shown = n; if (pctEl) pctEl.textContent = n; var bb = $("m3_vb"); if (bb) bb.style.width = (p * 100).toFixed(1) + "%"; var br = $("m3_vbar"); if (br) br.setAttribute("aria-valuenow", String(n)); }
-    if (!reduce) { TH.nextPing -= dt; while (TH.nextPing <= 0) { tlPing(1); TH.nextPing += 1 / (1.6 + 9 * p) * (0.6 + Math.random() * 0.8); } }
+    if (!reduce) { TH.nextPing -= dt; while (TH.nextPing <= 0) { tlPing(1); TH.nextPing += 1 / (0.5 + 2.4 * p) * (0.9 + Math.random() * 1.1); } }
     else if (!TH.pings.length) { tlPing(.6); }
-    var cx = TH.cx, g = TH.gap, dpr = TH.dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = "#000"; cx.fillRect(0, 0, TH.w, TH.h);
-    var R = (0.2 + 0.85 * p), halfD = Math.hypot(TH.w, TH.h) / 2, sweep = (t * (reduce ? .25 : 1.1)) % 6.283;
+    var cx = TH.cx, g = TH.gap, dpr = TH.dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = "#050507"; cx.fillRect(0, 0, TH.w, TH.h);
+    var R = (0.2 + 0.38 * p), halfD = Math.hypot(TH.w, TH.h) / 2, sweep = (t * (reduce ? .15 : .45)) % 6.283;
     var sp = reduce ? .25 : 1; var bl = [];
-    for (var k = 0; k < 5; k++) bl.push({ x: TH.w * (0.5 + 0.36 * Math.sin(t * 0.13 * sp * (k + 1) + k * 1.7)), y: TH.h * (0.5 + 0.34 * Math.cos(t * 0.11 * sp * (k + 2) + k * 2.3)), r: (0.12 + 0.05 * k % 3) * Math.max(TH.w, TH.h) });
+    for (var k = 0; k < 3; k++) bl.push({ x: TH.w * (0.5 + 0.22 * Math.sin(t * 0.09 * sp * (k + 1) + k * 1.7)), y: TH.h * (0.48 + 0.2 * Math.cos(t * 0.08 * sp * (k + 2) + k * 2.3)), r: (0.12 + 0.04 * k) * Math.max(TH.w, TH.h) });
     var buckets = []; for (var i = 0; i < 12; i++) buckets.push([]);
     for (var pa = TH.pings.length - 1; pa >= 0; pa--) { TH.pings[pa].t += dt; if (TH.pings[pa].t > 3.2) TH.pings.splice(pa, 1); }
     for (var ta = TH.trail.length - 1; ta >= 0; ta--) { TH.trail[ta].t += dt; if (TH.trail[ta].t > 1.6) TH.trail.splice(ta, 1); }
-    var spd = Math.max(TH.w, TH.h) * 0.22;
+    var spd = Math.max(TH.w, TH.h) * 0.14;
     for (var r = 0; r < TH.rows; r++) {
       var y = r * g;
       for (var c = 0; c < TH.cols; c++) {
-        var x = c * g + (r % 2 ? g / 2 : 0), dx = x - TH.w / 2, dy = y - TH.h / 2, dn = Math.hypot(dx, dy) / halfD;
-        var cover = Math.max(0, Math.min(1, (R - dn) / 0.28 + 0.35));
-        var h = 0; for (var k2 = 0; k2 < 5; k2++) { var b = bl[k2], ddx = x - b.x, ddy = y - b.y, q = (ddx * ddx + ddy * ddy) / (b.r * b.r); if (q < 9) h += Math.exp(-q); }
+        var x = c * g, dx = x - TH.w / 2, dy = y - TH.h / 2, dn = Math.hypot(dx, dy) / halfD;
+        var cover = Math.max(0, Math.min(1, (R - dn) / 0.36 + 0.05));
+        var h = 0; for (var k2 = 0; k2 < 3; k2++) { var b = bl[k2], ddx = x - b.x, ddy = y - b.y, q = (ddx * ddx + ddy * ddy) / (b.r * b.r); if (q < 9) h += Math.exp(-q); }
         /* slow texture so clusters look organic rather than perfect blobs */
         h *= 0.78 + 0.22 * Math.sin(x * 0.045 + t * 0.7 * sp) * Math.sin(y * 0.05 - t * 0.5 * sp);
-        var v = h * cover * (0.2 + 0.5 * p);
+        var v = 0.06 + h * cover * (0.22 + 0.48 * p);
         var ang = Math.atan2(dy, dx), da = (sweep - ang + 12.566) % 6.283;
-        if (da < 0.9) v += (1 - da / 0.9) * 0.3 * cover * (0.3 + p);
+        if (da < 0.5) v += (1 - da / 0.5) * 0.07 * cover;
         for (var pi = 0; pi < TH.pings.length; pi++) {
           var P = TH.pings[pi], px = x - P.x, py = y - P.y, d = Math.sqrt(px * px + py * py), wr = P.t * spd, ring = (d - wr) / (g * 2.2);
-          if (d < wr + g * 4 && d > wr - g * 6) v += Math.exp(-ring * ring) * 0.7 * Math.max(0, 1 - P.t / 3.2) * P.s;
-          if (d < g * 1.8 && P.t < 1.2) v += (1 - d / (g * 1.8)) * (1 - P.t / 1.2) * 1.2;
+          if (d < wr + g * 3 && d > wr - g * 4) v += Math.exp(-ring * ring) * 0.32 * Math.max(0, 1 - P.t / 3.2) * P.s;
+          if (d < g * 1.4 && P.t < 1.0) v += (1 - d / (g * 1.4)) * (1 - P.t / 1.0) * 0.5;
         }
-        v += boost * 0.5 * cover; if (v < 0.02) v = 0.02; if (v > 1) v = 1;
+        v += boost * 0.15 * cover; if (v < 0.05) v = 0.05; if (v > 0.92) v = 0.92;
         buckets[Math.round(v * 11)].push(x, y);
       }
     }
     for (var L = 0; L < 12; L++) {
-      var arr = buckets[L]; if (!arr.length) continue; var rad = g * (0.09 + 0.31 * (L / 11));
+      var arr = buckets[L]; if (!arr.length) continue; var rad = g * (0.14 + 0.18 * (L / 11));
       cx.fillStyle = TH_PAL[L]; cx.beginPath();
       for (var m = 0; m < arr.length; m += 2) { cx.moveTo(arr[m] + rad, arr[m + 1]); cx.arc(arr[m], arr[m + 1], rad, 0, 6.2832); }
       cx.fill();
     }
-    cx.lineWidth = 1; for (var tr = 0; tr < TH.trail.length; tr++) { var T = TH.trail[tr], al = Math.max(0, 1 - T.t / 1.6) * 0.35; cx.strokeStyle = "rgba(255,140,60," + al.toFixed(3) + ")"; cx.beginPath(); cx.moveTo(T.x0, T.y0); cx.lineTo(T.x0 + (T.x1 - T.x0) * Math.min(1, T.t * 2.5), T.y0 + (T.y1 - T.y0) * Math.min(1, T.t * 2.5)); cx.stroke(); }
+    cx.lineWidth = 1; for (var tr = 0; tr < TH.trail.length; tr++) { var T = TH.trail[tr], al = Math.max(0, 1 - T.t / 1.6) * 0.35; cx.strokeStyle = "rgba(160,70,40," + (al * 0.45).toFixed(3) + ")"; cx.beginPath(); cx.moveTo(T.x0, T.y0); cx.lineTo(T.x0 + (T.x1 - T.x0) * Math.min(1, T.t * 2.5), T.y0 + (T.y1 - T.y0) * Math.min(1, T.t * 2.5)); cx.stroke(); }
   }
   function tlStart() {
     var cv = $("m3_tc"); if (!cv || TH.on) return; TH.cv = cv; TH.cx = cv.getContext("2d"); if (!TH.cx) return; TH.pe = $("m3_vp"); TH.on = true; TH.t0 = performance.now();
