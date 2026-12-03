@@ -80,6 +80,10 @@ DEFAULTS = {
     # brief_min_rank is the floor for EVERY story card in an issue (main, politics, notable, updates, developing, notes-listed);
     # followed stories and featured desk stories are exempt. near_min_rank is the floor for the local "Near you" cards.
     "brief_min_rank": 5,
+    # Matt Dec 2 2026 (7 PM brief): a Nov 29 quake rode in on the analyst notes. story_max_age_hours is the age cap, measured from the EVENT time
+    # (not first_seen / updated), for every card in a regular brief; developing_max_age_hours caps the "still developing" rows (also 36 h: Matt wants nothing multi-day-old).
+    "story_max_age_hours": 36,
+    "developing_max_age_hours": 36,
     "brief_backfill_rank": 4,   # only when fewer than min_main_items cards clear brief_min_rank: Rank 4 may fill up to that count, Rank 2-3 never
     "near_min_rank": 4,
     # Crime near you: only incidents from the last crime_max_age_hours go out; with none, the section is left out (Matt t187u).
@@ -1073,6 +1077,10 @@ def item_of(r, section, official=0, editorial=False):
     what = summary_text(title, clean_title(_what(r)))
     loc = (r["location"] or "").strip()
     lat, lon, approx = r["lat"], r["lon"], False
+    try:
+        import nl_place as _NP
+        loc = _NP.fix_place(loc, lat, lon, f"{title} {r['brief'] or ''}") if loc else loc   # Dec 2: Aleutians/Rat Islands are Alaska, never Japan
+    except Exception: pass
     if not loc or re.search(r"not (?:specified|reported|recorded)|unknown location", loc, re.I):
         hit = _place_from_headline(title, r["brief"])
         if hit:
@@ -1448,6 +1456,8 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     _hold_unbriefed(issue, c)
     issue["featured"] = featured_desk(at, c)   # Matt, Nov 13: desk stories (EAS test) featured near the top
     apply_rank_floor(issue, c)   # Matt t187u: no Rank 2-3 filler, including stories pulled in by the analyst notes
+    try: apply_recency_floor(issue, c)   # Matt Dec 2: no multi-day-old story in a fresh Morning/Evening Brief
+    except Exception as ex: log(f"recency floor skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
     try: merge_same_event(issue)   # one event = one card (NL-DEDUPE-1); the QA gate re-checks (NL-DEDUPE-2)
     except Exception as ex: log(f"same-event merge skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
     issue["bluf"] = bluf(issue)
@@ -1501,6 +1511,41 @@ def apply_rank_floor(issue, c=None):
         if issue.get("notes_ids"): issue["notes_ids"] = [x for x in issue["notes_ids"] if x not in ids]
         issue["quiet"] = not any(issue.get(sec) for sec in _HOLD_SECTIONS if sec != "watchlist")
         log(("rank floor: " + "; ".join(f"{sec} {cid} (rank {rk})" for sec, cid, rk in dropped))[:900], "analysis")
+    return dropped
+
+_RECENCY_SECTIONS = ("main", "politics", "notable", "near", "developing")
+
+def _event_time(it):
+    """The story's event time (item_of stores event_time, else first_seen, in "when"). None when unknown (note-only items)."""
+    t = it.get("when")
+    if isinstance(t, str): t = parse_t(t)
+    return t if isinstance(t, datetime) else None
+
+def apply_recency_floor(issue, c=None):
+    """Drop cards whose EVENT is older than story_max_age_hours (36 h; developing rows developing_max_age_hours, also 36 h) before the issue end.
+    Followed stories, 'updates' (new information on something the reader already got) and featured desk stories are exempt; items with
+    no known event time are kept. Covers stories pulled in by the analyst notes. Returns [(section, cluster_id, age_hours)], also issue["stale"]."""
+    c = c or cfg(); at = issue.get("end") or now(); dropped = []
+    cap = float(c.get("story_max_age_hours") or 36); dcap = float(c.get("developing_max_age_hours") or 36)
+    for sec in _RECENCY_SECTIONS:
+        kept = []
+        for it in issue.get(sec) or []:
+            t = _event_time(it)
+            age = (at - t).total_seconds() / 3600.0 if t else None
+            lim = dcap if sec == "developing" else cap
+            if age is not None and age > lim and not it.get("followed"):
+                dropped.append((sec, it.get("cluster_id"), round(age, 1))); continue
+            kept.append(it)
+        if sec in issue: issue[sec] = kept
+    issue["stale"] = dropped
+    if dropped:
+        ids = {cid for _, cid, _ in dropped}
+        an = issue.get("analysis")
+        if isinstance(an, dict) and an.get("items"):
+            an["items"] = [x for x in an["items"] if str(x.get("cluster_id") or "") not in ids]
+        if issue.get("notes_ids"): issue["notes_ids"] = [x for x in issue["notes_ids"] if x not in ids]
+        issue["quiet"] = not any(issue.get(sec) for sec in _HOLD_SECTIONS if sec != "watchlist")
+        log(("recency floor: " + "; ".join(f"{sec} {cid} ({age} h old)" for sec, cid, age in dropped))[:900], "analysis")
     return dropped
 
 def _when_ts(it):
@@ -3495,6 +3540,11 @@ def probe_subscriber(email, slot=None):
     out["html_bytes"] = len(hb.encode()); out["html_has_weather"] = hb.upper().count("WEATHER · ") + hb.upper().count("WEATHER &MIDDOT; ")
     out["html_has_weather_alerts"] = hb.upper().count("MAJOR WEATHER ALERTS"); out["html_has_crime"] = hb.upper().count("CRIME NEAR YOU")
     out["v5_storm_check"] = "STORM CHECK" in hb.upper(); out["v5_nlwx_img"] = "/nlwx/" in hb
+    try:   # Dec 2: the hourly chart URL (weather numbers only, signed) so the box can fetch it from the public site and prove HTTP 200
+        _m = re.search(r'src="([^"]*/nlwx/[A-Za-z0-9_-]+\.[0-9a-f]{20}\.png)"', hb)
+        out["v5_nlwx_url"] = _m.group(1) if _m else None
+        out["v5_hazard_photos"] = re.findall(r"/bnt/media/(nlhaz[a-z]+-d\.jpg)", hb); out["v5_places"] = re.findall(r"ALEUTIAN[^<]{0,40}", hb.upper())[:3]
+    except Exception: pass
     out["v5_wx_photo"] = "/bnt/media/nlwx" in hb; out["v5_crime_photo"] = "/bnt/media/nlcrime" in hb
     out["v5_crime_bars"] = "VIOLENT" in hb.upper() and "PROPERTY" in hb.upper() and "per 100,000" in hb
     out["v5_tiles"] = "CHANCE OF RAIN" in hb.upper() and "TEMPERATURE" in hb.upper()

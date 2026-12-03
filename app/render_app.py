@@ -103,6 +103,19 @@ def _nl_lookup(NL, em):
 def _nl_breaking(NL):   # Nov 24: read-only breaking-alert state for the signed status (never fails the status call)
     try: return NL.breaking_status()
     except Exception as ex: return {"error": f"{type(ex).__name__}: {ex}"[:200]}
+def _nl_guard_paths():
+    import disk_persist
+    return (os.path.join(BASE, "newsletter.db"), os.path.join(STATE, "newsletter.lastgood.db"),
+            [os.path.join(disk_persist.MIRROR, "newsletter.db"), os.path.join(disk_persist.MIRROR, "newsletter.lastgood.db"),
+             os.path.join(STATE, "newsletter.lastgood.db")])
+def _nl_guard_tick():
+    """Dec 2 2026 (Matt: the subscriber list was wiped to 0 rows by a deploy handoff): if the live newsletter.db has no rows and any backup
+    does, restore the backup; otherwise keep a fresh last-good copy. Read-only on the live file unless it is empty."""
+    import nl_restore_guard as G
+    live, lastgood, cands = _nl_guard_paths()
+    if not os.path.exists(live) and not any(os.path.exists(p) for p in cands): return
+    if G.recover_if_wiped(live, cands, log=lambda m: print(m, flush=True)): return
+    G.keep_lastgood(live, lastgood, log=lambda m: print(m, flush=True))
 NL_READY = {"at": None}   # Nov 16: first moment this process could run the scheduler (restored + render_scheduler on)
 def _nl_tick():
     import fcntl
@@ -110,8 +123,9 @@ def _nl_tick():
     while True:
         time.sleep(45)
         try:
-            if not SYNC.get("restored") and SYNC_SECRET: continue          # wait until newsletter.db is restored from the mirror
             if FREEZE["until"] > time.time(): continue                      # handing newsletter.db to a new deploy: it runs the next slot
+            if HANDOFF.get("state") != "pending": _nl_guard_tick()          # Dec 2: wipe recovery + last-good copy BEFORE any slot can run
+            if not SYNC.get("restored") and SYNC_SECRET: continue          # wait until newsletter.db is restored from the mirror
             import newsletter as NL
             if not NL.cfg().get("render_scheduler"): continue
             if NL_READY["at"] is None: NL_READY["at"] = _dt.now(_tz.utc) - _td(seconds=60)   # 60 s grace for the first tick
@@ -149,6 +163,10 @@ def _db_snapshot(src_rel, slim_mb=None):
     if src_rel == "cards.db" and slim_mb:
         return handoff_db.slim_cards_snapshot(os.path.join(BASE, src_rel), STATE, slim_mb)
     return handoff_db.snapshot_sqlite(os.path.join(BASE, src_rel), STATE)
+
+def _db_snapshot_path(path):
+    import handoff_db
+    return handoff_db.snapshot_sqlite(path, STATE)
 
 def _disk_status():
     try:
@@ -747,7 +765,17 @@ def export_tar(part, out):
         else:
             for rel in R.RENDER_OWNED:
                 if os.path.exists(os.path.join(BASE, rel)):
-                    sp = _db_snapshot(rel, CARDS_HANDOFF_MB); items.append((rel, sp, True)); meta["restore"].append(rel); meta["hashes"][rel] = _sha(sp)
+                    sp = _db_snapshot(rel, CARDS_HANDOFF_MB)
+                    if rel == "newsletter.db":   # Dec 2 2026: never hand a 0-row subscriber DB to the next deploy while a non-empty backup exists
+                        try:
+                            import nl_restore_guard as G
+                            if G.stats(sp)["rows"] == 0:
+                                _live, _lg, _c = _nl_guard_paths(); alt = G.best_backup(_c)
+                                if alt:
+                                    print(f"deploy handoff: REJECTED 0-row newsletter.db; handing off the last non-empty backup {alt}", flush=True)
+                                    os.unlink(sp); sp = _db_snapshot_path(alt)
+                        except Exception: traceback.print_exc()
+                    items.append((rel, sp, True)); meta["restore"].append(rel); meta["hashes"][rel] = _sha(sp)
             meta["restored"] = bool(SYNC["restored"])
             try:   # analytics 2026-11-01: today's visitor key + hash set, so the new instance doesn't recount today's visitors
                 import usage_stats; meta["usage"] = usage_stats.export_state()

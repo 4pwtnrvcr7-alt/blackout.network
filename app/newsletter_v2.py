@@ -206,6 +206,9 @@ def _kicker(it, extra=None):
     N = _N(); sep = f'<span class="bnm" style="color:{MU}"> · </span>'
     parts = [x for x in (_rank_chip(it),) if x]
     place = (it.get("where") or "").strip()
+    try:
+        import nl_place as _NP; place = _NP.fix_place(place, it.get("lat"), it.get("lon"), f'{it.get("title")} {it.get("what") or ""}') if place else place
+    except Exception: pass
     if place and not _place_named(place, it): place = ""   # a scanner place the story text never names is left off (pre-publish A2)
     if place: parts.append(f'<span class="bnm" style="color:{MU}">{E(N._one_line(place, 34))}</span>')
     if it.get("update"): parts.append(f'<span class="ta" style="color:{AMBER}">Update</span>')
@@ -376,7 +379,8 @@ def featured_card(f_, c, refs):
     try:
         import desk_stories as DS
         s = DS.get(f_["cluster_id"]) or {}
-        it.update(rank=s.get("rank"), where=s.get("location") or "", n_items=len(s.get("reports") or []))
+        import nl_place as _NP
+        it.update(rank=s.get("rank"), where=_NP.fix_place(s.get("location") or "", s.get("lat"), s.get("lon"), f_.get("title")), n_items=len(s.get("reports") or []))
     except Exception:
         pass
     im = lead_image(it, c, title=f_["title"]); ps = people_of(dict(it, what=f_.get("text")), c, title=f_["title"])
