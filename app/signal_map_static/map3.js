@@ -690,9 +690,11 @@
   /* one quiet read of every window right after the first paint, so Type chips can answer for 7 days, 30 days and All without another wait */
   function preloadAll() { preT = 0; if (haveWin.all || !loadedOnce) return;
     if (warming) { preT = setTimeout(preloadAll, 8000); return; }
-    fetch("/api/signal/map3?win=all", { cache: "default" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+    fetch("/api/signal/map3?win=all&_=" + Math.floor(Date.now() / 20000), { cache: "default" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
       if (!j || j.same || !j.rows || (j.counts && j.counts.warming)) { preT = setTimeout(preloadAll, 12000); return; }
-      fromCols(j.cols, j.rows).forEach(function (o) { add(o, false); }); haveWin.all = true; apply();
+      fromCols(j.cols, j.rows).forEach(function (o) { add(o, false); });
+      if (j.partial) { preT = setTimeout(preloadAll, 8000); apply(); return; }       /* the server is still reading the stored history: ask again */
+      haveWin.all = true; apply();
     }).catch(function () { preT = setTimeout(preloadAll, 20000); }); }
   /* tap a Type that has nothing in this window: widen to the nearest window that has it, and say so */
   function widenFor(kind) {
@@ -714,9 +716,11 @@
     first = first || !loadedOnce;   /* until one read succeeds, a re-read is the first read (no ripple storm) */
     var win = winOf();
     var q = "?win=" + encodeURIComponent(win) + (first ? "" : "&v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000));
-    return fetch("/api/signal/map3" + q, { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+    if (depth(win) > 1) histLoading(true);
+    return fetch("/api/signal/map3" + q, { cache: (first && depth(win) < 2) ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
+      histSeen(j, win);
       if (j.same) { counts = j.counts || counts; setWarm(); return; }
-      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.6, "Loading live signals"); if (!warming) haveWin[j.win || win] = true; snapSave(j);
+      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.6, "Loading live signals"); if (!warming && !j.partial) haveWin[j.win || win] = true; snapSave(j);
       var list = fromCols(j.cols, j.rows), fresh = [];
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;
@@ -728,7 +732,16 @@
       } else landed(fresh);
       if (first && !preT) preT = setTimeout(preloadAll, 3500);
       if (first) setTimeout(liveWire, 1200);
-    }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; });
+    }).catch(function () { if (first) $("m3_count").textContent = "Signals are loading slowly. Retrying…"; else if (depth(winOf()) > 1) histRetry(8000); });
+  }
+  /* t446u: 7 days / 30 days / All. The server reads the stored Wire history in the background (cached 5 min); until that read is ready it answers with the
+     rows it has and partial:true. The Time chip pulses quietly (never blocks the map), the pins already drawn stay, and the read repeats until it is complete. */
+  var histT = 0, histOn2 = false;
+  function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
+  function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
+  function histSeen(j, win) {
+    if (depth(win) < 2 || win !== winOf()) { if (depth(winOf()) < 2) histLoading(false); return; }
+    if (j && j.partial) { histLoading(true); histRetry(5000); } else { clearTimeout(histT); histT = 0; histLoading(false); }
   }
   /* Matt t215u/t216u: the Wire and the map stay in sync. The newest located Wire stories (the hub's own place, or its place label
      placed with the offline gazetteer) are read from one shared server snapshot (?live=1, refreshed at most every 5 s): right after
@@ -1020,6 +1033,7 @@
       var b = e.target.closest("button[data-v]"); if (!b) return;
       st.time = b.getAttribute("data-v") || "24h";
       $("m3_time").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
       if (needFetch(st.time)) load(false); else apply();
     });
     $("m3_locf").addEventListener("submit", function (e) { e.preventDefault(); var q = $("m3_loc").value.trim(), m = $("m3_locmsg");

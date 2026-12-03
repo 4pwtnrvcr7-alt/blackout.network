@@ -539,3 +539,9 @@ html.m3-ui-off .m3-panel,html.m3-ui-off .m3-card,html.m3-ui-off .m3-hbw,html.m3-
   html.m3-ui-off .m3-panel,html.m3-ui-off .m3-card,html.m3-ui-off .m3-hbw,html.m3-ui-off .m3-santab,html.m3-ui-off .m3-toast,html.m3-ui-off .m3-tip{
     transition:none}
 }
+/* t446u: 7 days / 30 days / All read older stories in the background: the pressed Time chip breathes quietly, the map stays usable */
+@keyframes m3hb{0%,100%{opacity:1}50%{opacity:.45}}
+.m3-seg.m3-time.m3-busy button[aria-pressed="true"]{animation:m3hb 1.1s ease-in-out infinite}
+#m3_count.m3-hb::after{content:" · loading older…";opacity:.6}
+@media (prefers-reduced-motion:reduce){.m3-seg.m3-time.m3-busy button[aria-pressed="true"]{animation:none;opacity:.7}}
+@media (max-width:430px){#m3_count.m3-hb::after{content:" …"}}
