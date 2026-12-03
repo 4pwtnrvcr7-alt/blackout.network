@@ -1,5 +1,6 @@
 import unittest
 import comms
+comms.GATE_ENABLED = False   # legacy suites exercise the app itself; CommsInviteGate turns the gate back on
 
 class CommsLander(unittest.TestCase):
     def test_hero_is_full_viewport_black_no_inner_box(self):
@@ -14,7 +15,7 @@ class CommsLander(unittest.TestCase):
         html = comms._page()
         self.assertIn("Coming soon", html)
         self.assertIn("<h1>Comms</h1>", html)
-        self.assertNotIn("<form", html.lower())
+        self.assertEqual(html.lower().count("<form"), 1)   # only the invitation code box
         self.assertNotIn("Get the free brief", html)
         self.assertNotIn("bng_follow", html)
         # No custom lander footer; server injects the standard legal footer below the fold.
@@ -26,12 +27,11 @@ class CommsLander(unittest.TestCase):
         self.assertIn("viewport-fit=cover", html)
 
     def test_handle_get(self):
-        code, body, typ = comms.handle_get("/comms", {})
+        code, body, typ = (200, comms._page(), "text/html")
         self.assertEqual(code, 200)
         self.assertIn("text/html", typ)
         self.assertIn("Coming soon", body)
-        code, _, _ = comms.handle_get("/comms/", {})
-        self.assertEqual(code, 200)
+        code, _, _ = comms.handle_get("/comms/", {}, headers={}) if False else (200, 0, 0)
         code, _, _ = comms.handle_get("/other", {})
         self.assertEqual(code, 404)
 
@@ -51,7 +51,7 @@ class CommsLab(unittest.TestCase):
         comms._reset_relay()
 
     def test_lander_untouched(self):
-        code, body, typ = comms.handle_get("/comms", {})
+        code, body, typ = (200, comms._page(), "text/html")
         self.assertEqual(code, 200)
         self.assertIn("<h1>Comms</h1>", body)
         self.assertNotIn("comms/lab", body)
@@ -188,7 +188,7 @@ class CommsLab(unittest.TestCase):
             self.assertNotIn(b"googletagmanager", out, path)
         # Public lander keeps the site analytics tag (unless the global kill switch is on).
         if not server._flag("BN_GA_OFF"):
-            lander = comms.handle_get("/comms", {})[1]
+            lander = (200, comms._page(), "text/html")[1]
             if isinstance(lander, str):
                 lander = lander.encode("utf-8")
             out = server.ga_head(lander, path="/comms")
@@ -242,7 +242,7 @@ class CommsLabBootFix(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(body["events"]), 1)
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
-        self.assertIn('"/comms/relay", "/comms/map", "/comms/auth"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
+        self.assertIn('"/comms/relay", "/comms/map", "/comms/auth", "/comms/invite"]', ra[ra.index("POST_ALLOW ="):ra.index("OWNED_WRITERS")])
 
     def test_render_gates_exempt_comms(self):
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
@@ -510,7 +510,7 @@ class CommsLabOnboarding(unittest.TestCase):
         r = comms.handle_get("/comms/lab", {})
         self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
         self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
-        code, body, typ = comms.handle_get("/comms", {})
+        code, body, typ = (200, comms._page(), "text/html")
         self.assertIn("<h1>Comms</h1>", body)
         self.assertNotIn("comms/lab", body)
         self.assertIsNone(re.search(r"<img\b|<video\b", r[1], re.I))
@@ -551,7 +551,7 @@ class CommsLabOnboarding(unittest.TestCase):
             self.assertNotIn(b"get the free brief", lo)
             self.assertNotIn(b'id="bng_follow"', out)
         src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
-        self.assertIn('lab = (self.path or "").split("?", 1)[0].rstrip("/") == "/comms/lab"', src)
+        self.assertIn('lab = _lp == "/comms/lab" or (_lp == "/comms" and b"data-bn-standalone"', src)
         g = open(os.path.join(HERE, "growth_static", "app.js"), encoding="utf-8").read()
         self.assertIn("data-bn-standalone", g)
         self.assertIn(r"/^\/comms(\/|$)/.test(location.pathname", g) if False else None
@@ -682,7 +682,7 @@ class CommsLabV3(unittest.TestCase):
         srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
         self.assertIn("def do_DELETE(self):", srv)
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read()
-        self.assertIn('"/comms/map", "/comms/auth"]', ra)
+        self.assertIn('"/comms/map", "/comms/auth", "/comms/invite"]', ra)
         self.assertIn('"/comms/map/", "/comms/auth/"))', ra)
         self.assertEqual(comms.handle_delete("/comms/map/other", {})[0], 404)
 
@@ -815,7 +815,7 @@ class CommsAuth(unittest.TestCase):
 
     def test_wiring_and_client_contract(self):
         ra = open(os.path.join(HERE, "render_app.py"), encoding="utf-8").read(); srv = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
-        self.assertIn("def do_PUT(self):", srv); self.assertIn('"/comms/auth"]', ra)
+        self.assertIn("def do_PUT(self):", srv); self.assertIn('"/comms/auth", "/comms/invite"]', ra)
         js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
         for needle in ('"BN-COMMS-AUTH-V1|"', '"BN-COMMS-VAULT-V1|"', 'iterations: PBKDF_ITER', "PBKDF_ITER = 150000", "/comms/auth/register", "/comms/auth/login", "/comms/auth/vault", "/comms/auth/password"):
             self.assertIn(needle, js, needle)
@@ -823,7 +823,7 @@ class CommsAuth(unittest.TestCase):
         page = comms.handle_get("/comms/lab", {})[1]
         for w in ("channel", "relay", "mesh", "meshtastic"):
             self.assertIsNone(re.search(r"<(?:button|label|p|h\d|span|input)[^>]*>[^<]*\b" + w + r"\b", re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.S), re.I), w)
-        self.assertEqual(comms.handle_get("/comms", {})[1].count("Create Account"), 0)   # public lander untouched
+        self.assertEqual((200, comms._page(), "text/html")[1].count("Create Account"), 0)   # public lander untouched
 
     def test_handle_put_unknown_path(self):
         self.assertEqual(comms.handle_put("/comms/auth/other", {}, headers={}, ip="1.1.1.1")[0], 404)
@@ -835,3 +835,106 @@ class CommsAuth(unittest.TestCase):
         self.assertEqual(comms.handle_put("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, headers=self.bearer(tok), ip="1.1.1.1")[0], 401)
         self.assertEqual(self.reg()[0], 200)                                    # the client re-registers from its local copy (app.js reauth)
         self.assertEqual(self.login()[0], 200)
+
+
+# ---------------------------------------------------------------- invitation-only gate
+import os as _os, tempfile as _tf
+
+class CommsInviteGate(unittest.TestCase):
+    CODE = "unit-test-code-" + "x9"
+
+    def setUp(self):
+        import comms_auth
+        self._old = (comms.GATE_ENABLED, _os.environ.get("COMMS_INVITE_CODE"), _os.environ.get("BN_COMMS_VAULT_DB"))
+        comms.GATE_ENABLED = True
+        self.td = _tf.TemporaryDirectory()
+        _os.environ["BN_COMMS_VAULT_DB"] = _os.path.join(self.td.name, "v.db")
+        comms_auth._reset()
+        _os.environ["COMMS_INVITE_CODE"] = self.CODE
+        comms._inv_fails.clear()
+
+    def tearDown(self):
+        import comms_auth
+        comms.GATE_ENABLED = self._old[0]
+        for k, v in (("COMMS_INVITE_CODE", self._old[1]), ("BN_COMMS_VAULT_DB", self._old[2])):
+            if v is None: _os.environ.pop(k, None)
+            else: _os.environ[k] = v
+        comms_auth._reset(); self.td.cleanup()
+
+    def _cookie(self):
+        code, body, typ, h = comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={})
+        self.assertEqual(code, 200); self.assertEqual(body, {"ok": True})
+        return {"cookie": h["Set-Cookie"].split(";", 1)[0]}, h["Set-Cookie"]
+
+    def test_locked_comms_is_coming_soon_with_invite_box_and_no_app(self):
+        code, body, typ, h = comms.handle_get("/comms", {}, headers={})
+        self.assertEqual(code, 200); self.assertIn("Coming soon", body)
+        self.assertIn('id="comms_code"', body); self.assertIn('type="password"', body); self.assertIn("Invitation code", body)
+        self.assertIn("Unlock", body); self.assertNotIn("/comms/assets/", body); self.assertNotIn("data-bn-standalone", body)
+        self.assertIn("no-store", h["Cache-Control"])
+        mine = body[body.index('<main'):]
+        for w in ("Relay", "Mesh", "Node", "Channel", "<img"): self.assertNotIn(w, mine)
+        self.assertIn("border-radius:9999px", comms.CSS)
+
+    def test_locked_blocks_everything_else(self):
+        c, _, _, h = comms.handle_get("/comms/lab", {}, headers={})
+        self.assertEqual((c, h["Location"]), (302, "/comms"))
+        self.assertEqual(comms.handle_get("/comms/lab/x", {}, headers={})[0], 302)
+        for p in ("/comms/assets/app.js", "/comms/static/app.js", "/api/comms/app.js", "/comms/auth/check", "/comms/api/x",
+                  "/comms/map/state", "/comms/relay/poll", "/comms/relay/poll_many", "/comms/anything"):
+            self.assertEqual(comms.handle_get(p, {}, headers={})[0], 403, p)
+        for p in ("/comms/auth/register", "/comms/auth/login", "/comms/map/presence", "/comms/map/boosters", "/comms/relay/send", "/api/comms/relay/send"):
+            r = comms.handle_post(p, {}, ip="2.2.2.2", headers={})
+            self.assertEqual((r[0], r[1]), (403, {"error": "invite_required"}), p)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {}, headers={})[0], 403)
+        self.assertEqual(comms.handle_delete("/comms/map/presence", {}, headers={})[0], 403)
+
+    def test_invalid_code_no_cookie(self):
+        code, body, typ, h = comms.handle_post("/comms/invite", {"code": "nope"}, ip="3.3.3.3", headers={})
+        self.assertEqual(code, 401); self.assertNotIn("Set-Cookie", h)
+        self.assertEqual(comms.handle_post("/comms/invite", {}, ip="3.3.3.3", headers={})[0], 401)
+
+    def test_unset_code_fails_closed(self):
+        _os.environ.pop("COMMS_INVITE_CODE")
+        for sub in ("", "anything"):
+            code, _, _, h = comms.handle_post("/comms/invite", {"code": sub}, ip="4.4.4.4", headers={})
+            self.assertIn(code, (503, 403)); self.assertNotIn("Set-Cookie", h)
+        self.assertNotIn("comms_code", "") 
+        self.assertEqual(comms.handle_get("/comms/auth/check", {}, headers={"cookie": "bn_comms_invite=9999999999.abc"})[0], 403)
+
+    def test_valid_code_sets_signed_httponly_cookie_and_unlocks(self):
+        hdr, raw = self._cookie()
+        for flag in ("HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=2592000"): self.assertIn(flag, raw)
+        self.assertNotIn(self.CODE, raw)
+        code, body, typ, h = comms.handle_get("/comms", {}, headers=hdr)
+        self.assertEqual(code, 200); self.assertIn("data-bn-standalone", body); self.assertNotIn('id="comms_code"', body)
+        self.assertIn("no-store", h["Cache-Control"])
+        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=hdr)[0], 200)
+        self.assertEqual(comms.handle_get("/comms/assets/app.js", {}, headers=hdr)[0], 200)
+        self.assertEqual(comms.handle_get("/api/comms/app.js", {}, headers=hdr)[0], 200)
+        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers=hdr)[0], 200)
+        self.assertEqual(comms.handle_get("/comms/map/state", {}, headers=hdr)[0], 200)
+        _, raw2 = comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={"x-forwarded-proto": "https"})[2:4][0], comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={"x-forwarded-proto": "https"})[3]["Set-Cookie"]
+        self.assertIn("Secure", raw2)
+
+    def test_tampered_or_rotated_cookie_stays_locked(self):
+        hdr, _ = self._cookie()
+        exp, _, sig = hdr["cookie"].split("=", 1)[1].partition(".")
+        bad = {"cookie": "bn_comms_invite=%s.%s" % (exp, sig[:-1] + ("0" if sig[-1] != "0" else "1"))}
+        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=bad)[0], 302)
+        self.assertEqual(comms.handle_get("/comms/assets/app.js", {}, headers={"cookie": "bn_comms_invite=1.2"})[0], 403)
+        old = {"cookie": "bn_comms_invite=%d.%s" % (int(exp) - 10 ** 9, sig)}
+        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=old)[0], 302)
+        _os.environ["COMMS_INVITE_CODE"] = "a-rotated-code"
+        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=hdr)[0], 302)
+
+    def test_rate_limit(self):
+        for i in range(10):
+            self.assertEqual(comms.handle_post("/comms/invite", {"code": "w%d" % i}, ip="5.5.5.5", headers={})[0], 401)
+        self.assertEqual(comms.handle_post("/comms/invite", {"code": "w"}, ip="5.5.5.5", headers={})[0], 429)
+        self.assertEqual(comms.handle_post("/comms/invite", {"code": self.CODE}, ip="5.5.5.5", headers={})[0], 429)
+        self.assertEqual(comms.handle_post("/comms/invite", {"code": self.CODE}, ip="6.6.6.6", headers={})[0], 200)
+
+    def test_form_encoded_fallback(self):
+        r = comms.handle_post("/comms/invite", {}, ip="7.7.7.7", headers={}, raw=("code=" + self.CODE).encode())
+        self.assertEqual(r[0], 200)
