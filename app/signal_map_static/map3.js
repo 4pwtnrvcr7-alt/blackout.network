@@ -207,6 +207,7 @@
 
   /* ---------- map ---------- */
   function boot() {
+    tlStart(); ldLog("Initializing globe engine");
     if (!W.maplibregl) { $("m3_count").textContent = "The map could not start in this browser."; veil(false); return; }
     var h = HOME();
     try {
@@ -217,7 +218,7 @@
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
     W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
-    ldSet(0.2, "Map engine online");
+    ldSet(0.18, "Initializing globe engine", "Map engine online");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
     map.on("error", function (e) { if (W.console && e && e.error) console.warn("map:", e.error.message || e.error); });
@@ -271,30 +272,117 @@
   function veil(on) { $("m3_veil").classList.toggle("off", !on); d.body.classList.toggle("m3-ready", !on); }
   /* Loading screen (Matt t196u). It stays up until the last-24-hours pins are fetched AND drawn: rows in hand, the base map's tiles loaded and the map idle.
      The bar only moves on real steps. A safety timer (LD_MAX) lets it fade whatever happens, so it can never hang. */
-  var LD = { t0: Date.now(), pct: 0, armed: false, done: false }, LD_MAX = 12000, LD_MIN = 1300;
-  function ldSet(p, label, sub) {
-    if (LD.done) return; if (p > LD.pct) LD.pct = p;
-    var b = $("m3_vb"), l = $("m3_vl"), s = $("m3_vs"), bar = $("m3_vbar");
-    if (b) b.style.width = Math.round(LD.pct * 100) + "%"; if (bar) bar.setAttribute("aria-valuenow", String(Math.round(LD.pct * 100)));
-    if (l && label) l.textContent = label; if (s && sub) s.textContent = sub;
+  var LD = { t0: Date.now(), pct: 0, disp: 0, armed: false, done: false, last: "", peak: 0 }, LD_MAX = 13000, LD_MIN = 1500;
+  /* Thermal dot-matrix loader (Matt t423u): a 2D canvas (no WebGL, so it never fights MapLibre) of evenly spaced dots in the map-01 orange/red palette.
+     Drifting heat clusters, live signal pings and a radar sweep all scale with the real loading fraction. Stops its rAF and drops the canvas when revealed. */
+  var TH = { cv: null, cx: null, raf: 0, w: 0, h: 0, dpr: 1, gap: 13, cols: 0, rows: 0, pings: [], nextPing: 0, trail: [], t0: 0, last: 0, on: false };
+  var TH_PAL = (function () { var st = [[0, [255, 140, 60, .06]], [.2, [120, 50, 16, .5]], [.4, [184, 68, 20, .85]], [.62, [255, 107, 36, 1]], [.82, [255, 59, 48, 1]], [1, [255, 210, 125, 1]]], out = [];
+    for (var i = 0; i <= 11; i++) { var v = i / 11, k = 0; while (k < st.length - 2 && v > st[k + 1][0]) k++; var A = st[k], B = st[k + 1], f = (v - A[0]) / (B[0] - A[0]), c = [];
+      for (var q = 0; q < 4; q++) c.push(A[1][q] + (B[1][q] - A[1][q]) * f); out.push("rgba(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + "," + c[3].toFixed(2) + ")"); }
+    return out; })();
+  function tlSize() {
+    var cv = TH.cv; if (!cv) return; TH.dpr = Math.min(W.devicePixelRatio || 1, 3); TH.w = W.innerWidth; TH.h = W.innerHeight;
+    cv.width = Math.round(TH.w * TH.dpr); cv.height = Math.round(TH.h * TH.dpr); TH.gap = TH.w < 700 ? 11 : 14;
+    TH.cols = Math.ceil(TH.w / TH.gap) + 1; TH.rows = Math.ceil(TH.h / TH.gap) + 1;
   }
+  function tlPing(strength) {
+    var p = LD.disp, R = 0.2 + 0.85 * p, ang = Math.random() * 6.283, r = Math.sqrt(Math.random()) * R * 0.5 * Math.max(TH.w, TH.h);
+    var x = TH.w / 2 + Math.cos(ang) * r * 1.1, y = TH.h / 2 + Math.sin(ang) * r * 0.8;
+    x = Math.max(0, Math.min(TH.w, x)); y = Math.max(0, Math.min(TH.h, y));
+    var prev = TH.pings[TH.pings.length - 1]; if (prev && !reduce) TH.trail.push({ x0: prev.x, y0: prev.y, x1: x, y1: y, t: 0 }); if (TH.trail.length > 6) TH.trail.shift();
+    TH.pings.push({ x: x, y: y, t: 0, s: strength || 1 }); if (TH.pings.length > 14) TH.pings.shift();
+  }
+  function tlFrame(now) {
+    if (!TH.on) return; TH.raf = requestAnimationFrame(tlFrame);
+    if (reduce && now - TH.last < 100) return;
+    var dt = Math.min(0.05, (now - (TH.last || now)) / 1000); TH.last = now; var t = (now - TH.t0) / 1000;
+    /* displayed fraction eases to the real one, with a slow creep so it never looks frozen between real milestones (never past the next real step) */
+    var tgt = Math.min(LD.done ? 1 : 0.985, LD.pct + (LD.done ? 0 : Math.min(0.06, (t - (LD.at || 0)) * 0.012)));
+    LD.disp += (tgt - LD.disp) * Math.min(1, dt * 4);
+    var p = LD.disp, boost = LD.peak ? Math.max(0, 1 - (now - LD.peak) / 260) : 0;
+    var pctEl = TH.pe; var n = Math.round(p * 100); if (TH.shown !== n) { TH.shown = n; if (pctEl) pctEl.textContent = n; var bb = $("m3_vb"); if (bb) bb.style.width = (p * 100).toFixed(1) + "%"; var br = $("m3_vbar"); if (br) br.setAttribute("aria-valuenow", String(n)); }
+    if (!reduce) { TH.nextPing -= dt; while (TH.nextPing <= 0) { tlPing(1); TH.nextPing += 1 / (1.6 + 9 * p) * (0.6 + Math.random() * 0.8); } }
+    else if (!TH.pings.length) { tlPing(.6); }
+    var cx = TH.cx, g = TH.gap, dpr = TH.dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = "#000"; cx.fillRect(0, 0, TH.w, TH.h);
+    var R = (0.2 + 0.85 * p), halfD = Math.hypot(TH.w, TH.h) / 2, sweep = (t * (reduce ? .25 : 1.1)) % 6.283;
+    var sp = reduce ? .25 : 1; var bl = [];
+    for (var k = 0; k < 5; k++) bl.push({ x: TH.w * (0.5 + 0.36 * Math.sin(t * 0.13 * sp * (k + 1) + k * 1.7)), y: TH.h * (0.5 + 0.34 * Math.cos(t * 0.11 * sp * (k + 2) + k * 2.3)), r: (0.12 + 0.05 * k % 3) * Math.max(TH.w, TH.h) });
+    var buckets = []; for (var i = 0; i < 12; i++) buckets.push([]);
+    for (var pa = TH.pings.length - 1; pa >= 0; pa--) { TH.pings[pa].t += dt; if (TH.pings[pa].t > 3.2) TH.pings.splice(pa, 1); }
+    for (var ta = TH.trail.length - 1; ta >= 0; ta--) { TH.trail[ta].t += dt; if (TH.trail[ta].t > 1.6) TH.trail.splice(ta, 1); }
+    var spd = Math.max(TH.w, TH.h) * 0.22;
+    for (var r = 0; r < TH.rows; r++) {
+      var y = r * g;
+      for (var c = 0; c < TH.cols; c++) {
+        var x = c * g + (r % 2 ? g / 2 : 0), dx = x - TH.w / 2, dy = y - TH.h / 2, dn = Math.hypot(dx, dy) / halfD;
+        var cover = Math.max(0, Math.min(1, (R - dn) / 0.28 + 0.15));
+        var h = 0; for (var k2 = 0; k2 < 5; k2++) { var b = bl[k2], ddx = x - b.x, ddy = y - b.y, q = (ddx * ddx + ddy * ddy) / (b.r * b.r); if (q < 9) h += Math.exp(-q); }
+        /* slow texture so clusters look organic rather than perfect blobs */
+        h *= 0.78 + 0.22 * Math.sin(x * 0.045 + t * 0.7 * sp) * Math.sin(y * 0.05 - t * 0.5 * sp);
+        var v = h * cover * (0.2 + 0.5 * p);
+        var ang = Math.atan2(dy, dx), da = (sweep - ang + 12.566) % 6.283;
+        if (da < 0.9) v += (1 - da / 0.9) * 0.3 * cover * (0.3 + p);
+        for (var pi = 0; pi < TH.pings.length; pi++) {
+          var P = TH.pings[pi], px = x - P.x, py = y - P.y, d = Math.sqrt(px * px + py * py), wr = P.t * spd, ring = (d - wr) / (g * 2.2);
+          if (d < wr + g * 4 && d > wr - g * 6) v += Math.exp(-ring * ring) * 0.7 * Math.max(0, 1 - P.t / 3.2) * P.s;
+          if (d < g * 1.8 && P.t < 1.2) v += (1 - d / (g * 1.8)) * (1 - P.t / 1.2) * 1.2;
+        }
+        v += boost * 0.5 * cover; if (v < 0.02) v = 0.02; if (v > 1) v = 1;
+        buckets[Math.round(v * 11)].push(x, y);
+      }
+    }
+    for (var L = 0; L < 12; L++) {
+      var arr = buckets[L]; if (!arr.length) continue; var rad = g * (0.09 + 0.31 * (L / 11));
+      cx.fillStyle = TH_PAL[L]; cx.beginPath();
+      for (var m = 0; m < arr.length; m += 2) { cx.moveTo(arr[m] + rad, arr[m + 1]); cx.arc(arr[m], arr[m + 1], rad, 0, 6.2832); }
+      cx.fill();
+    }
+    cx.lineWidth = 1; for (var tr = 0; tr < TH.trail.length; tr++) { var T = TH.trail[tr], al = Math.max(0, 1 - T.t / 1.6) * 0.35; cx.strokeStyle = "rgba(255,140,60," + al.toFixed(3) + ")"; cx.beginPath(); cx.moveTo(T.x0, T.y0); cx.lineTo(T.x0 + (T.x1 - T.x0) * Math.min(1, T.t * 2.5), T.y0 + (T.y1 - T.y0) * Math.min(1, T.t * 2.5)); cx.stroke(); }
+  }
+  function tlStart() {
+    var cv = $("m3_tc"); if (!cv || TH.on) return; TH.cv = cv; TH.cx = cv.getContext("2d"); if (!TH.cx) return; TH.pe = $("m3_vp"); TH.on = true; TH.t0 = performance.now();
+    tlSize(); W.addEventListener("resize", tlSize); TH.raf = requestAnimationFrame(tlFrame);
+  }
+  function tlStop() {
+    TH.on = false; if (TH.raf) cancelAnimationFrame(TH.raf); TH.raf = 0; W.removeEventListener("resize", tlSize);
+    var cv = TH.cv; if (cv && cv.parentNode) cv.parentNode.removeChild(cv); TH.cv = TH.cx = null; TH.pings = []; TH.trail = [];
+  }
+  function ldLog(label) {
+    var ul = $("m3_vlog"); if (!ul || !label || LD.last === label) return; LD.last = label;
+    var li = d.createElement("li"); li.textContent = label; ul.appendChild(li); while (ul.children.length > 4) ul.removeChild(ul.firstChild);
+  }
+  function ldSet(p, label, sub) {
+    if (LD.done) return; if (p > LD.pct) { LD.pct = p; LD.at = (performance.now() - TH.t0) / 1000; }
+    var l = $("m3_vl"), s = $("m3_vs"); if (l && label) l.textContent = label; if (s && sub) s.textContent = sub;
+    if (label) ldLog(sub ? label + " · " + sub : label);
+    if (!TH.on) tlStart();
+  }
+  function latestRow() { var b = null; shown.forEach(function (o) { if (!b || (o.ts || 0) > (b.ts || 0)) b = o; }); return b; }
   function ldFinish(forced) {
     if (LD.done) return; var wait = Math.max(0, LD_MIN - (Date.now() - LD.t0));
     if (!forced && wait) { setTimeout(function () { ldFinish(false); }, wait); return; }
-    var n = shown.length;
-    ldSet(1, n ? "Signals locked" : "Live feed standing by", n ? n.toLocaleString() + " pins from the last 24 hours" : "Pins will appear as the Wire fills");
-    LD.done = true; var b = $("m3_vb"); if (b) b.style.width = "100%";
-    setTimeout(function () { veil(false); }, forced && !n ? 0 : 420);
+    var n = shown.length, lt = n ? latestRow() : null;
+    /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe */
+    if (lt && map && ready && !st.userMoved) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
+    ldSet(1, "Live tracking active", n ? n.toLocaleString() + " signals live" + (lt && lt.loc ? " · latest: " + lt.loc : "") : "Pins will appear as the Wire fills");
+    LD.pct = 1; LD.done = true; LD.peak = performance.now();
+    var cut = forced && !n ? 0 : 280;
+    setTimeout(function () {
+      veil(false); if (lt && map && ready) { try { ripple(lt); } catch (e) {} }
+      setTimeout(tlStop, 460);
+    }, cut);
   }
   function ldCheck() {
     if (LD.done || LD.armed || !ready) return;
     if (!(shown.length > 0 && (loadedOnce || (snapUsed && Date.now() - LD.t0 > 2500)))) return;
-    LD.armed = true; ldSet(0.85, "Placing signals", shown.length.toLocaleString() + " pins from the last 24 hours");
+    LD.armed = true; var lt = latestRow();
+    ldSet(0.78, "Plotting " + shown.length.toLocaleString() + " live signals across the globe");
+    setTimeout(function () { ldSet(0.9, "Locking onto latest signal", lt && lt.loc ? lt.loc : "Newest story in the feed"); }, 350);
     map.once("idle", function () { requestAnimationFrame(function () { ldFinish(false); }); });
     try { map.triggerRepaint(); } catch (e) {}
     setTimeout(function () { ldFinish(false); }, 4500);
   }
-  function veilWhenDrawn() { ldSet(0.4, "Base map online"); ldCheck(); }
+  function veilWhenDrawn() { ldSet(0.42, "Loading map style & vector tiles", "Base map online"); ldCheck(); }
   setTimeout(function () { ldFinish(true); }, LD_MAX);
   /* Matt t213u: Heat glow, Pins and City lights are three independent switches. Each one reads only its own state, sets only its own layers,
      and the map is asked to repaint at once (iOS Safari could keep showing the old frame behind the open Filters sheet until the next change). */
@@ -633,7 +721,7 @@
     var q = "?win=" + encodeURIComponent(win) + (first ? "" : "&v=" + encodeURIComponent(curV) + "&_=" + Math.floor(Date.now() / 15000));
     return fetch("/api/signal/map3" + q, { cache: first ? "default" : "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (j) {
       if (j.same) { counts = j.counts || counts; setWarm(); return; }
-      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.65, "Signals received", (j.rows ? j.rows.length : 0).toLocaleString() + " from the last 24 hours"); if (!warming) haveWin[j.win || win] = true; snapSave(j);
+      counts = j.counts || counts; setWarm(); loadedOnce = true; curV = j.v || ""; ldSet(0.6, "Fetching live global threat feed", (j.rows ? j.rows.length : 0).toLocaleString() + " signals received"); if (!warming) haveWin[j.win || win] = true; snapSave(j);
       var list = fromCols(j.cols, j.rows), fresh = [];
       list.forEach(function (o) {
         var isNew = !first && !byId[o.id] && (Date.parse(o.fs || o.t) || 0) > Date.now() - 45 * 60000;
