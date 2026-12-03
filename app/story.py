@@ -299,14 +299,23 @@ def _known_row(cid):
     return None, []
 
 def _archived(cid):
-    """Matt t249u: an unresolvable /wire/<id> never shows a dead page. Queue the hub id for the feed self-heal
-    (wire_permalinks.want), then 302 to the live Wire. Recovered and live stories still render as HTTP 200."""
+    """Dec 3 2026 (Matt t422u: shared X links landed on the bare /wire feed). An unresolvable /wire/<id> is NEVER a silent 302 to /wire.
+    The id is queued for the feed self-heal and an immediate background sweep, and the visitor gets a 200 "restoring this story" page that
+    re-checks by itself every few seconds (no-store, never cached) and always offers the live Wire as a visible choice."""
     try:
         import wire_permalinks as WP
         WP.want(cid)
+        WP.kick_sweep()
     except Exception:
         pass
-    return 302, b"", "text/plain", {"Location": "/wire"}
+    refresh = ('<script>(function(){var n=+(location.search.match(/[?&]rt=(\\d+)/)||[0,0])[1];if(n<8){setTimeout(function(){'
+               'var u=new URL(location.href);u.searchParams.set("rt",n+1);location.replace(u.toString())},6000)}})()</script>')
+    body = ('<p class="crumb"><a href="/wire">The Wire</a> \u203a Story</p><h1 class="t">Restoring this story</h1>'
+            '<p class="dek">This link points to a BLACKOUT.NETWORK story that is being restored from the source feeds. '
+            'This page checks again every few seconds and opens the story as soon as it is back.</p>'
+            '<p><a class="btn" href="/wire" style="display:inline-block;padding:12px 24px;border:1px solid currentColor;border-radius:9999px;text-decoration:none">Open The Wire</a></p>'
+            + refresh)
+    return 200, S.page("Restoring this story", "This BLACKOUT.NETWORK story is being restored.", body, f"/wire/{cid}", "threat", noindex=True), "text/html", {"Cache-Control": "no-store"}
 
 
 def render(cid, since=""):
@@ -577,7 +586,7 @@ def handle_get(path, qs, headers=None):
     body = result[1] if len(result) > 1 else b""
     ctype = result[2] if len(result) > 2 else "text/html"
     headers = result[3] if len(result) > 3 else None
-    if code == 200:   # never cache a 302: a later self-heal should be able to serve the recovered story at once
+    if code == 200 and not headers:   # never cache a 302 / the restoring page: a later self-heal should serve the recovered story at once
         if len(_C) > 500: _C.clear()
         _C[key] = (mt, time.time(), code, body)
     if headers:
