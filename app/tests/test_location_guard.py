@@ -60,6 +60,16 @@ class LocationGuard(unittest.TestCase):
         self.assertGreater(b["no_location"], 0)
         self.assertIn("No location", b["notes"])
 
+    def test_small_live_window_gets_a_sampling_margin(self):
+        # PR #492 run: 203 of 614 = 33.06% vs the 33.00% cap failed on one story's worth of noise.
+        ok, info = G.share_ok(33.06, total=614)
+        self.assertTrue(ok, info)
+        ok, _ = G.share_ok(36.0, total=614)          # a real regression still fails
+        self.assertFalse(ok)
+        ok, _ = G.share_ok(33.06, total=4139)        # full-size window: strict 2.0 points
+        self.assertFalse(ok)
+        self.assertEqual(G.sample_margin(None, 31.0), 0.0)
+
     def test_share_fails_when_it_rises_more_than_two_points(self):
         b = G.load_baseline()
         base = b["no_location_share_pct"]

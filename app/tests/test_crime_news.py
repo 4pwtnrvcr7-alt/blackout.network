@@ -189,3 +189,28 @@ class V4(unittest.TestCase):
         self.assertIn('cr.get("items")', src)
 
 if __name__ == "__main__": unittest.main()
+
+class FloodSaturated(unittest.TestCase):
+    """Dec 2 2026: Sanford brief had zero local crime. A week of flood stories filled the one broad Google query (100-row cap) and
+    the one fresh Sanford story ('Police: Man exposed himself ...') failed the incident-word filter."""
+    def setUp(self):
+        CN._mem.clear(); CN.CACHE_DIR = tempfile.mkdtemp(); self._g = CN._get
+        from urllib.parse import unquote_plus
+        flood = rss([(f"Sanford flooding update {i} - WESH", f"https://news.google.com/f{i}", NOW - timedelta(hours=i), "https://www.wesh.com", "WESH") for i in range(1, 30)])
+        crime = rss([("Police: Man exposed himself while looking through Sanford girl's bedroom window - WESH", "https://news.google.com/c1", NOW - timedelta(hours=20), "https://www.wesh.com", "WESH")])
+        def get(u, timeout=5, tries=1):
+            if "news.google" not in u: return "<rss></rss>"
+            q = unquote_plus(u)
+            return flood if '"Lake Mary"' in q else (crime if '"Sanford"' in q else "<rss></rss>")   # only the per-town query reaches the crime story
+        CN._get = get
+        self.a = CN.area_for({"kind": "zip", "label": "Sanford, FL 32771", "fips": "12117", "st": "FL", "cc": "US"})
+    def tearDown(self): CN._get = self._g
+    def test_per_town_query_surfaces_fresh_crime(self):
+        d = CN.reports(self.a); fresh = [x for x in d["items"] if not x["earlier"]]
+        self.assertEqual(len(fresh), 1, d["items"])
+        self.assertIn("exposed himself", fresh[0]["title"]); self.assertEqual(fresh[0]["place"], "Sanford")
+    def test_incident_words(self):
+        for t in ("Police: Man exposed himself", "Deputies say teen threatened classmates", "Woman overdosed in Oviedo, police said", "Lewd conduct arrest in Sanford"):
+            self.assertTrue(CN.INCIDENT_RX.search(t), t)
+        for t in ("Sanford cancels Christmas parade as flooding continues", "Downtown Sanford flooding forces marina businesses to close"):
+            self.assertFalse(CN.INCIDENT_RX.search(t), t)
