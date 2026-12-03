@@ -176,9 +176,14 @@ def _lab_page():
         '<meta name="robots" content="noindex, nofollow">'
         '<title>Messages | BLACKOUT.NETWORK</title>'
         '<meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">'
-        + _inline_css() +
-        '</head><body class="cl-body">'
-        '<div class="cl-app" id="cl_app" data-pane="list">'
+        + sitenav.UI.THEME_SCRIPT
+        + '<link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-v3.css">'
+        + '<link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
+        + _inline_css()
+        + '<script src="/sitenav.js" defer></script><script src="/bn-v3.js" defer></script><script src="/api/search/app.js" defer></script>'
+        + '</head><body class="cl-body">'
+        + sitenav.header_html("")
+        + '<div class="cl-app" id="cl_app" data-pane="list">'
         # ---- sidebar (conversations)
         '<aside class="cl-side" id="cl_side" aria-label="Messages">'
         '<div class="cl-tool"><div class="cl-tg3">'

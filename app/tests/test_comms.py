@@ -83,7 +83,7 @@ class CommsLab(unittest.TestCase):
 
     def test_buttons_are_full_pills(self):
         css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read().replace(" ", "")
-        self.assertIn("body.cl-bodybutton,body.cl-body.cl-btn{border-radius:9999px!important", css)
+        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn{border-radius:9999px!important", css)
         self.assertIn("height:var(--bn-pill-h)!important", css)
         self.assertNotRegex(css, r"button[^{}]*\{[^}]*border-radius:(?!9999px)\d")
 
@@ -204,19 +204,25 @@ class CommsLabBootFix(unittest.TestCase):
 
     def test_lab_inlines_all_js_and_css(self):
         html = comms.handle_get("/comms/lab", {})[1]
-        self.assertNotIn("<script src=", html)
-        self.assertNotIn('rel="stylesheet"', html)
+        # App JS/CSS stay inlined. The only external assets are the shared site menu.
         self.assertNotIn("/api/comms/", html)
+        self.assertNotIn('<script src="/comms/', html)
+        self.assertNotIn('href="/comms/assets/', html)
+        self.assertIn('href="/sitenav.css"', html)
+        self.assertIn('href="/bn-v3.css"', html)
+        self.assertIn('src="/sitenav.js"', html)
+        self.assertIn('src="/bn-v3.js"', html)
+        self.assertIn('src="/api/search/app.js"', html)
         self.assertIn("<style>", html)
         for n in comms.LAB_JS:
             self.assertIn("/* " + n + " */", html)
         self.assertIn("window.BNBootFail", html)
         self.assertIn('addEventListener("unhandledrejection"', html)
-        # one inline script, placed after the markup, closing tags escaped inside
+        # app bundle is one inline script after the Messages markup; closing tags escaped inside
         body = html[html.index("<body"):]
-        self.assertEqual(body.count("<script>"), 1)
-        self.assertLess(body.index('id="cl_comp"'), body.index("<script>"))
-        js = body[body.index("<script>") + 8:body.rindex("</script>")]
+        self.assertLess(body.index('id="cl_comp"'), body.rindex("<script>"))
+        js = body[body.rindex("<script>") + 8:body.rindex("</script>")]
+        self.assertIn("window.BNBootFail", js)
         self.assertNotIn("</", js)
         self.assertTrue(html.rstrip().endswith("</script></body></html>"))
 
@@ -318,7 +324,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         self.assertIn("(max-width:760px)", css)                         # iPhone single column
         self.assertIn("env(safe-area-inset-bottom)", css)
         self.assertIn("height:100dvh", css)
-        self.assertIn("body.cl-bodybutton,body.cl-body.cl-btn{border-radius:9999px!important", css)
+        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn{border-radius:9999px!important", css)
         self.assertIn(".cl-bub.tail::before", css)                      # iMessage bubble tail
         for pal in ("#0a0a0a", "#141416", "#1c1c1e", "#262629"):
             self.assertIn(pal, css)
@@ -534,7 +540,9 @@ class CommsLabOnboarding(unittest.TestCase):
         if isinstance(raw, str):
             raw = raw.encode("utf-8")
         self.assertIn(b"data-bn-standalone", raw)
-        # Injectors must no-op on this page even if called directly
+        # Injectors must no-op on this page even if called directly.
+        # The unlocked app now includes the shared site menu (which may mention alerts / install-guide
+        # for the menu's own tools); injectors still must not add a footer, newsletter, apple, or legal chrome.
         for out in (server.pwa_head(raw, "/comms/lab"), server.version_assets(raw, "/comms/lab"),
                     server.report_widget(raw, "/comms/lab"), server.ga_head(raw, path="/comms/lab"),
                     server.credits_link(raw, "/comms/lab")):
@@ -542,10 +550,7 @@ class CommsLabOnboarding(unittest.TestCase):
             self.assertEqual(out, raw)   # injectors must leave the standalone page untouched
             self.assertIsNone(re.search(rb"<footer\b", out, re.I))
             self.assertNotIn(b"/api/growth/app.js", out)
-            self.assertNotIn(b"/alerts.js", out)
-            self.assertNotIn(b'href="/install-guide', out)
             self.assertNotIn(b"/bn-apple.js", out)
-            self.assertNotIn(b"/bn-v3.js", out)
             self.assertNotIn(b'class="bn-legal-ft"', out)
             self.assertNotIn(b'class="bn-cred-ft"', out)
             self.assertNotIn(b"get the free brief", lo)
@@ -1032,3 +1037,57 @@ class CommsDirectory(unittest.TestCase):
             t = open(_os.path.join(base, f), encoding="utf-8").read()
             self.assertNotIn("fetch(\"/comms/relay/send\", {", t.replace('credentials: "same-origin", ', "")) if False else None
             self.assertIn('credentials: "same-origin"', t)
+
+
+class CommsGlobalSiteNav(unittest.TestCase):
+    """Matt t104u: unlocked Comms keeps the shared BLACKOUT.NETWORK site menu so users can reach the rest of the site."""
+
+    def setUp(self):
+        comms.GATE_ENABLED = False
+
+    def test_unlocked_lab_includes_global_site_menu(self):
+        html = comms.handle_get("/comms/lab", {})[1]
+        self.assertIn("data-bn-standalone", html)          # no main-site footer
+        self.assertIn('id="bn_topbar"', html)
+        self.assertIn('id="bn-menu"', html)
+        self.assertIn('href="/"', html)
+        self.assertIn("blackout.network", html)
+        self.assertIn('aria-label="Open menu"', html)
+        self.assertIn('href="/wire"', html)
+        self.assertIn("The Wire", html)
+        self.assertIn('href="/newsletter"', html)
+        self.assertIn('href="/sitenav.css"', html)
+        self.assertIn('src="/sitenav.js"', html)
+        # still the Messages app, not the Coming Soon lander
+        self.assertIn('id="cl_app"', html)
+        self.assertNotIn('id="comms_code"', html)
+        self.assertIsNone(re.search(r"<footer\b", html, re.I))
+
+    def test_unlocked_comms_path_includes_the_same_menu(self):
+        html = comms.handle_get("/comms", {})[1]
+        self.assertIn("data-bn-standalone", html)
+        self.assertIn('id="bn_topbar"', html)
+        self.assertIn('id="bn-menu"', html)
+        self.assertIn('id="cl_app"', html)
+
+    def test_locked_coming_soon_menu_untouched(self):
+        # Coming Soon already has the standard site header; the invite gate must stay intact.
+        html = comms._page()
+        self.assertIn('id="bn_topbar"', html)
+        self.assertIn('id="bn-menu"', html)
+        self.assertIn("Coming soon", html)
+        self.assertIn('id="comms_code"', html)
+        self.assertNotIn("data-bn-standalone", html)
+        self.assertNotIn('id="cl_app"', html)
+
+    def test_layout_fits_under_the_site_header(self):
+        css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read()
+        self.assertIn("#bn_topbar", css)
+        self.assertIn("#bn-menu", css)
+        self.assertIn("display:flex;flex-direction:column", css.replace(" ", ""))
+        self.assertIn("flex:1 1 auto", css)
+        self.assertIn("min-height:0", css)
+        # site chrome is allowed; footer chrome is still hidden
+        self.assertIn(".bn-legal-ft", css)
+        self.assertIn("display:none!important", css)
+
