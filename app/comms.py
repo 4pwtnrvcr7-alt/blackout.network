@@ -118,6 +118,7 @@ _inline_cache = {}
 
 # Runs before the app bundle: any boot error lands on screen instead of freezing the page.
 BOOT_GUARD = r"""(function(){"use strict";
+document.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("a.cl-sitemenu");if(!t)return;e.preventDefault();var d=document.getElementById("bn-menu");if(!d)return;if(window.bnMenuOpen&&window.bnMenuClose){(d.classList.contains("bn-open")&&!d.classList.contains("bn-closing"))?window.bnMenuClose():window.bnMenuOpen();}else{location.hash=t.getAttribute("href")||"#bn-menu";}});
 var shown=0;function say(m){try{var b=document.getElementById("cl_banner"),t=document.getElementById("cl_banner_t"),l=document.getElementById("cl_log");
 if(!window.BNBooted){if(t)t.textContent="Messages hit a problem while starting.";if(b)b.hidden=false;}if(l)l.textContent=String(m||"Unknown error").slice(0,400);}catch(e){}}
 window.BNBootFail=function(m){if(shown++<5)say(m);};
@@ -157,6 +158,7 @@ _SVG = {
     "search": '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     "back": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "info": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1.2" fill="currentColor"/></svg>',
+    "menu": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     "up": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V6M6 11.5L12 5.5l6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     "map": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.8"/></svg>',
     "plus": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
@@ -166,6 +168,17 @@ _SVG = {
     "zout": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
     "close": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
 }
+
+
+
+def _menu_btn(sid, extra=""):
+    """Hamburger that opens the shared #bn-menu drawer, styled as a Comms header pill."""
+    cls = "cl-ic cl-sitemenu" + ((" " + extra) if extra else "")
+    return (
+        '<a class="' + cls + '" id="' + sid + '" href="#bn-menu" role="button" '
+        'aria-label="Open menu" aria-controls="bn-menu" aria-expanded="false" '
+        'aria-haspopup="dialog" title="Menu">' + _SVG["menu"] + '</a>'
+    )
 
 
 def _lab_page():
@@ -182,12 +195,13 @@ def _lab_page():
         + _inline_css()
         + '<script src="/sitenav.js" defer></script><script src="/bn-v3.js" defer></script><script src="/api/search/app.js" defer></script>'
         + '</head><body class="cl-body">'
-        + sitenav.header_html("")
+        + sitenav.UI.drawer(sitenav, "")   # keep #bn-menu; no top blackout.network bar
         + '<div class="cl-app" id="cl_app" data-pane="list">'
         # ---- sidebar (conversations)
         '<aside class="cl-side" id="cl_side" aria-label="Messages">'
         '<div class="cl-tool"><div class="cl-tg3">'
-        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button></div>'
+        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button>'
+        + _menu_btn("cl_menu_list", "cl-menu-list") + '</div>'
         '<div class="cl-ttl"><span class="cl-eyebrow">BLACKOUT.NETWORK</span><h1>Messages</h1></div>'
         '<div class="cl-tg3 cl-tg3r"><button class="cl-ic" id="cl_mapb" type="button" aria-label="Map" title="Map">' + S["map"] + '</button>'
         '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button></div>'
@@ -203,7 +217,7 @@ def _lab_page():
         '<button class="cl-ic cl-back" id="cl_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
         '<div class="cl-tc"><span class="cl-av cl-av-t" id="cl_tav" aria-hidden="true"></span>'
         '<div class="cl-tt"><span class="cl-to">To:</span><b class="cl-tn" id="cl_tname"></b><span class="cl-stat" id="cl_tstat"></span></div></div>'
-        '<button class="cl-ic" id="cl_info" type="button" aria-label="Details" title="Details">' + S["info"] + '</button>'
+        + _menu_btn("cl_menu") +
         '</header>'
         '<header class="cl-thead cl-tonew" id="cl_tonew" hidden>'
         '<button class="cl-ic cl-back" id="cl_to_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'

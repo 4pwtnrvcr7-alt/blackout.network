@@ -1321,7 +1321,7 @@
     function pick(e) { var b = e.target.closest && e.target.closest("[data-id]"); if (b) select(b.getAttribute("data-id"), true); }
     $("cl_list").addEventListener("click", pick); $("cl_pins").addEventListener("click", pick);
     $("cl_back").addEventListener("click", showList); $("cl_to_back").addEventListener("click", cancelNew);
-    $("cl_info").addEventListener("click", function () { if (conv(S.active)) openSheet("info"); });
+    var infoBtn = $("cl_info"); if (infoBtn) infoBtn.addEventListener("click", function () { if (conv(S.active)) openSheet("info"); });
     $("cl_to_x").addEventListener("click", cancelNew);
     $("cl_to_go").addEventListener("click", function () { createFromTo($("cl_to").value).then(function (c) { if (!c) $("cl_to").focus(); }); });
     $("cl_to").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("cl_to_go").click(); } });
