@@ -531,7 +531,8 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertNotIn("onb_id", js)
         self.assertNotIn(" \u00b7 " + "m.uh", js.replace(" ", ""))  # never append · name#TAG to bubbles
         self.assertNotIn('" \\u00b7 " + m.uh', js)
-        self.assertIn('li.appendChild(el("span", "cl-who", m.name || "Unknown"))', js)
+        self.assertIn('li.appendChild(el("span", "cl-who", senderLabel(m)))', js)
+        self.assertIn('return (hu && nickOf(hu)) || m.name || "Unknown"', js)   # contact nickname, else display name; never a tag
         self.assertIn('blackout://contact?', js)
         self.assertIn("contactURI", js)
         self.assertIn('qrSvg(contactURI())', js)
@@ -1205,6 +1206,97 @@ class CommsGlobalSiteNav(unittest.TestCase):
         self.assertIn('var infoBtn = $("cl_info"); if (infoBtn) infoBtn.addEventListener', js)
         self.assertNotIn('$("cl_info").addEventListener', js)
 
+
+
+class CommsIMessagePolish(unittest.TestCase):
+    """Dec 3 2026: Apple Messages look and feel, a working close pill in the site menu, Contacts, typing."""
+
+    def setUp(self):
+        comms.GATE_ENABLED = False
+        comms._reset_relay()
+        self.html = comms.handle_get("/comms", {})[1]
+        self.css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read()
+        self.js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
+
+    def test_site_menu_has_a_visible_close_pill(self):
+        self.assertIn('class="bn-close m3-close"', self.html)
+        self.assertIn('aria-label="Close menu"', self.html)
+        i = self.css.index("html body.cl-body #bn-menu .bn-close{")
+        rule = self.css[i:self.css.index("}", i)]
+        for need in ("visibility:visible!important", "display:inline-flex!important", "position:fixed!important",
+                     "border-radius:9999px!important", "right:12px!important", "pointer-events:auto!important"):
+            self.assertIn(need, rule)
+        self.assertIn("#bn-menu:not(.bn-open) .bn-close{display:none!important}", self.css)
+
+    def test_frosted_chrome_and_apple_motion(self):
+        for need in ("rgba(12,12,14,0.78)", "saturate(180%) blur(24px)", "cubic-bezier(0.32,0.72,0,1)", "transform .32s var(--cl-ease)",
+                     "rgba(118,118,128,0.24)", "linear-gradient(180deg,#5c5c60,#3a3a3c)", '"SF Pro Text"', "env(safe-area-inset-bottom)",
+                     ".cl-send.is-on{background:#fff;color:#000}", ".cl-out.g-last", ".cl-inc.g-first", "@keyframes cldot"):
+            self.assertIn(need, self.css, need)
+        for bad in ("#0a84ff", "#007aff", "#34c759", "#30d158"):
+            self.assertNotIn(bad, self.css.lower())
+
+    def test_thread_and_composer_markup(self):
+        for need in ('id="cl_top"', 'id="cl_tc"', 'id="cl_back_n"', 'id="cl_chips"', 'id="cl_to_add"', 'id="cl_down"', 'id="cl_cm"',
+                     'id="cl_plm"', 'id="cl_tb_reply"', 'id="cl_tb_copy"', 'id="cl_tb_del"', 'id="cl_qx"', 'id="cl_contacts"'):
+            self.assertIn(need, self.html, need)
+        self.assertLess(self.html.index('id="cl_feed"'), self.html.index('id="cl_top"'))   # messages scroll under the header
+        for need in ("GRP_MS = 2 * 60000", "DIV_MS = 20 * 60000", 'kind: "typing"', "typingPing", "paintChips", "toValue("):
+            self.assertIn(need, self.js, need)
+
+    def test_contacts_card_and_directory_markup(self):
+        for need in ('id="cl_sheet_ct"', 'id="cl_ct_q"', 'id="cl_ct_list"', 'id="cl_ct_add"', 'id="cl_c_edit"', 'id="cl_c_nick"',
+                     'id="cl_c_notes"', 'id="cl_c_fav"', 'id="cl_c_block"', 'id="cl_c_book"', 'id="cl_i_add"', 'id="cl_i_mem"',
+                     'id="cl_set_ct"', 'id="cl_set_blk"', 'id="cl_pin"', "Clear Messages", "Delete Conversation"):
+            self.assertIn(need, self.html, need)
+        for need in ("bnc_book", "function mergePrefs", "function isBlocked", "function openContacts", "function addMember", "nickOf("):
+            self.assertIn(need, self.js, need)
+        self.assertNotIn("confirm(", self.js.replace("Confirm", ""))
+        self.assertNotIn("alert(", self.js)
+
+    def test_hardware_groups_hidden_until_a_device_is_connected(self):
+        self.assertIn('class="cl-grp cl-hwg" hidden', self.html)
+        self.assertIn("cl-hwg", self.js)
+
+    def test_ephemeral_signals_do_not_evict_messages_or_spend_the_send_budget(self):
+        room = "c" * 32
+        env = lambda n, **k: dict({"room": room, "sender_id": "elon1234", "iv": "A" * 16, "ct": "B" * (40 + n)}, **k)
+        self.assertEqual(comms.relay_send(env(0), ip="8.8.8.1")[0], 200)
+        for i in range(60):
+            self.assertEqual(comms.relay_send(env(i, eph=1), ip="8.8.8.1")[0], 200)
+        for i in range(comms.RELAY_SEND_PER_MIN - 1):
+            self.assertEqual(comms.relay_send(env(i), ip="8.8.8.1")[0], 200)
+        _, body = comms.relay_poll({"room": [room], "after": ["0"]})
+        real = [e for e in body["events"] if not e.get("eph")]
+        eph = [e for e in body["events"] if e.get("eph")]
+        self.assertEqual(len(real), comms.RELAY_SEND_PER_MIN)
+        self.assertLessEqual(len(eph), comms.RELAY_EPH_PER_ROOM)
+        ids = [e["id"] for e in body["events"]]
+        self.assertEqual(ids, sorted(ids))
+
+    def test_ephemeral_signals_expire(self):
+        room = "d" * 32
+        comms.relay_send({"room": room, "sender_id": "elon1234", "iv": "A" * 16, "ct": "B" * 40, "eph": 1}, ip="8.8.8.2")
+        _, body = comms.relay_poll({"room": [room], "after": ["0"]})
+        self.assertEqual(len(body["events"]), 1)
+        old = comms.RELAY_EPH_TTL_MS
+        try:
+            comms.RELAY_EPH_TTL_MS = -1000
+            _, body = comms.relay_poll({"room": [room], "after": ["0"]})
+            self.assertEqual(body["events"], [])
+            _, many = comms.relay_poll_many({"r": [room + ":0"]})
+            self.assertEqual(many["rooms"][room]["events"], [])
+        finally:
+            comms.RELAY_EPH_TTL_MS = old
+        self.assertEqual(comms.relay_send({"room": room, "sender_id": "elon1234", "iv": "A" * 16, "ct": "B" * (comms.RELAY_EPH_MAX_CT + 4), "eph": 1}, ip="8.8.8.3")[0], 400)
+
+    def test_no_forbidden_words_in_new_ui(self):
+        body = re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>", "", self.html.split('id="cl_app"', 1)[1])
+        self.assertIsNone(FORBIDDEN.search(body))
+        text = " ".join(re.findall(r">([^<]+)<", body) + re.findall(r'(?:aria-label|title|placeholder)="([^"]*)"', body))
+        self.assertIsNone(re.search(r"\b(channels?|relay|mesh|nodes?)\b", text, re.I), re.search(r"\b(channels?|relay|mesh|nodes?)\b", text, re.I))
+        for word in ("Sticks", "Stones", "Meshtastic"):
+            self.assertNotIn(word, self.html)
 
 
 class CommsDeliveryChain(unittest.TestCase):
