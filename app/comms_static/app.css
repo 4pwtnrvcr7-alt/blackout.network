@@ -349,3 +349,17 @@ body.cl-body .cl-wide2{width:100%;gap:8px}
   .cl-mside{top:calc(64px + env(safe-area-inset-top))}
   body.cl-body .cl-mf .cl-fp{padding:0 10px!important}
 }
+/* ---------- accounts: Create Account / Sign In, Settings > Account ---------- */
+.cl-seg{display:flex;gap:4px;padding:3px;margin:12px 0 18px;border-radius:9999px;border:1px solid #2c2c2e;background:#0a0a0b}
+body.cl-body .cl-seg .cl-seg-b{flex:1;height:38px!important;font-size:14px!important;border-color:transparent!important}
+body.cl-body .cl-seg .cl-seg-b.is-on{background:#fff!important;color:#000!important;border-color:#fff!important}
+.cl-onbf{display:flex;flex-direction:column;gap:10px}.cl-onbf[hidden],.cl-acf[hidden]{display:none!important}
+.cl-onbf .cl-fldw{margin:0}.cl-uhint{margin:-4px 4px 0;min-height:0;font-size:12px}.cl-uhint:empty{display:none}
+.cl-pww{position:relative;display:flex}.cl-pww .cl-fldw{padding-right:76px}
+body.cl-body .cl-pww .cl-pwt{position:absolute;right:6px;top:5px;height:34px!important;padding:0 12px!important;min-width:0}
+body.cl-body .cl-sub1{margin-top:6px}
+.cl-priv{margin:16px 0 0;text-align:center;color:var(--cl-mu);font-size:12.5px}
+body.cl-body .cl-lnk{align-self:center;margin-top:12px;border-color:transparent!important;color:#a1a1a6!important;font-weight:500!important}
+.cl-acf{display:flex;flex-direction:column;gap:10px;margin:10px 0 0}.cl-acf .cl-fldw{margin:0}
+#cl_acct .cl-wide{margin-top:10px}#cl_acct_m:empty{display:none}
+.cl-acs{margin:0 0 4px;font-weight:600}.cl-acs[data-s="on"]::before,.cl-acs[data-s="sync"]::before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:9999px;background:#fff;vertical-align:1px}
