@@ -10,7 +10,8 @@ Rows come from the heat map's own feed (signal_map.heat_payload: heat_all + map_
 STRICT location rule: a story is sent only with finite coordinates that are not (0, 0), a tier of exact or approx (never "region"
 or "global"), and a named place that is not a generic word ("Global", "Worldwide", "International", "Earth" ...). Everything else
 stays on the Wire only and is counted as excluded. Never geocodes online, never writes a database, never touches scoring."""
-import json, math, os, re, sqlite3, threading, time
+import calendar, json, math, os, re, sqlite3, threading, time
+import heat3_geo
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db")
@@ -90,14 +91,50 @@ def _briefs(ids):
 def _iso_ago(days):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
 
+_WATER = re.compile(r"\b(?:Lake|Gulf of|Bay of|Strait of|Sea of|Mount|Mt\.?)\s+[A-Z][\w'.-]+(?:\s+[A-Z][\w'.-]+)?|\b[A-Z][\w'.-]+(?:\s+[A-Z][\w'.-]+)?\s+(?:River|Lake|Bay|Sound|Gulf|Canal|Creek)\b")
+
+def _pin_city_named(loc, title):
+    """The Wire's own pin city is spoken in the headline ("... in Kansas City", "Houston teen ... arrest in Delaware")."""
+    city = (loc or "").split(",")[0].strip()
+    return bool(city) and len(city) > 2 and bool(re.search(r"(?<![A-Za-z])" + re.escape(city) + r"(?![A-Za-z])", title or "", re.I))
+
+def wire_honest(lat, lon, prec, loc, title):
+    """honest() for a pin the Wire itself placed. The headline-vs-pin guard reads "Kansas City" as Kansas, "Lake Michigan" as Michigan and
+    "arrest in Delaware" as a different state than the Houston pin, so it dropped real located stories. A pin whose own city is named in
+    the headline is the Wire's place; otherwise water-body names are removed from the headline before the guard runs."""
+    tier = "approx" if prec in ("state", "country") else "exact"
+    if not located(lat, lon, tier, prec, loc, title): return False
+    if prec in ("city", "county", "point") and _pin_city_named(loc, title): return True
+    return honest(lat, lon, tier, prec, loc, _WATER.sub(" ", title or ""), "")
+
+_ST_CODE = re.compile(r"(?:,|\()\s*([A-Z]{2})\b(?!\.)")
+
+def title_state(title, loc):
+    """A US story whose label is not a town (NWS zone "Salt River and Wyoming Ranges, USA", a pin that contradicts the headline's state):
+    the one state the headline names, as (lat, lon, "state", label), else None."""
+    try:
+        import map_pins, hub_place as HP, geo
+        codes = set(map_pins._title_admin_codes(title or "", "US"))
+        for m in _ST_CODE.finditer(title or ""):
+            c = HP._us_states().get(m.group(1).lower())
+            if c: codes.add(c)
+        codes = {c for c in codes if c.startswith("US.")}
+        if len(codes) != 1: return None
+        a1 = next(iter(codes)); r = heat3_geo._admin_us(a1)
+        if not r: return None
+        nm = (geo.gaz().admin1.get(a1) or {}).get("name") or ""
+        return (r[0], r[1], "state", (nm + ", USA") if nm else "")
+    except Exception:
+        return None
+
 def _wire_row(it, seen, cut):
     """One /wire item -> a map3 row, or None. The Wire's own lat/lon win; a hub story that only carries a place label
     ("Phoenix, AZ, USA", "Ekiti State, Nigeria", "Japan") is placed with the offline gazetteer (heat3_geo, memoised per label).
-    Stories with no real place stay on The Wire only. Every row still passes the same honest() place checks."""
+    Stories with no real place stay on The Wire only. Every row still passes the same honest() place checks (wire_honest)."""
     iid, t = it.get("id"), it.get("t") or ""
     if not iid or iid in seen or t < cut: return None
     lat, lon, loc, title = it.get("lat"), it.get("lon"), (it.get("loc") or ""), (it.get("h") or "")
-    if not loc: return None
+    if not loc or GENERIC.match(loc) or loc.strip().lower() == "not listed": return None
     parts = [x.strip() for x in loc.split(",") if x.strip()]
     first = (parts[0] if parts else "").lower()
     prec = ("county" if re.search(r"\b(county|parish|borough)\b", first) else "state" if len(parts) == 2 and parts[1].lower() in ("usa", "united states")
@@ -108,9 +145,18 @@ def _wire_row(it, seen, cut):
             g = heat3_geo.resolve(loc)
         except Exception:
             g = None
+        if not g:
+            g = heat3_geo.named_water(loc)
+            if not g and re.search(r"(?:^|,\s*)(?:USA|United States)$", loc.strip(), re.I):
+                ts = title_state(title, loc)
+                if ts: g, loc = ts[:3], (ts[3] or loc)
         if not g: return None
         lat, lon, prec = g
-    if not honest(lat, lon, "approx" if prec in ("state", "country") else "exact", prec, loc, title, ""): return None
+    if not wire_honest(lat, lon, prec, loc, title):
+        # the pin contradicts the state the headline names (NYC pin, "NJ shootings"): the story is still located, at the state the headline names
+        ts = title_state(title, loc) if re.search(r"(?:^|,\s*)(?:USA|United States)$", loc.strip(), re.I) else None
+        if not ts or not ts[3] or not located(ts[0], ts[1], "approx", "state", ts[3], title): return None
+        lat, lon, prec, loc = ts
     ls = it.get("l") or []
     src = it.get("src") or []
     try: rk = max(0, min(10, int(it.get("r") or 0)))
@@ -145,6 +191,8 @@ def wire_fill(known, days=7, pages=4):
 _LIVE = {"t": 0.0, "rows": [], "n": 0, "located": 0}
 _LIVE_LK = threading.Lock()
 LIVE_S = float(os.environ.get("BN_M3_LIVE_S", "5"))
+LIVE_N = int(os.environ.get("BN_M3_LIVE_N", "120"))      # newest Wire items read per snapshot (was 60: a burst of releases between two polls could push some past it)
+LIVE_SLACK_S = 1800                                        # the client re-sends a 30 min older "after": a story released with an older timestamp than the newest one seen is never skipped
 
 def live(qs):
     after = (_first(qs, "after") or "")[:20]
@@ -156,7 +204,7 @@ def live(qs):
             rows, n, loc = [], 0, 0
             if WT is not None:
                 try:
-                    pg = WT.page(None, None, 60, "", False, None, None, None, None, None, None, None)
+                    pg = WT.page(None, None, LIVE_N, "", False, None, None, None, None, None, None, None)
                     seen = set()
                     for it in (pg or {}).get("items") or []:
                         n += 1
@@ -169,6 +217,9 @@ def live(qs):
             _LIVE["rows"], _LIVE["n"], _LIVE["located"] = rows, n, loc
         rows, n, loc = _LIVE["rows"], _LIVE["n"], _LIVE["located"]
     fi = COLS.index("fs"); ti = COLS.index("t")
+    if after:        # the client dedupes by id, so re-sending the last 30 min costs a few KB and can never lose a late-stamped story
+        try: after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(calendar.timegm(time.strptime(after[:19] + "Z", "%Y-%m-%dT%H:%M:%SZ")) - LIVE_SLACK_S))
+        except ValueError: after = ""
     out = [r for r in rows if not after or max(r[ti] or "", r[fi] or "") > after]
     return {"cols": COLS, "rows": out, "live": {"wire": n, "located": loc, "mapped": len(rows), "every_s": LIVE_S},
             "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}

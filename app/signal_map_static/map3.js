@@ -750,7 +750,7 @@
       if (fresh.length) landed(fresh); else apply();
     }).catch(function () {}).then(function () { clearTimeout(kill); liveBusy = 0; });
   }
-  setInterval(function () { if (!d.hidden) liveWire(); }, 15000);
+  setInterval(function () { if (!d.hidden) liveWire(); }, 8000);   /* t436u: faster than the 15 s re-read so a released story flies in promptly even when the pipe poll is missed */
   function askIds(ids, delay) {
     ids = ids.filter(function (i) { return !byId[i] && !pending[i]; }); if (!ids.length) return;
     ids.forEach(function (i) { pending[i] = 1; });
