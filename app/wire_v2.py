@@ -511,6 +511,49 @@ def warm_share(cid):
     return bool(body)
 
 
+
+# Newest-stories pre-warm (Dec 3 2026, Matt t447u/t448u). The first crawler hit on a story nobody has opened yet still reads the hub DB and imports story
+# modules (0.5-4 s on the busy 1-vCPU box). Every minute, after the Wire pool is ready, the newest stories get their crawler page built ahead of time,
+# one at a time with a pause between, so a share made seconds after publish is a dict lookup. Kill switch: BN_XWARM=0.
+_XW = {"started": False, "built": 0, "at": 0.0}
+
+
+def _xwarm_loop(delay_s=150.0, gap_s=1.5, newest=14, every_s=60.0):
+    time.sleep(delay_s)
+    try:   # one-time imports the first crawler build would otherwise pay inside X's request
+        import story, og, story_display, wire_permalinks, topic_og  # noqa: F401
+        topic_og.variant_count("other")
+    except Exception:
+        pass
+    while True:
+        try:
+            import wire_timeline as WT
+            items = [it for it in list(WT._POOL.get("items") or []) if it and not it.get("a") and _STORY_ID_RE.match(str(it.get("id") or ""))]
+            items.sort(key=lambda it: str(it.get("t") or ""), reverse=True)
+            for it in items[:newest]:
+                cid = str(it["id"])
+                with _LIGHT_LOCK:
+                    hit = _LIGHT.get(cid)
+                if hit and time.time() - hit[0] < _LIGHT_FRESH:
+                    continue
+                if light_cached(cid):
+                    _XW["built"] += 1
+                time.sleep(gap_s)
+            _XW["at"] = time.time()
+        except Exception:
+            pass
+        time.sleep(every_s)
+
+
+def start_xwarm():
+    if os.environ.get("BN_XWARM", "1") == "0" or _XW["started"]:
+        return None
+    _XW["started"] = True
+    t = threading.Thread(target=_xwarm_loop, name="bn-xwarm", daemon=True)
+    t.start()
+    return t
+
+
 def _ua(headers):
     if not headers: return ""
     return headers.get("user-agent") or headers.get("User-Agent") or ""

@@ -158,5 +158,33 @@ class CrawlerPage(unittest.TestCase):
         self.assertIn(self.CID, wire_v2._LIGHT)
 
 
+class NewestWarm(unittest.TestCase):
+    def setUp(self):
+        wire_v2._LIGHT.clear(); wire_v2._LIGHT_INFL.clear()
+
+    def test_loop_builds_newest_hub_stories_once_and_skips_archive_rows(self):
+        import wire_timeline as WT
+        items = [{"id": f"h-{i:014x}", "t": f"2026-12-03T10:{i:02d}:00Z"} for i in range(1, 21)] + [{"id": "h-aaaaaaaaaaaaaa", "t": "2026-12-03T23:00:00Z", "a": 1}]
+        built = []
+        def light(cid, redirect=True):
+            built.append(cid); return "<html>og</html>"
+        class Stop(Exception): pass
+        sleeps = []
+        def fake_sleep(x):
+            sleeps.append(x)
+            if len(sleeps) > 40: raise Stop()
+        with mock.patch.dict(WT._POOL, {"items": items}), mock.patch.object(wire_v2, "_light_story", side_effect=light), \
+                mock.patch.object(wire_v2.time, "sleep", side_effect=fake_sleep):
+            with self.assertRaises(Stop):
+                wire_v2._xwarm_loop(delay_s=0, gap_s=0, newest=5, every_s=0)
+        self.assertEqual(built, [f"h-{i:014x}" for i in range(20, 15, -1)])   # newest 5 only, archive row never, each built once across passes
+        self.assertNotIn("h-aaaaaaaaaaaaaa", built)
+
+    def test_kill_switch(self):
+        with mock.patch.dict(os.environ, {"BN_XWARM": "0"}):
+            wire_v2._XW["started"] = False
+            self.assertIsNone(wire_v2.start_xwarm())
+
+
 if __name__ == "__main__":
     unittest.main()
