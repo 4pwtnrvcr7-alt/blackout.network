@@ -167,6 +167,12 @@ _SVG = {
     "zin": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
     "zout": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
     "close": '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    "chev": '<svg class="cl-chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "contacts": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6.6 18.2c1.2-2.2 3.1-3.3 5.4-3.3s4.2 1.1 5.4 3.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+    "xs": '<svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>',
+    "down": '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v13M6 12.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "photos": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="M4 17l5-4.5 3.5 3 3-2.5L20 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    "pinloc": '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0c0 4.9-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></svg>',
 }
 
 
@@ -204,9 +210,11 @@ def _lab_page():
         + _menu_btn("cl_menu_list", "cl-menu-list") + '</div>'
         '<div class="cl-ttl"><span class="cl-eyebrow">BLACKOUT.NETWORK</span><h1>Messages</h1></div>'
         '<div class="cl-tg3 cl-tg3r"><button class="cl-ic" id="cl_mapb" type="button" aria-label="Map" title="Map">' + S["map"] + '</button>'
+        '<button class="cl-ic" id="cl_contacts" type="button" aria-label="Contacts" title="Contacts">' + S["contacts"] + '</button>'
         '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button></div>'
         '</div>'
-        '<div class="cl-search">' + S["search"] + '<input id="cl_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
+        '<div class="cl-search">' + S["search"] + '<input id="cl_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false">'
+        '<button class="cl-qx" id="cl_qx" type="button" aria-label="Clear Search" title="Clear" hidden>' + S["xs"] + '</button></div>'
         '<p class="cl-note" id="cl_note" role="status" aria-live="polite" hidden></p>'
         '<div class="cl-pins" id="cl_pins" hidden></div>'
         '<ul class="cl-list" id="cl_list"></ul>'
@@ -214,24 +222,35 @@ def _lab_page():
         '</aside>'
         # ---- thread
         '<main class="cl-thread" id="cl_thread">'
+        '<ol class="cl-feed" id="cl_feed" aria-live="polite"></ol>'
+        '<div class="cl-top" id="cl_top">'
         '<header class="cl-thead" id="cl_thead">'
-        '<button class="cl-ic cl-back" id="cl_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
-        '<div class="cl-tc"><span class="cl-av cl-av-t" id="cl_tav" aria-hidden="true"></span>'
-        '<div class="cl-tt"><span class="cl-to">To:</span><b class="cl-tn" id="cl_tname"></b><span class="cl-stat" id="cl_tstat"></span></div></div>'
+        '<button class="cl-ic cl-back" id="cl_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '<span class="cl-bkn" id="cl_back_n" hidden></span></button>'
+        '<button class="cl-tc" id="cl_tc" type="button" aria-label="Contact Info" title="Contact Info"><span class="cl-av cl-av-t" id="cl_tav" aria-hidden="true"></span>'
+        '<span class="cl-tt"><span class="cl-tnw"><b class="cl-tn" id="cl_tname"></b>' + S["chev"] + '</span><span class="cl-stat" id="cl_tstat"></span></span></button>'
         + _menu_btn("cl_menu") +
         '</header>'
         '<header class="cl-thead cl-tonew" id="cl_tonew" hidden>'
         '<button class="cl-ic cl-back" id="cl_to_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
-        '<label class="cl-to" for="cl_to">To:</label>'
-        '<input class="cl-toin" id="cl_to" type="text" placeholder="Username or group of usernames" aria-label="To" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120">'
+        '<div class="cl-tow" id="cl_tow"><label for="cl_to" class="cl-to">To:</label><span class="cl-chips" id="cl_chips"></span>'
+        '<input class="cl-toin" id="cl_to" type="text" placeholder="Name or username" aria-label="To" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120"></div>'
+        '<button class="cl-ic cl-toadd" id="cl_to_add" type="button" aria-label="Add from Contacts" title="Add from Contacts">' + S["plus"] + '</button>'
         '<button class="cl-btn cl-pri cl-sm" id="cl_to_go" type="button">Start</button>'
         '<button class="cl-ic" id="cl_to_x" type="button" aria-label="Cancel" title="Cancel">' + S["close"] + '</button>'
         '</header>'
         '<p class="cl-toerr" id="cl_toerr" hidden></p>'
         '<ul class="cl-sug" id="cl_sug" role="listbox" aria-label="People" hidden></ul>'
-        '<ol class="cl-feed" id="cl_feed" aria-live="polite"></ol>'
+        '</div>'
+        '<button class="cl-down" id="cl_down" type="button" aria-label="Scroll to Latest" title="Latest" hidden>' + S["down"] + '</button>'
         '<div class="cl-tbw" id="cl_tbw" hidden><div class="cl-tb" id="cl_tb" role="group" aria-label="Reactions"></div>'
-        '<button class="cl-btn cl-sm cl-tbr" id="cl_tb_reply" type="button">' + S["reply"] + 'Reply</button></div>'
+        '<div class="cl-tbm" role="menu" aria-label="Message actions">'
+        '<button class="cl-btn cl-sm cl-tbr" id="cl_tb_reply" type="button" role="menuitem">' + S["reply"] + 'Reply</button>'
+        '<button class="cl-btn cl-sm cl-tbr" id="cl_tb_copy" type="button" role="menuitem">Copy</button>'
+        '<button class="cl-btn cl-sm cl-tbr cl-danger" id="cl_tb_del" type="button" role="menuitem">Delete</button></div></div>'
+        '<div class="cl-cm" id="cl_cm" role="menu" aria-label="Conversation actions" hidden></div>'
+        '<div class="cl-plm" id="cl_plm" role="menu" aria-label="Add to message" hidden>'
+        '<button class="cl-btn cl-plb" id="cl_pl_photo" type="button" role="menuitem">' + S["photos"] + 'Photos</button>'
+        '<button class="cl-btn cl-plb" id="cl_pl_map" type="button" role="menuitem">' + S["pinloc"] + 'Location</button></div>'
         '<form class="cl-comp" id="cl_comp" autocomplete="off">'
         '<p class="cl-offn" id="cl_offn" hidden role="status">Photos need an internet connection. Text still works over radio.</p>'
         '<div class="cl-rpb" id="cl_rpb" hidden><div class="cl-rpbt"><span class="cl-rpbk">Replying to <b id="cl_rpb_n"></b></span><span class="cl-rpbp" id="cl_rpb_t"></span></div>'
@@ -324,30 +343,57 @@ def _lab_page():
         '<input class="cl-fld cl-fldw" id="cl_bk_pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode">'
         '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_bk_go" type="button">Save</button><button class="cl-btn cl-sm" id="cl_bk_cancel" type="button">Cancel</button></div></div>'
         '<p class="cl-note" id="cl_bk_msg" role="status"></p></div>'
+        '<div class="cl-grp"><span class="cl-lbl">Contacts</span><div class="cl-acts">'
+        '<button class="cl-btn cl-wide" id="cl_set_ct" type="button">Contacts</button>'
+        '<button class="cl-btn cl-wide" id="cl_set_blk" type="button">Blocked Contacts</button></div></div>'
         '<div class="cl-grp"><div class="cl-rowf cl-split"><span class="cl-lbl">Sound Effects</span><button class="cl-btn cl-tg" id="cl_snd" type="button" role="switch" aria-checked="true" aria-label="Sound Effects">On</button></div></div>'
-        '<div class="cl-grp"><span class="cl-lbl">Hardware Device</span>'
+        '<div class="cl-grp cl-hwg" hidden><span class="cl-lbl">Hardware Device</span>'
         '<p class="cl-status" id="cl_status">Checking this browser…</p>'
         '<button class="cl-btn cl-pri cl-wide" id="cl_plug" type="button" hidden>Plug In &amp; Connect Device</button>'
         '<button class="cl-btn cl-wide" id="cl_unplug" type="button" hidden>Disconnect Device</button>'
         '<p class="cl-note" id="cl_note"></p><p class="cl-dev" id="cl_dev" hidden></p><p class="cl-log" id="cl_log"></p></div>'
-        '<div class="cl-grp"><span class="cl-lbl">About Device</span>'
+        '<div class="cl-grp cl-hwg" hidden><span class="cl-lbl">About Device</span>'
         '<div class="cl-nodew"><div class="cl-qr" id="cl_qr" aria-label="QR code for this device"></div>'
         '<div class="cl-nodet"><span class="cl-k">Device ID</span><code class="cl-node" id="cl_node">—</code><span class="cl-k2" id="cl_node_s"></span>'
         '<div class="cl-uidq"><code class="cl-uid" id="cl_uid">—</code><button class="cl-btn cl-sm" id="cl_uid_copy" type="button">Copy</button></div></div></div>'
         '<div class="cl-rowf cl-split"><span class="cl-note cl-note0" id="cl_disc_n"></span><button class="cl-btn cl-tg" id="cl_disc" type="button" role="switch" aria-checked="true" aria-label="Discoverable or Private">Discoverable</button></div></div>'
         '</div></section></div>'
         # ---- conversation details sheet
-        '<div class="cl-bg" id="cl_sheet_info" hidden><section class="cl-sheet" role="dialog" aria-modal="true" aria-labelledby="cl_info_h">'
-        '<header class="cl-sh"><h2 id="cl_info_h">Details</h2><button class="cl-btn cl-pri cl-sm" id="cl_info_done" type="button">Done</button></header>'
-        '<div class="cl-sb"><div class="cl-idh"><span class="cl-av cl-av-lg" id="cl_iav" aria-hidden="true"></span><b id="cl_iname"></b></div>'
-        '<div class="cl-grp"><label class="cl-lbl" for="cl_ren_in">Name</label><div class="cl-rowf"><input class="cl-fld" id="cl_ren_in" type="text" maxlength="40" autocomplete="off" spellcheck="false"><button class="cl-btn cl-sm" id="cl_ren_save" type="button">Save</button></div></div>'
-        '<div class="cl-grp cl-acts">'
+        '<div class="cl-bg" id="cl_sheet_info" hidden><section class="cl-sheet cl-card" role="dialog" aria-modal="true" aria-labelledby="cl_info_h">'
+        '<header class="cl-sh"><button class="cl-btn cl-sm" id="cl_c_edit" type="button">Edit</button><h2 id="cl_info_h">Contact</h2><button class="cl-btn cl-pri cl-sm" id="cl_info_done" type="button">Done</button></header>'
+        '<div class="cl-sb"><div class="cl-idh"><span class="cl-avs" id="cl_iavs" aria-hidden="true" hidden></span><span class="cl-av cl-av-xl" id="cl_iav" aria-hidden="true"></span>'
+        '<b id="cl_iname"></b><span class="cl-iuser" id="cl_iuser"></span><span class="cl-ialt" id="cl_ialt"></span></div>'
+        '<div class="cl-qa" id="cl_qa"><button class="cl-btn cl-pri cl-sm" id="cl_i_msg" type="button">Message</button>'
+        '<button class="cl-btn cl-sm cl-tg" id="cl_i_mute" type="button" role="switch" aria-checked="false">Hide Alerts</button></div>'
+        '<div class="cl-grp" id="cl_c_editf" hidden><label class="cl-lbl" for="cl_c_nick">Nickname</label>'
+        '<input class="cl-fld cl-fldw" id="cl_c_nick" type="text" maxlength="32" placeholder="Nickname" aria-label="Nickname" autocomplete="off" spellcheck="false">'
+        '<label class="cl-lbl cl-lbl2" for="cl_c_notes">Notes</label>'
+        '<textarea class="cl-fld cl-fldw cl-notes" id="cl_c_notes" maxlength="500" rows="3" placeholder="Notes" aria-label="Notes"></textarea>'
+        '<div class="cl-rowf cl-saverow"><button class="cl-btn cl-pri cl-sm" id="cl_c_save" type="button">Save</button><button class="cl-btn cl-sm" id="cl_c_cancel" type="button">Cancel</button></div></div>'
+        '<div class="cl-grp" id="cl_c_notesv" hidden><span class="cl-lbl">Notes</span><p class="cl-notev" id="cl_c_notest"></p></div>'
+        '<div class="cl-grp" id="cl_g_name"><label class="cl-lbl" for="cl_ren_in">Group Name</label><div class="cl-rowf"><input class="cl-fld" id="cl_ren_in" type="text" maxlength="40" autocomplete="off" spellcheck="false"><button class="cl-btn cl-sm" id="cl_ren_save" type="button">Save</button></div></div>'
+        '<div class="cl-grp" id="cl_g_mem"><span class="cl-lbl" id="cl_g_memh">Members</span><ul class="cl-mem" id="cl_i_mem"></ul>'
+        '<button class="cl-btn cl-wide" id="cl_i_add" type="button">Add Person</button><p class="cl-note" id="cl_i_msgn" role="status"></p></div>'
+        '<div class="cl-grp cl-acts" id="cl_c_acts">'
+        '<button class="cl-btn cl-wide" id="cl_c_book" type="button">Save to Contacts</button>'
+        '<button class="cl-btn cl-wide" id="cl_c_fav" type="button">Add to Favorites</button>'
         '<button class="cl-btn cl-wide" id="cl_pin" type="button">Pin</button>'
         '<button class="cl-btn cl-wide" id="cl_copy_code" type="button">Copy Invite Code</button>'
         '<button class="cl-btn cl-wide" id="cl_copy_link" type="button">Copy Invite Link</button>'
-        '<button class="cl-btn cl-wide" id="cl_clear" type="button">Clear Messages</button>'
+        '<button class="cl-btn cl-wide cl-danger" id="cl_c_block" type="button">Block Contact</button></div>'
+        '<div class="cl-grp cl-acts" id="cl_c_danger">'
+        '<button class="cl-btn cl-wide cl-danger" id="cl_clear" type="button">Clear Messages</button>'
         '<button class="cl-btn cl-wide cl-danger" id="cl_del" type="button">Delete Conversation</button>'
         '</div></div></section></div>'
+        # ---- contacts
+        '<div class="cl-bg" id="cl_sheet_ct" hidden><section class="cl-sheet cl-ctsheet" role="dialog" aria-modal="true" aria-labelledby="cl_ct_h">'
+        '<header class="cl-sh"><button class="cl-ic" id="cl_ct_add" type="button" aria-label="Add Contact" title="Add Contact">' + S["plus"] + '</button>'
+        '<h2 id="cl_ct_h">Contacts</h2><button class="cl-btn cl-pri cl-sm" id="cl_ct_done" type="button">Done</button></header>'
+        '<div class="cl-search cl-ctq">' + S["search"] + '<input id="cl_ct_q" type="search" placeholder="Search" aria-label="Search Contacts" autocomplete="off" autocapitalize="off" spellcheck="false">'
+        '<button class="cl-qx" id="cl_ct_qx" type="button" aria-label="Clear Search" title="Clear" hidden>' + S["xs"] + '</button></div>'
+        '<p class="cl-note cl-cthint" id="cl_ct_hint" hidden></p>'
+        '<ul class="cl-ctl" id="cl_ct_list"></ul>'
+        '</section></div>'
         # ---- first-visit: Create Account / Sign In (Username + Password, encrypted vault)
         '<section class="cl-onb" id="cl_onb" hidden aria-labelledby="onb_h"><div class="cl-onbc">'
         '<span class="cl-eyebrow cl-eyebrow2">BLACKOUT.NETWORK</span><h2 id="onb_h">Messages</h2>'
@@ -417,6 +463,12 @@ RELAY_POLL_PER_MIN = 900
 RELAY_MAX_CT = 72000          # a sealed message may carry a small (<28 KB) in-chat photo, or the sender's (<16 KB) profile photo
 RELAY_MAX_ROOM_BYTES = 768 * 1024   # oldest sealed messages fall off first once a room holds more than this
 RELAY_MAX_TOTAL_BYTES = 48 * 1024 * 1024
+# Ephemeral signals (the "typing" dots): kept a few seconds in their own small ring, never counted against a room's
+# message history or byte budget, so they can never push a real message out of the offline backfill.
+RELAY_EPH_TTL_MS = 8000
+RELAY_EPH_PER_ROOM = 24
+RELAY_EPH_MAX_CT = 6000
+RELAY_EPH_PER_MIN = 90
 _ROOM_RE = re.compile(r"^[a-f0-9]{16,64}$")
 _SENDER_RE = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
 _B64_RE = re.compile(r"^[A-Za-z0-9+/=_-]+$")
@@ -457,6 +509,21 @@ def relay_send(d, ip=None):
     if not _SENDER_RE.match(sid): return 400, {"error": "bad sender_id"}
     if not (8 <= len(iv) <= 32 and _B64_RE.match(iv)): return 400, {"error": "bad iv"}
     if not (16 <= len(ct) <= RELAY_MAX_CT and _B64_RE.match(ct)): return 400, {"error": "bad ct"}
+    if d.get("eph"):
+        if len(ct) > RELAY_EPH_MAX_CT: return 400, {"error": "bad ct"}
+        if _limited("eph", ip, RELAY_EPH_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 5}
+        now = time.time(); ts = int(now * 1000)
+        with _lock:
+            r = _rooms.get(room)
+            if r is None:
+                r = _rooms[room] = {"seq": 0, "items": collections.deque(), "t": now, "bytes": 0}
+            r["seq"] += 1
+            q = r.get("eph")
+            if q is None: q = r["eph"] = collections.deque(maxlen=RELAY_EPH_PER_ROOM)
+            q.append({"id": r["seq"], "ts": ts, "sender_id": sid, "iv": iv, "ct": ct, "eph": 1})
+            _prune(now)
+            seq = r["seq"]
+        return 200, {"id": seq, "ts": ts, "epoch": _EPOCH}
     if _limited("send", ip, RELAY_SEND_PER_MIN): return 429, {"error": "slow down", "retry_after_s": 10}
     now = time.time(); ts = int(now * 1000)
     with _lock:
@@ -487,11 +554,23 @@ def relay_poll(qs, ip=None):
         if r is None: return 200, {"events": [], "last_id": 0, "epoch": _EPOCH}
         last = r["seq"]
         if after > last: after = 0   # server restarted: replay what we have
-        ev = [dict(x) for x in r["items"] if x["id"] > after]
+        ev = _events(r, after)
     return 200, {"events": ev, "last_id": last, "epoch": _EPOCH}
 
 
 RELAY_MAX_POLL_ROOMS = 24
+
+
+def _events(r, after):
+    """Sealed messages after `after`, plus any still-fresh ephemeral signals, in id order (caller holds _lock)."""
+    ev = [dict(x) for x in r["items"] if x["id"] > after]
+    q = r.get("eph")
+    if q:
+        cut = int(time.time() * 1000) - RELAY_EPH_TTL_MS
+        fresh = [dict(x) for x in q if x["id"] > after and x["ts"] >= cut]
+        if fresh:
+            ev = sorted(ev + fresh, key=lambda x: x["id"])
+    return ev
 
 
 def relay_poll_many(qs, ip=None):
@@ -515,7 +594,7 @@ def relay_poll_many(qs, ip=None):
                 out[room] = {"events": [], "last_id": 0}; continue
             last = r["seq"]
             if after > last: after = 0
-            out[room] = {"events": [dict(x) for x in r["items"] if x["id"] > after], "last_id": last}
+            out[room] = {"events": _events(r, after), "last_id": last}
     return 200, {"rooms": out, "epoch": _EPOCH}
 
 
