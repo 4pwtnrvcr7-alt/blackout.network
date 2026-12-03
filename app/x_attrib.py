@@ -53,6 +53,42 @@ _PATTERNS = [
     (re.compile(rf"^\s*{_L}\s*:\s+"), ""),
 ]
 
+# ---- Dec 3 2026 (Matt t417u: "No sources ever here. No credit here. Ever. Site only."): UNCONDITIONAL credit stripping.
+# Whoever is named after according to / per / via / reported by / citing / told / obtained by is removed, known outlet or not, official or not.
+_CV = (r"(?:according to|as reported by|as reported in|as reported on|as per|first reported by|reported by|reported in|reporting by|"
+       r"citing (?:(?:local|news|media|unnamed|anonymous|official|early|initial) )*(?:reports?|sources?|officials?|media)|citing(?=\s+(?-i:[A-Z0-9@]))|cited by|courtesy of|h/t|hat tip|per|via|obtained by|exclusively obtained by|confirmed to|confirmed by|"
+       r"(?:an? |the |one )?(?:\w+ ){0,2}(?:sources?|officials?|spokespe\w+|witness(?:es)?) (?:told|said to|speaking to)|told|telling|speaking to|"
+       r"in an interview with|in a statement to|said in a statement to)")
+_CONT_OK = re.compile(r"^(?:and|or|but|&)\b", re.I)
+
+
+def _drop_clause(m):
+    """', according to X, Y and Z.' -> '' ; ', according to X, after a chase ...' -> ', after a chase ...' (credit ends where a lowercase clause starts)."""
+    tail = m.group("tail")
+    segs = re.split(r",\s*", tail)
+    for i in range(1, len(segs)):
+        w = segs[i]
+        if w[:1].islower() and not _CONT_OK.match(w) and not re.match(r"(?:the|an?)\s+[A-Z]", w):
+            return ", " + ", ".join(segs[i:])
+    return ""
+
+
+_UNCOND = [
+    # leading "According to X, <clause>" / "Per X: <clause>" -> clause (credit runs to the first comma/colon)
+    (re.compile(rf"^\s*(?i:{_CV})\s+[^,:\n]+?\s*[,:]\s*"), ""),
+    # ", according to X[.]" anywhere after a comma / dash / semicolon (credit to the sentence end, or to a following lowercase clause)
+    (re.compile(rf"\s*[,;\u2013\u2014-]\s*(?i:{_CV})\s+(?P<tail>(?:[^.!?\n]|\.(?=\w))*)"), _drop_clause),
+    # "... charged per Reuters in ..." / "via @handle" with no comma: verb + capitalised name / handle only
+    (re.compile(r"\s+(?:per|via|(?:as )?reported by|h/t|obtained by)\s+(?:@\w+|(?:the\s+)?[A-Z0-9][\w'&.\u2019-]*(?:\s+(?:and\s+)?[A-Z0-9][\w'&.\u2019-]*){0,4})"), ""),
+    (re.compile(r"\s+(?i:according to)\s+(?:@\w+|(?:the\s+)?[A-Z0-9][\w'&.\u2019-]*(?:\s+(?:and\s+)?[A-Z0-9][\w'&.\u2019-]*){0,4})(?=\s*[,.;!?]|$)"), ""),
+    # "according to local reports" etc. with no comma before it
+    (re.compile(r"\s+(?i:according to)\s+(?:(?:local|news|media|initial|early|unconfirmed|social media|online|eyewitness|state|national|foreign|international)\s+)*(?:reports?|media|outlets|coverage|posts|accounts|news)\b"), ""),
+    # trailing " - WESH 2" / " | Fox 35" / " — @handle": digit-bearing call signs or handles only (header lines like "CRIME — Ohio, USA" stay intact)
+    (re.compile(r"\s+[\u2014\u2013|-]\s+(?:@\w+|[A-Z][\w'&]*\s+\d+(?:\s+[A-Z][\w'&]*)?|[A-Z]{3,6}\s+\d+)\s*$"), ""),
+    # trailing "(AP)" / "(WESH 2)" / "(@handle)" / "(Reuters)": all-caps / digit / handle / known outlet in parentheses
+    (re.compile(rf"\s*\(\s*(?:@\w+|[A-Z]{{3,6}}(?:\s+[A-Z0-9][\w'&-]*){{0,2}}|[A-Z][\w'&-]*\s+\d+|{_O})\s*\)\s*(?=[.!?]?$)"), ""),
+]
+
 
 def _tidy(t):
     t = re.sub(r"\s+([,.;:!?])", r"\1", t)
@@ -76,7 +112,7 @@ def strip_attribution(text):
             lines.append(ln); continue
         for _ in range(3):
             before = ln
-            for rx, rep in _PATTERNS: ln = rx.sub(rep, ln)
+            for rx, rep in _UNCOND + _PATTERNS: ln = rx.sub(rep, ln)
             if ln == before: break
         lines.append(_tidy(ln) if ln.strip() else "")
     return "\n".join(lines).strip()
@@ -111,3 +147,18 @@ def is_verbatim(new, old):
     """True when `new` is the upstream headline (or a near copy: >= 90% of the words, same order-insensitive set)."""
     a, b = set(norm_words(new)), set(norm_words(old))
     return bool(a and b and len(a & b) / max(len(a), len(b)) >= 0.9)
+
+
+def gate(text):
+    """Final gate run on the exact text of every X post right before it is published (all posters)."""
+    out = strip_attribution(text)
+    return out
+
+
+_LEAK = re.compile(r"\b(?:according to|as reported by|reported by|citing|via|obtained by|per)\s+(?:@|[A-Z0-9])|\b(?:sources?|officials?) told\b|\bconfirmed to\s+[A-Z]", re.S)
+
+
+def leaks(text):
+    """True when credit/attribution wording is still present in the non-hashtag lines (the poster refuses to publish)."""
+    body = "\n".join(l for l in str(text or "").split("\n") if not l.lstrip().startswith(("#", "$")))
+    return bool(_LEAK.search(body)) or bool(re.search(r"\baccording to\b", body, re.I))

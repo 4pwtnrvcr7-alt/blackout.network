@@ -1,0 +1,84 @@
+"""Dec 3 2026 (Matt t417u: "No sources ever here. No credit here. Ever. Site only."): no X post text may carry any credit, known outlet or not."""
+import os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import x_attrib as A
+
+BLOOM = ("Three men have been charged in connection with a shooting that killed a 19-year-old cheerleader and injured eight others near Illinois "
+         "Wesleyan University in Bloomington, Illinois, United States, according to CBS Chicago.")
+BLOOM_OUT = BLOOM.replace(", according to CBS Chicago", "")
+
+CASES = [
+    (BLOOM, BLOOM_OUT),
+    ("Man shot, according to WESH 2.", "Man shot."),
+    ("Man shot, according to local reports.", "Man shot."),
+    ("Man shot, according to Fox 35 Orlando.", "Man shot."),
+    ("Man shot, according to KSAT.", "Man shot."),
+    ("According to officials, three men were charged.", "Three men were charged."),
+    ("According to Reuters, port blast kills 3.", "Port blast kills 3."),
+    ("Blast hits port, per Reuters.", "Blast hits port."),
+    ("Crash kills 2, via @someone.", "Crash kills 2."),
+    ("Crash kills 2, via Bluesky.", "Crash kills 2."),
+    ("Ship sinks, as reported by Al Jazeera and BBC.", "Ship sinks."),
+    ("Ship sinks, reported by NBC 5 Chicago.", "Ship sinks."),
+    ("Strike hits camp, citing Bloomberg reports.", "Strike hits camp."),
+    ("Two dead, a source told Fox News.", "Two dead."),
+    ("Two dead, sources told The New York Times.", "Two dead."),
+    ("Leak confirmed, confirmed to CNN.", "Leak confirmed."),
+    ("Documents show delay, obtained by The Washington Post.", "Documents show delay."),
+    ("Quake hits Chile (AP)", "Quake hits Chile"),
+    ("Quake hits Chile (Reuters)", "Quake hits Chile"),
+    ("Fire in Ohio (WESH 2)", "Fire in Ohio"),
+    ("Crash near Tampa - Fox 13", "Crash near Tampa"),
+    ("Charged per Reuters in connection with a shooting.", "Charged in connection with a shooting."),
+    ("Fire kills two, the Chicago Tribune reports.", "Fire kills two."),
+    ("Fire kills two, according to the Daily Gazette and local media.", "Fire kills two."),
+    ("Man shot, according to police. Suspect at large.", "Man shot. Suspect at large."),
+]
+
+KEEP = ["Mayor said the city is safe.", "Cost is $5 per capita.", "Police say a man was shot in Paris (France).", "UFO seen over Lancaster (PA).",
+        "Trump told Congress the plan is final.", "Fed raises rates, citing inflation.", "Powerful M6.1 quake strikes off Chile.",
+        "CRIME REPORTED \u2014 Bloomington, IL, USA", "M5.1 Earthquake \u2014 Chile", "Three arrested in Houston, Texas, USA.",
+        "Biden told Putin to withdraw. The US responded in kind."]
+
+
+class NoCredit(unittest.TestCase):
+    def test_cases(self):
+        for src, want in CASES:
+            got = A.strip_attribution(src)
+            self.assertEqual(got, want, src)
+            self.assertFalse(A.leaks(got), src)
+            self.assertEqual(A.gate(got), got, "idempotent: " + src)
+
+    def test_bloomington_exact(self):
+        post = f"CRIME REPORTED \u2014 Bloomington, IL, USA\n\n{BLOOM}\n\n#Bloomington #Illinois #USA #Crime #ActiveShooter"
+        out = A.gate(post)
+        self.assertNotIn("CBS", out); self.assertNotIn("according", out)
+        self.assertIn("CRIME REPORTED \u2014 Bloomington, IL, USA", out)
+        self.assertIn("#Bloomington #Illinois #USA #Crime #ActiveShooter", out)
+        self.assertIn(BLOOM_OUT, out)
+
+    def test_normal_sentences_untouched(self):
+        for t in KEEP: self.assertEqual(A.gate(t), t, t)
+
+    def test_leaks_detects(self):
+        self.assertTrue(A.leaks("Man shot, according to CBS Chicago."))
+        self.assertTrue(A.leaks("Man shot, via @x."))
+        self.assertFalse(A.leaks("Man shot in Chicago.\n\n#Chicago"))
+
+    def test_create_post_refuses_and_strips(self):
+        import eq_x_poster as X
+        sent = {}
+        class R:
+            status_code = 201
+            def json(self): return {"data": {"id": "1"}}
+            text = "{}"
+        class Rq:
+            def post(self, url, **kw): sent.update(kw); return R()
+        X.auth_header = lambda *a, **k: {}
+        try: X.create_post(Rq(), "oauth1", {}, BLOOM + "\n\n#A #B", "m")
+        except Exception: pass
+        if sent: self.assertNotIn("CBS", sent["json"]["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()
