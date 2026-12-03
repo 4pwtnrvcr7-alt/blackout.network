@@ -1018,6 +1018,99 @@ class CommsDirectory(unittest.TestCase):
         self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 403)
         self.assertIn('"/comms/auth"', open(_os.path.join(_os.path.dirname(comms.__file__), "render_app.py"), encoding="utf-8").read())
 
+    # ---- /comms/auth/search (people directory search)
+    def srch(self, q, hdr=None, **kw):
+        qs = {"q": [q]}; qs.update(kw)
+        return comms.handle_get("/comms/auth/search", qs, headers=hdr or {"cf-connecting-ip": "7.7.7.7"})
+
+    def _seed_people(self):
+        self.pub(self.reg("elonmusk"), display_name="Elon Musk")
+        self.reg("rom")                                           # never published: ready false, no display name
+        self.pub(self.reg("matt"), display_name="Matt")
+        self.pub(self.reg("musk_fan"), display_name="Fan Club")
+        self.pub(self.reg("zz"), display_name="Elon Tusk")
+
+    def names(self, q, **kw): return [u["username"] for u in self.srch(q, **kw)[1]["users"]]
+
+    def test_search_partial_username_display_name_space_at_case(self):
+        self._seed_people()
+        for q in ("elon", "ELON", "@elon", "  @Elon  "): self.assertIn("elonmusk", self.names(q), q)
+        for q in ("Elon Musk", "elon musk", "elon_musk", "elon.musk", "ElonMusk", "@elonmusk", "elonmusk"): self.assertEqual(self.names(q)[0], "elonmusk", q)
+        self.assertEqual(self.names("lonmu"), ["elonmusk"])      # substring across the collapsed name
+        self.assertEqual(set(self.names("musk")), {"elonmusk", "musk_fan"})
+        self.assertEqual(self.names("fan club"), ["musk_fan"])    # display name only
+        self.assertEqual(self.names("ro"), ["rom"]); self.assertEqual(self.names("nobodyhere"), [])
+
+    def test_search_ranking_exact_prefix_substring_ready_tiebreak(self):
+        self.pub(self.reg("bobby"), display_name="Bobby")
+        self.reg("bob")                                            # exact but not ready
+        self.pub(self.reg("abob"), display_name="Abob")
+        r = self.srch("bob")[1]["users"]
+        self.assertEqual([u["username"] for u in r], ["bob", "bobby", "abob"])
+        self.pub(self.reg("zed"), display_name="Zed Ready"); self.reg("zedd")
+        self.assertEqual(self.names("zed"), ["zed", "zedd"])      # exact first
+        self.pub(self.reg("zeda"), display_name="Zeda"); self.reg("zedb")
+        self.assertEqual(self.names("zed")[1:], ["zeda", "zedb", "zedd"])   # prefix tie: ready first
+
+    def test_search_empty_whitespace_and_limits(self):
+        self._seed_people()
+        for q in ("", "   ", "@", "@ ", "_ .-"): self.assertEqual(self.srch(q)[:2], (200, {"users": []}), repr(q))
+        self.assertEqual(comms.handle_get("/comms/auth/search", {}, headers={})[:2], (200, {"users": []}))
+        for i in range(30): self.reg("usr%02d" % i) if False else comms.handle_post("/comms/auth/register", {"username": "usr%02d" % i, "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="8.8.%d.1" % i)
+        self.assertEqual(len(self.srch("usr")[1]["users"]), 20)
+        self.assertEqual(len(self.srch("usr", limit=["5"])[1]["users"]), 5)
+        self.assertEqual(len(self.srch("usr", limit=["999"])[1]["users"]), 30)
+        self.assertEqual(len(self.srch("usr", limit=["abc"])[1]["users"]), 20)
+        self.assertEqual(len(self.srch("usr", limit=["0"])[1]["users"]), 1)
+
+    def test_search_returns_ready_flag_and_only_public_fields(self):
+        self._seed_people()
+        r = {u["username"]: u for u in self.srch("rom")[1]["users"] + self.srch("elon")[1]["users"]}
+        self.assertEqual(r["rom"], {"username": "rom", "display_name": "", "ready": False})
+        self.assertEqual(r["elonmusk"], {"username": "elonmusk", "display_name": "Elon Musk", "ready": True})
+        blob = json.dumps(self.srch("m")[1])
+        for bad in (self.INBOX, self.X, self.Y, "salt", "verifier", "vault", "token", "auth_hash", "dh"): self.assertNotIn(bad, blob)
+        for u in self.srch("m")[1]["users"]: self.assertEqual(set(u), {"username", "display_name", "ready"})
+
+    def test_search_gated_by_invite_cookie(self):
+        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"
+        r = comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers={})
+        self.assertEqual((r[0], r[1]), (403, {"error": "invite_required"}))
+        hdr = {"cookie": "bn_comms_invite=9999999999.abc"}
+        self.assertEqual(comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers=hdr)[0], 403)
+        ck = comms.handle_post("/comms/invite", {"code": "unit-test-code-x9"}, ip="1.1.1.1", headers={})[3]["Set-Cookie"].split(";")[0]
+        r = comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers={"cookie": ck}); self.assertEqual((r[0], r[1]), (200, {"users": []}))
+
+    def test_search_rate_limited(self):
+        c = 0
+        for i in range(self.A.LIM_SEARCH + 1): c = self.srch("a", hdr={"cf-connecting-ip": "6.6.6.6"})[0]
+        self.assertEqual(c, 429)
+
+    def test_register_stores_display_name_and_is_ready_immediately(self):
+        d = {"username": "elonmusk", "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct, "display_name": " <b>Elon Musk</b> ",
+             "inbox_code": self.INBOX, "dh": {"kty": "EC", "crv": "P-256", "x": self.X, "y": self.Y, "d": "SECRET" + "C" * 37}}
+        r = comms.handle_post("/comms/auth/register", d, ip="1.1.1.1"); self.assertEqual(r[0], 200); self.assertTrue(r[1]["ready"])
+        self.assertEqual(self.srch("Elon Musk")[1]["users"], [{"username": "elonmusk", "display_name": "bElon Musk/b", "ready": True}])
+        l = comms.handle_get("/comms/auth/lookup", {"username": "elonmusk"})[1]; self.assertTrue(l["ready"]); self.assertEqual(l["inbox_code"], self.INBOX)
+        self.assertNotIn("SECRET", self.A._db().execute("SELECT dh_pub FROM comms_vaults WHERE username='elonmusk'").fetchone()[0])
+        # name only (old clients): searchable, not ready; bad keys rejected without creating the account
+        r = comms.handle_post("/comms/auth/register", {"username": "rom", "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct, "display_name": "Rom"}, ip="1.1.1.2")
+        self.assertEqual((r[0], r[1]["ready"]), (200, False)); self.assertEqual(self.srch("rom")[1]["users"][0]["display_name"], "Rom")
+        bad = dict(d, username="badkeys", inbox_code="nope"); self.assertEqual(comms.handle_post("/comms/auth/register", bad, ip="1.1.1.3")[0], 400)
+        self.assertEqual(self.srch("badkeys")[1]["users"], [])
+        self.assertEqual(comms.handle_post("/comms/auth/register", dict(d, username="nodh", dh=None), ip="1.1.1.4")[0], 400)
+
+    def test_check_normalizes_case_and_at(self):
+        self.reg("rom")
+        g = lambda u: comms.handle_get("/comms/auth/check", {"username": [u]}, headers={"cf-connecting-ip": "3.3.3.4"})
+        self.assertEqual(g("@ROM")[1], {"available": False}); self.assertEqual(g(" Rom ")[1], {"available": False}); self.assertEqual(g("Bad Name")[0], 400)
+
+    def test_client_has_live_people_search_and_reliable_publish(self):
+        base = _os.path.join(_os.path.dirname(comms.__file__), "comms_static")
+        js = open(_os.path.join(base, "app.js"), encoding="utf-8").read()
+        for n in ("/comms/auth/search?q=", "People", "Searching\\u2026", "needs to open Comms once to receive messages", "display_name: myName()", "visibilitychange", '"online"'): self.assertIn(n, js, n)
+        self.assertIn("credentials: \"same-origin\"", js)
+
     def test_migration_adds_columns_to_old_table(self):
         import sqlite3
         p = _os.environ["BN_COMMS_VAULT_DB"]
