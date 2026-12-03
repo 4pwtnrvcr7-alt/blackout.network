@@ -485,6 +485,19 @@
     var R = await BNRelay.open(rec.inbox_code);
     await BNRelay.send(R, { kind: "invite", v: 1, epk: { x: ej.x, y: ej.y }, iv: b64(iv), ct: b64(ct), ts: Date.now() });
   }
+  function invTag(rec) { return rec.inbox_code + ":" + (rec.dh && rec.dh.x); }
+  /* A person who has not answered yet may have missed the invite (offline for days, or the relay restarted): quietly send it again before the next message. */
+  async function reinvite(c) {
+    if (!c || c.kind !== "direct" || !c.peerUser || c.reinv || !hasCrypto()) return;
+    if (msgsOf(c.id).some(function (m) { return m.dir === "in"; })) return;
+    if (Date.now() - (c.invAt || 0) < 120000) return;
+    c.reinv = true;
+    try {
+      var rec = await lookupUser(c.peerUser);
+      if (rec && rec.inbox_code && rec.dh) { await sealInvite(rec, { code: c.code, kind: "direct", name: myName(), from_user: myUser(), from_name: myName() }); c.invTo = invTag(rec); c.invAt = Date.now(); saveConvs(); }
+    } catch (e) { console.warn(e); }
+    c.reinv = false;
+  }
   function dropConv(c) {
     var R = S.rooms[c.id]; if (R) BNRelay.untrack(R); delete S.rooms[c.id];
     S.convs = S.convs.filter(function (x) { return x.id !== c.id; });
@@ -525,23 +538,26 @@
         recs.push(r);
       }
       if (!recs.length) return null;
-      var fresh = false;
+      var fresh = false, made = false;
       if (recs.length === 1) {
         var u = recs[0].username;
         c = S.convs.filter(function (x) { return x.kind === "direct" && x.peerUser === u; })[0];
-        if (!c) { c = addConv({ name: String(recs[0].display_name || u).slice(0, 40), code: BNRelay.code(), kind: "direct", peerUser: u }); fresh = true; }
+        if (!c) { c = addConv({ name: String(recs[0].display_name || u).slice(0, 40), code: BNRelay.code(), kind: "direct", peerUser: u }); fresh = true; made = true; }
+        else if (c.invTo !== invTag(recs[0])) fresh = true;      /* an existing thread whose invite was never confirmed for their current inbox: send it again (they ignore duplicates) */
       } else {
         c = addConv({ name: recs.map(function (x) { return x.display_name || x.username; }).join(", ").slice(0, 40), code: BNRelay.code(), kind: "group",
                       members: recs.map(function (x) { return x.username; }) });
-        fresh = true;
+        fresh = true; made = true;
       }
       if (fresh) {
         try {
           var all = recs.map(function (x) { return x.username; }); if (myUser()) all.push(myUser());
           for (var k = 0; k < recs.length; k++) {
             await sealInvite(recs[k], { code: c.code, kind: c.kind, name: c.kind === "group" ? c.name : myName(), from_user: myUser(), from_name: myName(), members: c.kind === "group" ? all : undefined });
+            if (c.kind === "direct") { c.invTo = invTag(recs[k]); c.invAt = Date.now(); }
           }
-        } catch (e) { console.warn(e); dropConv(c); toErr("Couldn't reach them right now. Try again."); return null; }
+          saveConvs();
+        } catch (e) { console.warn(e); if (made) dropConv(c); toErr("Couldn't reach them right now. Try again."); return null; }
       }
       S.compose = false; select(c.id, true);
       return c;
@@ -578,6 +594,7 @@
     if (online) {
       var R = S.rooms[cid], disc = S.disc;
       if (!R && S.pend[cid]) { try { await S.pend[cid]; } catch (e) {} R = S.rooms[cid]; }
+      reinvite(c);
       var pl = { v: 2, mid: mid, name: myName(), text: text, node: disc && S.dev ? S.dev.node_id : null, ts: ts };
       if (img) pl.img = img; if (rp) pl.reply_to = rp;
       try { if (!R) throw new Error("not ready"); await BNRelay.send(R, await signedPayload(pl, !!img)); patchMsg(cid, mid, function (m) { m.on = "ok"; }); }
@@ -821,20 +838,41 @@
   function closeLightbox() { $("cl_lb").hidden = true; $("cl_lb_im").textContent = ""; }
 
   /* ---------------- map invites: an ECDH-sealed invite code, readable only by the person you tapped ---------------- */
-  function inboxCode() { if (!S.prof) return ""; if (!S.prof.inbox) { S.prof.inbox = BNRelay.code(); saveProfile(); } return S.prof.inbox; }
+  function inboxCode() { if (!S.prof) return ""; if (!S.prof.inbox) { S.prof.inbox = BNRelay.code(); saveProfile(); markDirty(); } return S.prof.inbox; }
   function dhPub() { return S.ident && S.ident.dh ? { x: S.ident.dh.x, y: S.ident.dh.y } : null; }
-  async function trackInbox() {
-    if (!(S.prof && hasCrypto() && S.dhKey) || S.inboxR) return;
-    try { var R = await BNRelay.open(inboxCode()); S.inboxR = R; BNRelay.track(R, function (m) { onInvite(m); }); } catch (e) { console.warn(e); }
+  async function importDh(j) {
+    return crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: j.x, y: j.y, d: j.d, ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
   }
+  /* Every inbox this account has ever published (this device's current one plus the ones other devices used) is watched, so an invite sealed to any of them is read. */
+  async function trackInbox() {
+    if (!(S.prof && hasCrypto() && S.dhKey)) return;
+    var want = [{ code: inboxCode(), key: S.dhKey }];
+    var leg = (S.ident && S.ident.legacy) || [];
+    for (var i = 0; i < leg.length; i++) {
+      try { if (leg[i] && leg[i].inbox && leg[i].dh && leg[i].dh.d) want.push({ code: leg[i].inbox, key: await importDh(leg[i].dh) }); } catch (e) { console.warn(e); }
+    }
+    S.inboxes = S.inboxes || [];
+    for (var k = 0; k < want.length; k++) {
+      if (S.inboxes.some(function (x) { return x.code === want[k].code; })) continue;
+      await watchInbox(want[k].code, want[k].key);
+    }
+  }
+  async function watchInbox(code, key) {
+    try {
+      var R = await BNRelay.open(code); S.inboxes.push({ code: code, key: key, R: R });
+      BNRelay.track(R, function (m, h) { m._hist = !!h; onInvite(m, key); }, true);
+    } catch (e) { console.warn(e); }
+  }
+  function untrackInboxes() { (S.inboxes || []).forEach(function (x) { try { BNRelay.untrack(x.R); } catch (e) {} }); S.inboxes = []; }
   async function dhAes(priv, x, y, use) {
     var pub = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: x, y: y, ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, []);
     return crypto.subtle.deriveKey({ name: "ECDH", public: pub }, priv, { name: "AES-GCM", length: 256 }, false, [use]);
   }
-  async function onInvite(m) {
-    if (!m || m.kind !== "invite" || m._sid === BNRelay.sid() || !S.dhKey || !(m.epk && m.iv && m.ct)) return;
+  async function onInvite(m, dkey) {
+    dkey = dkey || S.dhKey;
+    if (!m || m.kind !== "invite" || m._sid === BNRelay.sid() || !dkey || !(m.epk && m.iv && m.ct)) return;
     try {
-      var k = await dhAes(S.dhKey, m.epk.x, m.epk.y, "decrypt");
+      var k = await dhAes(dkey, m.epk.x, m.epk.y, "decrypt");
       var o = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(m.iv) }, k, unb64(m.ct))));
       if (!o || !CODE_RE.test(o.code || "") || S.convs.some(function (c) { return c.code === o.code; })) return;
       var grp = o.kind === "group", fu = typeof o.from_user === "string" && USER_RE.test(o.from_user) ? o.from_user : "";
@@ -853,15 +891,46 @@
   /* The PUBLIC directory entry for a profile (inbox code + ECDH public key + display name). Never includes a private key. */
   function dirFields(prof) {
     var dh = dhPub(), o = { display_name: prof ? (prof.nickname || prof.handle || "") : "" };
-    if (prof && dh && hasCrypto()) { if (!prof.inbox) prof.inbox = BNRelay.code(); o.inbox_code = prof.inbox; o.dh = { kty: "EC", crv: "P-256", x: dh.x, y: dh.y }; }
+    if (prof && dh && hasCrypto()) { if (!prof.inbox) { prof.inbox = BNRelay.code(); saveProfile(); markDirty(); } o.inbox_code = prof.inbox; o.dh = { kty: "EC", crv: "P-256", x: dh.x, y: dh.y }; }
     return o;
   }
   /* Awaits the identity keys, retries with backoff on network/5xx/429, refreshes the token on 401, and re-runs on online/visibility until it is confirmed. */
+  /* One account, many devices: the encrypted vault is the single source of truth for the account's messaging keys. If another device already
+     stored a different key pair, adopt it (and keep this device's old pair so invites sealed to it still open). If the vault has none, store ours first. */
+  var KS = { t: 0 };
+  async function syncKeys(force) {
+    var A = S.acct; if (!(A && A.vk && S.ident && S.prof && hasCrypto() && netUp())) return;
+    if (!force && Date.now() - KS.t < 20000) return;
+    KS.t = Date.now();
+    var r = await api("POST", "/comms/auth/login", { username: A.user, auth_hash: A.auth });
+    if (r.status === 200 && r.body.token) { A.token = r.body.token; A.at = Date.now(); }
+    if (!(r.status === 200 && r.body.vault_ct)) return;
+    var snap; try { snap = await openVault(A.vk, r.body.vault_iv, r.body.vault_ct); } catch (e) { return; }
+    var I = S.ident, sI = snap.identity || {}, sd = sI.dh, sp = snap.profile && snap.profile.inbox, changed = false;
+    var leg = (I.legacy || []).slice();
+    (sI.legacy || []).forEach(function (x) { if (x && x.inbox && x.dh && x.dh.d && !leg.some(function (y) { return y.inbox === x.inbox; })) { leg.push(x); changed = true; } });
+    if (sd && sd.d && sd.x && sp) {
+      if (!(I.dh && I.dh.x === sd.x && S.prof.inbox === sp)) {
+        if (I.dh && I.dh.d && S.prof.inbox && !leg.some(function (y) { return y.inbox === S.prof.inbox; })) leg.push({ inbox: S.prof.inbox, dh: I.dh });
+        leg = leg.filter(function (y) { return y.inbox !== sp; });
+        I.dh = { kty: sd.kty, crv: sd.crv, x: sd.x, y: sd.y, d: sd.d, ext: true }; S.prof.inbox = sp;
+        try { S.dhKey = await importDh(I.dh); } catch (e) { console.warn(e); }
+        changed = true;
+      }
+    } else changed = true;                      /* the vault has no messaging keys yet: this device's become the account's */
+    I.legacy = leg.slice(-8);
+    if (changed) {
+      await dbPut("identity", I, "me"); saveProfile();
+      untrackInboxes(); await trackInbox();
+      ACC.dirty = true; await pushVault();
+    }
+  }
   async function publishDir() {
     if (DIR.busy) { DIR.again = true; return DIR.ok; }
     if (!(S.acct && S.acct.token && S.prof && hasCrypto())) return false;
     DIR.busy = true;
     try {
+      try { if (!(S.ident && S.dhKey)) await ensureIdentity(); await syncKeys(); } catch (e) { console.warn(e); }
       for (var n = 0; n < 6; n++) {
         if (!(S.acct && S.acct.token)) break;
         if (!netUp()) break;
@@ -879,7 +948,7 @@
       return false;
     } finally { DIR.busy = false; if (DIR.again) { DIR.again = false; if (!DIR.ok) setTimeout(publishDir, 1500); } }
   }
-  function dirRetry() { if (!DIR.ok && S.acct && S.prof && !document.hidden) publishDir(); }
+  function dirRetry() { if (S.acct && S.prof && !document.hidden && (!DIR.ok || Date.now() - KS.t > 300000)) { if (DIR.ok) DIR.ok = false; publishDir(); } }
   window.addEventListener("online", dirRetry);
   document.addEventListener("visibilitychange", dirRetry);
   setInterval(dirRetry, 45000);
@@ -911,7 +980,7 @@
   function snapshot() {
     var msgs = [];
     S.convs.forEach(function (c) { msgsOf(c.id).forEach(function (m) { var r = {}; for (var k in m) r[k] = m[k]; r.cid = c.id; r.k = msgKey(c.id, m); msgs.push(r); }); });
-    return { v: 1, created: Date.now(), profile: S.prof, identity: { jwk: S.ident.jwk, x: S.ident.x, y: S.ident.y, created: S.ident.created || 0, dh: S.ident.dh || null },
+    return { v: 1, created: Date.now(), profile: S.prof, identity: { jwk: S.ident.jwk, x: S.ident.x, y: S.ident.y, created: S.ident.created || 0, dh: S.ident.dh || null, legacy: S.ident.legacy || [] },
              conversations: S.convs, messages: msgs, contacts: Object.keys(S.contacts).map(function (k) { return S.contacts[k]; }) };
   }
   async function sealBackup(pass) {
@@ -947,7 +1016,7 @@
     for (var q = 0; q < (snap.contacts || []).length; q++) { var ct = snap.contacts[q]; if (ct && ct.uh) await dbPut("contacts", ct); }
     BNRelay.setSid(snap.profile.sid);
     Object.keys(S.rooms).forEach(function (id) { try { BNRelay.untrack(S.rooms[id]); } catch (e) {} });
-    BNRelay.reset(); S.inboxR = null; S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
+    BNRelay.reset(); S.inboxes = []; S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
     await loadState();
     ACC.applying = false;
     if (S.acct) await saveAcct();

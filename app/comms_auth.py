@@ -20,10 +20,11 @@ CT_MAX = 2_800_000            # base64 chars, about 2 MB of ciphertext
 CT_MIN = 16
 TOKEN_TTL = 30 * 86400
 WINDOW = 300
-LIM_IP = 20                   # register / login / password per IP per 5 min
+LIM_IP = 40                   # login / password per IP per 5 min (a household with several devices signs in often)
+LIM_REG = 20                  # new accounts per IP per 5 min
 LIM_CHECK = 60                # username availability checks per IP per 5 min
 LIM_VAULT = 90                # vault uploads per IP per 5 min
-LIM_DIR = 60                  # directory publishes / lookups per IP per 5 min
+LIM_DIR = 300                  # directory publishes / lookups per IP per 5 min
 INBOX_RE = re.compile(r"^BN(-[A-Z0-9]{4}){4}$")
 B64U_RE = re.compile(r"^[A-Za-z0-9_-]{40,50}$")
 LIM_FAIL_USER = 10            # failed logins per username per 5 min
@@ -153,7 +154,7 @@ def check(qs, ip=None):
 
 def register(d, ip=None):
     if not isinstance(d, dict): return 400, {"error": "Invalid request."}
-    if _limited("reg", _ip(ip), LIM_IP): return 429, {"error": "Too many tries. Wait a few minutes."}
+    if _limited("reg", _ip(ip), LIM_REG): return 429, {"error": "Too many tries. Wait a few minutes."}
     u, ah = d.get("username"), d.get("auth_hash")
     if not (isinstance(u, str) and USER_RE.match(u) and isinstance(ah, str) and HEX64.match(ah)): return 400, {"error": "Invalid username or password."}
     bad = _vault_ok(d)

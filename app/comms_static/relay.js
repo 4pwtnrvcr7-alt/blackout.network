@@ -44,28 +44,32 @@
   /* One request for every tracked conversation: /comms/relay/poll_many?r=<room>:<after>&r=... */
   async function pollOnce() {
     if (S.busy) { S.again = true; return; }
-    var rooms = S.rooms.slice(0, 24);
-    if (!rooms.length) return;
+    var all = S.rooms.slice();
+    if (!all.length) return;
     S.busy = true;
     try {
-      var q = rooms.map(function (R) { return "r=" + R.id + ":" + R.after; }).join("&");
-      var r = await fetch("/comms/relay/poll_many?" + q, { credentials: "same-origin", cache: "no-store" });
-      if (r.status === 429) { S.slow = Date.now() + 20000; return; }
-      if (!r.ok) throw new Error("poll " + r.status);
-      var j = await r.json();
-      if (S.epoch && j.epoch !== S.epoch) rooms.forEach(function (R) { R.after = 0; R.first = true; });
-      S.epoch = j.epoch; S.fails = 0; setOnline(true);
-      for (var i = 0; i < rooms.length; i++) {
-        var R = rooms[i], d = (j.rooms || {})[R.id];
-        if (!d) { R.first = false; continue; }
-        var hist = R.first;
-        for (var k = 0; k < (d.events || []).length; k++) {
-          var ev = d.events[k];
-          if (ev.id > R.after) R.after = ev.id;
-          try { var m = await unseal(R, ev); m._sid = ev.sender_id; m._ts = ev.ts; if (R.cb) R.cb(m, hist); } catch (e) { /* sealed for another key */ }
+      /* The server answers up to 24 conversations per request, so every tracked conversation (inbox first) is polled in batches: none can starve. */
+      for (var off = 0; off < all.length; off += 24) {
+        var rooms = all.slice(off, off + 24);
+        var q = rooms.map(function (R) { return "r=" + R.id + ":" + R.after; }).join("&");
+        var r = await fetch("/comms/relay/poll_many?" + q, { credentials: "same-origin", cache: "no-store" });
+        if (r.status === 429) { S.slow = Date.now() + 20000; return; }
+        if (!r.ok) throw new Error("poll " + r.status);
+        var j = await r.json();
+        if (S.epoch && j.epoch !== S.epoch) all.forEach(function (R) { R.after = 0; R.first = true; });
+        S.epoch = j.epoch; S.fails = 0; setOnline(true);
+        for (var i = 0; i < rooms.length; i++) {
+          var R = rooms[i], d = (j.rooms || {})[R.id];
+          if (!d) { R.first = false; continue; }
+          var hist = R.first;
+          for (var k = 0; k < (d.events || []).length; k++) {
+            var ev = d.events[k];
+            if (ev.id > R.after) R.after = ev.id;
+            try { var m = await unseal(R, ev); m._sid = ev.sender_id; m._ts = ev.ts; if (R.cb) R.cb(m, hist); } catch (e) { /* sealed for another key */ }
+          }
+          if (typeof d.last_id === "number" && d.last_id > R.after) R.after = d.last_id;
+          R.first = false;
         }
-        if (typeof d.last_id === "number" && d.last_id > R.after) R.after = d.last_id;
-        R.first = false;
       }
     } catch (e) { if (++S.fails >= 2) setOnline(false); }
     finally { S.busy = false; if (S.again) { S.again = false; setTimeout(pollOnce, 0); } }
@@ -82,7 +86,7 @@
     window.addEventListener("focus", now); window.addEventListener("pageshow", now);
     window.addEventListener("online", now); window.addEventListener("offline", function () { setOnline(false); });
   }
-  function track(R, cb) { R.cb = cb; if (S.rooms.indexOf(R) < 0) S.rooms.push(R); pollOnce(); }
+  function track(R, cb, first) { R.cb = cb; if (S.rooms.indexOf(R) < 0) { if (first) S.rooms.unshift(R); else S.rooms.push(R); } pollOnce(); }
   function untrack(R) { S.rooms = S.rooms.filter(function (x) { return x !== R; }); }
   function code() {
     var A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", u = new Uint8Array(16), s = "BN";
