@@ -384,11 +384,17 @@ def _depth_hist_items(days, limit=None, deadline=None):
             c.execute("PRAGMA busy_timeout=500")
         except sqlite3.Error:
             pass
+        # Already-placed rows only (lat/lon present): heat3_geo.resolve of a label is too expensive
+        # on this 1-core node and was starving the scan (the first pass spent its 100 s budget on the
+        # newest ~2,000 live rows and never reached the 27,000-row archive mirror). Unlocated labels
+        # still arrive through the live path when the depth store is empty.
         py_loc = False
         try:
             cur = c.execute(
                 "SELECT j FROM items WHERE t >= ? AND j IS NOT NULL "
                 "AND COALESCE(json_extract(j, '$.loc'), '') <> '' "
+                "AND json_extract(j, '$.lat') IS NOT NULL "
+                "AND json_extract(j, '$.lon') IS NOT NULL "
                 "ORDER BY t DESC LIMIT ?",
                 (cut, limit),
             )
@@ -411,7 +417,7 @@ def _depth_hist_items(days, limit=None, deadline=None):
                     continue
                 if not it or not it.get("id"):
                     continue
-                if py_loc and not (it.get("loc") or "").strip():
+                if py_loc and (not (it.get("loc") or "").strip() or it.get("lat") is None or it.get("lon") is None):
                     continue
                 yield it
             time.sleep(0.02)                  # the public node has one core: never hog it
@@ -453,6 +459,8 @@ def hist_build(days=None, now=None):
     stop = False
     # depth first so a full 30-day store is not starved by the live cap; live/archive still fill a cold node whose depth file is empty
     for gen, name in ((_depth_hist_items, "depth"), (_wire_hist_items, "live")):
+        if name == "live" and n_depth > 0:
+            break          # depth already mirrors live + archive; don't spend the rest of the budget on _item()/geo
         if stop or time.time() > dl:
             break
         for it in gen(days, HX_SCAN, dl):
@@ -467,9 +475,11 @@ def hist_build(days=None, now=None):
                 break
     ti = COLS.index("t")
     rows.sort(key=lambda r: r[ti] or "", reverse=True)
-    # a first pass that ran before the depth store was ready is retried shortly (stale-while-revalidate)
+    # Retry shortly when the depth store was empty, still filling (rowcount grew past what we scanned),
+    # or we ran out of budget before the scan finished (stale-while-revalidate).
+    dc = _depth_rowcount()
     hist_build._n_depth = n_depth
-    hist_build._depth_miss = bool(n_depth == 0 and _depth_rowcount() > 500)
+    hist_build._depth_miss = bool(dc > max(n_depth, 0) + 500 or (stop and time.time() > dl and dc > n_depth))
     return rows, n, int((time.time() - t0) * 1000)
 
 def _hx_run():
@@ -482,7 +492,8 @@ def _hx_run():
         with _HX_LK:
             _HX.update(rows=rows, t=ready_t, ver=_HX["ver"] + 1, ok=True, err=None, ms=ms, scanned=scanned,
                        oldest=(rows[-1][ti] if rows else ""), newest=(rows[0][ti] if rows else ""),
-                       depth=int(getattr(hist_build, "_n_depth", 0) or 0))
+                       depth=int(getattr(hist_build, "_n_depth", 0) or 0),
+                       depth_db=_depth_rowcount())
         print("heat3 hist: %d located rows from %d stored stories in %d ms (oldest %s, depth %d)" % (
             len(rows), scanned, ms, _HX["oldest"], int(getattr(hist_build, "_n_depth", 0) or 0)), flush=True)
     except Exception as ex:
@@ -495,12 +506,20 @@ def hist_kick(force=False, use=False):
     """Start a background rebuild when the cached history is missing or older than HX_TTL. Never blocks. use=True marks that a visitor asked for
     7 d / 30 d / All: a stale history is rebuilt only while that happened in the last HX_IDLE_S (the boot call builds it once, so the first tap is instant)."""
     now = time.time()
+    grown = False
+    try:
+        # the depth store is rebuilt on each instance; a first pass that ran mid-mirror must not be cached for 15 min
+        grown = _depth_rowcount() > int(_HX.get("depth_db") or 0) + 500
+    except Exception:
+        grown = False
     with _HX_LK:
         if use: _HX["used"] = now
         if _HX["building"]: return
         if not force and _HX["ok"]:
-            if now - _HX["t"] < HX_TTL: return
-            if now - _HX["used"] > HX_IDLE_S: return
+            if now - _HX["t"] < HX_TTL and not grown:
+                return
+            if not grown and now - _HX["used"] > HX_IDLE_S:
+                return
         _HX["building"] = True
     threading.Thread(target=_hx_run, name="heat3-hist", daemon=True).start()
 
@@ -631,7 +650,7 @@ def payload(qs=None):
     if win not in ("1h", "6h", "24h"): hist_kick(use=True)
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
     hx = info.get("history")
-    partial = bool(hx and not hx["ready"])        # history still being read: the client shows the base rows now and asks again shortly
+    partial = bool(hx and (not hx["ready"] or hx["building"]))  # still reading, or refreshing after the depth store grew: client retries, does not remember a shallow first answer
     tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows)) + ":" + str((hx or {}).get("ver", 0)) + ("p" if partial else "")
     if _first(qs, "v") and _first(qs, "v") == tok:
         return {"same": True, "v": tok, "win": win, "partial": partial, "counts": dict(v.get("counts") or {}, mapped=len(rows), warming=bool(v.get("warming")))}
