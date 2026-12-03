@@ -191,7 +191,7 @@ def wire_fill(known, days=7, pages=4):
 _LIVE = {"t": 0.0, "rows": [], "n": 0, "located": 0}
 _LIVE_LK = threading.Lock()
 LIVE_S = float(os.environ.get("BN_M3_LIVE_S", "5"))
-LIVE_N = int(os.environ.get("BN_M3_LIVE_N", "120"))      # newest Wire items read per snapshot (was 60: a burst of releases between two polls could push some past it)
+LIVE_N = int(os.environ.get("BN_M3_LIVE_N", "60"))       # newest Wire items per snapshot. MUST stay 60: wire_timeline.page() caches this limit; an odd limit (120) builds on the request path under the live lock and hangs /api/signal/map3?live=1
 LIVE_SLACK_S = 1800                                        # the client re-sends a 30 min older "after": a story released with an older timestamp than the newest one seen is never skipped
 
 def live(qs):
