@@ -1296,6 +1296,11 @@ if __name__ == "__main__":
         topic_og.start_prewarm()
     except Exception:
         traceback.print_exc()
+    try:   # Dec 3 2026 (Matt t447u/t448u): build the crawler page of the newest Wire stories ahead of any share. Kill switch: BN_XWARM=0.
+        import wire_v2
+        wire_v2.start_xwarm()
+    except Exception:
+        traceback.print_exc()
     try:   # Dec 2 2026 (CD-26): the first /api/signal/map3 and ?live=1 after a deploy took 10.5 s / 21.9 s while the offline gazetteer
         # (heat3_geo) loaded and the map rows were built inside a visitor's request. Build both once in the background right after boot.
         # Kill switch: BN_MAP3_PREWARM=0.
