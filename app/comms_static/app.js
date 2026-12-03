@@ -7,7 +7,8 @@
   var S = { link: null, dev: null, busy: false, phase: "idle", convs: [], msgs: {}, rooms: {}, active: null, compose: false, q: "",
             pendingRadio: [], recent: {}, fresh: {}, sheet: null, sound: true, disc: true, confirmDel: false, bannerT: 0,
             prof: null, ident: null, signKey: null, contacts: {}, onb: false, pendingJoin: "", pend: {} };
-  var te = new TextEncoder(), td = new TextDecoder(), HIST_MAX = 3000, PHOTO_MAX = 21800, PBKDF_ITER = 150000;
+  var te = new TextEncoder(), td = new TextDecoder(), HIST_MAX = 3000, PHOTO_MAX = 21800, PBKDF_ITER = 150000,
+      CHAT_IMG_MAX = 38000, TXT_MAX = 500, RADIO_MAX = 180;
   var app = $("cl_app");
 
   /* ---------------- storage: IndexedDB "bn_comms_v1" (profile, identity, conversations, messages, contacts) ---------------- */
@@ -111,13 +112,28 @@
     g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(c.destination); s.start(t);
   }
+  /* one short percussive voice through a low-pass: f0 -> f1 over dur, ~3 ms attack, fast exponential decay */
+  function thump(c, t, f0, f1, dur, peak, cut) {
+    var o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+    o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    lp.type = "lowpass"; lp.frequency.setValueAtTime(cut, t); lp.Q.value = 0.7;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp); lp.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function tick(c, t, dur, peak, cut) {
+    var n = Math.max(1, Math.floor(c.sampleRate * dur)), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    var s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = b; f.type = "lowpass"; f.frequency.value = cut; g.gain.value = peak;
+    s.connect(f); f.connect(g); g.connect(c.destination); s.start(t);
+  }
   function play(kind) {
     if (!S.sound) return;
     var c = actx(); if (!c || c.state !== "running") return;
     try {
-      var t = c.currentTime + 0.01;
-      if (kind === "sent") { whoosh(c, t, 0.13, 0.05); tone(c, t, 520, 900, 0.14, "sine", 0.14); }
-      else { tone(c, t, 1046.5, 1046.5, 0.26, "triangle", 0.11); tone(c, t + 0.115, 1568, 1568, 0.36, "triangle", 0.11); }
+      var t = c.currentTime + 0.005;
+      if (kind === "sent") { thump(c, t, 240, 140, 0.045, 0.32, 900); tick(c, t, 0.008, 0.05, 1800); }
+      else { thump(c, t, 420, 320, 0.065, 0.2, 1400); thump(c, t, 210, 160, 0.05, 0.08, 600); }
     } catch (e) {}
   }
 
@@ -201,7 +217,7 @@
   function sorted() { return S.convs.slice().sort(function (a, b) { return lastTs(b) - lastTs(a); }); }
   function preview(c) {
     var m = lastMsg(c.id); if (!m) return "No Messages";
-    return (m.dir === "in" && c.kind === "group" ? (m.name || "Unknown") + ": " : "") + m.text;
+    return (m.dir === "in" && c.kind === "group" ? (m.name || "Unknown") + ": " : "") + (m.text || (m.img ? "Photo" : ""));
   }
   function renderList() {
     var q = S.q.trim().toLowerCase(), all = sorted();
@@ -242,9 +258,31 @@
     $("cl_tstat").setAttribute("data-s", BNRelay.online() ? "on" : (S.link ? "radio" : "off"));
   }
   function who(m) { return m.uh || m.name || ""; }
+  var TAPS = [["\u2764\ufe0f", "Heart"], ["\ud83d\udc4d", "Like"], ["\ud83d\udc4e", "Dislike"], ["\ud83d\ude02", "Laugh"], ["!!", "Emphasize"], ["?", "Question"]];
+  var TAP_SVG = {
+    Heart: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+    Like: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M2 21h3V10H2v11zm20-10c0-1.1-.9-2-2-2h-6.3l.9-4.6v-.3c0-.4-.2-.8-.4-1.1L13.1 2 7.6 7.6c-.4.3-.6.8-.6 1.4V19c0 1.1.9 2 2 2h9c.8 0 1.5-.5 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-1z"/></svg>',
+    Dislike: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M22 3h-3v11h3V3zM2 13c0 1.1.9 2 2 2h6.3l-.9 4.6v.3c0 .4.2.8.4 1.1l1.1 1 5.5-5.6c.4-.3.6-.8.6-1.4V5c0-1.1-.9-2-2-2H6c-.8 0-1.5.5-1.8 1.2l-3 7.1c-.1.2-.2.5-.2.7v1z"/></svg>'};
+  function tapName(e) { for (var i = 0; i < TAPS.length; i++) if (TAPS[i][0] === e) return TAPS[i][1]; return ""; }
+  function tapGlyph(e, cls) {
+    var n = tapName(e), s = el("span", "cl-tg2 " + (cls || ""));
+    if (TAP_SVG[n]) s.innerHTML = TAP_SVG[n]; else s.textContent = n === "Laugh" ? "HA HA" : e;
+    s.setAttribute("data-t", n); return s;
+  }
+  function validImg(v) { return typeof v === "string" && v.length <= CHAT_IMG_MAX + 2000 && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{40,}$/.test(v); }
+  function cleanReply(r) {
+    if (!r || typeof r !== "object" || typeof r.mid !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(r.mid)) return null;
+    return { mid: r.mid, name: String(r.name || "").slice(0, 32), text: String(r.text || "").slice(0, 90) };
+  }
+  function reactList(m) {
+    var r = m.reacts || {}, seen = [], k;
+    for (k in r) if (r[k] && tapName(r[k]) && seen.indexOf(r[k]) < 0) seen.push(r[k]);
+    return seen;
+  }
   function renderFeed() {
-    var feed = $("cl_feed"), c = conv(S.active);
+    var feed = $("cl_feed"), c = conv(S.active), prevTop = feed.scrollTop, smooth = S.smoothNext;
     var atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90;
+    S.smoothNext = false;
     feed.innerHTML = "";
     $("cl_comp").hidden = !c && !S.compose;
     if (!c || S.compose) { return; }
@@ -255,20 +293,48 @@
       if (!p || m.ts - p.ts > 15 * 60000 || dayDiff(m.ts) !== dayDiff(p.ts)) feed.appendChild(el("li", "cl-ts", stamp(m.ts)));
       var first = !p || p.dir !== m.dir || m.ts - p.ts > 15 * 60000 || (m.dir === "in" && who(p) !== who(m));
       var last = !n || n.dir !== m.dir || n.ts - m.ts > 15 * 60000 || (m.dir === "in" && who(n) !== who(m));
-      var li = el("li", "cl-m " + (m.dir === "out" ? "cl-out" : "cl-inc") + (first ? " is-first" : "") + (last ? " is-last" : "") + (m.dir === "in" && grp ? " cl-g" : ""));
+      var rx = reactList(m);
+      var li = el("li", "cl-m " + (m.dir === "out" ? "cl-out" : "cl-inc") + (first ? " is-first" : "") + (last ? " is-last" : "") + (m.dir === "in" && grp ? " cl-g" : "") + (rx.length ? " has-tbk" : "") + (m.reply_to ? " has-q" : ""));
+      li.setAttribute("data-mid", m.mid || "");
       if (m.dir === "in" && first && grp) li.appendChild(el("span", "cl-who", m.name || "Unknown"));
+      if (m.reply_to && m.reply_to.mid) {
+        var q = el("button", "cl-q"); q.type = "button"; q.setAttribute("data-goto", m.reply_to.mid);
+        q.setAttribute("aria-label", "Show original message from " + (m.reply_to.name || "them"));
+        q.appendChild(el("b", "cl-qn", m.reply_to.name || "")); q.appendChild(el("span", "cl-qt", m.reply_to.text || "Photo"));
+        li.appendChild(q);
+      }
       if (m.dir === "in" && grp && last) { var sa = el("span", "cl-av cl-av-s"); paintAv(sa, { id: m.uh || m.name || "?", name: m.name, av: m.uh && S.contacts[m.uh] ? S.contacts[m.uh].av || "" : "" }); li.appendChild(sa); }
-      var b = el("div", "cl-bub" + (last ? " tail" : "") + (S.fresh[m.mid || ""] ? " pop" : ""), m.text);
-      li.appendChild(b); feed.appendChild(li);
+      var bw = el("div", "cl-bw"), pop = S.fresh[m.mid || ""] ? " pop" : "";
+      if (m.img && validImg(m.img)) {
+        var mb = el("div", "cl-bub cl-media" + pop); mb.tabIndex = 0; mb.setAttribute("aria-label", "Photo");
+        var im = document.createElement("img"); im.alt = ""; im.draggable = false; im.decoding = "async"; im.src = m.img; mb.appendChild(im);
+        bw.appendChild(mb);
+      }
+      if (m.text) bw.appendChild(el("div", "cl-bub" + (last ? " tail" : "") + pop, m.text));
+      if (rx.length) {
+        var tb = el("span", "cl-tbk"); tb.setAttribute("aria-label", "Reactions: " + rx.map(tapName).join(", "));
+        rx.slice(0, 3).forEach(function (e) { tb.appendChild(tapGlyph(e)); });
+        if (m.reacts && m.reacts.me) tb.classList.add("is-mine");
+        bw.appendChild(tb);
+      }
+      li.appendChild(bw);
+      li.appendChild(el("time", "cl-mt", hm(m.ts)));
+      feed.appendChild(li);
       if (i === lastOut) feed.appendChild(el("li", "cl-dlv", label(m)));
     }
     S.fresh = {};
-    if (atEnd || S.forceBottom) feed.scrollTop = feed.scrollHeight;
+    if (atEnd || S.forceBottom) {
+      if (smooth && atEnd && feed.scrollTo) { feed.scrollTop = prevTop; feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" }); }
+      else feed.scrollTop = feed.scrollHeight;
+    } else feed.scrollTop = prevTop;
     S.forceBottom = false;
+    paintComposer();
   }
 
   /* ---------------- navigation ---------------- */
   function select(id, push) {
+    if (id !== S.active) { S.reply = null; S.att = ""; }
+    closeTapback();
     S.compose = false; S.active = id; if (id) { S.forceBottom = true; if (!isDesktop() || push) app.setAttribute("data-pane", "thread"); }
     var c = conv(id);
     if (c && viewing(id)) markRead(id);
@@ -307,15 +373,24 @@
   }
 
   /* ---------------- sending ---------------- */
+  function hasRadio() { return !!(S.link && S.dev); }
+  function limit() { return hasRadio() ? RADIO_MAX : TXT_MAX; }
+  function isOnline() { return navigator.onLine !== false && BNRelay.online(); }
   async function send(text) {
-    text = String(text || "").trim().slice(0, 180);
-    if (!text) return;
+    text = String(text || "").trim().slice(0, limit());
+    var img = S.att || "", rp = S.reply;
+    if (!text && !img) return;
+    if (img && !isOnline()) { paintComposer(true); return; }
+    S.att = ""; S.reply = null;
     var c = conv(S.active);
     if (S.compose) { c = createFromTo($("cl_to").value); if (!c) { $("cl_to").focus(); return; } }
     if (!c) return;
     var cid = c.id, mid = BNRelay.newId(), ts = Date.now();
-    var hasRadio = !!(S.link && S.dev && S.dev.radio === "ok"), viaRadio = !!(S.link && c.def), online = navigator.onLine !== false;
-    addMsg(cid, { mid: mid, dir: "out", text: text, ts: ts, on: online ? "pending" : "fail", rad: viaRadio ? (hasRadio ? "pending" : "fail") : "" }, true);
+    var radioOk = !!(S.link && S.dev && S.dev.radio === "ok"), viaRadio = !!(S.link && c.def && text), online = navigator.onLine !== false;
+    var out = { mid: mid, dir: "out", text: text, ts: ts, on: online ? "pending" : "fail", rad: viaRadio ? (radioOk ? "pending" : "fail") : "" };
+    if (img) out.img = img; if (rp) out.reply_to = rp;
+    S.smoothNext = true;
+    addMsg(cid, out, true);
     S.forceBottom = true; renderFeed(); play("sent");
     if (viaRadio) {
       S.pendingRadio.push({ cid: cid, mid: mid });
@@ -324,17 +399,52 @@
     if (online) {
       var R = S.rooms[cid], disc = S.disc;
       if (!R && S.pend[cid]) { try { await S.pend[cid]; } catch (e) {} R = S.rooms[cid]; }
-      try { if (!R) throw new Error("not ready"); await BNRelay.send(R, await signedPayload({ v: 2, mid: mid, name: myName(), text: text, node: disc && S.dev ? S.dev.node_id : null, ts: ts })); patchMsg(cid, mid, function (m) { m.on = "ok"; }); }
+      var pl = { v: 2, mid: mid, name: myName(), text: text, node: disc && S.dev ? S.dev.node_id : null, ts: ts };
+      if (img) pl.img = img; if (rp) pl.reply_to = rp;
+      try { if (!R) throw new Error("not ready"); await BNRelay.send(R, await signedPayload(pl, !!img)); patchMsg(cid, mid, function (m) { m.on = "ok"; }); }
       catch (e) { patchMsg(cid, mid, function (m) { m.on = "fail"; }); }
     }
   }
+  async function sendEvent(cid, ev) {
+    if (!isOnline()) return;
+    var R = S.rooms[cid];
+    if (!R && S.pend[cid]) { try { await S.pend[cid]; } catch (e) {} R = S.rooms[cid]; }
+    if (!R) return;
+    ev.v = 2; ev.mid = BNRelay.newId(); ev.name = myName(); ev.text = ""; ev.ts = Date.now();
+    try { await BNRelay.send(R, await signedPayload(ev, true)); } catch (e) { console.warn(e); }
+  }
+  function react(cid, mid, emoji) {
+    var on = false, found = false;
+    patchMsg(cid, mid, function (m) { found = true; m.reacts = m.reacts || {}; if (m.reacts.me === emoji) delete m.reacts.me; else { m.reacts.me = emoji; on = true; } });
+    if (found) sendEvent(cid, { kind: "react", target_mid: mid, emoji: emoji, on: on });
+    return on;
+  }
+  function applyReact(cid, m, who, hist) {
+    if (typeof m.target_mid !== "string" || !tapName(m.emoji)) return;
+    var a = msgsOf(cid), mine = false, hit = false;
+    for (var i = a.length - 1; i >= 0; i--) if (a[i].mid === m.target_mid) {
+      var t = a[i]; t.reacts = t.reacts || {}; hit = true; mine = t.dir === "out";
+      if (m.on) t.reacts[who] = m.emoji; else if (t.reacts[who] === m.emoji) delete t.reacts[who];
+      putMsg(cid, t); break;
+    }
+    if (!hit) return;
+    if (cid === S.active) renderFeed();
+    if (!hist && m.on && mine) play("received");
+  }
   async function onIncoming(cid, m, hist) {
-    if (!m || typeof m.text !== "string") return;
+    if (!m) return;
+    if (m.kind === "react") { if (m._sid === BNRelay.sid()) return; var ru = await verifyMsg(m); applyReact(cid, m, ru || ("s:" + (m._sid || "?")), hist); return; }
+    if (m.kind || typeof m.text !== "string") return;
     if (m._sid === BNRelay.sid() || (m.mid && msgsOf(cid).some(function (x) { return x.mid === m.mid; }))) return;
     var k = dupKey(m.node, m.text); if (m.node && sawRecently(k) && !hist) return; if (m.node) remember(k);
     var uh = await verifyMsg(m);
     if (uh) learnContact(uh, m);
-    var ok = addMsg(cid, { mid: m.mid || ("r" + m._ts + (m._sid || "")), dir: "in", name: String(m.name || "Unknown").slice(0, 32), uh: uh, text: m.text.slice(0, 500), ts: m._ts || m.ts || Date.now() }, !hist);
+    var inm = { mid: m.mid || ("r" + m._ts + (m._sid || "")), dir: "in", name: String(m.name || "Unknown").slice(0, 32), uh: uh, text: m.text.slice(0, TXT_MAX), ts: m._ts || m.ts || Date.now() };
+    if (validImg(m.img)) inm.img = m.img;
+    var rq = cleanReply(m.reply_to); if (rq) inm.reply_to = rq;
+    if (!inm.text && !inm.img) return;
+    if (!hist) S.smoothNext = true;
+    var ok = addMsg(cid, inm, !hist);
     if (ok && !hist) { play("received"); notifyTitle(); }
   }
   function onDevice(m) {
@@ -376,14 +486,27 @@
       await dbPut("identity", id, "me");
     }
     S.signKey = await crypto.subtle.importKey("jwk", id.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    try {
+      if (!(id.dh && id.dh.d)) {
+        var dk = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+        var dj = await crypto.subtle.exportKey("jwk", dk.privateKey);
+        id.dh = { kty: dj.kty, crv: dj.crv, x: dj.x, y: dj.y, d: dj.d, ext: true }; await dbPut("identity", id, "me");
+      }
+      S.dhKey = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: id.dh.x, y: id.dh.y, d: id.dh.d, ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
+    } catch (e) { console.warn(e); S.dhKey = null; }
     id.tag = await tagFor(id.x, id.y); S.ident = id;
     return id;
   }
-  function signStr(m) { return ["bn1", m.mid, m.ts, m.text, m.uh, m.name, m.av || ""].join("|"); }
-  async function signedPayload(base) {
+  function sigExt(m) {
+    if (!(m.kind || m.img || m.reply_to)) return "";
+    var r = m.reply_to || {};
+    return JSON.stringify([m.kind || "", m.img || "", r.mid || "", r.name || "", r.text || "", m.target_mid || "", m.emoji || "", m.on === undefined ? "" : !!m.on]);
+  }
+  function signStr(m) { var p = ["bn1", m.mid, m.ts, m.text, m.uh, m.name, m.av || ""], x = sigExt(m); if (x) p.push(x); return p.join("|"); }
+  async function signedPayload(base, noAv) {
     if (!(S.prof && S.ident && S.signKey)) return base;
     base.uh = S.prof.uniqueHandle;
-    if (S.prof.avatarDataUrl && S.prof.avatarDataUrl.length < PHOTO_MAX) base.av = S.prof.avatarDataUrl;
+    if (!noAv && S.prof.avatarDataUrl && S.prof.avatarDataUrl.length < PHOTO_MAX) base.av = S.prof.avatarDataUrl;
     base.pk = { x: S.ident.x, y: S.ident.y };
     base.sig = b64(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, S.signKey, te.encode(signStr(base)))));
     return base;
@@ -430,6 +553,135 @@
     });
   }
 
+  function processChatPhoto(file) {
+    return new Promise(function (res, rej) {
+      if (!file) { rej(new Error("no photo")); return; }
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, h = im.naturalHeight; if (!w || !h) throw new Error("empty");
+          var side = 720, q = 0.72, d = "", cv = document.createElement("canvas"), cx = cv.getContext("2d");
+          for (var pass = 0; pass < 10; pass++) {
+            var k = Math.min(1, side / Math.max(w, h));
+            cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+            cx.fillStyle = "#000"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height);
+            d = cv.toDataURL("image/jpeg", q);
+            if (d.length <= CHAT_IMG_MAX) break;
+            if (q > 0.5) q = Math.round((q - 0.1) * 100) / 100; else side = Math.round(side * 0.82);
+          }
+          URL.revokeObjectURL(url);
+          if (d.length > CHAT_IMG_MAX || d.indexOf("data:image/jpeg") !== 0) throw new Error("big");
+          res(d);
+        } catch (e) { URL.revokeObjectURL(url); rej(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error("bad photo")); };
+      im.src = url;
+    });
+  }
+
+  /* ---------------- composer: photo, reply banner, live character count, offline notice ---------------- */
+  function paintComposer(flash) {
+    var inp = $("cl_in"); if (!inp) return;
+    var max = limit(), n = inp.value.length;
+    if (String(inp.maxLength) !== String(max)) inp.maxLength = max;
+    if (n > max) { inp.value = inp.value.slice(0, max); n = max; }
+    var ct = $("cl_cnt"); ct.textContent = n + " / " + max; ct.hidden = !n;
+    ct.classList.toggle("is-warn", n >= max - Math.max(20, Math.round(max * 0.1))); ct.classList.toggle("is-max", n >= max);
+    var at = $("cl_att"); at.hidden = !S.att;
+    if (S.att) { var box = $("cl_att_im"); if (box.getAttribute("data-src") !== String(S.att.length) + S.att.slice(-24)) { box.textContent = ""; var im = document.createElement("img"); im.alt = ""; im.src = S.att; box.appendChild(im); box.setAttribute("data-src", String(S.att.length) + S.att.slice(-24)); } }
+    var rb = $("cl_rpb"); rb.hidden = !S.reply;
+    if (S.reply) { $("cl_rpb_n").textContent = S.reply.name || ""; $("cl_rpb_t").textContent = S.reply.text || "Photo"; }
+    var off = !isOnline() && !!conv(S.active);
+    $("cl_offn").hidden = !(off && (S.att || flash || S.offNote));
+    if (flash) S.offNote = true;
+    if (!off) S.offNote = false;
+    $("cl_photo").setAttribute("aria-disabled", off ? "true" : "false");
+  }
+  function startReply(mid) {
+    var c = conv(S.active); if (!c) return;
+    var m = msgsOf(c.id).filter(function (x) { return x.mid === mid; })[0]; if (!m) return;
+    S.reply = { mid: m.mid, name: m.dir === "out" ? "You" : (m.name || "Unknown"), text: (m.text || (m.img ? "Photo" : "")).slice(0, 90) };
+    paintComposer(); closeTapback();
+    setTimeout(function () { $("cl_in").focus(); }, 20);
+  }
+  function gotoMsg(mid) {
+    var t = null, list = $("cl_feed").querySelectorAll(".cl-m");
+    for (var i = 0; i < list.length; i++) if (list[i].getAttribute("data-mid") === mid) { t = list[i]; break; }
+    if (!t) return false;
+    t.scrollIntoView({ behavior: "smooth", block: "center" });
+    t.classList.remove("is-hl"); void t.offsetWidth; t.classList.add("is-hl");
+    setTimeout(function () { t.classList.remove("is-hl"); }, 1700);
+    return true;
+  }
+  /* ---------------- Tapback bar (double-tap / double-click a bubble) ---------------- */
+  var TBK = { mid: "", at: 0 };
+  function openTapback(li) {
+    var c = conv(S.active); if (!li || !c) return;
+    var mid = li.getAttribute("data-mid"), m = msgsOf(c.id).filter(function (x) { return x.mid === mid; })[0]; if (!m) return;
+    TBK.mid = mid; TBK.at = Date.now();
+    var w = $("cl_tbw"), bar = $("cl_tb"), mine = (m.reacts && m.reacts.me) || "";
+    [].forEach.call(bar.children, function (b) { var on = b.getAttribute("data-e") === mine; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+    w.hidden = false; w.classList.toggle("is-out", m.dir === "out");
+    var th = $("cl_thread").getBoundingClientRect(), bub = li.querySelector(".cl-bub") || li, r = bub.getBoundingClientRect(), hd = $("cl_thead").getBoundingClientRect();
+    var ww = w.offsetWidth, wh = w.offsetHeight, top = r.top - th.top - wh - 10;
+    if (top < hd.bottom - th.top + 6) top = r.bottom - th.top + 10;
+    var left = m.dir === "out" ? r.right - th.left - ww : r.left - th.left;
+    left = Math.max(8, Math.min(th.width - ww - 8, left));
+    w.style.top = Math.round(top) + "px"; w.style.left = Math.round(left) + "px";
+    li.classList.add("is-tb"); $("cl_feed").classList.add("has-tb");
+  }
+  function closeTapback() {
+    var w = $("cl_tbw"); if (!w || w.hidden) return;
+    w.hidden = true; TBK.mid = "";
+    var f = $("cl_feed"); f.classList.remove("has-tb"); [].forEach.call(f.querySelectorAll(".is-tb"), function (x) { x.classList.remove("is-tb"); });
+  }
+  function openLightbox(src) {
+    var b = $("cl_lb_im"); b.textContent = ""; var im = document.createElement("img"); im.alt = "Photo"; im.src = src; b.appendChild(im);
+    $("cl_lb").hidden = false; setTimeout(function () { $("cl_lb_x").focus({ preventScroll: true }); }, 20);
+  }
+  function closeLightbox() { $("cl_lb").hidden = true; $("cl_lb_im").textContent = ""; }
+
+  /* ---------------- map invites: an ECDH-sealed invite code, readable only by the person you tapped ---------------- */
+  function inboxCode() { if (!S.prof) return ""; if (!S.prof.inbox) { S.prof.inbox = BNRelay.code(); saveProfile(); } return S.prof.inbox; }
+  function dhPub() { return S.ident && S.ident.dh ? { x: S.ident.dh.x, y: S.ident.dh.y } : null; }
+  async function trackInbox() {
+    if (!(S.prof && hasCrypto() && S.dhKey) || S.inboxR) return;
+    try { var R = await BNRelay.open(inboxCode()); S.inboxR = R; BNRelay.track(R, function (m) { onInvite(m); }); } catch (e) { console.warn(e); }
+  }
+  async function dhAes(priv, x, y, use) {
+    var pub = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: x, y: y, ext: true }, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    return crypto.subtle.deriveKey({ name: "ECDH", public: pub }, priv, { name: "AES-GCM", length: 256 }, false, [use]);
+  }
+  async function onInvite(m) {
+    if (!m || m.kind !== "invite" || m._sid === BNRelay.sid() || !S.dhKey || !(m.epk && m.iv && m.ct)) return;
+    try {
+      var k = await dhAes(S.dhKey, m.epk.x, m.epk.y, "decrypt");
+      var o = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(m.iv) }, k, unb64(m.ct))));
+      if (!o || !CODE_RE.test(o.code || "") || S.convs.some(function (c) { return c.code === o.code; })) return;
+      addConv({ name: String(o.name || "New Message").slice(0, 40), code: o.code, kind: "direct" });
+      renderList();
+    } catch (e) { /* sealed for someone else */ }
+  }
+  async function messagePerson(p) {
+    if (!p || !p.id) return null;
+    var c = S.convs.filter(function (x) { return x.peer === p.id; })[0];
+    if (!c) {
+      c = addConv({ name: String(p.name || "Nearby").slice(0, 40), code: BNRelay.code(), kind: "direct" }); c.peer = p.id; saveConvs();
+      if (p.invite_code && p.dh && hasCrypto()) {
+        try {
+          var eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+          var ej = await crypto.subtle.exportKey("jwk", eph.publicKey), k = await dhAes(eph.privateKey, p.dh.x, p.dh.y, "encrypt");
+          var iv = crypto.getRandomValues(new Uint8Array(12));
+          var ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, te.encode(JSON.stringify({ code: c.code, name: myName(), uh: S.prof ? S.prof.uniqueHandle : "" }))));
+          var R = await BNRelay.open(p.invite_code);
+          await BNRelay.send(R, { kind: "invite", v: 1, epk: { x: ej.x, y: ej.y }, iv: b64(iv), ct: b64(ct), ts: Date.now() });
+        } catch (e) { console.warn(e); }
+      }
+    }
+    closeSheet(); select(c.id, true);
+    return c;
+  }
+
   /* ---------------- encrypted backup (.blackout): PBKDF2-SHA256 150,000 + AES-GCM-256, all in this browser ---------------- */
   async function backupKey(pass, salt, iter, use) {
     var base = await crypto.subtle.importKey("raw", te.encode(pass), "PBKDF2", false, ["deriveKey"]);
@@ -438,7 +690,7 @@
   function snapshot() {
     var msgs = [];
     S.convs.forEach(function (c) { msgsOf(c.id).forEach(function (m) { var r = {}; for (var k in m) r[k] = m[k]; r.cid = c.id; r.k = msgKey(c.id, m); msgs.push(r); }); });
-    return { v: 1, created: Date.now(), profile: S.prof, identity: { jwk: S.ident.jwk, x: S.ident.x, y: S.ident.y, created: S.ident.created || 0 },
+    return { v: 1, created: Date.now(), profile: S.prof, identity: { jwk: S.ident.jwk, x: S.ident.x, y: S.ident.y, created: S.ident.created || 0, dh: S.ident.dh || null },
              conversations: S.convs, messages: msgs, contacts: Object.keys(S.contacts).map(function (k) { return S.contacts[k]; }) };
   }
   async function sealBackup(pass) {
@@ -473,7 +725,7 @@
     for (var q = 0; q < (snap.contacts || []).length; q++) { var ct = snap.contacts[q]; if (ct && ct.uh) await dbPut("contacts", ct); }
     BNRelay.setSid(snap.profile.sid);
     Object.keys(S.rooms).forEach(function (id) { try { BNRelay.untrack(S.rooms[id]); } catch (e) {} });
-    BNRelay.reset(); S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
+    BNRelay.reset(); S.inboxR = null; S.rooms = {}; S.msgs = {}; S.contacts = {}; S.fresh = {}; S.recent = {}; S.active = null; S.compose = false; vkeys = {};
     await loadState();
     closeSheet(); hideOnboarding(); app.setAttribute("data-pane", "list");
     await enterApp();
@@ -542,7 +794,7 @@
     try { $("cl_qr").innerHTML = qrSvg(contactURI()); } catch (e) { $("cl_qr").textContent = ""; }
     paintHardware();
   }
-  function paintAll() { renderHead(); renderList(); paintBadges(); if (S.sheet === "set") paintSettings(); }
+  function paintAll() { renderHead(); renderList(); paintBadges(); paintComposer(); if (S.sheet === "set") paintSettings(); }
 
   /* ---------------- sheets ---------------- */
   function openSheet(which) {
@@ -663,8 +915,9 @@
     hideOnboarding(); renderList(); paintHardware(); renderHead(); renderFeed();
     if (isDesktop() && S.convs.length) { S.active = sorted()[0].id; renderHead(); renderFeed(); renderList(); if (viewing(S.active)) markRead(S.active); }
     if (hasCrypto()) {
-      BNRelay.start(function () { renderHead(); });
+      BNRelay.start(function () { renderHead(); paintComposer(); });
       await Promise.all(S.convs.map(trackConv));
+      trackInbox();
     }
     if (S.pendingJoin) { var j = S.pendingJoin; S.pendingJoin = ""; createFromTo(j); }
   }
@@ -745,7 +998,11 @@
     $("cl_set_done").addEventListener("click", closeSheet);
     $("cl_info_done").addEventListener("click", closeSheet);
     ["cl_sheet_set", "cl_sheet_info"].forEach(function (id) { $(id).addEventListener("click", function (e) { if (e.target === $(id)) closeSheet(); }); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (S.sheet) closeSheet(); else if (S.compose) cancelNew(); } });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (!$("cl_lb").hidden) closeLightbox(); else if (!$("cl_tbw").hidden) closeTapback(); else if (S.sheet) closeSheet(); else if (S.compose) cancelNew();
+      else if (window.BNMap && window.BNMap.isOpen()) window.BNMap.close();
+    });
     $("cl_new").addEventListener("click", newMessage);
     $("cl_q").addEventListener("input", function () { S.q = this.value; renderList(); });
     function pick(e) { var b = e.target.closest && e.target.closest("[data-id]"); if (b) select(b.getAttribute("data-id"), true); }
@@ -757,9 +1014,85 @@
     $("cl_to").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("cl_to_go").click(); } });
     var inp = $("cl_in");
     function grow() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 120) + "px"; }
-    inp.addEventListener("input", grow);
+    inp.addEventListener("input", function () { grow(); paintComposer(); });
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("cl_comp").requestSubmit ? $("cl_comp").requestSubmit() : $("cl_send").click(); } });
-    $("cl_comp").addEventListener("submit", function (e) { e.preventDefault(); var t = inp.value; inp.value = ""; grow(); send(t); inp.focus(); });
+    $("cl_comp").addEventListener("submit", function (e) {
+      e.preventDefault();
+      if (S.att && !isOnline()) { paintComposer(true); return; }
+      var t = inp.value; inp.value = ""; grow(); send(t); paintComposer(); inp.focus();
+    });
+    $("cl_photo").addEventListener("click", function () { if (!isOnline()) { paintComposer(true); return; } $("cl_mfile").click(); });
+    $("cl_mfile").addEventListener("change", async function () {
+      var f = this.files && this.files[0]; this.value = ""; if (!f) return;
+      try { S.att = await processChatPhoto(f); } catch (e) { S.att = ""; }
+      paintComposer(); inp.focus();
+    });
+    $("cl_att_x").addEventListener("click", function () { S.att = ""; paintComposer(); inp.focus(); });
+    $("cl_rpb_x").addEventListener("click", function () { S.reply = null; paintComposer(); inp.focus(); });
+    window.addEventListener("online", function () { paintComposer(); }); window.addEventListener("offline", function () { paintComposer(); });
+    /* Tapback bar */
+    var tbar = $("cl_tb");
+    TAPS.forEach(function (t) {
+      var b = el("button", "cl-tbb"); b.type = "button"; b.setAttribute("data-e", t[0]); b.setAttribute("aria-label", t[1]); b.title = t[1];
+      b.appendChild(tapGlyph(t[0])); tbar.appendChild(b);
+    });
+    tbar.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-e]"), c = conv(S.active); if (!b || !c || !TBK.mid) return;
+      react(c.id, TBK.mid, b.getAttribute("data-e")); closeTapback();
+    });
+    $("cl_tb_reply").addEventListener("click", function () { if (TBK.mid) startReply(TBK.mid); });
+    document.addEventListener("pointerdown", function (e) { if (!$("cl_tbw").hidden && !e.target.closest("#cl_tbw") && Date.now() - TBK.at > 250) closeTapback(); }, true);
+    $("cl_lb_x").addEventListener("click", closeLightbox);
+    $("cl_lb").addEventListener("click", function (e) { if (e.target === $("cl_lb") || e.target.closest("#cl_lb_im")) closeLightbox(); });
+    /* feed gestures: swipe left anywhere = per-message times; swipe right on a bubble = reply; double-tap = Tapback */
+    var feed = $("cl_feed"), G = null, lastTap = { t: 0, mid: "" }, mediaT = 0;
+    feed.addEventListener("pointerdown", function (e) {
+      if (e.button > 0 || e.target.closest(".cl-q")) return;
+      var li = e.target.closest(".cl-m");
+      G = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: "", li: li, type: e.pointerType, bub: e.target.closest(".cl-bub"), r: 0 };
+      if (e.pointerType === "mouse") feed.classList.add("is-armed");
+    });
+    feed.addEventListener("pointermove", function (e) {
+      if (!G || e.pointerId !== G.id) return;
+      var dx = e.clientX - G.x, dy = e.clientY - G.y;
+      if (!G.mode) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          G.mode = dx < 0 ? "time" : (G.li && G.bub ? "reply" : "none");
+          try { feed.setPointerCapture(e.pointerId); } catch (x) {}
+          if (G.mode === "time") feed.classList.add("is-drag");
+          if (G.li && G.mode === "reply") G.li.classList.add("is-rpd");
+        } else { G.mode = "scroll"; return; }
+      }
+      if (G.mode === "time") { feed.style.setProperty("--sx", Math.max(-64, Math.min(0, dx * 0.75)).toFixed(1) + "px"); if (e.cancelable) e.preventDefault(); }
+      else if (G.mode === "reply") { G.r = Math.max(0, Math.min(76, dx * 0.6)); G.li.style.transform = "translateX(" + G.r.toFixed(1) + "px)"; G.li.classList.toggle("is-rp", G.r >= 46); if (e.cancelable) e.preventDefault(); }
+    });
+    function endG(e) {
+      if (!G || (e && e.pointerId !== G.id)) return;
+      var g = G; G = null; feed.classList.remove("is-armed");
+      if (g.mode === "time") { feed.classList.remove("is-drag"); feed.style.setProperty("--sx", "0px"); }
+      else if (g.mode === "reply") { g.li.classList.remove("is-rpd"); g.li.style.transform = ""; g.li.classList.remove("is-rp"); if (g.r >= 46) startReply(g.li.getAttribute("data-mid")); }
+      else if (!g.mode && e && e.type === "pointerup" && g.bub && g.li && g.type !== "mouse") {
+        var mid = g.li.getAttribute("data-mid"), now = Date.now();
+        if (lastTap.mid === mid && now - lastTap.t < 330) { lastTap = { t: 0, mid: "" }; clearTimeout(mediaT); openTapback(g.li); }
+        else lastTap = { t: now, mid: mid };
+      }
+      if (g.li) g.li.classList.remove("is-rpd");
+    }
+    feed.addEventListener("pointerup", endG); feed.addEventListener("pointercancel", endG);
+    feed.addEventListener("dblclick", function (e) {
+      var b = e.target.closest(".cl-bub"); if (!b) return;
+      e.preventDefault(); clearTimeout(mediaT); try { window.getSelection().removeAllRanges(); } catch (x) {}
+      openTapback(b.closest(".cl-m"));
+    });
+    feed.addEventListener("click", function (e) {
+      var q = e.target.closest(".cl-q"); if (q) { gotoMsg(q.getAttribute("data-goto")); return; }
+      var md = e.target.closest(".cl-media"); if (!md) return;
+      var src = (md.querySelector("img") || {}).src; if (!src) return;
+      clearTimeout(mediaT); mediaT = setTimeout(function () { if ($("cl_tbw").hidden) openLightbox(src); }, 300);
+    });
+    feed.addEventListener("keydown", function (e) { var md = e.target.closest && e.target.closest(".cl-media"); if (md && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openLightbox(md.querySelector("img").src); } });
+    feed.addEventListener("scroll", closeTapback, { passive: true });
     $("cl_prof_save").addEventListener("click", async function () {
       var P = S.prof; if (!P) return;
       var h = normHandle($("cl_name_in").value), msg = $("cl_prof_msg");
@@ -833,7 +1166,9 @@
   }
   async function boot() {
     S.sound = lget("bnc_sound", 1) !== 0; S.disc = lget("bnc_disc", 1) !== 0;   /* only seeds first-visit defaults; the profile owns these afterwards */
-    window.BNComms = { send: send, state: S, play: play, contactURI: contactURI };
+    window.BNComms = { send: send, state: S, play: play, contactURI: contactURI, messagePerson: messagePerson, myName: myName, hasRadio: hasRadio,
+                       dhPub: dhPub, inboxCode: inboxCode, saveProfile: saveProfile, react: react, startReply: startReply, gotoMsg: gotoMsg, openTapback: openTapback,
+                       limit: limit, isOnline: isOnline, closeSheet: closeSheet };
     await storeOpen(); await migrateLegacy(); await loadState();
     bind();
     var hashStr = (location.hash || "").indexOf("#join=") === 0 ? location.hash : "";
