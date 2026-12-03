@@ -83,7 +83,7 @@ class CommsLab(unittest.TestCase):
 
     def test_buttons_are_full_pills(self):
         css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read().replace(" ", "")
-        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn{border-radius:9999px!important", css)
+        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn,body.cl-body.cl-appa.cl-ic{border-radius:9999px!important", css)
         self.assertIn("height:var(--bn-pill-h)!important", css)
         self.assertNotRegex(css, r"button[^{}]*\{[^}]*border-radius:(?!9999px)\d")
 
@@ -304,10 +304,12 @@ class CommsLabMessagesLayout(unittest.TestCase):
     def test_messages_layout_markup(self):
         m = self._markup()
         for needle in ('id="cl_side"', 'id="cl_thread"', 'id="cl_pins"', 'id="cl_list"', 'placeholder="Search"', 'placeholder="Message"',
-                       'aria-label="New Message"', 'aria-label="Settings"', 'aria-label="Details"', 'class="cl-to">To:', 'id="cl_to"',
+                       'aria-label="New Message"', 'aria-label="Settings"', 'aria-label="Open menu"', 'id="cl_menu"', 'id="cl_menu_list"', 'class="cl-to">To:', 'id="cl_to"',
                        "Profile", "Name", "Nickname (optional)", "Save Backup", "Restore Backup", "Backup &amp; Restore", "Hardware Device", "About Device", "Device ID", "Sound Effects", "Plug In &amp; Connect Device",
                        'id="cl_qr"', 'id="cl_disc"', 'id="cl_snd"', 'id="cl_pin"', "Copy Invite Code", "Clear Messages", "Delete Conversation"):
             self.assertIn(needle, m, needle)
+        self.assertNotIn('id="cl_info"', m)
+        self.assertNotIn('aria-label="Details"', m)
         self.assertNotIn("Comms Lab", m)
         self.assertNotIn("Coming soon", m)
         # opens straight into Messages: no gate / splash screen
@@ -324,7 +326,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         self.assertIn("(max-width:760px)", css)                         # iPhone single column
         self.assertIn("env(safe-area-inset-bottom)", css)
         self.assertIn("height:100dvh", css)
-        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn{border-radius:9999px!important", css)
+        self.assertIn("body.cl-body.cl-appbutton,body.cl-body.cl-app.cl-btn,body.cl-body.cl-appa.cl-ic{border-radius:9999px!important", css)
         self.assertIn(".cl-bub.tail::before", css)                      # iMessage bubble tail
         for pal in ("#0a0a0a", "#141416", "#1c1c1e", "#262629"):
             self.assertIn(pal, css)
@@ -1040,16 +1042,22 @@ class CommsDirectory(unittest.TestCase):
 
 
 class CommsGlobalSiteNav(unittest.TestCase):
-    """Matt t104u: unlocked Comms keeps the shared BLACKOUT.NETWORK site menu so users can reach the rest of the site."""
+    """Unlocked Comms keeps the shared #bn-menu drawer, but not the top blackout.network sitenav bar.
+    The hamburger lives in the chat header (and, on mobile, the Messages list header)."""
 
     def setUp(self):
         comms.GATE_ENABLED = False
 
-    def test_unlocked_lab_includes_global_site_menu(self):
+    def test_unlocked_lab_includes_global_site_menu_without_topbar(self):
         html = comms.handle_get("/comms/lab", {})[1]
         self.assertIn("data-bn-standalone", html)          # no main-site footer
-        self.assertIn('id="bn_topbar"', html)
+        self.assertNotIn('id="bn_topbar"', html)
+        self.assertNotIn('<header class="bn-top', html)
+        self.assertNotIn('id="cl_info"', html)
         self.assertIn('id="bn-menu"', html)
+        self.assertIn('id="cl_menu"', html)
+        self.assertIn('id="cl_menu_list"', html)
+        self.assertIn('href="#bn-menu"', html)
         self.assertIn('href="/"', html)
         self.assertIn("blackout.network", html)
         self.assertIn('aria-label="Open menu"', html)
@@ -1066,8 +1074,12 @@ class CommsGlobalSiteNav(unittest.TestCase):
     def test_unlocked_comms_path_includes_the_same_menu(self):
         html = comms.handle_get("/comms", {})[1]
         self.assertIn("data-bn-standalone", html)
-        self.assertIn('id="bn_topbar"', html)
+        self.assertNotIn('id="bn_topbar"', html)
+        self.assertNotIn('<header class="bn-top', html)
+        self.assertNotIn('id="cl_info"', html)
         self.assertIn('id="bn-menu"', html)
+        self.assertIn('id="cl_menu"', html)
+        self.assertIn('id="cl_menu_list"', html)
         self.assertIn('id="cl_app"', html)
 
     def test_locked_coming_soon_menu_untouched(self):
@@ -1079,15 +1091,24 @@ class CommsGlobalSiteNav(unittest.TestCase):
         self.assertIn('id="comms_code"', html)
         self.assertNotIn("data-bn-standalone", html)
         self.assertNotIn('id="cl_app"', html)
+        self.assertNotIn('id="cl_menu"', html)
 
-    def test_layout_fits_under_the_site_header(self):
+    def test_layout_fills_the_viewport_without_the_site_header(self):
         css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read()
-        self.assertIn("#bn_topbar", css)
+        self.assertIn("#bn_topbar", css)                   # hide rule if a topbar is ever injected
         self.assertIn("#bn-menu", css)
+        self.assertIn("display:none!important", css)
+        self.assertIn("height:100dvh", css)
         self.assertIn("display:flex;flex-direction:column", css.replace(" ", ""))
         self.assertIn("flex:1 1 auto", css)
         self.assertIn("min-height:0", css)
-        # site chrome is allowed; footer chrome is still hidden
+        self.assertIn(".cl-menu-list", css)
+        self.assertIn("(min-width:761px)", css)
+        # footer chrome is still hidden
         self.assertIn(".bn-legal-ft", css)
-        self.assertIn("display:none!important", css)
+
+    def test_info_button_listener_is_null_safe(self):
+        js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
+        self.assertIn('var infoBtn = $("cl_info"); if (infoBtn) infoBtn.addEventListener', js)
+        self.assertNotIn('$("cl_info").addEventListener', js)
 

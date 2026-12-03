@@ -4,24 +4,36 @@
   --cl-out:#fff;--cl-outtx:#0a0a0a;--cl-in:#262629;
   --cl-ui:"Montserrat",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cl-body:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,"Segoe UI",Roboto,sans-serif}
 html,html.bna-pg{background:#000!important;height:100%;overscroll-behavior:none}
-/* Standalone Messages: no site footer, newsletter, follow, alerts, or install chrome.
-   Keep the shared global site menu (#bn_topbar + #bn-menu) so users can reach the rest of the site. */
-html[data-bn-standalone] body.cl-body > :not(#cl_app):not(#bn_topbar):not(#bn-menu):not(script):not(style){display:none!important}
+/* Standalone Messages: no site footer, newsletter, follow, alerts, install chrome, or top sitenav bar.
+   Keep the shared #bn-menu drawer so users can reach the rest of the site from the in-app hamburger. */
+html[data-bn-standalone] body.cl-body > header.bn-top,
+html[data-bn-standalone] body.cl-body > header#bn_topbar{display:none!important}
+html[data-bn-standalone] body.cl-body > :not(#cl_app):not(#bn-menu):not(script):not(style){display:none!important}
 html[data-bn-standalone] footer,html[data-bn-standalone] .bn-legal-ft,html[data-bn-standalone] .bn-cred-ft,
 html[data-bn-standalone] .bna-foot,html[data-bn-standalone] .bng-foot,html[data-bn-standalone] #bng_follow,
 html[data-bn-standalone] .bng-bar,html[data-bn-standalone] .bn-fbm,html[data-bn-standalone] .bn-alerts,
 html[data-bn-standalone] #bng_bar,html[data-bn-standalone] .ig-banner,html[data-bn-standalone] .bn-install{display:none!important}
 html body.cl-body{margin:0!important;padding:0!important;background:#000!important;color:var(--cl-tx);font:15px/1.35 var(--cl-body)!important;
-  height:100dvh;max-height:100dvh;overflow:hidden;overscroll-behavior:none;color-scheme:dark;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
+  height:100dvh;height:100vh;max-height:100dvh;overflow:hidden;overscroll-behavior:none;color-scheme:dark;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;
   display:flex;flex-direction:column}
 body.cl-body *{box-sizing:border-box}
 [hidden]{display:none!important}
-/* Comms buttons stay full pills; do not restyle the shared site menu. */
-body.cl-body .cl-app button,body.cl-body .cl-app .cl-btn{border-radius:9999px!important;-webkit-appearance:none;appearance:none;cursor:pointer;font-family:inherit;color:inherit;margin:0}
-body.cl-body .cl-app button:focus-visible,body.cl-body .cl-app input:focus-visible{outline:2px solid #fff;outline-offset:2px}
-/* Site header sits above the iMessage app; the app fills the remaining viewport (no double scrollbars). */
-body.cl-body > header.bn-top,body.cl-body > header#bn_topbar{flex:none;position:relative;width:100%;z-index:var(--bn-z-bar,2000)}
-.cl-app{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr);flex:1 1 auto;min-height:0;width:100%;height:auto;overflow:hidden;background:var(--cl-pane)}
+/* Comms buttons and in-app menu pills stay full pills; do not restyle the shared #bn-menu drawer. */
+body.cl-body .cl-app button,body.cl-body .cl-app .cl-btn,body.cl-body .cl-app a.cl-ic{border-radius:9999px!important;-webkit-appearance:none;appearance:none;cursor:pointer;font-family:inherit;color:inherit;margin:0;text-decoration:none}
+body.cl-body .cl-app button:focus-visible,body.cl-body .cl-app input:focus-visible,body.cl-body .cl-app a.cl-ic:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* #cl_app fills the full viewport; the site menu drawer sits above the app. */
+body.cl-body #bn-menu{z-index:var(--bn-z-drawer,2600)}
+.cl-app{position:relative;display:grid;grid-template-columns:340px minmax(0,1fr);flex:1 1 auto;min-height:0;width:100%;height:100%;height:100dvh;max-height:100dvh;overflow:hidden;background:var(--cl-pane)}
+/* Mobile-only list-header hamburger; hidden in the desktop/iPad split view (chat header already has one). */
+@media (min-width:761px){body.cl-body .cl-menu-list{display:none!important}}
+/* In-app hamburgers match other Comms header pills (beat any site-menu icon reset). */
+html body.cl-body #cl_app a.cl-ic.cl-sitemenu{
+  border-radius:9999px!important;background:var(--cl-raise)!important;color:#fff!important;
+  width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;
+  max-width:36px!important;max-height:36px!important;padding:0!important;border:0!important;
+  box-shadow:none!important;text-decoration:none!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html body.cl-body #cl_app a.cl-ic.cl-sitemenu:hover{background:#2c2c2e!important}
 /* Wordmark matches the rest of the site if theme.css is not layered on this standalone page. */
 body.cl-body .bn-logo .bnt-wm,body.cl-body .bn-logo .bn-word{font-family:var(--bn-font-ui,Montserrat,system-ui,sans-serif)!important;font-weight:700!important;letter-spacing:.08em!important;text-transform:lowercase!important;white-space:nowrap;line-height:1!important;font-size:17px!important;color:inherit!important}
 @media (max-width:560px){body.cl-body .bn-logo .bnt-wm,body.cl-body .bn-logo .bn-word{font-size:15px!important;letter-spacing:.06em!important}}
