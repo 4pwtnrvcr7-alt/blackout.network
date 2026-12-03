@@ -1205,6 +1205,7 @@ def _map3_prewarm():
         import heat3
         t = time.time(); heat3.payload({}); out["map3_s"] = round(time.time() - t, 2)
         t = time.time(); heat3.live({"live": ["1"]}); out["live_s"] = round(time.time() - t, 2)
+        heat3.hist_kick()       # t446u: read the stored Wire history for the 7 d / 30 d / All map windows in the background
     except Exception as ex: out["map3_err"] = str(ex)[:120]
     print(f"map3 prewarm: {out} total {round(time.time() - t0, 1)} s after boot", flush=True)
 
