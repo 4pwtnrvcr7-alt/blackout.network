@@ -9,7 +9,7 @@ ROOT_ALIASES = {"/favicon.svg": ("img", "favicon.svg", "image/svg+xml"), "/safar
 def handle_get(path, qs):
     if path == "/theme.css":
         with open(os.path.join(BASE, "static", "theme.css"), "rb") as fh: return 200, fh.read(), "text/css"
-    if path in ("/bn-progress.js", "/bn-progress.css", "/bn-ga-events.js", "/bn-refresh.js", "/bn-refresh.css"):   # bn-refresh: shared #293 Refresh fill button
+    if path in ("/bn-progress.js", "/bn-progress.css", "/bn-ga-events.js", "/bn-refresh.js", "/bn-refresh.css", "/bn-radial-menu.js", "/bn-radial-menu.css"):   # bn-refresh: shared #293 Refresh fill button
         with open(os.path.join(BASE, "static", path[1:]), "rb") as fh: return 200, fh.read(), TYPES[os.path.splitext(path)[1]]
     if path == "/favicon.ico":
         with open(os.path.join(BASE, "static", "img", "favicon.ico"), "rb") as fh: return 200, fh.read(), "image/x-icon"
