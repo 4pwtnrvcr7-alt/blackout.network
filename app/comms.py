@@ -190,7 +190,7 @@ def _lab_page():
         '<div class="cl-search">' + S["search"] + '<input id="cl_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
         '<div class="cl-pins" id="cl_pins" hidden></div>'
         '<ul class="cl-list" id="cl_list"></ul>'
-        '<p class="cl-empty" id="cl_empty" hidden></p>'
+        '<div class="cl-empty" id="cl_empty" hidden></div>'
         '</aside>'
         # ---- thread
         '<main class="cl-thread" id="cl_thread">'
@@ -203,7 +203,7 @@ def _lab_page():
         '<header class="cl-thead cl-tonew" id="cl_tonew" hidden>'
         '<button class="cl-ic cl-back" id="cl_to_back" type="button" aria-label="Messages" title="Messages">' + S["back"] + '</button>'
         '<label class="cl-to" for="cl_to">To:</label>'
-        '<input class="cl-toin" id="cl_to" type="text" placeholder="Name or invite code" aria-label="To" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120">'
+        '<input class="cl-toin" id="cl_to" type="text" placeholder="Username or group of usernames" aria-label="To" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120">'
         '<button class="cl-btn cl-pri cl-sm" id="cl_to_go" type="button">Start</button>'
         '<button class="cl-ic" id="cl_to_x" type="button" aria-label="Cancel" title="Cancel">' + S["close"] + '</button>'
         '</header>'
