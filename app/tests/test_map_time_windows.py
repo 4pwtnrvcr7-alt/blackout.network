@@ -280,6 +280,36 @@ class DepthStore(unittest.TestCase):
         self.assertEqual(len(r7), len({r[0] for r in r7}))
         self.assertEqual(len(r30), len({r[0] for r in r30}))
 
+    def test_already_placed_rows_across_the_window_are_not_starved_by_today(self):
+        # a large same-day pile (the live mirror) must not hide 7 d / 30 d rows; items with a label but no coordinates are skipped
+        import json, sqlite3
+        c = sqlite3.connect(self.WD.DB)
+        for i in range(800):
+            it = wire_item("today%d" % i, 0.5 + (i % 20) / 10)
+            c.execute("INSERT INTO items(id, t, k, g, r, src, j) VALUES (?,?,?,?,?,?,?)",
+                      (it["id"], it["t"], it["k"], it["g"], it["r"], "live", json.dumps(it)))
+        nolat = wire_item("nolat", 24 * 4 + 0.5)
+        nolat.pop("lat", None); nolat.pop("lon", None)
+        c.execute("INSERT INTO items(id, t, k, g, r, src, j) VALUES (?,?,?,?,?,?,?)",
+                  (nolat["id"], nolat["t"], nolat["k"], nolat["g"], nolat["r"], "hist", json.dumps(nolat)))
+        c.commit(); c.close()
+        t0 = time.time()
+        rows, scanned, ms = heat3.hist_build(30)
+        self.assertLess(time.time() - t0, 4.0)
+        ids = {r[0] for r in rows}
+        self.assertIn("d12h", ids); self.assertIn("d3d", ids); self.assertIn("d10d", ids); self.assertIn("d20d", ids)
+        self.assertNotIn("nolat", ids)
+        self.assertGreater(len(rows), 800)
+        reset_hx(rows)
+        n = {w: len(heat3.window_rows([mk("live1", 2.5)], heat3.COLS, w)[0]) for w in ("24h", "7d", "30d")}
+        self.assertLess(n["24h"], n["7d"])
+        self.assertLess(n["7d"], n["30d"])
+        r7 = heat3.window_rows([], heat3.COLS, "7d")[0]
+        r30 = heat3.window_rows([], heat3.COLS, "30d")[0]
+        self.assertTrue(any(r[0] == "d3d" for r in r7))
+        self.assertTrue(any(r[0] == "d20d" for r in r30))
+        self.assertFalse(any(r[0] == "d20d" for r in r7))
+
     def test_missing_or_disabled_store_is_a_noop(self):
         self.WD.DB = "/tmp/no-such-wire-depth-t446.db"
         self.assertEqual(list(heat3._depth_hist_items(30, 100, time.time() + 5)), [])
