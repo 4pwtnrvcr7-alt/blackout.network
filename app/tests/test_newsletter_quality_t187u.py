@@ -17,7 +17,7 @@ ET5 = timezone(timedelta(hours=-5))
 AT = datetime(2026, 12, 2, 0, 0, tzinfo=UTC)          # Dec 1 2026, 7 PM ET (the brief Matt reviewed)
 TMP = tempfile.mkdtemp(prefix="nl_t187u_")
 
-EBOLA7 = ("eeeeeeeeeeeeee07", "Ebola deaths top 6,000 in DR Congo as vaccine enters new phase of testing", "disease", "DR Congo", 7, 5 * 24)
+EBOLA7 = ("eeeeeeeeeeeeee07", "Ebola deaths top 6,000 in DR Congo as vaccine enters new phase of testing", "disease", "DR Congo", 7, 30)   # Dec 2: was 5 * 24; a multi-day-old event no longer reaches a brief (story_max_age_hours 36)
 EBOLA4 = ("eeeeeeeeeeeeee04", "Congo's Bundibugyo Ebola outbreak passes 12,000 confirmed cases and 6,000 deaths as vaccine trials begin",
           "disease", "Democratic Republic of the Congo", 4, 2)
 KYIV6 = ("eeeeeeeeeeeeee61", "Russia keeps hitting Kyiv with combined bomber, ballistic missile and drone strikes", "war/conflict", "Kyiv, Ukraine", 6, 3)

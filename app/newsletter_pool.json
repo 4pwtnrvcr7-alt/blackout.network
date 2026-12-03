@@ -152,7 +152,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Cyclone_Catarina_from_the_ISS_on_March_26_2004.JPG",
    "license": "Public domain",
    "artist": "Astronaut photograph ISS008-E-19646 was taken March 7, 2004, with a Kodak DCS760 digital c",
-   "bytes": 97318
+   "bytes": 97318,
+   "kind": "storm"
   },
   {
    "name": "nlhazab-d.jpg",
@@ -161,7 +162,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Dramatic_Views_of_Hurricane_Florence_from_the_International_Space_Station_From_9_12_(42828603210).jpg",
    "license": "CC BY 2.0",
    "artist": "NASA/Goddard Space Flight Center",
-   "bytes": 116018
+   "bytes": 116018,
+   "kind": "storm"
   },
   {
    "name": "nlhazac-d.jpg",
@@ -170,7 +172,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Hurricane_-Patricia_approaches_-Mexico._It%27s_massive._Be_careful!_-YearInSpace.jpg",
    "license": "Public domain",
    "artist": "NASA/Scott Kelly",
-   "bytes": 74816
+   "bytes": 74816,
+   "kind": "storm"
   },
   {
    "name": "nlhazad-d.jpg",
@@ -179,7 +182,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Hurricane_Florence_Viewed_from_the_Space_Station.jpg",
    "license": "Public domain",
    "artist": "NASA",
-   "bytes": 138631
+   "bytes": 138631,
+   "kind": "storm"
   },
   {
    "name": "nlhazae-d.jpg",
@@ -188,7 +192,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Hurricane_Isabel_eye_from_ISS_(edit_1).jpg",
    "license": "Public domain",
    "artist": "NASA astronaut Ed Lu",
-   "bytes": 60169
+   "bytes": 60169,
+   "kind": "storm"
   },
   {
    "name": "nlhazaf-d.jpg",
@@ -197,7 +202,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Hurricane_Isabel_from_ISS.jpg",
    "license": "Public domain",
    "artist": "Mike Trenchard, Earth Sciences & Image Analysis Laboratory, NASA Johnson Space Center.",
-   "bytes": 68841
+   "bytes": 68841,
+   "kind": "storm"
   },
   {
    "name": "nlhazag-d.jpg",
@@ -206,7 +212,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Staring_Down_Hurricane_Florence.jpg",
    "license": "Public domain",
    "artist": "Alexander Gerst",
-   "bytes": 86670
+   "bytes": 86670,
+   "kind": "storm"
   },
   {
    "name": "nlhazah-d.jpg",
@@ -215,7 +222,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:FEMA_-_33313_-_Firefighters_at_the_Poomacha_fire_in_California.jpg",
    "license": "Public domain",
    "artist": "Andrea Booher",
-   "bytes": 59768
+   "bytes": 59768,
+   "kind": "fire"
   },
   {
    "name": "nlhazai-d.jpg",
@@ -224,7 +232,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:FEMA_-_33316_-_Firefighters_on_the_fire_line_in_California.jpg",
    "license": "Public domain",
    "artist": "Andrea Booher",
-   "bytes": 92863
+   "bytes": 92863,
+   "kind": "fire"
   },
   {
    "name": "nlhazaj-d.jpg",
@@ -233,7 +242,8 @@
    "page": "https://commons.wikimedia.org/wiki/File:Gusty_Offshore_Winds_Continue_to_Fuel_California_Wildfires_(NESDIS_2018-11-13).png",
    "license": "Public domain",
    "artist": "NOAA",
-   "bytes": 110097
+   "bytes": 110097,
+   "kind": "fire"
   },
   {
    "name": "nlpolia-d.jpg",
@@ -531,6 +541,46 @@
    "license": "Public domain",
    "artist": "NASA/Don Pettit",
    "bytes": 118645
+  },
+  {
+   "name": "nlhazqa-d.jpg",
+   "topic": "hazards",
+   "kind": "quake",
+   "title": "2011 Oklahoma earthquake damage",
+   "page": "https://commons.wikimedia.org/wiki/File:2011_Oklahoma_earthquake_damage.jpg",
+   "license": "Public domain",
+   "artist": "Brian Sherrod, United States Geological Survey",
+   "bytes": 164429
+  },
+  {
+   "name": "nlhazqb-d.jpg",
+   "topic": "hazards",
+   "kind": "quake",
+   "title": "USGS - 1971 San Fernando earthquake - Collapse of Newhall Pass interchange",
+   "page": "https://commons.wikimedia.org/wiki/File:USGS_-_1971_San_Fernando_earthquake_-_Collapse_of_Newhall_Pass_interchange.jpg",
+   "license": "Public domain",
+   "artist": "USGS (Kachadoorian, R.)",
+   "bytes": 90653
+  },
+  {
+   "name": "nlhazqc-d.jpg",
+   "topic": "hazards",
+   "kind": "quake",
+   "title": "2023 Turkey Earthquake Damage 2",
+   "page": "https://commons.wikimedia.org/wiki/File:2023_Turkey_Earthquake_Damage_2.jpg",
+   "license": "Public domain",
+   "artist": "Mahmut Bozarslan (VOA)/VOA TURKICE",
+   "bytes": 80327
+  },
+  {
+   "name": "nlhazqd-d.jpg",
+   "topic": "hazards",
+   "kind": "quake",
+   "title": "1933 Long Beach earthquake damage 1",
+   "page": "https://commons.wikimedia.org/wiki/File:1933_Long_Beach_earthquake_damage_1.jpg",
+   "license": "Public domain",
+   "artist": "W.L.Huber, USGS",
+   "bytes": 108094
   }
  ]
 }
