@@ -1113,7 +1113,7 @@ def _writer_worker(ready, paused):
             if templates_on():
                 counts = package_pending(max_backfill=0)
                 log(f"free templates: {counts.get('new', 0)} packaged")
-                nfix = repair_packaged(max_n=40)
+                nfix = repair_packaged(max_n=40) if _repair_due() else 0
                 if nfix:
                     log(f"free repair: {nfix} retagged or reheaded")
             if api_enabled():
@@ -1140,7 +1140,7 @@ def _writer_worker(ready, paused):
                     continue  # drain the paid queue before the slow template/card pass
             if templates_on():
                 package_pending()
-                nfix = repair_packaged(max_n=40)
+                nfix = repair_packaged(max_n=40) if _repair_due() else 0
                 if nfix:
                     log(f"free repair: {nfix} retagged or reheaded")
                 check_held_alerts()
@@ -2022,6 +2022,18 @@ def held_status():
             k.close()
 
 
+
+# Dec 3 2026 (Matt t451u, perf): repair_packaged() re-reads and re-tags up to 40 packaged stories and ran twice on every 2 s pass
+# (story-writer was 18-30% of the web node's CPU in cpu_prof). New stories are still packaged on every pass; the repair sweep now
+# runs at most every BN_WRITER_REPAIR_S seconds (default 20; 0 = every pass, the old behaviour).
+_REPAIR_AT = {"t": 0.0}
+def _repair_due():
+    every = _f("BN_WRITER_REPAIR_S", 20)
+    t = time.time()
+    if every <= 0 or t - _REPAIR_AT["t"] >= every:
+        _REPAIR_AT["t"] = t
+        return True
+    return False
 
 def start(ready=lambda: True, paused=lambda: False):
     """Start the background thread. Templates and the publish gate run even when BN_WRITER=0 (the paid writer is off)."""
