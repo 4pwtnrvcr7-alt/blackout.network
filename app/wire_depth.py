@@ -42,6 +42,9 @@ WORKERS = int(os.environ.get("BN_WIRE_DEPTH_WORKERS", "3"))
 # CPU share: the public node has 1 CPU and request threads share the GIL with this one. After every story the thread sleeps
 # YIELD_S, so it never holds more than about half the CPU (a filtered page stays a few ms even mid-hydration).
 YIELD_S = float(os.environ.get("BN_WIRE_DEPTH_YIELD", "0.004"))
+# Dec 3 2026 (Matt t451u, perf): the full live + archive mirror (re-serializes up to 90k rows) ran every 10 min, ~15% of the CPU; the
+# 45 s incremental pass still copies every new row, so 15 min loses nothing. BN_WIRE_DEPTH_FULL_S=600 restores the old cadence.
+FULL_S = max(120, int(os.environ.get("BN_WIRE_DEPTH_FULL_S", "900") or 900))
 BOOT_WORKERS = int(os.environ.get("BN_WIRE_DEPTH_BOOT_WORKERS", "4"))
 READY_MIN = 200
 UA = "BLACKOUT.NETWORK wire hub (+https://blackout.network)"
@@ -988,7 +991,7 @@ def _run():
             if not on():
                 time.sleep(30); continue
             now = time.time()
-            if now - last_full > 600:
+            if now - last_full > FULL_S:
                 last_full = now; last_inc = now
                 mirror(full=True)
             elif now - last_inc > 45:

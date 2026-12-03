@@ -2084,6 +2084,7 @@ def _page_impl(before=None, after=None, limit=100, q="", bg=False, lat=None, lon
 # ---- the one warm thread (name has no "loop": render_app's thread guard counts those)
 _STD = [dict(limit=250), dict(limit=250, sev="hi"), dict(limit=250, sev="mid"), dict(limit=250, sev="lo"),
         dict(limit=100), dict(limit=100, sev="hi"), dict(limit=100, sev="mid"), dict(limit=100, sev="lo")]
+_REQ_EVERY = max(1.0, float(os.environ.get("BN_WIRE_WARM_REQ_S", "4") or 4))   # Dec 3 2026: was a flat 2 s
 _STD_KEYS = {}      # key -> args of the pages the warm thread always keeps fresh, even with no recent request
 
 def start_warm():
@@ -2142,14 +2143,18 @@ def _warm_cycle():
     # BN_WIRE_WARM_DECAY=0 restores the flat 2 s.
     decay = os.environ.get("BN_WIRE_WARM_DECAY", "1") != "0"
     def _every(args, last):
-        base = 30.0 if (args[9] or args[10] or args[5] is not None) else 2.0
+        base = 30.0 if (args[9] or args[10] or args[5] is not None) else _REQ_EVERY
         if not decay: return base
         idle = now - last
         return max(base, 20.0 if idle > 60 else 8.0 if idle > 20 else 0.0)
     req = sorted(((k, args, last) for k, (args, last) in list(_PA.items()) if now - last <= 180), key=lambda x: -x[2])
     todo = {}
+    # Dec 3 2026 (Matt t451u, perf): idle_skips stayed 0 (the live DB changes every few seconds), so every standard page was rebuilt
+    # every 6 s and every requested page every 2 s. 10 s / 4 s keeps the Wire well inside its 20 s stale bound with about half the
+    # rebuilds. BN_WIRE_WARM_STD_S / BN_WIRE_WARM_REQ_S restore 6 / 2.
+    std_every = max(1.0, float(os.environ.get("BN_WIRE_WARM_STD_S", "10") or 10))
     for k, args in _STD_KEYS.items():
-        todo[k] = (args, 6.0)
+        todo[k] = (args, std_every)
     for k, args, last in req:
         todo.setdefault(k, (args, _every(args, last)))
     sig = _warm_sig()
@@ -3001,6 +3006,7 @@ def meta():
     return out
 
 _BG = {"on": False}
+_META_BUILD_LK = threading.Lock()
 def meta_cached():
     """Last meta (possibly stale) without blocking the page; refreshes in a short-lived thread when older than 10 minutes."""
     d = _M["data"]
@@ -3307,7 +3313,14 @@ def handle_get(path, qs):
             b = _file(n)
             return (200, b, FILES[n]) if b is not None else (404, {"error": "not found"})
         if n == "meta":
-            try: return 200, meta()
+            # Dec 3 2026 (Matt t451u, perf): when the 10-minute copy expired every request thread rebuilt meta() at once (a full Python
+            # scan of the live + archive rows each), a top request-thread stack in cpu_prof. Serve the last copy and refresh it once in
+            # the background (meta_cached); only the very first build waits, and only one thread builds it. BN_WIRE_META_SWR=0 = old path.
+            try:
+                if os.environ.get("BN_WIRE_META_SWR", "1") != "0":
+                    if _M["data"]: return 200, meta_cached()
+                    with _META_BUILD_LK: return 200, meta()
+                return 200, meta()
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         if n == "scan":
             try: return 200, pipeline_stats() if pipeline_on() else scan_stats()

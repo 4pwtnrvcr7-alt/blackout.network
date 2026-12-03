@@ -963,6 +963,9 @@ class RH(server.H):
     # requests are left out of the counter, counted only as internal_requests; unset = header check skipped, User-Agent/cookie checks
     # still apply). BN_HIT_BEACON=0 removes the visitor beacon script from pages (unique visitors then stay 0).
     def send_response(self, code, message=None):
+        try:   # Dec 3 2026 (Matt t451u): short public cache on the allowlisted read-only data APIs (edge_cache.py; BN_EDGE_CACHE=0 = off)
+            import edge_cache; self._bn_edge = edge_cache.policy(self, code)
+        except Exception: self._bn_edge = None
         try:   # privacy-safe aggregate traffic counters (usage_stats.py); pulled by the box over the signed reports sync
             import usage_stats; usage_stats.record(self.path, code, self.command, self.ip(), self.headers.get("User-Agent", ""), self.headers.get("Referer", ""), self.headers)
         except Exception: pass
@@ -973,6 +976,21 @@ class RH(server.H):
                 if c: self.send_header("Set-Cookie", c)
             except Exception: pass
         return r
+    def send_header(self, keyword, value):
+        if getattr(self, "_bn_edge", None) and keyword.lower() == "cache-control":
+            return            # replaced in end_headers (edge_cache policy)
+        return super().send_header(keyword, value)
+    def end_headers(self):
+        pol = getattr(self, "_bn_edge", None)
+        if pol:
+            self._bn_edge = None
+            try: sent = b"".join(getattr(self, "_headers_buffer", []) or []).lower()
+            except Exception: sent = b"set-cookie:"
+            if b"set-cookie:" in sent:
+                super().send_header("Cache-Control", "no-store")
+            else:
+                super().send_header("Cache-Control", pol[0]); super().send_header("CDN-Cache-Control", pol[1])
+        return super().end_headers()
     def ip(self):
         return self.headers.get("CF-Connecting-IP") or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() or self.client_address[0]
     def do_GET(self):
@@ -1359,6 +1377,12 @@ if __name__ == "__main__":
     try:   # Nov 25 2026: /tmp hit Render's 2 GB eviction limit 4x; one thread trims stale archives and rebuildable caches
         import tmp_janitor
         tmp_janitor.start()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 3 2026 (Matt t451u "cleaning automatically"): WAL checkpoint + PRAGMA optimize on the Render-written cache/Wire DBs and
+        # in-memory cache trim every 3 h (auto_maintenance.py; never opens newsletter.db or the scanner data). Kill switch: BN_AUTO_CLEANUP=0.
+        import auto_maintenance
+        auto_maintenance.start()
     except Exception:
         traceback.print_exc()
     try:   # after og=true: one-time throttled photo backfill of the top Wire items (does not block healthz)
