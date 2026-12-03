@@ -67,11 +67,11 @@ class LiveFeed(unittest.TestCase):
                 out2 = heat3.live({"after": [self.now]})
             self.assertEqual([r[0] for r in out2["rows"]], ["late"])
 
-    def test_live_reads_a_deep_window(self):
+    def test_live_reads_the_cached_wire_limit(self):
         wt = self._wt([]); 
         with mock.patch.object(heat3, "_wt", return_value=wt):
             heat3.live({})
-        self.assertGreaterEqual(wt.page.call_args[0][2], 120)
+        self.assertEqual(wt.page.call_args[0][2], 60)      # the one limit wire_timeline caches; any other limit hangs the live read
 
 class LiveFollowClient(unittest.TestCase):
     def test_client_wiring(self):
