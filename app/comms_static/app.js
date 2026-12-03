@@ -979,7 +979,7 @@
   }
   async function api(method, path, body, token) {
     var h = { "Content-Type": "application/json" }; if (token) h.Authorization = "Bearer " + token;
-    var r = await fetch(path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store", credentials: "omit" });
+    var r = await fetch(path, { method: method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store", credentials: "same-origin" });
     var j = {}; try { j = await r.json(); } catch (e) {}
     return { status: r.status, body: j || {} };
   }
