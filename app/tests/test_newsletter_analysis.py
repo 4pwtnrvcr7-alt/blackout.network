@@ -226,7 +226,9 @@ class Bugs(unittest.TestCase):
         issue = NL.build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, since=AT - timedelta(hours=24), slot="morning")
         lead = [it["cluster_id"] for sec in ("main", "politics", "notable") for it in issue.get(sec) or []]
         self.assertNotIn("a11ce00000000009", lead)
-        self.assertIn("a11ce00000000009", [it["cluster_id"] for it in issue.get("developing") or []])
+        # Dec 2 2026: a story from Nov 5 is also not shown as "still developing" in a Nov 8 brief (event older than story_max_age_hours)
+        self.assertNotIn("a11ce00000000009", [it["cluster_id"] for it in issue.get("developing") or []])
+        self.assertIn("a11ce00000000009", [x[1] for x in issue.get("stale") or []])
 
 
 class Render(unittest.TestCase):
@@ -524,7 +526,7 @@ class Notes(unittest.TestCase):
 
     def test_older_noted_cluster_is_a_full_card(self):
         c = sqlite3.connect(NL.P["src"])
-        old = (AT - timedelta(hours=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = (AT - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
         seen = (AT - timedelta(hours=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
         c.execute("""INSERT INTO clusters(cluster_id,title,category,location,lat,lon,event_time,first_seen,updated,score,confidence,
                      n_items,n_families,families,links,watchlist,brief,high_at,rising,mentions_3h,eff_families,rank)
