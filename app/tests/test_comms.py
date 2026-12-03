@@ -1205,3 +1205,71 @@ class CommsGlobalSiteNav(unittest.TestCase):
         self.assertIn('var infoBtn = $("cl_info"); if (infoBtn) infoBtn.addEventListener', js)
         self.assertNotIn('$("cl_info").addEventListener', js)
 
+
+
+class CommsDeliveryChain(unittest.TestCase):
+    """Elon -> Matt delivery (Dec 3 2026): invites must survive a recipient who is offline, has several devices, or shares an IP."""
+    def setUp(self):
+        comms._reset_relay()
+        self.js = open(os.path.join(os.path.dirname(comms.__file__), "comms_static", "app.js"), encoding="utf-8").read()
+        self.rl = open(os.path.join(os.path.dirname(comms.__file__), "comms_static", "relay.js"), encoding="utf-8").read()
+
+    def test_relay_keeps_invites_for_a_recipient_who_is_away(self):
+        self.assertGreaterEqual(comms.RELAY_ROOM_TTL, 48 * 3600)
+
+    def test_shared_wifi_does_not_starve_polling_or_search(self):
+        import comms_auth
+        self.assertGreaterEqual(comms.RELAY_POLL_PER_MIN, 600)
+        self.assertGreaterEqual(comms_auth.LIM_DIR, 300)
+        self.assertGreaterEqual(comms_auth.LIM_IP, 40)
+
+    def test_invite_then_message_backfill_from_zero(self):
+        ok = comms.relay_send({"room": "a" * 32, "sender_id": "elon1234", "iv": "A" * 16, "ct": "B" * 40}, ip="9.9.9.1")
+        self.assertEqual(ok[0], 200)
+        ok2 = comms.relay_send({"room": "b" * 32, "sender_id": "elon1234", "iv": "A" * 16, "ct": "C" * 40}, ip="9.9.9.1")
+        self.assertEqual(ok2[0], 200)
+        # the recipient joins the conversation room AFTER both were sent and polls from 0
+        code, body = comms.relay_poll_many({"r": ["b" * 32 + ":0", "a" * 32 + ":0"]}, ip="9.9.9.2")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(body["rooms"]["b" * 32]["events"]), 1)
+        self.assertEqual(len(body["rooms"]["a" * 32]["events"]), 1)
+
+    def test_client_polls_every_room_in_batches_and_inbox_first(self):
+        self.assertIn("off += 24", self.rl)
+        self.assertNotIn("S.rooms.slice(0, 24)", self.rl)
+        self.assertIn("function track(R, cb, first)", self.rl)
+        self.assertIn("BNRelay.track(R, function (m, h) { m._hist = !!h; onInvite(m, key); }, true)", self.js)
+
+    def test_every_fetch_sends_same_origin_credentials(self):
+        d = os.path.join(os.path.dirname(comms.__file__), "comms_static")
+        for fn in ("app.js", "relay.js", "map.js"):
+            t = open(os.path.join(d, fn), encoding="utf-8").read()
+            for m in re.finditer(r"fetch\(", t):
+                self.assertIn("same-origin", t[m.start():m.start() + 400], fn + " fetch without credentials")
+
+    def test_account_keys_are_vault_authoritative_across_devices(self):
+        self.assertIn("async function syncKeys(", self.js)
+        self.assertIn("legacy: S.ident.legacy || []", self.js)          # vault snapshot carries every inbox this account has used
+        self.assertIn("untrackInboxes(); await trackInbox();", self.js)  # adopted keys are watched immediately, old inboxes stay watched
+        self.assertIn("await syncKeys();", self.js)                       # runs before the directory entry is published
+
+    def test_existing_thread_gets_a_fresh_invite_and_unanswered_threads_resend(self):
+        self.assertIn("c.invTo !== invTag(recs[0])", self.js)
+        self.assertIn("async function reinvite(c)", self.js)
+        self.assertIn("reinvite(c);", self.js)
+
+    def test_directory_republish_keeps_only_public_fields(self):
+        import comms_auth, tempfile
+        td = tempfile.TemporaryDirectory(); old = os.environ.get("BN_COMMS_VAULT_DB")
+        os.environ["BN_COMMS_VAULT_DB"] = os.path.join(td.name, "v.db"); comms_auth._reset()
+        try:
+            iv = base64.b64encode(b"\x01" * 12).decode(); ct = base64.b64encode(os.urandom(300)).decode()
+            dh = {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "B" * 43, "d": "SECRET" * 7}
+            c, b = comms_auth.register({"username": "matt", "auth_hash": "a" * 64, "vault_iv": iv, "vault_ct": ct, "inbox_code": "BN-ABCD-EFGH-JKMN-PQRS", "dh": dh}, ip="1.1.1.1")
+            self.assertEqual(c, 200); self.assertTrue(b["ready"])
+            code, body = comms_auth.lookup({"username": "matt"}, {}, ip="1.1.1.2")
+            self.assertEqual(code, 200); self.assertNotIn("d", body["dh"])
+        finally:
+            comms_auth._reset(); td.cleanup()
+            if old is None: os.environ.pop("BN_COMMS_VAULT_DB", None)
+            else: os.environ["BN_COMMS_VAULT_DB"] = old

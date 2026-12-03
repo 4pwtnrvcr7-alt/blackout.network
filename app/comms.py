@@ -411,9 +411,9 @@ def _asset(name):
 # Nothing is written to disk; a restart or deploy clears every room.
 RELAY_MAX_PER_ROOM = 100
 RELAY_MAX_ROOMS = 5000
-RELAY_ROOM_TTL = 6 * 3600
+RELAY_ROOM_TTL = 72 * 3600
 RELAY_SEND_PER_MIN = 30
-RELAY_POLL_PER_MIN = 240
+RELAY_POLL_PER_MIN = 900
 RELAY_MAX_CT = 72000          # a sealed message may carry a small (<28 KB) in-chat photo, or the sender's (<16 KB) profile photo
 RELAY_MAX_ROOM_BYTES = 768 * 1024   # oldest sealed messages fall off first once a room holds more than this
 RELAY_MAX_TOTAL_BYTES = 48 * 1024 * 1024
