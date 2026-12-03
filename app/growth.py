@@ -65,7 +65,7 @@ STATIC_PAGES = [("/", "hourly", "1.0"), ("/wire", "hourly", "0.9"), ("/newslette
                 ("/grid/workspace", "hourly", "0.7"), ("/grid/cloudflare", "hourly", "0.7"), ("/grid/akamai", "hourly", "0.7"), ("/grid/starlink", "hourly", "0.7"), ("/grid/near", "weekly", "0.6"), ("/newsletter/sample", "daily", "0.5"),
                 ("/cookies", "yearly", "0.2"), ("/privacy-choices", "yearly", "0.2"),
                 ("/privacy", "yearly", "0.2"), ("/tos", "yearly", "0.2"),
-                ("/midterms", "hourly", "0.8"), ("/ready", "monthly", "0.7"), ("/map", "hourly", "0.6"), ("/setup", "monthly", "0.6")]   # seo/ready-hub: Everyday Readiness guides   # seo/batch-2: /midterms is now a real server-rendered hub   # /map: global signal map
+                ("/midterms", "hourly", "0.8"), ("/ready", "monthly", "0.7"), ("/map", "hourly", "0.8"), ("/weather", "hourly", "0.8"), ("/markets", "hourly", "0.8"), ("/credits", "yearly", "0.3"), ("/setup", "monthly", "0.6")]   # /weather and /markets are live menu pages; /credits is in every footer   # seo/ready-hub: Everyday Readiness guides   # /map: global signal map
 # seo/batch-1: /guides/*.html (HTML fragments, no <head>) removed until they are real pages
 
 def sitemap():
@@ -153,21 +153,19 @@ and situational awareness only; it is not an official warning service. Follow of
 
 ## Key sections
 
-- [The Wire]({SITE}/#wire): the live, ranked threat feed
+- [The Wire]({SITE}/wire): the live, ranked threat feed
 - [Story pages]({SITE}/sitemap.xml): one page per ranked story at /wire/<id>, with a timeline and every source linked
-- [How we score]({SITE}/scoring): the 0-100 severity score and the 0-10 rank, explained factor by factor
-- [Sources]({SITE}/sources): every source we use, with item counts and a 0-10 confidence rating
+- [Heat Map]({SITE}/map): live global signal map
 - [Newsletter]({SITE}/newsletter): the free 7 AM / 7 PM ET email brief, double opt-in
 - [Comms]({SITE}/comms): Comms — coming soon.
-- [Crime]({SITE}/crime): crime statistics by U.S. ZIP code, city, county or state, or by country
-- [Off-grid network map]({SITE}/mesh): live map of public off-grid mesh radios, network chat from your own radio ({SITE}/mesh/chat), and an off-grid setup guide ({SITE}/mesh/guide)
-## Dashboard tabs
+- [Install the app]({SITE}/setup): install BLACKOUT.NETWORK and turn on alerts
+- [Off-grid network map]({SITE}/mesh): live map of public off-grid mesh radios and an off-grid setup guide ({SITE}/mesh/guide)
+## Live pages
 
 - [The Grid]({SITE}/grid): live status of the U.S. power grid operators, outages by state, internet, mobile, cloud and apps
 - [Weather]({SITE}/weather): current conditions, severe-weather alerts and the forecast
-- [Solar & Seismic]({SITE}/#solar)
-- [Midterms 2026]({SITE}/midterms), [Government]({SITE}/#government), [Politics]({SITE}/#politics)
-- [Preppers]({SITE}/#preppers), [Bushcraft]({SITE}/#bushcraft), [Medical]({SITE}/#medical), [Maps]({SITE}/#maps)
+- [Markets]({SITE}/markets): global markets and the U.S. national debt clock
+- [Everyday Readiness]({SITE}/ready): printable one-page preparedness guides
 
 ## Policies
 

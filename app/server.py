@@ -544,9 +544,14 @@ def ga_head(b, country=None, ga=True, headers=None, path=""):
 def _deactivated_off(path):
     try:
         import deactivated
-        return deactivated.redirects(path)   # "off" pages only; "unlisted" pages keep serving (newsletter links)
+        return deactivated.gone(path)   # Dec 3 2026 t434u: off and unlisted pages return 410 Gone
     except Exception:
         traceback.print_exc(); return False
+
+def _send_gone(handler):
+    """HTTP 410 + X-Robots-Tag noindex for a retired/unlinked legacy page."""
+    import deactivated
+    return handler.send(410, deactivated.GONE_HTML, "text/html", headers=deactivated.gone_headers())
 
 def _deactivated_page(b):
     """Nov 24 2026: links to hidden pages removed (deactivated.clean) and window.BN_OFF set in <head> (menus, bn-apple.js, linkguard.js)."""
@@ -937,9 +942,8 @@ class H(BaseHTTPRequestHandler):
             q = urlparse(self.path).query
             self.send_response(301); self.send_header("Location", "/ready" + ("?" + q if q else "")); self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "public, max-age=3600"); self.end_headers(); return True
-        if seg in ("tips", "support", "support-us", "donate", "tip") and os.environ.get("BN_TIPS", "0") != "1":   # Nov 17 2026: Support Us page hidden (BN_TIPS=1 restores)
-            self.send_response(301); self.send_header("Location", "/live"); self.send_header("Content-Length", "0")
-            self.send_header("Cache-Control", "public, max-age=3600"); self.end_headers(); return True
+        if seg in ("tips", "support", "support-us", "donate", "tip") and os.environ.get("BN_TIPS", "0") != "1":   # Nov 17 2026: Support Us hidden; Dec 3 2026 t434u: 410 (do not chain to /live)
+            _send_gone(self); return True
         if seg in ("heatmap", "heat-map", "heat_map"):   # Matt 5:25 PM: always the full-screen /map, never the old /live#heatmap panel
             q = urlparse(self.path).query
             self.send_response(302); self.send_header("Location", "/map" + ("?" + q if q else "")); self.send_header("Content-Length", "0")
@@ -973,17 +977,13 @@ class H(BaseHTTPRequestHandler):
             pass
         try:
             try:
-                import deactivated; _rn = deactivated.renamed(u.path, u.query)   # Nov 24 2026: /network(/...) -> /grid(/...) (The Grid's canonical URL)
+                import deactivated; _rn = deactivated.renamed(u.path, u.query)   # Nov 24 2026: /network(/...) -> /grid(/...); /finance -> /markets
             except Exception: _rn = None
-            if _rn:
+            if _rn and not _deactivated_off(_rn):
                 self.send_response(302); self.send_header("Location", _rn); self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store"); self.end_headers(); return
-            if _deactivated_off(u.path):   # Nov 24 2026 (Matt): deactivated pages (deactivated.py, state "off") -> temporary 302 to "/"
-                try:
-                    import deactivated; loc = deactivated.location(u.path)   # merged pages (deactivated.MOVED) go to their new home
-                except Exception: loc = "/"
-                self.send_response(302); self.send_header("Location", loc); self.send_header("Content-Length", "0")
-                self.send_header("Cache-Control", "no-store"); self.end_headers(); return
+            if _deactivated_off(u.path) or (_rn and _deactivated_off(_rn)):   # Dec 3 2026 t434u: retired pages -> 410 Gone + noindex (incl. /network/starlink)
+                return _send_gone(self)
             if u.path in ("/", "/index.html"):
                 if new_home_on():   # Nov 17 2026: "/" = cinematic onboarding (theme.py); the dashboard moved to /live. BN_NEW_HOME=0 = old "/"
                     try: return self.send(200, _addon_mod("theme").home_page().encode("utf-8"), "text/html")
@@ -1049,6 +1049,8 @@ class H(BaseHTTPRequestHandler):
             pass
         u = urlparse(self.path); d = self.body()
         try:
+            if _deactivated_off(u.path):   # Dec 3 2026 t434u: retired pages are gone for POST too
+                return _send_gone(self)
             if u.path == "/api/refresh":
                 left = REFRESH_COOLDOWN - (time.time() - state["last_manual"])
                 if left > 0: return self.send(429, {"status": "rate_limited", "retry_after_s": int(left) + 1})

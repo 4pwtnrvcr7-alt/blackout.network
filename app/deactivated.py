@@ -1,16 +1,17 @@
-"""Deactivated pages (Matt, voice, Nov 24 2026 12:23 AM ET; mesh chat and the "unlisted" state added 7:50 AM ET): pages pulled from the site.
+"""Deactivated pages (Matt, voice, Nov 24 2026 12:23 AM ET; mesh chat and the "unlisted" state added 7:50 AM ET;
+Dec 3 2026 t434u: every deactivated / unlinked legacy page returns HTTP 410 Gone and is hidden from search).
 
 ONE list drives everything: menus (sitenav/sitenav_ui/menu5, the "/" intro menu, the Wire menu), footers, the sitemap/llms.txt,
-the client-side link guard (/linkguard.js) and a temporary 302 to "/" for every deactivated route and its subpaths (server.py).
-Nothing is deleted: templates, handlers, JS/CSS, data and the APIs behind these pages stay in the repo and keep running.
+the client-side link guard (/linkguard.js) and HTTP 410 Gone (X-Robots-Tag: noindex, nofollow, noarchive) for every
+deactivated route and its subpaths (server.py). Nothing is deleted: templates, handlers, JS/CSS, data and the APIs
+behind these pages stay in the repo (APIs under /api/* are not locked down).
 
 Reactivate one page: delete its row below (or set Render env BN_DEACTIVATE_PAGES=0 to bring all of them back) and redeploy.
 
-Per-page state (Matt, Nov 24 2026 7:51 AM ET), the 4th column. Reworked pages (solo.py, Nov 24 2026 pt1846u) move from "off" to
-"unlisted" so they serve for review but stay off every menu until Matt approves them:
-  "off"       the route 302s to "/" and every link to it is removed.
-  "unlisted"  the route still serves (200) because newsletter emails link to it, but it is removed from every menu,
-              footer, the homepage, the sitemap/llms.txt and every internal link, the same as "off".
+Per-page state (4th column). Both states are hidden from menus, footers, the homepage, the sitemap/llms.txt and every
+internal link, and both now return 410 so the pages are inaccessible and search engines can purge them:
+  "off"       locked down (410). Used for pages that were already redirecting away.
+  "unlisted"  also locked down (410). Was 200 for old newsletter links; those links now point at live pages (/wire, /newsletter).
 """
 import os, json
 from urllib.parse import urlsplit
@@ -41,6 +42,9 @@ DEACTIVATED_PAGES = [
     ("Games",                {"games"},           ["/games"], "unlisted"),
     ("Mesh Chat",            {"mesh-chat"},       ["/mesh/chat"], "off"),   # Nov 24 7:50 AM ET (Matt): "private chats" also means the off-grid mesh chat; /mesh and /mesh/guide stay up
     ("The Grid (old menu item)", {"grid"},        [], "off"),   # Nov 24 2026 (Matt): the old "Energy Grid"/"The Grid" menu key stays hidden; The Grid is the "net" item at /grid (no route is redirected by this row)
+    ("Wire Classic",         set(),               ["/wire-classic"], "off"),   # Nov 18: previous /wire listing, unlinked and noindex; Dec 3 2026 t434u: 410
+    ("Old dashboard tabs",   {"thread", "bcast", "streams", "radio", "trends", "intel", "ranked"},
+                                                  ["/thread", "/broadcasts", "/streams", "/radio", "/trends", "/intel", "/ranked"], "off"),  # Nov 21 hidden tab aliases; /live is already off, so /live#tab is gone
 ]
 
 # "off" pages whose content moved to another page: the 302 goes there instead of "/".
@@ -48,7 +52,7 @@ MOVED = {}
 # Nov 24 2026 8:32 AM ET (Matt): The Grid's canonical URL is /grid. /network and every /network/<path> 302 to the same path under /grid
 # (path and query kept, so /network/status/aws -> /grid/status/aws; #status survives because browsers keep the fragment).
 # The old full-screen /grid page (gridpage.py) is replaced by the merged page; its code and /api/gridpage/* stay.
-RENAMED = {"/network": "/grid"}
+RENAMED = {"/network": "/grid", "/finance": "/markets"}  # /finance was the old Markets tab path
 
 def renamed(path, query=""):
     """Location for a renamed route (RENAMED, subpaths included, case-insensitive prefix), or None."""
@@ -85,10 +89,28 @@ def is_off(path):
     return any(p == x or p.startswith(x + "/") for x in PREFIXES)
 
 def redirects(path):
-    """True if a request path must 302 to "/" (state "off" only; "unlisted" pages keep serving for newsletter links)."""
-    if not ON: return False
-    p = _norm(path)
-    return any(p == x or p.startswith(x + "/") for x in REDIRECT_PREFIXES)
+    """Deprecated name (kept for callers): True if a path must be locked down. Dec 3 2026 t434u: every deactivated
+    page (off and unlisted) is 410 Gone; this now matches gone() / is_off()."""
+    return gone(path)
+
+def gone(path):
+    """True if a request path must return HTTP 410 Gone (every deactivated page, off or unlisted, and its subpaths)."""
+    return is_off(path)
+
+GONE_ROBOTS = "noindex, nofollow, noarchive"
+GONE_HTML = (
+    "<!doctype html><html lang=en><meta charset=utf-8>"
+    "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
+    f"<meta name=robots content=\"{GONE_ROBOTS}\">"
+    "<title>Gone | BLACKOUT.NETWORK</title>"
+    "<body style=\"margin:0;background:#0b0c0f;color:#e8eaed;font:16px/1.5 Inter,system-ui,sans-serif;padding:48px 24px;text-align:center\">"
+    "<p>This page is no longer available.</p>"
+    "<p><a href=\"/\" style=\"color:#e8eaed\">BLACKOUT.NETWORK</a></p>"
+    "</body></html>"
+)
+
+def gone_headers():
+    return {"X-Robots-Tag": GONE_ROBOTS, "Cache-Control": "no-store"}
 
 def location(path):
     """Where an "off" page's 302 goes: its new home if it was merged into another page (MOVED), else "/"."""
