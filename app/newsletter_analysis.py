@@ -528,6 +528,9 @@ def analyze_item(item, alerts, at, coverage_start, alerts_available, prior_rank,
         "financial": f"The reports describe a market or banking event in “{_cut_plain(subject, 90)}”.",
     }.get(item.get("category") or "", f"The reports describe “{_cut_plain(subject, 90)}”.")
     where = item.get("where") or item.get("location") or (places[0] if places else None)
+    try:
+        import nl_place as _NP; where = _NP.fix_place(where, item.get("lat"), item.get("lon"), item.get("title")) if where else where
+    except Exception: pass
     who = ", ".join(people) if people else ""
     officials = [a for a in leaders if a.get("official")]
     off_bit = ""

@@ -54,10 +54,29 @@ def issue_no(issue):
     return d.toordinal() * 2 + (0 if issue.get("slot") == "morning" else 1)
 
 LOG = "/workspace/launch/newsletter/nl_image_log.json"   # box-only used-image log (absent on Render: skipped)
-def pick(topic, issue, c):
+_KIND_RX = (("quake", r"earthquake|quake|seismic|aftershock|tsunami|magnitude|\bM\s?\d\.\d\b"),
+            ("fire", r"wildfire|bushfire|forest fire|\bfires?\b|blaze"),
+            ("storm", r"hurricane|typhoon|cyclone|tornado|tropical storm|storm|blizzard|monsoon"))
+def hazard_kind(text):
+    """Dec 2: which hazard photo family fits a lead story: quake | fire | storm | None (flood, volcano, mixed: no matching photo)."""
+    import re as _re
+    t = str(text or "")
+    for kind, rx in _KIND_RX:
+        if _re.search(rx, t, _re.I): return kind
+    return None
+
+def lead_text(it):
+    return " ".join(str(it.get(k) or "") for k in ("display_title", "title", "what")) if it else ""
+
+def pick(topic, issue, c, lead=None):
     """Divider image for one topic in this issue: rotates through the topic's pool one step per issue, so an image never comes
-    back until the whole pool has cycled. -> {"src","alt"} or None."""
+    back until the whole pool has cycled. For the hazards topic the photo must match the lead story's hazard (quake photo for a
+    quake, never a hurricane); with no matching photo the site's Earth-from-orbit still is used. -> {"src","alt"} or None."""
     P = pool().get(topic) or pool().get("world") or []
+    if topic == "hazards":
+        kind = hazard_kind(lead_text(lead)) if lead is not None else None
+        P = [im for im in P if im.get("kind") == kind] if kind else []
+        if not P: return HERO_STILL(c)
     if not P: return None
     im = P[issue_no(issue) % len(P)]
     try:
@@ -70,8 +89,8 @@ def pick(topic, issue, c):
         pass
     return {"src": f"{V2._base(c)}/bnt/media/{im['name']}", "alt": "", "kind": "divider", "credit": None}
 
-def _divider(topic, issue, c, first=False, url=None):
-    im = pick(topic, issue, c)
+def _divider(topic, issue, c, first=False, url=None, lead=None):
+    im = pick(topic, issue, c, lead=lead)
     lab = (f'<div class="bnm" style="font:600 12px/18px {FACE};letter-spacing:2.4px;color:{MU}">{E(TOPIC_LABEL.get(topic, "World").upper())}</div>')
     out = _row(lab, ("8px" if first else "64px") + " 24px 16px 24px")
     if im:
@@ -92,6 +111,9 @@ def _rank_line(it, extra=()):
         rk = max(0, min(10, int(it.get("rank") or 0))); name = it.get("tier") or N.tier(rk)[0]
         parts.append(f'<span style="color:{rank_col(rk)};font-weight:700">RANK {rk}' + (f' &middot; {E(str(name).upper())}' if name else "") + '</span>')
     place = (it.get("where") or "").strip()
+    try:
+        import nl_place as _NP; place = _NP.fix_place(place, it.get("lat"), it.get("lon"), f'{it.get("title")} {it.get("what") or ""}') if place else place
+    except Exception: pass
     if place and V2._place_named(place, it): parts.append(f'<span style="color:{MU}">{E(N._one_line(place, 34).upper())}</span>')
     if it.get("update"): parts.append(f'<span style="color:{TX}">UPDATE</span>')
     if it.get("editorial") or it.get("section") == "watchlist": parts.append(f'<span style="color:{MU}">UNCONFIRMED</span>')
@@ -378,7 +400,12 @@ def _weather(issue, c=None):
     try:
         import nlwx
         ser = nlwx.series_from_hours(hr, w.get("alerts") or [])
-        u = nlwx.url(ser, V2._base(c)) or (c.get("_wx_preview_url") if isinstance(c, dict) else None)
+        u = nlwx.url(ser, V2._base(c))
+        if u:   # Dec 2: never ship an <img> the server cannot draw (bad signature, bad series, drawing error): serve it to ourselves first
+            import urllib.parse as _up
+            code, body, _ct = nlwx.handle_get(_up.urlparse(u).path)
+            if code != 200 or not body[:8] == b"\x89PNG\r\n\x1a\n": u = None
+        if not u and isinstance(c, dict): u = c.get("_wx_preview_url")
     except Exception:
         u = None
     if u:
@@ -492,7 +519,7 @@ def render(issue, links, c):
             if not url: continue
             kept.append((it, url, f_))
         if not kept: continue
-        B.append(_divider(g, issue, c, url=kept[0][1]))
+        B.append(_divider(g, issue, c, url=kept[0][1], lead=kept[0][0]))
         for k, (it, url, f_) in enumerate(kept):
             seen.add(it.get("cluster_id"))
             if f_: B.append(story(it, c, refs, url=url, head=f_["title"], text=f_.get("text") or "", first=k == 0, big=gi == 0 and k == 0))
