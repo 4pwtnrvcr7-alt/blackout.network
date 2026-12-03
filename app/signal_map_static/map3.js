@@ -703,20 +703,20 @@
   var group = [], gi = 0;
   function openCard(list, i) {
     group = list; gi = i || 0; var o = group[gi]; if (!o) return; hideTip();
-    var c = $("m3_card"), href = "/wire/" + encodeURIComponent(o.id);   /* Matt t181u: our own write-up page, never the outside source (the source stays listed on that page) */
+    var c = $("m3_card"), href = "/wire/" + encodeURIComponent(o.id);   /* Matt t181u / t421u: our own write-up page only; never show a source or time on the map card */
     var nav = group.length > 1 ? '<div class="m3-step"><button type="button" class="m3-sb" data-s="-1" aria-label="Previous story">&#8249;</button><span>' + (gi + 1) + " of " + group.length + ' here</span><button type="button" class="m3-sb" data-s="1" aria-label="Next story">&#8250;</button></div>' : "";
     var acc = cardAcc(), col = acc && !cardExp();
+    var loc = esc(o.loc) + (o.approx ? ' <em>(' + esc((o.prec || "area").toLowerCase()) + " level)</em>" : "");
     c.classList.toggle("m3-acc", acc); c.classList.toggle("m3-col", col);
     c.innerHTML = '<div class="m3-grab" aria-hidden="true"></div><button type="button" class="m3-x m3-cx" aria-label="Close">' + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
       (acc ? '<button type="button" class="m3-tog" id="m3_tog" aria-controls="m3_more" aria-expanded="' + String(!col) + '" aria-label="' + (col ? "Show the story details" : "Hide the story details") + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' : "") +
       '<div class="m3-tt"><span class="m3-sev ' + band(o.r) + '" title="Severity ' + o.r + ' of 10">' + o.r + '<small>/10</small></span><span class="m3-cat"><i style="background:' + esc(TC[o.k]) + '"></i>' + esc(TL[o.k] || "Other") + "</span>" +
       '<span class="m3-reg">' + esc(RL[o.g] || "") + "</span></div>" +
-      '<h2 class="m3-h">' + esc(o.h) + "</h2>" + '<div class="m3-more" id="m3_more"><div class="m3-mi"><p class="m3-s" id="m3_sum">' + esc(o.s || "") + "</p>" +
-      '<dl class="m3-meta"><div><dt>Location</dt><dd>' + esc(o.loc) + (o.approx ? ' <em>(' + esc((o.prec || "area").toLowerCase()) + " level)</em>" : "") + "</dd></div>" +
-      "<div><dt>Time</dt><dd>" + esc(et(o.t)) + " · " + esc(ago(o.t)) + "</dd></div><div><dt>Source</dt><dd>" + esc(o.src || "—") + "</dd></div></dl>" +
+      '<h2 class="m3-h">' + esc(o.h) + "</h2>" + '<div class="m3-more" id="m3_more"><div class="m3-mi">' +
+      '<p class="m3-place"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.8 7-11.2a7 7 0 1 0-14 0C5 14.2 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg><span>' + loc + "</span></p>" +
       '<div class="m3-act"><a class="m3-read" href="' + esc(href) + '">Read full story<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
-      '<button type="button" class="m3-zoomto">Zoom here</button></div>' +
-      '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a>' + nav + "</div></div>";
+      '<button type="button" class="m3-zoomto">Zoom here</button>' +
+      '<a class="m3-post" id="m3_post" href="' + esc(o.xu || xIntent(o)) + '" target="_blank" rel="noopener noreferrer">Post on X</a></div>' + nav + "</div></div>";
     c.setAttribute("data-cid", o.id || "");
     c.setAttribute("data-cat", String(TL[o.k] || o.k || "").slice(0, 80));
     c.setAttribute("data-rank", String(o.r || ""));
@@ -734,8 +734,9 @@
     c.querySelector(".m3-zoomto").onclick = function () { userTouched(); map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), o.approx ? 5 : 10), duration: 1600, essential: true }); };
     c.querySelectorAll(".m3-sb").forEach(function (b) { b.onclick = function () { var n = (gi + (+b.getAttribute("data-s")) + group.length) % group.length; openCard(group, n); }; });
   }
-  /* Matt t214u: on a phone (768 px and narrower) the story sheet is an accordion. New visitors get the compact strip (type, headline,
-     chevron); expanding or collapsing is remembered (bn_map_card) and applies to every story after it, tapped or auto-followed. */
+  /* Matt t214u / t421u: on a phone (768 px and narrower) the story sheet is an accordion. New visitors get the compact strip
+     (type, headline, chevron); the expanded sheet is only headline, location, and share/action pills — no source or time.
+     Expanding or collapsing is remembered (bn_map_card) and applies to every story after it, tapped or auto-followed. */
   var cardTogAt = 0;
   function cardAcc() { return !!(W.matchMedia && W.matchMedia("(max-width:768px)").matches); }
   function cardExp() { try { return localStorage.getItem("bn_map_card") === "1"; } catch (e) { return false; } }

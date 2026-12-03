@@ -421,20 +421,36 @@ class T214(unittest.TestCase):
         self.assertIn('matchMedia("(max-width:768px)")', j)
         self.assertIn('localStorage.getItem("bn_map_card") === "1"', j)     # default collapsed
         self.assertIn('id="m3_more"', j); self.assertIn('class="m3-tog"', j)
-        self.assertIn(".m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:8px;right:56px;width:44px;height:44px", c)
+        self.assertIn(".m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:6px;right:46px;width:36px;height:36px", c)
         self.assertIn(".m3-card.m3-acc.m3-col .m3-more{grid-template-rows:0fr", c)
         # Matt t420u: chevron path is a down-arrow (v). Expanded sheet (up) keeps 0deg = down (collapse).
         # Collapsed sheet (down) rotates 180deg = up (expand).
-        self.assertIn(".m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(0deg);", c)
+        self.assertIn(".m3-card.m3-acc .m3-tog svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(0deg);", c)
         self.assertIn(".m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(180deg)}", c)
-        self.assertNotIn(".m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(180deg);", c)
+        self.assertNotIn(".m3-card.m3-acc .m3-tog svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(180deg);", c)
         self.assertNotIn(".m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(0deg)}", c)
 
+    def test_compact_card_no_source_or_time(self):
+        # Matt t421u: map story card is headline + location + share/action pills only.
+        j = self.js(); c = self.css()
+        self.assertNotIn("<dt>Source</dt>", j)
+        self.assertNotIn("<dt>Time</dt>", j)
+        self.assertNotIn('id="m3_sum"', j)
+        self.assertNotIn('class="m3-meta"', j)
+        self.assertIn('class="m3-place"', j)
+        self.assertIn('class="m3-post" id="m3_post"', j)
+        self.assertIn("Read full story", j)
+        self.assertIn("Zoom here", j)
+        self.assertIn(".m3-place{", c)
+        self.assertIn("border-radius:9999px", c)
+        self.assertIn(".m3-card .m3-post{grid-column:1/-1;height:36px", c)
+
     def test_pills_and_dark_actions(self):
+
         c = self.css()
         tail = c[c.index("Matt t214u-t219u"):]
         self.assertIn("body.m3 button,body.m3 [role=button]", tail); self.assertIn("border-radius:9999px!important", tail)
-        self.assertIn(".m3-card .m3-read{flex:1;height:44px;background:rgba(240,240,250,.12)", tail)
+        self.assertIn(".m3-card .m3-read{height:36px;background:rgba(240,240,250,.12)", tail)
         # Dec 2 2026 (Matt t365u): /map Refresh must use the shared fill, not a map-only hidden fill + outline.
         self.assertNotIn(".m3-bar .bn-ref .bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", tail)
         self.assertNotIn("bn-ref-fill,.m3-bar .bn-ref .tl-ref-fill", c)
