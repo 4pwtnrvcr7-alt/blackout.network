@@ -1,9 +1,17 @@
 """Dec 2 2026 7 PM Evening Brief defects Matt found: quake photo (not hurricane) over a quake story, stale 3-day-old story, broken weather chart <img>.
 Run: cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_nl_dec2_defects -v"""
-import os, sys, unittest
+import json, os, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-os.environ["NEWSLETTER_SECRET"] = "x" * 40
+# isolate newsletter.py from the repo/box files exactly like test_newsletter_analysis does (setdefault: whichever module imports first wins, both are safe)
+_TMP = tempfile.mkdtemp(prefix="nldec2_")
+for _k, _v in {"NEWSLETTER_DB": "nl.db", "NEWSLETTER_SRC_DB": "src.db", "NEWSLETTER_CONFIG": "nl_config.json", "NEWSLETTER_OUTBOX": "outbox",
+               "NEWSLETTER_ENV": "creds/newsletter.env", "NEWSLETTER_PASSFILE": "PASS.txt", "NEWSLETTER_LOG": "nl.log", "NEWSLETTER_BO_CONFIG": "bo.json"}.items():
+    os.environ.setdefault(_k, os.path.join(_TMP, _v))
+os.environ["NEWSLETTER_NO_WORKER"] = "1"; os.environ["NEWSLETTER_SECRET"] = "x" * 40
+os.makedirs(os.path.dirname(os.environ["NEWSLETTER_ENV"]), exist_ok=True)
+if not os.path.exists(os.environ["NEWSLETTER_CONFIG"]):
+    open(os.environ["NEWSLETTER_CONFIG"], "w").write(json.dumps({"live_sending_approved": False, "base_url": "https://blackout.network"}))
 import newsletter as N, newsletter_v4 as V4, nlwx
 from tests.test_newsletter_v5_weather_crime import wx
 
