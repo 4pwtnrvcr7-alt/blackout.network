@@ -371,12 +371,16 @@ def jpeg_meta(url: str, alt: str = "BLACKOUT.NETWORK") -> str:
 # ------------------------------------------------------------------ warm cache (Dec 3 2026, Matt t442u)
 # A cold render decodes a 4096x4096 catalog JPEG and LANCZOS-resizes it: ~2 s on the 1c-2g plan, against ~60 ms warm. A story's share
 # card is fetched by Twitterbot / iMessage / Slack within seconds of the post, so a cold variant is the slowest link in the card. Render every
-# approved variant once, in the background, a minute after boot (and again after any deploy), spaced out so it never starves a request.
+# approved variant once, in the background, three minutes after boot (and again after any deploy), one card at a time and only while the process is not busy, so it never starves a request.
 _PREWARM = {"started": False, "done": 0, "total": 0, "at": None}
 
 
-def prewarm(step_s: float = 0.6, stop=None) -> int:
-    """Render and cache every catalog card. Returns how many are cached. Safe to call any time; each render is skipped when already cached."""
+def prewarm(step_s: float = 3.0, stop=None, busy_frac: float = 0.5, max_backoff: int = 20) -> int:
+    """Render and cache every catalog card, one at a time. Returns how many it rendered. Safe to call any time.
+
+    The web service has ONE core and is at ~100% for minutes after a boot (wire / map warm builds), so this yields: it sleeps step_s
+    before each render and, while the whole process used more than busy_frac of that sleep's wall time, keeps waiting (up to max_backoff
+    sleeps) instead of competing with visitors and the map build."""
     import time
     n = 0
     plan = [(k, v) for k in TOPICS for v in range(1, variant_count(k) + 1)]
@@ -387,16 +391,20 @@ def prewarm(step_s: float = 0.6, stop=None) -> int:
         with _LOCK:
             have = (k, v, VERSION) in _CACHE
         if not have:
+            if step_s and step_s > 0:
+                for _ in range(max(1, int(max_backoff))):
+                    c0, w0 = time.process_time(), time.time()
+                    time.sleep(step_s)
+                    if (time.process_time() - c0) / max(1e-6, time.time() - w0) < busy_frac:
+                        break
             if render_bytes(k, v):
                 n += 1
-            if step_s:
-                time.sleep(step_s)
         _PREWARM["done"] += 1
     _PREWARM["at"] = time.time()
     return n
 
 
-def start_prewarm(delay_s: float = 45.0, step_s: float = 0.6):
+def start_prewarm(delay_s: float = 180.0, step_s: float = 3.0):
     """Daemon thread: wait delay_s, then prewarm(). One per process. Kill switch BN_OG_PREWARM=0."""
     if os.environ.get("BN_OG_PREWARM", "1") == "0" or _PREWARM["started"]:
         return None

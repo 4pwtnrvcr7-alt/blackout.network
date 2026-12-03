@@ -188,6 +188,10 @@ class XCard(unittest.TestCase):
         topic_og._CACHE.clear()
         n = topic_og.prewarm(step_s=0, stop=lambda: len(topic_og._CACHE) >= 3)
         self.assertGreaterEqual(len(topic_og._CACHE), 3)
+        topic_og._CACHE.clear()
+        t0 = __import__("time").time()
+        topic_og.prewarm(step_s=0.01, stop=lambda: len(topic_og._CACHE) >= 2, max_backoff=3)   # the yielding path runs and is bounded
+        self.assertGreaterEqual(len(topic_og._CACHE), 2); self.assertLess(__import__("time").time() - t0, 30)
         os.environ["BN_OG_PREWARM"] = "0"
         try:
             self.assertIsNone(topic_og.start_prewarm())
