@@ -222,6 +222,33 @@
     var m = lastMsg(c.id); if (!m) return "No Messages";
     return (m.dir === "in" && c.kind === "group" ? (m.name || "Unknown") + ": " : "") + (m.text || (m.img ? "Photo" : ""));
   }
+  /* live people search in the sidebar: debounced, stale responses are dropped by request id */
+  var PS = { id: 0, t: 0, list: [], busy: false, fail: false };
+  function peopleShown(have) {
+    var mine = {}; have.forEach(function (c) { if (c.kind === "direct" && c.peerUser) mine[c.peerUser] = 1; });
+    return PS.list.filter(function (p) { return !mine[p.username]; });
+  }
+  function schedPeople() {
+    clearTimeout(PS.t);
+    var q = S.q.trim();
+    if (!squash(q)) { PS.id++; PS.list = []; PS.busy = false; PS.fail = false; return; }
+    PS.busy = true; PS.fail = false;
+    var id = ++PS.id;
+    PS.t = setTimeout(async function () {
+      var r = await searchPeople(q);
+      if (id !== PS.id) return;
+      PS.busy = false; PS.fail = !!r.fail; PS.list = r.users; renderList();
+    }, 150);
+  }
+  function clearSearch() { $("cl_q").value = ""; S.q = ""; schedPeople(); renderList(); }
+  async function openPerson(u) {
+    if (S.creating || !u) return;
+    var c = S.convs.filter(function (x) { return x.kind === "direct" && x.peerUser === u; })[0];
+    if (c) { clearSearch(); select(c.id, true); return; }
+    NOTE.on = true; note("");
+    try { c = await createFromTo(u); } finally { NOTE.on = false; }
+    if (c) clearSearch();
+  }
   function renderList() {
     var q = S.q.trim().toLowerCase(), all = sorted();
     var match = function (c) { return !q || c.name.toLowerCase().indexOf(q) >= 0 || msgsOf(c.id).some(function (m) { return m.text.toLowerCase().indexOf(q) >= 0; }); };
@@ -244,10 +271,27 @@
       r2.appendChild(el("span", "cl-pv" + (n ? " is-un" : ""), preview(c)));
       rb.appendChild(r1); rb.appendChild(r2); b.appendChild(rb); li.appendChild(b); ul.appendChild(li);
     });
+    var people = q ? peopleShown(pins.concat(rows)) : [];
+    if (people.length) {
+      var hd = el("li", "cl-sec", "People"); hd.setAttribute("role", "presentation"); ul.appendChild(hd);
+      people.forEach(function (p) {
+        var li = el("li", "cl-li"), b = el("button", "cl-row cl-person" + (p.ready ? "" : " is-nr")); b.type = "button"; b.setAttribute("data-user", p.username);
+        var nm = p.display_name || ("@" + p.username);
+        var av = el("span", "cl-av"); paintAv(av, { id: p.username, name: nm, av: "" }); b.appendChild(av);
+        var rb = el("span", "cl-rb"), r1 = el("span", "cl-r1"), r2 = el("span", "cl-r2");
+        r1.appendChild(el("b", "cl-rn", nm));
+        r2.appendChild(el("span", "cl-pv", p.display_name ? "@" + p.username : (p.ready ? "" : " ")));
+        if (!p.ready) { var st = el("span", "cl-pv cl-nr", "Needs to open Comms once"); rb.appendChild(r1); rb.appendChild(r2); rb.appendChild(st); }
+        else { rb.appendChild(r1); rb.appendChild(r2); }
+        b.appendChild(rb); li.appendChild(b); ul.appendChild(li);
+      });
+    } else if (q && PS.busy && (pins.length || rows.length)) ul.appendChild(el("li", "cl-sec cl-sec-s", "Searching\u2026"));
     var em = $("cl_empty");
-    em.hidden = !!(pins.length || rows.length);
+    em.hidden = !!(pins.length || rows.length || people.length);
     em.textContent = "";
-    if (q) em.appendChild(el("span", "cl-es-t", "No Results"));
+    if (q && PS.busy) em.appendChild(el("span", "cl-es-s", "Searching\u2026"));
+    else if (q && PS.fail) { em.appendChild(el("span", "cl-es-t", "No Results")); em.appendChild(el("span", "cl-es-s", "Couldn't search for people right now. Check your connection.")); }
+    else if (q) em.appendChild(el("span", "cl-es-t", "No Results"));
     else {
       em.appendChild(el("span", "cl-es-t", "No Messages"));
       em.appendChild(el("span", "cl-es-s", "Tap Compose to message someone by their username, or start a group."));
@@ -260,7 +304,7 @@
   /* ---------------- rendering: thread ---------------- */
   function renderHead() {
     var c = conv(S.active), nw = S.compose;
-    $("cl_thead").hidden = nw || !c; $("cl_tonew").hidden = !nw;
+    $("cl_thead").hidden = nw || !c; $("cl_tonew").hidden = !nw; if (!nw) hideSug();
     if (!c || nw) return;
     paintAv($("cl_tav"), c);
     $("cl_tname").textContent = c.name; $("cl_tstat").textContent = statusText(c);
@@ -351,7 +395,40 @@
     if (c && isDesktop()) setTimeout(function () { $("cl_in").focus(); }, 30);
   }
   function showList() { S.compose = false; app.setAttribute("data-pane", "list"); if (!isDesktop()) S.active = null; renderHead(); renderFeed(); renderList(); }
+  /* New Message: live autocomplete for the recipient being typed (after the last comma) */
+  var SUG = { id: 0, t: 0, list: [], sel: -1 };
+  function hideSug() { clearTimeout(SUG.t); SUG.id++; SUG.list = []; SUG.sel = -1; var g = $("cl_sug"); if (g) { g.hidden = true; g.textContent = ""; } }
+  function toToken() { var v = $("cl_to").value, i = Math.max(v.lastIndexOf(","), v.lastIndexOf(";")); return { head: v.slice(0, i + 1), tok: v.slice(i + 1).trim().replace(/^@+/, "").trim() }; }
+  function markSug() { var it = $("cl_sug").querySelectorAll("[data-user]"); for (var i = 0; i < it.length; i++) it[i].classList.toggle("is-sel", i === SUG.sel); if (it[SUG.sel]) it[SUG.sel].scrollIntoView({ block: "nearest" }); }
+  function onToInput() {
+    toErr(""); clearTimeout(SUG.t);
+    var t = toToken().tok;
+    if (!squash(t) || /#join=/i.test(t) || CODE_RE.test(String(t).toUpperCase())) { hideSug(); return; }
+    var id = ++SUG.id;
+    SUG.t = setTimeout(async function () {
+      var r = await searchPeople(t, 8);
+      if (id !== SUG.id || !S.compose) return;
+      SUG.list = r.users; SUG.sel = -1;
+      var g = $("cl_sug"); g.textContent = "";
+      if (!r.users.length) { if (r.fail) { g.hidden = false; g.appendChild(el("li", "cl-sug-n", "Couldn't search right now.")); } else g.hidden = true; return; }
+      g.hidden = false;
+      r.users.forEach(function (p) {
+        var li = el("li", "cl-sug-li"), b = el("button", "cl-sug-b" + (p.ready ? "" : " is-nr")); b.type = "button"; b.setAttribute("data-user", p.username);
+        var nm = p.display_name || ("@" + p.username), av = el("span", "cl-av cl-av-s"); paintAv(av, { id: p.username, name: nm, av: "" }); b.appendChild(av);
+        var tx = el("span", "cl-sug-t"); tx.appendChild(el("b", "cl-rn", nm));
+        tx.appendChild(el("span", "cl-pv", (p.display_name ? "@" + p.username : "") + (p.ready ? "" : (p.display_name ? " \u00b7 " : "") + "Needs to open Comms once")));
+        b.appendChild(tx); li.appendChild(b); g.appendChild(li);
+      });
+    }, 150);
+  }
+  function pickSug(u) {
+    var p = SUG.list.filter(function (x) { return x.username === u; })[0], h = toToken().head;
+    hideSug(); $("cl_to").focus();
+    if (p && !p.ready) { toErr("@" + u + " needs to open Comms once to receive messages."); return; }
+    $("cl_to").value = (h ? h.replace(/\s+$/, "") + " " : "") + "@" + u; toErr("");
+  }
   function newMessage() {
+    hideSug();
     S.compose = true; app.setAttribute("data-pane", "thread"); $("cl_to").value = ""; $("cl_toerr").hidden = true;
     renderHead(); renderFeed(); renderList(); $("cl_comp").hidden = false;
     setTimeout(function () { $("cl_to").focus(); }, 30);
@@ -366,7 +443,13 @@
     if (CODE_RE.test(u)) return { code: u, name: "" };
     return null;
   }
-  function toErr(t) { var e = $("cl_toerr"); e.textContent = t || ""; e.hidden = !t; }
+  var NOTE = { on: false, t: 0 };
+  function note(t) {            /* short notice at the top of the sidebar (outside New Message) */
+    var e = $("cl_note"); if (!e) return; clearTimeout(NOTE.t);
+    e.textContent = t || ""; e.hidden = !t;
+    if (t) NOTE.t = setTimeout(function () { e.hidden = true; }, 6000);
+  }
+  function toErr(t) { if (NOTE.on) { if (t) note(t); return; } var e = $("cl_toerr"); e.textContent = t || ""; e.hidden = !t; }
   function myUser() { return S.acct && S.acct.user ? S.acct.user : ""; }
   function cleanUser(v) { return String(v || "").trim().replace(/^@+/, "").trim().toLowerCase(); }
   async function lookupUser(u) {
@@ -377,6 +460,22 @@
     if (!j || !j.found) return { miss: true };
     if (!j.ready || !j.inbox_code || !j.dh) return { notReady: true, username: j.username || u };
     return j;
+  }
+  /* People directory search: every registered account by username or display name (GET /comms/auth/search, invite-gated like lookup). */
+  async function searchPeople(q, limit) {
+    try {
+      var r = await fetch("/comms/auth/search?q=" + encodeURIComponent(q) + "&limit=" + (limit || 20), { cache: "no-store", credentials: "same-origin" });
+      if (!r.ok) return { fail: true, users: [] };
+      var j = await r.json(), me = myUser();
+      return { users: (j && Array.isArray(j.users) ? j.users : []).filter(function (u) { return u && USER_RE.test(u.username) && u.username !== me; }) };
+    } catch (e) { return { fail: true, users: [] }; }
+  }
+  function squash(v) { return String(v || "").toLowerCase().replace(/[\s@_.\-]+/g, ""); }
+  async function uniqueByName(n) {      /* "Elon Musk" typed in To: and Start pressed: accept an exact name match or a single result */
+    var r = await searchPeople(n, 10); if (!r.users.length) return "";
+    var q = squash(n), ex = r.users.filter(function (u) { return squash(u.username) === q || squash(u.display_name) === q; });
+    if (ex.length === 1) return ex[0].username;
+    return !ex.length && r.users.length === 1 ? r.users[0].username : "";
   }
   async function sealInvite(rec, payload) {
     var eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
@@ -412,15 +511,20 @@
     try {
       var recs = [];
       for (var i = 0; i < names.length; i++) {
-        var n = names[i];
-        if (!USER_RE.test(n)) { toErr("Couldn't find @" + n.slice(0, 20) + "."); return null; }
-        if (n === myUser()) { toErr("That's you. Enter someone else's username."); return null; }
-        var r; try { r = await lookupUser(n); } catch (e) { r = { fail: true }; }
+        var n = names[i], r = null;
+        if (USER_RE.test(n)) { try { r = await lookupUser(n); } catch (e) { r = { fail: true }; } } else r = { miss: true };
+        if (r.miss) {       /* not a username: try it as a name */
+          var alt = await uniqueByName(n);
+          if (alt) { n = alt; try { r = await lookupUser(n); } catch (e) { r = { fail: true }; } }
+        }
         if (r.fail) { toErr("Couldn't reach the server. Try again."); return null; }
-        if (r.miss) { toErr("Couldn't find @" + n + "."); return null; }
+        if (r.miss) { toErr("Couldn't find @" + n.slice(0, 20) + "."); return null; }
+        if (n === myUser()) { toErr("That's you. Enter someone else's username."); return null; }
         if (r.notReady) { toErr("@" + n + " needs to open Comms once to receive messages."); return null; }
+        if (recs.some(function (x) { return x.username === r.username; })) continue;
         recs.push(r);
       }
+      if (!recs.length) return null;
       var fresh = false;
       if (recs.length === 1) {
         var u = recs[0].username;
@@ -744,15 +848,41 @@
     } catch (e) { /* sealed for someone else */ }
   }
   /* Publish this account's PUBLIC inbox code + ECDH public key so people can message it by username. No private key ever leaves the device. */
-  async function publishDir() {
-    var A = S.acct; if (!(A && A.token && S.prof && S.ident && S.dhKey && hasCrypto() && netUp())) return;
-    var dh = dhPub(), ib = inboxCode(); if (!(dh && ib)) return;
-    var body = { inbox_code: ib, dh: { kty: "EC", crv: "P-256", x: dh.x, y: dh.y }, display_name: myName() };
-    try {
-      var r = await api("POST", "/comms/auth/directory", body, A.token);
-      if (r.status === 401 && await reauth()) r = await api("POST", "/comms/auth/directory", body, S.acct.token);
-    } catch (e) { console.warn(e); }
+  var DIR = { ok: false, busy: false, again: false };
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  /* The PUBLIC directory entry for a profile (inbox code + ECDH public key + display name). Never includes a private key. */
+  function dirFields(prof) {
+    var dh = dhPub(), o = { display_name: prof ? (prof.nickname || prof.handle || "") : "" };
+    if (prof && dh && hasCrypto()) { if (!prof.inbox) prof.inbox = BNRelay.code(); o.inbox_code = prof.inbox; o.dh = { kty: "EC", crv: "P-256", x: dh.x, y: dh.y }; }
+    return o;
   }
+  /* Awaits the identity keys, retries with backoff on network/5xx/429, refreshes the token on 401, and re-runs on online/visibility until it is confirmed. */
+  async function publishDir() {
+    if (DIR.busy) { DIR.again = true; return DIR.ok; }
+    if (!(S.acct && S.acct.token && S.prof && hasCrypto())) return false;
+    DIR.busy = true;
+    try {
+      for (var n = 0; n < 6; n++) {
+        if (!(S.acct && S.acct.token)) break;
+        if (!netUp()) break;
+        if (!(S.ident && S.dhKey && S.ident.dh)) { try { await ensureIdentity(); } catch (e) { console.warn(e); } }
+        if (!(S.dhKey && dhPub())) { await wait(500 * (n + 1)); continue; }
+        var f = dirFields(S.prof); if (!f.inbox_code) { await wait(500 * (n + 1)); continue; }
+        try {
+          var r = await api("POST", "/comms/auth/directory", f, S.acct.token);
+          if (r.status === 401 && await reauth()) r = await api("POST", "/comms/auth/directory", f, S.acct.token);
+          if (r.status === 200) { DIR.ok = true; return true; }
+          if (r.status === 400 || r.status === 403 || r.status === 401) break;      /* not retryable here; the next sign-in or online event tries again */
+        } catch (e) { console.warn(e); }
+        await wait(Math.min(8000, 600 * Math.pow(2, n)));
+      }
+      return false;
+    } finally { DIR.busy = false; if (DIR.again) { DIR.again = false; if (!DIR.ok) setTimeout(publishDir, 1500); } }
+  }
+  function dirRetry() { if (!DIR.ok && S.acct && S.prof && !document.hidden) publishDir(); }
+  window.addEventListener("online", dirRetry);
+  document.addEventListener("visibilitychange", dirRetry);
+  setInterval(dirRetry, 45000);
   async function messagePerson(p) {
     if (!p || !p.id) return null;
     var c = S.convs.filter(function (x) { return x.peer === p.id; })[0];
@@ -1012,7 +1142,7 @@
       BNRelay.start(function () { renderHead(); paintComposer(); });
       await Promise.all(S.convs.map(trackConv));
       trackInbox();
-      publishDir();
+      if (S.acct) await Promise.race([publishDir(), wait(4000)]);       /* retries continue in the background if it takes longer */
     }
     if (S.pendingJoin) { var j = S.pendingJoin; S.pendingJoin = ""; createFromTo(j); }
   }
@@ -1086,7 +1216,9 @@
     if (r.status === 200 && r.body.token) { A.token = r.body.token; A.at = Date.now(); await saveAcct(); return true; }
     if (r.status === 401) {   /* account is missing on the server (or the password changed elsewhere): re-create it from this device */
       var sealed = await sealVault(A.vk);
-      var g = await api("POST", "/comms/auth/register", { username: A.user, auth_hash: A.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      var g = await api("POST", "/comms/auth/register", Object.assign({ username: A.user, auth_hash: A.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct }, S.prof ? dirFields(S.prof) : {}));
+      if (g.status === 400) g = await api("POST", "/comms/auth/register", { username: A.user, auth_hash: A.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      if (g.status === 200) DIR.ok = g.body.ready === true;
       if (g.status === 200 && g.body.token) { A.token = g.body.token; A.at = Date.now(); ACC.dirty = false; await saveAcct(); return true; }
       if (g.status === 409) { ACC.state = "relogin"; paintAcctLine(); return false; }
     }
@@ -1154,9 +1286,11 @@
       var prof = { handle: u, tag: S.ident.tag, uniqueHandle: u + "#" + S.ident.tag, nickname: cleanNick($("onb_nick").value), avatarDataUrl: ONB.av || "",
                    nodeId: "!" + sid, sid: sid, discoverable: S.disc, soundOn: S.sound, createdAt: Date.now() };
       var keys = await deriveAcct(u, p), prev = S.prof; S.prof = prof;
-      var sealed;
+      var sealed, df = dirFields(prof);
       try { sealed = await sealVault(keys.vk); } finally { S.prof = prev; }
-      var r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      var r = await api("POST", "/comms/auth/register", Object.assign({ username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct }, df));
+      if (r.status === 400 && df.inbox_code) r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct, display_name: df.display_name });
+      DIR.ok = r.status === 200 && r.body.ready === true;
       if (r.status !== 200 || !r.body.token) { msg.textContent = acctErr(r.status, "Could not create the account. Please try again."); return; }
       S.prof = prof; await dbPut("profile", prof, "me");
       acctSetup({ user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() }); await saveAcct();
@@ -1224,7 +1358,8 @@
     $("cl_acct_set").disabled = true; msgIn(m, "Setting up\u2026");
     try {
       var keys = await deriveAcct(u, p), sealed = await sealVault(keys.vk);
-      var r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
+      var r = await api("POST", "/comms/auth/register", Object.assign({ username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct }, dirFields(S.prof)));
+      if (r.status === 400) r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct, display_name: myName() });
       if (r.status !== 200 || !r.body.token) { msgIn(m, r.status === 409 ? "That username is taken. Change your name above, then try again." : acctErr(r.status, "Could not set the password. Please try again.")); return; }
       acctSetup({ user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() }); await saveAcct();
       $("cl_acct_np").value = ""; msgIn(m, "Encrypted sync is on. Sign in anywhere with " + u + "."); paintAcctSettings(); publishDir();
@@ -1317,14 +1452,29 @@
       else if (window.BNMap && window.BNMap.isOpen()) window.BNMap.close();
     });
     $("cl_new").addEventListener("click", newMessage);
-    $("cl_q").addEventListener("input", function () { S.q = this.value; renderList(); });
+    $("cl_q").addEventListener("input", function () { S.q = this.value; renderList(); schedPeople(); });
+    $("cl_list").addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-user]"); if (b) openPerson(b.getAttribute("data-user")); });
     function pick(e) { var b = e.target.closest && e.target.closest("[data-id]"); if (b) select(b.getAttribute("data-id"), true); }
     $("cl_list").addEventListener("click", pick); $("cl_pins").addEventListener("click", pick);
     $("cl_back").addEventListener("click", showList); $("cl_to_back").addEventListener("click", cancelNew);
     var infoBtn = $("cl_info"); if (infoBtn) infoBtn.addEventListener("click", function () { if (conv(S.active)) openSheet("info"); });
     $("cl_to_x").addEventListener("click", cancelNew);
     $("cl_to_go").addEventListener("click", function () { createFromTo($("cl_to").value).then(function (c) { if (!c) $("cl_to").focus(); }); });
-    $("cl_to").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("cl_to_go").click(); } });
+    $("cl_to").addEventListener("input", onToInput);
+    $("cl_to").addEventListener("keydown", function (e) {
+      var sg = $("cl_sug"), items = sg ? sg.querySelectorAll("[data-user]") : [];
+      if (!sg.hidden && items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault(); SUG.sel = (SUG.sel + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length; markSug(); return;
+      }
+      if (e.key === "Escape" && !sg.hidden) { e.preventDefault(); e.stopPropagation(); hideSug(); return; }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (!sg.hidden && SUG.sel >= 0 && items[SUG.sel]) { pickSug(items[SUG.sel].getAttribute("data-user")); return; }
+        $("cl_to_go").click();
+      }
+    });
+    $("cl_sug").addEventListener("mousedown", function (e) { e.preventDefault(); });   /* keep focus (and the on-screen keyboard) in To: */
+    $("cl_sug").addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-user]"); if (b) pickSug(b.getAttribute("data-user")); });
     var inp = $("cl_in");
     function grow() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 120) + "px"; }
     inp.addEventListener("input", function () { grow(); paintComposer(); });
@@ -1410,7 +1560,7 @@
       var P = S.prof; if (!P) return;
       var h = normHandle($("cl_name_in").value), msg = $("cl_prof_msg");
       if (!h) { msg.textContent = "Type a name first."; return; }
-      P.handle = h; P.uniqueHandle = h + "#" + P.tag; P.nickname = cleanNick($("cl_nick_in").value); saveProfile();
+      P.handle = h; P.uniqueHandle = h + "#" + P.tag; P.nickname = cleanNick($("cl_nick_in").value); saveProfile(); DIR.ok = false; publishDir();
       if (S.link) { try { await S.link.send({ cmd: "set_name", name: myName() }); } catch (e) {} }
       paintProfile(); paintSettings(); msg.textContent = "Saved";
     });
