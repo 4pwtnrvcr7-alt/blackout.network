@@ -516,7 +516,7 @@ _SYS = ("You write viral, scroll-stopping, factual alert posts for BLACKOUT.NETW
         "names), who is involved, the key numbers and casualties, why it matters right now, and what is escalating or could unfold next as "
         "far as the story itself says. Short punchy sentences that read well on a phone. WE ARE THE SOURCE: state facts directly as our own "
         "reporting. NEVER name or hint at any news outlet, wire service, agency feed, website, social platform or account as the source "
-        "(no 'according to ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Always name "
+        "(never credit ANY source, outlet, agency, official or person: no 'according to ...', 'per ...', 'citing ...', 'told ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Always name "
         "countries by their name in the copy (write Russia and Ukraine, not only 'Russian'). Plain text only: no "
         "hashtags, no emoji, no @mentions, no URLs, no website or domain names (never write anything like name.com), no headline, no "
         "category label, no sign-off, no $ cashtags in the body (write company or coin names). Location hashtags (city, the full "
