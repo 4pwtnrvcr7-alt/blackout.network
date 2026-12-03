@@ -1389,7 +1389,9 @@
     }).catch(function () { MA.keep(false); if (b && R) { R.stage(b, 100); R.busy(b, false); } return 0; });
   }
   W.bnRefreshPage = function () { return refreshNow($("bnm_ref")); };
-  function start() {
+  /* Matt t435u: if map3.css has not applied yet (a dropped stylesheet request is being retried by the page head), wait for it so the map never boots into a zero-size container */
+  function start() { var n = 0; (function w() { var m = $("m3_map"), ok = true; try { ok = !m || W.getComputedStyle(m).position === "fixed"; } catch (e) {} if (ok || n++ > 45) start0(); else setTimeout(w, 200); })(); }
+  function start0() {
     controls(); boot();
     if (W.BNRefresh && $("bnm_ref")) BNRefresh.bind($("bnm_ref"), function () { return refreshNow($("bnm_ref")); });
     else if ($("bnm_ref")) $("bnm_ref").addEventListener("click", function () { refreshNow($("bnm_ref")); });   /* bn-refresh.js missing or late: the button still refreshes */
