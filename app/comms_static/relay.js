@@ -31,11 +31,13 @@
     var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(ev.iv) }, R.key, unb64(ev.ct));
     return JSON.parse(td.decode(pt));
   }
-  async function send(R, payload) {
+  /* opts.eph: a short-lived signal (typing dots) the server keeps only a few seconds, outside the room's message history. */
+  async function send(R, payload, opts) {
     if (!R || !R.key) throw new Error("not ready");
-    var env = await seal(R, payload);
+    var env = await seal(R, payload), body = { room: R.id, sender_id: S.sid, iv: env.iv, ct: env.ct };
+    if (opts && opts.eph) body.eph = 1;
     var r = await fetch("/comms/relay/send", { credentials: "same-origin", method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room: R.id, sender_id: S.sid, iv: env.iv, ct: env.ct }) });
+      body: JSON.stringify(body) });
     if (!r.ok) throw new Error("send " + r.status);
     setOnline(true);
     return r.json();
