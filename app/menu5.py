@@ -2,14 +2,19 @@
 (sitenav drawer #bn-menu, the "/" intro menu #h_menu, the Wire/story menu #w2_menu).
 
 - Remaining pages only (deactivated.py removes the rest), as large bold uppercase links, right-aligned and stacked at the
-  bottom of the screen (right-thumb zone on phones) so the city graphic stays clear in the middle. Type is Inter 700,
-  sized so eight page links plus X/YouTube fit at 390 px without overflow. Desktop links also sit off the city, at the bottom.
+  bottom of the screen (right-thumb zone on phones) so the 3D radio-wave field stays clear in the middle. Type is Inter 700,
+  sized so eight page links plus X/YouTube fit at 390 px without overflow. Desktop links also sit off the field, at the bottom.
 - X and YouTube marks (monochrome SVG) sized to the link text, opening in a new tab, stay with the main list at the bottom.
 - Items rise in (staggered) when the menu opens and fall out on close (the menus' existing open/closing classes drive it);
   a tap on an item zooms through to the page. prefers-reduced-motion: plain fades, no movement.
-- Nov 27 2026 (Matt pt1984u): the old SVG radar is replaced by an original code-rendered canvas loop (static/pwa/bn-menu-city.js): a massive night city, the
-  lights go out in waves, then a mesh comes online. Lazy-loaded on the first menu open; pointer-events:none, paused when the menu is
-  closed or the tab is hidden, static frame under prefers-reduced-motion. Kill switch: BN_MENU_CITY=0 brings back the SVG radar.
+- Nov 27 2026 (Matt pt1984u): original code-rendered canvas loop (static/pwa/bn-menu-city.js).
+- Dec 1 2026 (Matt t128u-t131u, t149u): a zoomed-out 3D perspective field of slow, silky radio waves over a
+  multi-layer city skyline. A rolling blackout sweeps the grid dark (emergency beacons only), then power restores,
+  in a looping cycle. Lazy-loaded on the first menu open; pointer-events:none, paused when the menu is closed or
+  the tab is hidden, static frame under prefers-reduced-motion.
+  Kill switch: BN_MENU_CITY=0 brings back the SVG radar. Soft runtime switch: window.BN_MENU_3D_OFF=true.
+- Dec 1 2026 (Matt t152u): drop Privacy/Terms and the empty legal footer strip from every menu5 drawer
+  so the radio-wave canvas/skyline runs to the bottom edge. Page footers on /privacy and /tos are unchanged.
 - "Install App" and "Alerts" are regular menu items (same type as Intro / The Wire) and open /setup#install and
   /setup#notifications. The setup page has the per-OS steps and the working Install / Notifications buttons
   (static/pwa/install-guide.js: BN.installApp / BN.enableAlerts / BN.showNotifyGuide).
@@ -97,6 +102,8 @@ CSS = ('<style id="bn_m5">'
  '#h_menu.h-menu4:has(.m5)>.h-wm{display:none!important}'
  '#bn-menu.bn-m4:has(.m5) .bn-panel{overflow:hidden!important}'
  '#bn-menu:has(.m5) .m3-foot,#bn-menu:has(.m5) .m3-grid,#bn-menu:has(.m5) .m4-lead{display:none!important}'
+'#w2_menu:has(.m5) .w2-mfoot,#h_menu:has(.m5) .m3-foot,#h_menu:has(.m5) .h-mfoot{display:none!important}'
+'#w2_menu:has(.m5){padding:0!important}'
  '#bn-menu:has(.m5) .m5{flex:1 1 0%!important;min-height:0;height:auto}'
  '#bn-menu:has(.m5) .bn-ph,#bn-menu:has(.m5) .m3-alerts,#bn-menu:has(.m5) .m3-tools,#bn-menu:has(.m5) .bn-dsearch{display:none!important}'
  '#bn-menu:has(.m5) .bn-mhead{border-bottom:0!important;padding-bottom:8px!important}'
@@ -159,7 +166,7 @@ CSS = ('<style id="bn_m5">'
  '.m5.m5-go .m5-r,.m5.m5-go .m5-art{animation:none!important}'
  '.m5.m5-go .m5-r,.m5.m5-go .m5-art,.m5.m5-go .m5-hit a{transition:opacity .15s ease!important;transform:none!important;opacity:0!important}'
  '.m5.m5-go .m5-art{transform:translateY(-50%)!important}}'
- # Nov 27 2026: city canvas fills the menu behind the links (never takes pointer events); the tap zoom-through only fades it
+ # Nov 27 2026 / Dec 1 2026: radio-wave canvas fills the menu behind the links (never takes pointer events); the tap zoom-through only fades it
  '.m5 canvas.m5-city{position:absolute;z-index:-1;pointer-events:none;left:0;top:0;width:100%;height:100%;max-width:none;display:block;transform:none;opacity:1}'
  '@keyframes m5cityout{from{opacity:1}to{opacity:0}}'
  '.m5.m5-go canvas.m5-city{animation:m5cityout .42s ease both!important;transform:none!important}'
@@ -197,7 +204,7 @@ JS = ('<script id="bn_m5js">(function(){if(window.__bnM5)return;window.__bnM5=1;
  'else{if(B.showNotifyGuide)B.showNotifyGuide();else if(B.enableAlerts)B.enableAlerts({});else return false}return true}'
  'document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-m5-act]");if(!b)return;e.preventDefault();var k=b.getAttribute("data-m5-act");'
  'if(m5act(k))return;if(!document.querySelector(\'link[href*="install-guide.css"]\')){var l=document.createElement("link");l.rel="stylesheet";l.href="/install-guide.css";document.head.appendChild(l)}m5load("/alerts.js",function(){m5load("/install-guide.js",function(){m5act(k)})})})'
- # Nov 27 2026: load the city animation script the first time a menu opens (nothing is fetched while menus stay closed)
+ # Nov 27 2026 / Dec 1 2026: load the 3D radio-wave field the first time a menu opens (nothing is fetched while menus stay closed)
  ';var cityLoaded=0;function cityLoad(){if(cityLoaded)return;cityLoaded=1;var s=document.createElement("script");s.src="/bn-menu-city.js?v=__CITYV__";s.async=true;document.head.appendChild(s)}'
  'function cityWatch(){var cs=document.querySelectorAll("canvas.m5-city"),seen={};[].forEach.call(cs,function(c){var m=c.closest("#bn-menu,#h_menu,#w2_menu");if(!m||seen[m.id])return;seen[m.id]=1;'
  'var Q="#bn-menu.bn-open,#h_menu.open,#w2_menu:not([hidden])";if(m.matches(Q)){cityLoad();return}'
