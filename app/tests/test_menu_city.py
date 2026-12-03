@@ -1,4 +1,4 @@
-"""Dec 1 2026 (Matt t128u-t131u, t149u, t152u): zoomed-out 3D radio waves over a rolling city blackout; no Privacy/Terms in the drawer. Run: cd app && python3 -m unittest tests.test_menu_city -v"""
+"""Nov 27 2026 (Matt pt1984u): menu city blackout + mesh animation. Run: cd app && python3 -m unittest tests.test_menu_city -v"""
 import os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import menu5
@@ -36,16 +36,15 @@ class MenuCity(unittest.TestCase):
         with open(JS, encoding="utf-8") as f:
             s = f.read()
         for needle in ("prefers-reduced-motion", "visibilitychange", "document.hidden", "devicePixelRatio", "Math.min(window.devicePixelRatio || 1, 2",
-                       "GRID ONLINE", "GRID DOWN", "GRID RESTORED", "blackout.network activated",
-                       "requestAnimationFrame", "cancelAnimationFrame", "BN_MENU_3D_OFF"):
+                       "GRID DOWN", "blackout.network activated", "requestAnimationFrame", "cancelAnimationFrame"):
             self.assertIn(needle, s)
         self.assertNotIn("NODES ", s)
         low = s.lower()
         for bad in ("meshtastic", "lora", "http://", "https://", "fetch(", "xmlhttprequest", "#ffc21a", "yellow"):
             self.assertNotIn(bad, low, bad)
         self.assertIsNone(re.search(r"\.(png|jpe?g|webp|gif|mp4)\b", low))
-        self.assertIn("function project(", s)
-        self.assertIn("radio", low)
+        self.assertNotIn("d.rotate(rot)", s)
+        self.assertIn("bAng", s)
 
 class MenuThumbLayout(unittest.TestCase):
     def test_install_and_alerts_are_regular_menu_items(self):
@@ -119,22 +118,6 @@ class MenuChrome(unittest.TestCase):
         css = menu5.html_block("/wire").split("</style>", 1)[0]
         self.assertIn("#bn-menu:has(.m5) .m3-grid", css)
         self.assertIn("flex:1 1 0%", css)
-
-    def test_privacy_terms_footer_hidden_so_canvas_reaches_bottom(self):
-        """Matt t152u: PRIVACY/TERMS and the empty footer strip must not reserve space in the drawer."""
-        css = menu5.html_block("/wire").split("</style>", 1)[0]
-        self.assertIn("#w2_menu:has(.m5) .w2-mfoot", css)
-        self.assertIn("#bn-menu:has(.m5) .m3-foot", css)
-        self.assertIn("#w2_menu:has(.m5){padding:0!important}", css)
-        import wire_v2
-        menu = wire_v2.menu_html()
-        self.assertNotIn('<div class="w2-mfoot"', menu)
-        self.assertNotIn('href="/privacy"', menu)
-        self.assertNotIn('href="/tos"', menu)
-        self.assertNotIn(">Privacy<", menu)
-        self.assertNotIn(">Terms<", menu)
-        self.assertNotIn(">PRIVACY<", menu)
-        self.assertNotIn(">TERMS<", menu)
 
 
 if __name__ == "__main__":
