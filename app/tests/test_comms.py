@@ -938,3 +938,12 @@ class CommsInviteGate(unittest.TestCase):
     def test_form_encoded_fallback(self):
         r = comms.handle_post("/comms/invite", {}, ip="7.7.7.7", headers={}, raw=("code=" + self.CODE).encode())
         self.assertEqual(r[0], 200)
+
+
+class CommsAuthCookieCredentials(unittest.TestCase):
+    def test_api_sends_same_origin_credentials_for_auth(self):
+        js = open(os.path.join(os.path.dirname(comms.__file__), "comms_static", "app.js"), encoding="utf-8").read()
+        # Invite cookie must travel with every /comms/auth/* call.
+        self.assertNotIn('credentials: "omit"', js)
+        self.assertIn('credentials: "same-origin"', js)
+        self.assertIn("/comms/auth/", js)
