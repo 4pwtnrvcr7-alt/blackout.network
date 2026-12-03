@@ -77,48 +77,14 @@ INVITE_JS = (
 )
 
 
-THEME_BOOT = ("<script>(function(){try{var t=localStorage.getItem('bn_comms_theme');"
-              "if(t&&/^(obsidian|midnight|amber|emerald|crimson)$/.test(t))document.documentElement.setAttribute('data-comms-theme',t)}catch(e){}})();</script>")
-THEMES = (("obsidian", "Obsidian", "#f2f3f5", "#6b7078"), ("midnight", "Midnight", "#a9d0ff", "#2f5fc8"), ("amber", "Amber", "#ffd08a", "#c4701c"),
-          ("emerald", "Emerald", "#9af5c6", "#17935a"), ("crimson", "Crimson", "#ff9aa4", "#b01e30"))
-
-
-def _theme_pop():
-    chk = '<svg class="cl-ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-    o = "".join('<button class="cl-topt" type="button" role="menuitemradio" aria-checked="%s" data-t="%s"><span class="cl-sw2" style="--c1:%s;--c2:%s"></span><span class="cl-tn2">%s</span>%s</button>'
-                % ("true" if k == "obsidian" else "false", k, c1, c2, n, chk) for k, n, c1, c2 in THEMES)
-    return '<div class="cl-themep" id="cl_themep" role="menu" aria-label="Color theme" hidden><div class="cl-thl">Color theme</div>' + o + '</div>'
-
-
-def _theme_vars():
-    """The :root + html[data-comms-theme] custom-property blocks from app.css, shared with the invite screen."""
-    css = _read_static("app.css")
-    a = css.index(":root{--g-a:")
-    b = css.index(":root{--cl-side:transparent")
-    return css[a:b]
-
-
-INVITE_GLASS = """
-html body.comms-page,html.bna-pg body.comms-page{background:radial-gradient(60% 55% at 78% 8%,var(--g-bl1),transparent 70%),radial-gradient(50% 50% at 8% 95%,var(--g-bl2),transparent 70%),linear-gradient(160deg,var(--g-b0),var(--g-b1) 62%) fixed!important}
-html.bna-pg body.comms-page>main#main.comms-main,html.bna-pg body.comms-page>main.comms-main,html body.comms-page>main#main.comms-main,body.comms-page>main.comms-main{background:transparent!important}
-html,html.bna-pg{background:var(--g-b1)!important}
-.comms-k,html.bna-pg body.comms-page .comms-k{color:rgba(var(--g-t),.6)!important}
-.comms-inv input{background:rgba(0,0,0,.38);border:1px solid rgba(var(--g-t),.08);color:#fff;box-shadow:inset 0 2px 6px rgba(0,0,0,.65),inset 0 -1px 0 rgba(var(--g-t),.14)}
-.comms-inv input:focus{border-color:rgba(var(--g-ar),.6)}
-.comms-inv button{border:1px solid rgba(255,255,255,.5);background:linear-gradient(180deg,var(--g-o1),var(--g-o2));color:var(--g-ot);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -2px 4px rgba(0,0,0,.18),0 6px 18px rgba(var(--g-ar),.18),0 4px 10px rgba(0,0,0,.5)}
-"""
-
-
 def _page():
     return (
-        '<!DOCTYPE html><html lang="en" data-comms-theme="obsidian"><head><meta charset="utf-8">'
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         '<meta name="robots" content="index,follow">'
-        + THEME_BOOT
         + sitenav.head_html("comms")
         + '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
-        '<style>' + _theme_vars() + CSS + INVITE_GLASS + '</style></head>'
+        f'<style>{CSS}</style></head>'
         '<body class="comms-page"><a class="skip" href="#main">Skip to content</a>'
         + sitenav.header_html("")
         + '<main class="comms-main" id="main">'
@@ -147,7 +113,7 @@ NO_STORE = {"X-Robots-Tag": "noindex, nofollow"}   # send() already marks non-ve
 
 
 ASSETS = "/comms/assets/"   # static assets + firmware live OUTSIDE /api/* so the per-IP /api rate limit and warm-up gate never touch them
-LAB_JS = ("qr.js", "serial.js", "flasher.js", "relay.js", "app.js", "map.js", "theme.js")
+LAB_JS = ("qr.js", "serial.js", "flasher.js", "relay.js", "app.js", "map.js")
 _inline_cache = {}
 
 # Runs before the app bundle: any boot error lands on screen instead of freezing the page.
@@ -205,12 +171,12 @@ _SVG = {
 def _lab_page():
     S = _SVG
     return (
-        '<!DOCTYPE html><html lang="en" data-theme="dark" data-comms-theme="obsidian" data-bn-nomenu data-bn-standalone><head><meta charset="utf-8">'
+        '<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu data-bn-standalone><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         '<meta name="robots" content="noindex, nofollow">'
         '<title>Messages | BLACKOUT.NETWORK</title>'
         '<meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">'
-        + sitenav.UI.THEME_SCRIPT + THEME_BOOT
+        + sitenav.UI.THEME_SCRIPT
         + '<link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-v3.css">'
         + '<link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
         + _inline_css()
@@ -221,8 +187,7 @@ def _lab_page():
         # ---- sidebar (conversations)
         '<aside class="cl-side" id="cl_side" aria-label="Messages">'
         '<div class="cl-tool"><div class="cl-tg3">'
-        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button>'
-        '<button class="cl-ic cl-themeb" id="cl_theme" type="button" aria-label="Color theme" aria-haspopup="menu" aria-expanded="false" title="Color theme"><i class="cl-sw"></i></button></div>'
+        '<button class="cl-ic" id="cl_set" type="button" aria-label="Settings" title="Settings">' + S["gear"] + '<i class="cl-dotb" id="cl_set_dot" hidden></i></button></div>'
         '<div class="cl-ttl"><span class="cl-eyebrow">BLACKOUT.NETWORK</span><h1>Messages</h1></div>'
         '<div class="cl-tg3 cl-tg3r"><button class="cl-ic" id="cl_mapb" type="button" aria-label="Map" title="Map">' + S["map"] + '</button>'
         '<button class="cl-ic" id="cl_new" type="button" aria-label="New Message" title="New Message">' + S["compose"] + '</button></div>'
@@ -310,7 +275,6 @@ def _lab_page():
         '<div class="cl-lb" id="cl_lb" hidden role="dialog" aria-modal="true" aria-label="Photo"><div class="cl-lbi" id="cl_lb_im"></div>'
         '<button class="cl-btn cl-sm cl-lbx" id="cl_lb_x" type="button">Close</button></div>'
         # ---- banner (device setup progress)
-        + _theme_pop() +
         '<div class="cl-banner" id="cl_banner" hidden role="status"><span class="cl-banner-t" id="cl_banner_t"></span>'
         '<div class="cl-bar" id="cl_bar" hidden><div class="cl-bar-fill" id="cl_bar_fill"></div></div>'
         '<button class="cl-btn cl-sm" id="cl_banner_go" type="button">Details</button></div>'
