@@ -78,8 +78,10 @@ class UnresolvableWireStory(unittest.TestCase):
     def test_unresolvable_hub_id_queues_repair_and_redirects(self):
         self.story._C.clear()
         r = self.story.handle_get("/wire/h-00000000000000", {})
-        self.assertEqual(r[0], 302)
-        self.assertEqual(r[3]["Location"], "/wire")
+        self.assertEqual(r[0], 200)              # Dec 3 2026 (t422u): never a silent 302 to the bare /wire feed
+        self.assertNotIn("Location", (r[3] if len(r) > 3 else {}))
+        self.assertIn("Restoring this story", r[1].decode() if isinstance(r[1], bytes) else r[1])
+        self.assertEqual(r[3].get("Cache-Control"), "no-store")
         self.assertGreaterEqual(self.WP.status().get("wanted", 0), 1)
 
     def test_recovered_tweeted_stories_still_200(self):
