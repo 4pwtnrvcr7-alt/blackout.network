@@ -73,6 +73,14 @@ def restore_on_boot():
     for f in files():
         src = os.path.join(MIRROR, f); dest = os.path.join(BASE, f)
         if not os.path.isfile(src) or not _is_sqlite(src): continue
+        if f == "newsletter.db":   # Dec 2 2026: an empty mirror copy is never restored over anything
+            try:
+                import nl_restore_guard as G
+                ok, why = G.should_restore(dest, src)
+                print("disk persist newsletter.db restore: " + why, flush=True)
+                if not ok: continue
+            except Exception as ex:
+                STATE["last_error"] = f"restore guard {f}: {ex}"; continue
         try:
             tmp = dest + ".bndisk_tmp"
             shutil.copyfile(src, tmp); os.chmod(tmp, 0o644); os.replace(tmp, dest)
@@ -99,6 +107,14 @@ def save_once(force=False):
         tmp = None
         try:
             tmp = handoff_db.snapshot_sqlite(src, MIRROR)
+            if f == "newsletter.db":   # Dec 2 2026: never save a 0-row / much smaller subscriber DB over the mirror; keep the previous good copy
+                import nl_restore_guard as G
+                mp = os.path.join(MIRROR, f); ok, why = G.should_save(tmp, mp)
+                if not ok:
+                    print("disk persist newsletter.db: " + why, flush=True); STATE["last_error"] = why[:200]
+                    os.unlink(tmp); tmp = None; _seen[f] = _sig(src); continue
+                if os.path.exists(mp) and G.stats(mp)["rows"] > 0:
+                    shutil.copyfile(mp, os.path.join(MIRROR, "newsletter.lastgood.db"))
             os.replace(tmp, os.path.join(MIRROR, f)); tmp = None
             _seen[f] = _sig(src); saved.append(f)   # after the copy: its PASSIVE checkpoint touches the file and WAL itself
             STATE["saved"][f] = time.strftime("%Y-%m-%d %H:%M:%S %Z")
