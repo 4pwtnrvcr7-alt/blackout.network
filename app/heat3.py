@@ -305,9 +305,11 @@ def _rows_since(rows, cols, since):
 # Why it added nothing: the map's own feed (heat_all.build) reads blackout.db, and the scanner keeps only HISTORY_D = 7 days of clusters;
 # the cloud hub's stories (wire_hub.db, the bulk of the Wire) were only read by wire_fill, which pages the newest 4 x 250 Wire items, i.e. a
 # few hours. And "older" (the 30 days / All rows) only ever came from the preview-only HTTP backfill, which is a no-op on the live site.
-# Fix: one background read of the Wire's own stored rows (blackout.db clusters + wire_hub.db through the Wire's temp view, plus the
-# trends archive) for the last HIST_DAYS days, placed with the same rules as every other pin, cached HX_TTL seconds and rebuilt in the
-# background (stale-while-revalidate), so a window switch is one cached read and never waits on SQLite.
+# Fix: one background read of the Wire's own stored rows for the last HIST_DAYS days: the depth store first (wire_depth.db holds the
+# live mirror, the trends archive and 60/150 days of free feeds — the only set on the public node that actually reaches 7 d / 30 d),
+# then blackout.db + wire_hub.db + the trends archive for anything not yet mirrored. Same public gate / place rules as every other pin,
+# cached HX_TTL seconds and rebuilt in the background (stale-while-revalidate), so a window switch is one cached read and never waits
+# on SQLite.
 HIST_DAYS = int(os.environ.get("BN_M3_HIST_DAYS", "30"))
 HX_TTL = float(os.environ.get("BN_M3_HIST_TTL", "900"))
 HX_IDLE_S = 1800                # a stale history is only rebuilt while someone has asked for 7 d / 30 d / All in the last 30 min
@@ -359,27 +361,130 @@ def _wire_hist_items(days, limit=None, deadline=None):
     try: WT._TL.fast_xu = False
     except Exception: pass
 
+def _depth_hist_items(days, limit=None, deadline=None):
+    """Located Wire items from the depth store (wire_depth.db: live + trends-archive mirror + 60/150 days of free feeds).
+    This is the store that actually holds 7 d / 30 d history on the public node; blackout.db is pruned to 7 days and
+    wire_fill only pages a few hours of hub stories. A generator: one JSON item at a time (never fetchall) and read-only.
+    Missing, disabled (BN_WIRE_DEPTH=0) or not-yet-built store is a no-op."""
+    if os.environ.get("BN_WIRE_DEPTH", "") == "0":
+        return
+    try:
+        import wire_depth as WD
+        path = WD.DB
+    except Exception:
+        return
+    if not path or not os.path.exists(path):
+        return
+    limit = limit or HX_SCAN
+    cut = _iso_ago(days)
+    c = None
+    try:
+        c = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=0.5)
+        try:
+            c.execute("PRAGMA busy_timeout=500")
+        except sqlite3.Error:
+            pass
+        py_loc = False
+        try:
+            cur = c.execute(
+                "SELECT j FROM items WHERE t >= ? AND j IS NOT NULL "
+                "AND COALESCE(json_extract(j, '$.loc'), '') <> '' "
+                "ORDER BY t DESC LIMIT ?",
+                (cut, limit),
+            )
+        except sqlite3.Error:
+            cur = c.execute(
+                "SELECT j FROM items WHERE t >= ? AND j IS NOT NULL ORDER BY t DESC LIMIT ?",
+                (cut, limit),
+            )
+            py_loc = True
+        n = 0
+        while True:
+            batch = cur.fetchmany(200)
+            if not batch:
+                break
+            for (j,) in batch:
+                n += 1
+                try:
+                    it = json.loads(j) if not isinstance(j, dict) else j
+                except Exception:
+                    continue
+                if not it or not it.get("id"):
+                    continue
+                if py_loc and not (it.get("loc") or "").strip():
+                    continue
+                yield it
+            time.sleep(0.02)                  # the public node has one core: never hog it
+            if (deadline and time.time() > deadline) or n >= limit:
+                break
+    except Exception as ex:
+        print("heat3 hist depth:", str(ex)[:160], flush=True)
+    finally:
+        if c is not None:
+            try:
+                c.close()
+            except Exception:
+                pass
+
+
+def _depth_rowcount():
+    """How many rows the depth store currently holds (0 if it is missing or unreadable). Cheap, read-only."""
+    try:
+        import wire_depth as WD
+        if not WD.DB or not os.path.exists(WD.DB):
+            return 0
+        c = sqlite3.connect("file:%s?mode=ro" % WD.DB, uri=True, timeout=0.5)
+        try:
+            return int(c.execute("SELECT COUNT(*) FROM items").fetchone()[0] or 0)
+        finally:
+            c.close()
+    except Exception:
+        return 0
+
+
 def hist_build(days=None, now=None):
-    """Build (synchronously) the located-row history for the last `days` days. Returns (rows newest first, stories scanned, ms); never raises."""
+    """Build (synchronously) the located-row history for the last `days` days. Returns (rows newest first, stories scanned, ms); never raises.
+    Reads the depth store first (the real 7 d / 30 d history), then blackout.db + wire_hub.db + the trends archive to catch
+    anything the depth store has not yet mirrored. Bounded by HX_SCAN and HX_BUDGET_S."""
     days = days or HIST_DAYS
     t0 = time.time(); dl = t0 + HX_BUDGET_S
     cut = _iso_ago(days); seen, rows, n = set(), [], 0
-    for it in _wire_hist_items(days, HX_SCAN, dl):
-        n += 1
-        r = _wire_row(it, seen, cut)
-        if r: rows.append(r)
+    n_depth = 0
+    stop = False
+    # depth first so a full 30-day store is not starved by the live cap; live/archive still fill a cold node whose depth file is empty
+    for gen, name in ((_depth_hist_items, "depth"), (_wire_hist_items, "live")):
+        if stop or time.time() > dl:
+            break
+        for it in gen(days, HX_SCAN, dl):
+            n += 1
+            if name == "depth":
+                n_depth += 1
+            r = _wire_row(it, seen, cut)
+            if r:
+                rows.append(r)
+            if n >= HX_SCAN or time.time() > dl:
+                stop = True
+                break
     ti = COLS.index("t")
     rows.sort(key=lambda r: r[ti] or "", reverse=True)
+    # a first pass that ran before the depth store was ready is retried shortly (stale-while-revalidate)
+    hist_build._n_depth = n_depth
+    hist_build._depth_miss = bool(n_depth == 0 and _depth_rowcount() > 500)
     return rows, n, int((time.time() - t0) * 1000)
 
 def _hx_run():
     try:
         rows, scanned, ms = hist_build()
         ti = COLS.index("t")
+        ready_t = time.time()
+        if getattr(hist_build, "_depth_miss", False):
+            ready_t = ready_t - HX_TTL + 45          # depth was not ready; rebuild in 45 s without waiting the full TTL
         with _HX_LK:
-            _HX.update(rows=rows, t=time.time(), ver=_HX["ver"] + 1, ok=True, err=None, ms=ms, scanned=scanned,
-                       oldest=(rows[-1][ti] if rows else ""), newest=(rows[0][ti] if rows else ""))
-        print("heat3 hist: %d located rows from %d stored stories in %d ms (oldest %s)" % (len(rows), scanned, ms, _HX["oldest"]), flush=True)
+            _HX.update(rows=rows, t=ready_t, ver=_HX["ver"] + 1, ok=True, err=None, ms=ms, scanned=scanned,
+                       oldest=(rows[-1][ti] if rows else ""), newest=(rows[0][ti] if rows else ""),
+                       depth=int(getattr(hist_build, "_n_depth", 0) or 0))
+        print("heat3 hist: %d located rows from %d stored stories in %d ms (oldest %s, depth %d)" % (
+            len(rows), scanned, ms, _HX["oldest"], int(getattr(hist_build, "_n_depth", 0) or 0)), flush=True)
     except Exception as ex:
         with _HX_LK: _HX["err"] = str(ex)[:160]; _HX["t"] = time.time() - HX_TTL + 30      # retry in 30 s
         print("heat3 hist build failed:", str(ex)[:160], flush=True)
