@@ -144,7 +144,7 @@ def _ip(ip): return ip or "?"
 def check(qs, ip=None):
     u = qs.get("username") if isinstance(qs, dict) else None
     if isinstance(u, list): u = u[0] if u else ""
-    u = (u or "").strip()
+    u = (u or "").strip().lstrip("@").strip().lower() if isinstance(u, str) else ""
     if _limited("chk", _ip(ip), LIM_CHECK): return 429, {"error": "Too many tries. Wait a few minutes."}
     if not USER_RE.match(u): return 400, {"error": "Use 2 to 20 lowercase letters, numbers, dots, dashes or underscores.", "available": False}
     row = _db().execute("SELECT 1 FROM comms_vaults WHERE username=?", (u,)).fetchone()
@@ -158,14 +158,19 @@ def register(d, ip=None):
     if not (isinstance(u, str) and USER_RE.match(u) and isinstance(ah, str) and HEX64.match(ah)): return 400, {"error": "Invalid username or password."}
     bad = _vault_ok(d)
     if bad: return bad[0], {"error": bad[1]}
+    inbox, pub, err = "", "", None
+    if d.get("inbox_code") is not None or d.get("dh") is not None:      # optional: publish the PUBLIC directory entry at signup so the account is reachable immediately
+        inbox, pub, err = _dir_keys(d)
+        if err: return 400, {"error": err}
+    dn = _clean_dn(d.get("display_name"))
     salt = secrets.token_bytes(16); ver = _scrypt(ah, salt); now = time.time(); c = _db()
     try:
         with _lock:
-            c.execute("INSERT INTO comms_vaults(username,salt,verifier,epoch,vault_iv,vault_ct,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                      (u, salt, ver, 1, d["vault_iv"], d["vault_ct"], now, now))
+            c.execute("INSERT INTO comms_vaults(username,salt,verifier,epoch,vault_iv,vault_ct,created_at,updated_at,inbox_code,dh_pub,display_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      (u, salt, ver, 1, d["vault_iv"], d["vault_ct"], now, now, inbox, pub, dn))
     except sqlite3.IntegrityError:
         return 409, {"error": "That username is taken."}
-    return 200, {"ok": True, "token": _token(u, 1), "updated_at": now}
+    return 200, {"ok": True, "token": _token(u, 1), "updated_at": now, "ready": bool(inbox and pub)}
 
 
 def login(d, ip=None):
@@ -219,19 +224,28 @@ def norm_user(u):
     return u if USER_RE.match(u) else ""
 
 
+def _dir_keys(d):
+    """Validate a PUBLIC inbox code + ECDH public key. Returns (inbox, pub_json, error). Private `d` and extra fields are dropped."""
+    inbox, dh = d.get("inbox_code"), d.get("dh")
+    if not (isinstance(inbox, str) and INBOX_RE.match(inbox)): return "", "", "Invalid inbox."
+    if not (isinstance(dh, dict) and dh.get("kty") == "EC" and dh.get("crv") == "P-256" and isinstance(dh.get("x"), str) and isinstance(dh.get("y"), str)
+            and B64U_RE.match(dh["x"]) and B64U_RE.match(dh["y"])): return "", "", "Invalid key."
+    return inbox, json.dumps({"kty": "EC", "crv": "P-256", "x": dh["x"], "y": dh["y"]}, separators=(",", ":")), None
+
+
+def _clean_dn(dn):
+    return re.sub(r"[\x00-\x1f<>]", "", dn).strip()[:32] if isinstance(dn, str) else ""
+
+
 def publish_directory(d, headers=None, ip=None):
     """Save this account's PUBLIC inbox code + ECDH public key so others can message it by username. Private `d` is never stored."""
     if not isinstance(d, dict): return 400, {"error": "Invalid request."}
     if _limited("dir", _ip(ip), LIM_DIR): return 429, {"error": "Too many tries. Wait a few minutes."}
     u = _check_token(headers)
     if not u: return 401, {"error": "Please sign in again."}
-    inbox, dh = d.get("inbox_code"), d.get("dh")
-    if not (isinstance(inbox, str) and INBOX_RE.match(inbox)): return 400, {"error": "Invalid inbox."}
-    if not (isinstance(dh, dict) and dh.get("kty") == "EC" and dh.get("crv") == "P-256" and isinstance(dh.get("x"), str) and isinstance(dh.get("y"), str)
-            and B64U_RE.match(dh["x"]) and B64U_RE.match(dh["y"])): return 400, {"error": "Invalid key."}
-    pub = json.dumps({"kty": "EC", "crv": "P-256", "x": dh["x"], "y": dh["y"]}, separators=(",", ":"))     # drops `d` and anything else
-    dn = d.get("display_name") or ""
-    dn = re.sub(r"[\x00-\x1f<>]", "", dn).strip()[:32] if isinstance(dn, str) else ""
+    inbox, pub, err = _dir_keys(d)
+    if err: return 400, {"error": err}
+    dn = _clean_dn(d.get("display_name"))
     with _lock: _db().execute("UPDATE comms_vaults SET inbox_code=?, dh_pub=?, display_name=? WHERE username=?", (inbox, pub, dn, u))
     return 200, {"ok": True}
 
@@ -250,12 +264,46 @@ def lookup(qs, headers=None, ip=None):
     return 200, {"found": True, "ready": True, "username": u, "display_name": row[2] or u, "inbox_code": row[0], "dh": dh}
 
 
+LIM_SEARCH = 300              # people searches per IP per 5 min (typing is debounced client-side)
+SEARCH_MAX = 50
+_COLLAPSE = re.compile(r"[\s_.\-]+")
+
+
+def _qs1(qs, k):
+    v = qs.get(k) if isinstance(qs, dict) else None
+    if isinstance(v, list): v = v[0] if v else ""
+    return v if isinstance(v, str) else ""
+
+
+def search(qs, headers=None, ip=None):
+    """Directory search over every registered account: username OR display name, case-insensitive, spaces/_/./- ignored. PUBLIC fields only."""
+    if _limited("srch", _ip(ip), LIM_SEARCH): return 429, {"error": "Too many tries. Wait a few minutes.", "users": []}
+    q = re.sub(r"[\x00-\x1f]", "", _qs1(qs, "q")).strip().lstrip("@").strip().lower()[:64]
+    try: lim = int(_qs1(qs, "limit") or 20)
+    except ValueError: lim = 20
+    lim = max(1, min(SEARCH_MAX, lim))
+    qc = _COLLAPSE.sub("", q)
+    if not qc: return 200, {"users": []}
+    out = []
+    for u, dn, ib, dh in _db().execute("SELECT username, display_name, inbox_code, dh_pub FROM comms_vaults").fetchall():
+        dn = dn or ""; dl = dn.lower(); dc = _COLLAPSE.sub("", dl); uc = _COLLAPSE.sub("", u)
+        if q == u or q == dl or qc == uc or qc == dc: rank = 0
+        elif u.startswith(q) or dl.startswith(q) or uc.startswith(qc) or dc.startswith(qc) or any(w.startswith(q) for w in re.split(r"[\s_.\-]+", dl) if w): rank = 1
+        elif q in u or q in dl or qc in uc or qc in dc: rank = 2
+        else: continue
+        out.append((rank, 0 if (ib and dh) else 1, u, {"username": u, "display_name": dn, "ready": bool(ib and dh)}))
+    out.sort(key=lambda t: t[:3])
+    return 200, {"users": [t[3] for t in out[:lim]]}
+
+
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/")
     if p == "/comms/auth/check":
         code, body = check(qs, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     if p == "/comms/auth/lookup":
         code, body = lookup(qs, headers, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/auth/search":
+        code, body = search(qs, headers, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     return 404, {"error": "not found"}, "application/json", dict(NO_STORE)
 
 
