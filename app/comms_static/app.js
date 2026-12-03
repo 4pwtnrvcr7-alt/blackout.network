@@ -186,7 +186,8 @@
   }
 
   function addConv(o) {
-    var c = { id: o.id || BNRelay.newId(), name: o.name, code: BNRelay.norm(o.code), kind: o.kind || "direct", pinned: !!o.pinned, read: o.read || 0, def: !!o.def, created: Date.now() };
+    var c = { id: o.id || BNRelay.newId(), name: o.name, code: BNRelay.norm(o.code), kind: o.kind || "direct", pinned: !!o.pinned, read: o.read || 0, def: false, created: Date.now() };
+    if (o.peerUser) c.peerUser = o.peerUser; if (o.members) c.members = o.members;
     S.convs.push(c); saveConvs(); trackConv(c); return c;
   }
   function trackConv(c) { var p = trackConv2(c); S.pend[c.id] = p; return p; }
@@ -245,7 +246,13 @@
     });
     var em = $("cl_empty");
     em.hidden = !!(pins.length || rows.length);
-    em.textContent = q ? "No Results" : "No Conversations";
+    em.textContent = "";
+    if (q) em.appendChild(el("span", "cl-es-t", "No Results"));
+    else {
+      em.appendChild(el("span", "cl-es-t", "No Messages"));
+      em.appendChild(el("span", "cl-es-s", "Tap Compose to message someone by their username, or start a group."));
+      var eb = el("button", "cl-es-b", "New Message"); eb.type = "button"; eb.addEventListener("click", newMessage); em.appendChild(eb);
+    }
     paintBadges();
   }
   function paintBadges() { $("cl_set_dot").hidden = !S.link; }
@@ -354,24 +361,87 @@
   /* ---------------- start a conversation ---------------- */
   function parseJoin(t) {
     var m = /#join=([^&\s]+)(?:&n=([^&\s]+))?/.exec(t);
-    if (m) { try { return { code: decodeURIComponent(m[1]).toUpperCase(), name: m[2] ? decodeURIComponent(m[2]) : "" }; } catch (e) {} }
+    if (m) { try { var jc = decodeURIComponent(m[1]).toUpperCase(); if (CODE_RE.test(jc)) return { code: jc, name: m[2] ? decodeURIComponent(m[2]) : "" }; } catch (e) {} return null; }
     var u = BNRelay.norm(t);
-    if (CODE_RE.test(u) || u === BNRelay.DEFAULT) return { code: u, name: "" };
+    if (CODE_RE.test(u)) return { code: u, name: "" };
     return null;
   }
-  function createFromTo(text) {
+  function toErr(t) { var e = $("cl_toerr"); e.textContent = t || ""; e.hidden = !t; }
+  function myUser() { return S.acct && S.acct.user ? S.acct.user : ""; }
+  function cleanUser(v) { return String(v || "").trim().replace(/^@+/, "").trim().toLowerCase(); }
+  async function lookupUser(u) {
+    var r = await fetch("/comms/auth/lookup?username=" + encodeURIComponent(u), { cache: "no-store", credentials: "same-origin" });
+    if (r.status === 404) return { miss: true };
+    if (!r.ok) return { fail: true };
+    var j = await r.json();
+    if (!j || !j.found) return { miss: true };
+    if (!j.ready || !j.inbox_code || !j.dh) return { notReady: true, username: j.username || u };
+    return j;
+  }
+  async function sealInvite(rec, payload) {
+    var eph = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+    var ej = await crypto.subtle.exportKey("jwk", eph.publicKey), k = await dhAes(eph.privateKey, rec.dh.x, rec.dh.y, "encrypt");
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, te.encode(JSON.stringify(payload))));
+    var R = await BNRelay.open(rec.inbox_code);
+    await BNRelay.send(R, { kind: "invite", v: 1, epk: { x: ej.x, y: ej.y }, iv: b64(iv), ct: b64(ct), ts: Date.now() });
+  }
+  function dropConv(c) {
+    var R = S.rooms[c.id]; if (R) BNRelay.untrack(R); delete S.rooms[c.id];
+    S.convs = S.convs.filter(function (x) { return x.id !== c.id; });
+    quiet(dbDel("conversations", c.id)); quiet(dbDelMsgs(c.id)); delete S.msgs[c.id];
+  }
+  async function createFromTo(text) {
     var t = String(text || "").trim(); if (!t) return null;
+    toErr("");
     var j = parseJoin(t), c;
     if (j) {
       c = S.convs.filter(function (x) { return x.code === BNRelay.norm(j.code); })[0];
-      if (!c) c = addConv({ name: (j.code === BNRelay.DEFAULT ? "BLACKOUT.NETWORK" : (j.name || "New Group")).slice(0, 40), code: j.code, kind: "group" });
-    } else {
-      var names = t.split(",").map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 8), name = names.join(", ").slice(0, 40);
-      c = S.convs.filter(function (x) { return !x.def && x.name.toLowerCase() === name.toLowerCase(); })[0];
-      if (!c) c = addConv({ name: name, code: BNRelay.code(), kind: names.length > 1 ? "group" : "direct" });
+      if (!c) c = addConv({ name: (j.name || "New Group").slice(0, 40), code: j.code, kind: "group" });
+      S.compose = false; select(c.id, true);
+      return c;
     }
-    S.compose = false; select(c.id, true);
-    return c;
+    if (S.creating) return null;
+    var names = [];
+    t.split(/[,;\n]/).map(cleanUser).filter(Boolean).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+    names = names.slice(0, 8);
+    if (!names.length) return null;
+    if (!hasCrypto()) { toErr("This browser can't send private messages."); return null; }
+    if (!netUp()) { toErr("You need an internet connection."); return null; }
+    S.creating = true;
+    try {
+      var recs = [];
+      for (var i = 0; i < names.length; i++) {
+        var n = names[i];
+        if (!USER_RE.test(n)) { toErr("Couldn't find @" + n.slice(0, 20) + "."); return null; }
+        if (n === myUser()) { toErr("That's you. Enter someone else's username."); return null; }
+        var r; try { r = await lookupUser(n); } catch (e) { r = { fail: true }; }
+        if (r.fail) { toErr("Couldn't reach the server. Try again."); return null; }
+        if (r.miss) { toErr("Couldn't find @" + n + "."); return null; }
+        if (r.notReady) { toErr("@" + n + " needs to open Comms once to receive messages."); return null; }
+        recs.push(r);
+      }
+      var fresh = false;
+      if (recs.length === 1) {
+        var u = recs[0].username;
+        c = S.convs.filter(function (x) { return x.kind === "direct" && x.peerUser === u; })[0];
+        if (!c) { c = addConv({ name: String(recs[0].display_name || u).slice(0, 40), code: BNRelay.code(), kind: "direct", peerUser: u }); fresh = true; }
+      } else {
+        c = addConv({ name: recs.map(function (x) { return x.display_name || x.username; }).join(", ").slice(0, 40), code: BNRelay.code(), kind: "group",
+                      members: recs.map(function (x) { return x.username; }) });
+        fresh = true;
+      }
+      if (fresh) {
+        try {
+          var all = recs.map(function (x) { return x.username; }); if (myUser()) all.push(myUser());
+          for (var k = 0; k < recs.length; k++) {
+            await sealInvite(recs[k], { code: c.code, kind: c.kind, name: c.kind === "group" ? c.name : myName(), from_user: myUser(), from_name: myName(), members: c.kind === "group" ? all : undefined });
+          }
+        } catch (e) { console.warn(e); dropConv(c); toErr("Couldn't reach them right now. Try again."); return null; }
+      }
+      S.compose = false; select(c.id, true);
+      return c;
+    } finally { S.creating = false; }
   }
 
   /* ---------------- sending ---------------- */
@@ -383,9 +453,12 @@
     var img = S.att || "", rp = S.reply;
     if (!text && !img) return;
     if (img && !isOnline()) { paintComposer(true); return; }
-    S.att = ""; S.reply = null;
     var c = conv(S.active);
-    if (S.compose) { c = createFromTo($("cl_to").value); if (!c) { $("cl_to").focus(); return; } }
+    if (S.compose) {
+      c = await createFromTo($("cl_to").value);
+      if (!c) { var ci = $("cl_in"); if (ci && !ci.value) { ci.value = text; ci.dispatchEvent(new Event("input")); } $("cl_to").focus(); return; }
+    }
+    S.att = ""; S.reply = null;
     if (!c) return;
     var cid = c.id, mid = BNRelay.newId(), ts = Date.now();
     var radioOk = !!(S.link && S.dev && S.dev.radio === "ok"), viaRadio = !!(S.link && c.def && text), online = navigator.onLine !== false;
@@ -660,9 +733,25 @@
       var k = await dhAes(S.dhKey, m.epk.x, m.epk.y, "decrypt");
       var o = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(m.iv) }, k, unb64(m.ct))));
       if (!o || !CODE_RE.test(o.code || "") || S.convs.some(function (c) { return c.code === o.code; })) return;
-      addConv({ name: String(o.name || "New Message").slice(0, 40), code: o.code, kind: "direct" });
+      var grp = o.kind === "group", fu = typeof o.from_user === "string" && USER_RE.test(o.from_user) ? o.from_user : "";
+      var nm = String(grp ? (o.name || "New Group") : (o.from_name || o.name || fu || "New Message")).slice(0, 40);
+      var mem = grp && Array.isArray(o.members) ? o.members.filter(function (x) { return typeof x === "string" && USER_RE.test(x); }).slice(0, 12) : null;
+      var c = addConv({ name: nm, code: o.code, kind: grp ? "group" : "direct", peerUser: grp ? "" : fu, members: mem });
       renderList();
+      if (S.pend[c.id]) { try { await S.pend[c.id]; } catch (e) {} }
+      BNRelay.refresh();
+      if (!m._hist) { play("received"); notifyTitle(); }
     } catch (e) { /* sealed for someone else */ }
+  }
+  /* Publish this account's PUBLIC inbox code + ECDH public key so people can message it by username. No private key ever leaves the device. */
+  async function publishDir() {
+    var A = S.acct; if (!(A && A.token && S.prof && S.ident && S.dhKey && hasCrypto() && netUp())) return;
+    var dh = dhPub(), ib = inboxCode(); if (!(dh && ib)) return;
+    var body = { inbox_code: ib, dh: { kty: "EC", crv: "P-256", x: dh.x, y: dh.y }, display_name: myName() };
+    try {
+      var r = await api("POST", "/comms/auth/directory", body, A.token);
+      if (r.status === 401 && await reauth()) r = await api("POST", "/comms/auth/directory", body, S.acct.token);
+    } catch (e) { console.warn(e); }
   }
   async function messagePerson(p) {
     if (!p || !p.id) return null;
@@ -903,12 +992,12 @@
     (await dbAll("messages")).forEach(function (r) { var cid = r.cid; delete r.cid; delete r.k; (S.msgs[cid] = S.msgs[cid] || []).push(r); });
     Object.keys(S.msgs).forEach(function (id) { S.msgs[id].sort(function (x, y) { return x.ts - y.ts; }); });
     (await dbAll("contacts")).forEach(function (c) { if (c && c.uh) S.contacts[c.uh] = c; });
-    if (!S.convs.some(function (c) { return c.def; })) {
-      S.convs.unshift({ id: "default", name: "BLACKOUT.NETWORK", code: BNRelay.DEFAULT, kind: "group", pinned: false, read: 0, def: true, created: Date.now() });
-      var old = ""; try { old = localStorage.getItem("bnc_room") || ""; } catch (e) {}
-      if (old && BNRelay.norm(old) !== BNRelay.DEFAULT) S.convs.push({ id: BNRelay.newId(), name: old.slice(0, 40), code: BNRelay.norm(old), kind: "group", pinned: false, read: 0, def: false, created: Date.now() });
-      saveConvs();
+    var legacy = S.convs.filter(function (c) { return c.def || c.code === BNRelay.DEFAULT; });   /* no public room: private people and groups only */
+    if (legacy.length) {
+      S.convs = S.convs.filter(function (c) { return !(c.def || c.code === BNRelay.DEFAULT); });
+      legacy.forEach(function (c) { quiet(dbDel("conversations", c.id)); quiet(dbDelMsgs(c.id)); delete S.msgs[c.id]; });
     }
+    try { localStorage.removeItem("bnc_room"); } catch (e) {}
     if (hasCrypto()) await ensureIdentity();
     if (S.prof) {
       S.sound = S.prof.soundOn !== false; S.disc = S.prof.discoverable !== false;
@@ -923,6 +1012,7 @@
       BNRelay.start(function () { renderHead(); paintComposer(); });
       await Promise.all(S.convs.map(trackConv));
       trackInbox();
+      publishDir();
     }
     if (S.pendingJoin) { var j = S.pendingJoin; S.pendingJoin = ""; createFromTo(j); }
   }
@@ -1137,7 +1227,7 @@
       var r = await api("POST", "/comms/auth/register", { username: u, auth_hash: keys.auth, vault_iv: sealed.vault_iv, vault_ct: sealed.vault_ct });
       if (r.status !== 200 || !r.body.token) { msgIn(m, r.status === 409 ? "That username is taken. Change your name above, then try again." : acctErr(r.status, "Could not set the password. Please try again.")); return; }
       acctSetup({ user: u, auth: keys.auth, vk: keys.vk, vraw: keys.vraw, token: r.body.token, at: Date.now() }); await saveAcct();
-      $("cl_acct_np").value = ""; msgIn(m, "Encrypted sync is on. Sign in anywhere with " + u + "."); paintAcctSettings();
+      $("cl_acct_np").value = ""; msgIn(m, "Encrypted sync is on. Sign in anywhere with " + u + "."); paintAcctSettings(); publishDir();
     } catch (e) { console.warn(e); msgIn(m, "Could not reach the server. Try again."); }
     finally { $("cl_acct_set").disabled = false; }
   }
@@ -1233,7 +1323,7 @@
     $("cl_back").addEventListener("click", showList); $("cl_to_back").addEventListener("click", cancelNew);
     $("cl_info").addEventListener("click", function () { if (conv(S.active)) openSheet("info"); });
     $("cl_to_x").addEventListener("click", cancelNew);
-    $("cl_to_go").addEventListener("click", function () { var c = createFromTo($("cl_to").value); if (!c) $("cl_to").focus(); });
+    $("cl_to_go").addEventListener("click", function () { createFromTo($("cl_to").value).then(function (c) { if (!c) $("cl_to").focus(); }); });
     $("cl_to").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("cl_to_go").click(); } });
     var inp = $("cl_in");
     function grow() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 120) + "px"; }
@@ -1409,7 +1499,7 @@
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     window.BNBooted = true;
     if (S.prof) await enterApp(); else showOnboarding();
-    if (S.acct && S.prof) { ACC.state = "on"; setTimeout(function () { if (netUp()) reauth().then(function (ok) { if (ok && ACC.dirty) pushVault(); }).catch(function () {}); }, 2500); }
+    if (S.acct && S.prof) { ACC.state = "on"; setTimeout(function () { if (netUp()) reauth().then(function (ok) { if (ok && ACC.dirty) pushVault(); if (ok) publishDir(); }).catch(function () {}); }, 2500); }
     if (window.BNSerialOK) try {
       navigator.serial.addEventListener("connect", function (e) { pipeline(e.target || e.port); });
       navigator.serial.addEventListener("disconnect", function (e) {

@@ -23,6 +23,9 @@ WINDOW = 300
 LIM_IP = 20                   # register / login / password per IP per 5 min
 LIM_CHECK = 60                # username availability checks per IP per 5 min
 LIM_VAULT = 90                # vault uploads per IP per 5 min
+LIM_DIR = 60                  # directory publishes / lookups per IP per 5 min
+INBOX_RE = re.compile(r"^BN(-[A-Z0-9]{4}){4}$")
+B64U_RE = re.compile(r"^[A-Za-z0-9_-]{40,50}$")
 LIM_FAIL_USER = 10            # failed logins per username per 5 min
 NO_STORE = {"X-Robots-Tag": "noindex, nofollow"}
 GENERIC = "Incorrect username or password."
@@ -64,6 +67,11 @@ def _db():
         c.execute("PRAGMA synchronous=FULL")
         c.execute("CREATE TABLE IF NOT EXISTS comms_vaults (username TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, epoch INTEGER NOT NULL DEFAULT 1,"
                   " vault_iv TEXT NOT NULL, vault_ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)")
+        have = {r[1] for r in c.execute("PRAGMA table_info(comms_vaults)").fetchall()}
+        for col in ("inbox_code", "dh_pub", "display_name"):      # directory columns: PUBLIC data only (never a private key)
+            if col not in have:
+                try: c.execute("ALTER TABLE comms_vaults ADD COLUMN %s TEXT DEFAULT ''" % col)
+                except sqlite3.OperationalError: pass
         c.execute("CREATE TABLE IF NOT EXISTS comms_meta (k TEXT PRIMARY KEY, v BLOB NOT NULL)")
         row = c.execute("SELECT v FROM comms_meta WHERE k='token_secret'").fetchone()
         if not row:
@@ -206,17 +214,56 @@ def change_password(d, headers=None, ip=None):
     return 200, {"ok": True, "token": _token(u, ep), "updated_at": now}
 
 
+def norm_user(u):
+    u = (u or "").strip().lstrip("@").strip().lower()
+    return u if USER_RE.match(u) else ""
+
+
+def publish_directory(d, headers=None, ip=None):
+    """Save this account's PUBLIC inbox code + ECDH public key so others can message it by username. Private `d` is never stored."""
+    if not isinstance(d, dict): return 400, {"error": "Invalid request."}
+    if _limited("dir", _ip(ip), LIM_DIR): return 429, {"error": "Too many tries. Wait a few minutes."}
+    u = _check_token(headers)
+    if not u: return 401, {"error": "Please sign in again."}
+    inbox, dh = d.get("inbox_code"), d.get("dh")
+    if not (isinstance(inbox, str) and INBOX_RE.match(inbox)): return 400, {"error": "Invalid inbox."}
+    if not (isinstance(dh, dict) and dh.get("kty") == "EC" and dh.get("crv") == "P-256" and isinstance(dh.get("x"), str) and isinstance(dh.get("y"), str)
+            and B64U_RE.match(dh["x"]) and B64U_RE.match(dh["y"])): return 400, {"error": "Invalid key."}
+    pub = json.dumps({"kty": "EC", "crv": "P-256", "x": dh["x"], "y": dh["y"]}, separators=(",", ":"))     # drops `d` and anything else
+    dn = d.get("display_name") or ""
+    dn = re.sub(r"[\x00-\x1f<>]", "", dn).strip()[:32] if isinstance(dn, str) else ""
+    with _lock: _db().execute("UPDATE comms_vaults SET inbox_code=?, dh_pub=?, display_name=? WHERE username=?", (inbox, pub, dn, u))
+    return 200, {"ok": True}
+
+
+def lookup(qs, headers=None, ip=None):
+    u = qs.get("username") if isinstance(qs, dict) else None
+    if isinstance(u, list): u = u[0] if u else ""
+    if _limited("lkp", _ip(ip), LIM_DIR): return 429, {"error": "Too many tries. Wait a few minutes."}
+    u = norm_user(u)
+    if not u: return 404, {"found": False}
+    row = _db().execute("SELECT inbox_code, dh_pub, display_name FROM comms_vaults WHERE username=?", (u,)).fetchone()
+    if not row: return 404, {"found": False}
+    if not (row[0] and row[1]): return 200, {"found": True, "ready": False, "username": u}
+    try: dh = json.loads(row[1])
+    except Exception: return 200, {"found": True, "ready": False, "username": u}
+    return 200, {"found": True, "ready": True, "username": u, "display_name": row[2] or u, "inbox_code": row[0], "dh": dh}
+
+
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/")
     if p == "/comms/auth/check":
         code, body = check(qs, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/auth/lookup":
+        code, body = lookup(qs, headers, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     return 404, {"error": "not found"}, "application/json", dict(NO_STORE)
 
 
 def handle_post(path, data, headers=None, ip=None):
     p = (path or "").rstrip("/"); ip = ip or _hdr_ip(headers)
     fn = {"/comms/auth/register": lambda: register(data, ip=ip), "/comms/auth/login": lambda: login(data, ip=ip),
-          "/comms/auth/password": lambda: change_password(data, headers, ip=ip), "/comms/auth/vault": lambda: put_vault(data, headers, ip=ip)}.get(p)
+          "/comms/auth/password": lambda: change_password(data, headers, ip=ip), "/comms/auth/vault": lambda: put_vault(data, headers, ip=ip),
+          "/comms/auth/directory": lambda: publish_directory(data, headers, ip=ip)}.get(p)
     if not fn: return 404, {"error": "not found"}, "application/json", dict(NO_STORE)
     code, body = fn(); return code, body, "application/json", dict(NO_STORE)
 
