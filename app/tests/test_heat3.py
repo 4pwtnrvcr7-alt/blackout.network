@@ -77,7 +77,7 @@ class Page(unittest.TestCase):
         self.assertIn('id: "rip", type: "circle"', js)      # ripples are a native map layer, not an overlay canvas
         # getContext("2d") is only used to paint the optional Day/Night terminator texture (a map image source), not a pin overlay
         self.assertIn("function paintSun", js)
-        self.assertLess(js.count('getContext("2d")'), 2)
+        self.assertLess(js.count('getContext("2d")'), 3)   # + the loader dot-matrix canvas (t423u)
         self.assertIn("function setUiOff", js)
         self.assertIn("function hideAllBtns", js)
         self.assertIn("bn_map_hide_all", js)
