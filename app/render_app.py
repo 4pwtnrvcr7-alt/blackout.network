@@ -1290,6 +1290,11 @@ if __name__ == "__main__":
         wire_timeline.start_warm()
     except Exception:
         traceback.print_exc()
+    try:   # Dec 3 2026 (Matt t442u): warm every /og/topic card so a story's X card never waits on a cold 2 s render. Kill switch: BN_OG_PREWARM=0.
+        import topic_og
+        topic_og.start_prewarm()
+    except Exception:
+        traceback.print_exc()
     try:   # Dec 2 2026 (CD-26): the first /api/signal/map3 and ?live=1 after a deploy took 10.5 s / 21.9 s while the offline gazetteer
         # (heat3_geo) loaded and the map rows were built inside a visitor's request. Build both once in the background right after boot.
         # Kill switch: BN_MAP3_PREWARM=0.
