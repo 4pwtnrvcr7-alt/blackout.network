@@ -402,7 +402,7 @@ class T214(unittest.TestCase):
         o = heat3._wt; heat3._wt = lambda: WT; heat3._LIVE["t"] = 0
         try:
             a = heat3.payload({"live": ["1"]})
-            b = heat3.payload({"live": ["1"], "after": [now]})
+            b = heat3.payload({"live": ["1"], "after": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))]})   # t436u: "after" is read 30 min earlier, so an hour ahead is "nothing new"
             c = heat3.payload({"live": ["1"], "after": ["2000-01-01T00:00:00Z"]})
         finally:
             heat3._wt = o; heat3._LIVE["t"] = 0

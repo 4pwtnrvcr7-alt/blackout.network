@@ -106,3 +106,16 @@ def resolve(label):
         if len(_MEMO) >= _MAX: _MEMO.clear()
         _MEMO[k] = v
     return v
+
+
+# Named straits, seas and canals the Wire uses as a place ("Strait of Hormuz"). Fixed points, offline, exact name match only.
+_WATERS = {"strait of hormuz": (26.5667, 56.25), "bab el-mandeb": (12.5833, 43.3333), "bab al-mandab": (12.5833, 43.3333), "suez canal": (30.5852, 32.2654),
+           "taiwan strait": (24.5, 119.5), "strait of malacca": (2.5, 101.5), "black sea": (43.4, 34.2), "red sea": (20.0, 38.5), "gulf of aden": (12.0, 48.0),
+           "gaza strip": (31.4167, 34.3333), "persian gulf": (26.5, 52.0), "gulf of oman": (24.5, 58.5), "english channel": (50.2, -0.5), "panama canal": (9.08, -79.68),
+           "south china sea": (12.0, 114.0), "sea of japan": (40.0, 135.0), "baltic sea": (58.0, 20.0), "strait of gibraltar": (35.97, -5.5), "bosphorus": (41.12, 29.07)}
+
+def named_water(label):
+    """-> (lat, lon, "point") for an exact named strait / sea / canal label, else None."""
+    k = re.sub(r"\s+", " ", (label or "").strip().lower())
+    v = _WATERS.get(k)
+    return (v[0], v[1], "point") if v else None
