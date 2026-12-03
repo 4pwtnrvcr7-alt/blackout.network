@@ -161,7 +161,7 @@ class T196Client(unittest.TestCase):
 
     def test_loader_waits_for_pins_with_safety_timeout(self):
         js = self.JS
-        self.assertIn("LD_MAX = 12000", js)
+        self.assertIn("LD_MAX = 13000", js)
         self.assertIn("function ldCheck()", js)
         self.assertIn("shown.length > 0", js)
         self.assertIn('map.once("idle"', js)
@@ -169,10 +169,10 @@ class T196Client(unittest.TestCase):
         import heat3
         r = heat3.page({}); html = r[1] if isinstance(r, tuple) else r
         html = html.decode() if isinstance(html, bytes) else str(html)
-        for k in ('id="m3_vl"', 'id="m3_vb"', 'role="progressbar"', "m3-ring", "m3-sweep", "m3-orbit"):
+        for k in ('id="m3_vl"', 'id="m3_vb"', 'role="progressbar"', "m3_tc", "m3_vp", "m3-log"):
             self.assertIn(k, html)
         self.assertNotIn("Loading the globe", html)
-        self.assertIn("@keyframes m3pu", self.CSS)
+        self.assertIn("m3-tc", self.CSS)
 
     def test_free_spin_and_compass_never_lock_north(self):
         js = self.JS
