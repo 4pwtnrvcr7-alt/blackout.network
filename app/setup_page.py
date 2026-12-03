@@ -83,15 +83,18 @@ def _page(y0=36, rows=5):
 
 
 def _safari_bar(hl=None):
-    o = '<rect class="bar" x="0" y="296" width="200" height="100"/>'
-    o += '<rect class="pill" x="14" y="304" width="172" height="28" rx="14"/>' + _u("lock-simple", 62, 312, 11, "ig mu") + _t(78, 322, "blackout.network", 10, "tx")
-    xs = {"back": 28, "fwd": 62, "share": 100, "book": 138, "tabs": 172}
-    o += _u("caret-left", xs["back"] - 9, 345, 18, "ig mu") + _u("caret-right", xs["fwd"] - 9, 345, 18, "ig mu")
-    o += _u("export", xs["share"] - 9, 345, 18, "ig") + _u("book-open", xs["book"] - 9, 345, 18, "ig mu") + _u("squares-four", xs["tabs"] - 9, 345, 18, "ig mu")
+    """Safari 26+ compact tab bar on iPhone: Page Settings at the left of the bottom
+    address bar, back and tabs as side buttons, no Share icon on screen. (iPad still
+    shows Share in the toolbar; step 2 copy covers that.)"""
+    o = '<rect class="bar" x="0" y="310" width="200" height="86"/>'
+    o += '<circle class="pill" cx="22" cy="340" r="14"/>' + _u("caret-left", 13, 331, 18, "ig mu")
+    o += '<rect class="pill" x="40" y="326" width="120" height="28" rx="14"/>'
+    o += _u("list", 46, 331, 18, "ig") + _t(112, 344, "blackout.network", 8, "tx", "middle")
+    o += '<circle class="pill" cx="178" cy="340" r="14"/>' + _u("squares-four", 169, 331, 18, "ig mu")
     if hl == "url":
-        o += _rring(10, 300, 180, 36, 18)
-    if hl == "share":
-        o += _ring(xs["share"], 354, 15)
+        o += _rring(36, 322, 128, 36, 18)
+    if hl in ("share", "menu"):
+        o += _ring(55, 340, 15)
     return o
 
 
@@ -100,7 +103,19 @@ def _ios1():
 
 
 def _ios2():
-    return _phone(_page() + _safari_bar("share"))
+    """Page Settings highlighted in the address bar, then Share in the pop-up menu."""
+    o = _page() + '<rect class="dim" x="0" y="0" width="200" height="400"/>'
+    o += '<rect class="shl" x="40" y="198" width="120" height="118" rx="14"/>'
+    for i, (lab, icon, hl) in enumerate((("Add Bookmark", "book-open", False), ("Share", "export", True), ("Find on Page", None, False))):
+        y = 216 + i * 32
+        if hl:
+            o += f'<rect class="hlr" x="46" y="{y - 14}" width="108" height="28" rx="9"/>'
+        o += _t(54, y + 4, lab, 8.5, "tx" if hl else "mu", w=600 if hl else 500)
+        if icon:
+            o += _u(icon, 136, y - 8, 16, "ig" if hl else "ig mu")
+        if hl:
+            o += _ring(144, y, 15)
+    return _phone(o + _safari_bar("menu"))
 
 
 def _sheet_row(y, label, icon, hl=False):
@@ -259,7 +274,7 @@ def _dsk3():
 CLIPS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><clipPath id="su-scr"><rect x="6" y="6" width="188" height="388" rx="27"/></clipPath><clipPath id="su-win"><rect x="6" y="6" width="308" height="198" rx="8"/></clipPath></defs></svg>'
 
 STEPS = {
-    "ios": [("Open in Safari", "Go to blackout.network.", _ios1), ("Tap Share", "The square with the arrow.", _ios2),
+    "ios": [("Open in Safari", "Go to blackout.network.", _ios1), ("Tap Share", "On iPhone, first tap Page Settings (the stacked lines on the left of the address bar), then Share. On iPad, Share is already on screen.", _ios2),
             ("Add to Home Screen", "Scroll the sheet if needed.", _ios3), ("Tap Add", "Keep the name.", _ios4),
             ("Open the icon", "Alerts work from here.", lambda: _home(False))],
     "android": [("Open in Chrome", "Go to blackout.network.", _and1), ("Tap the menu", "Three dots, top right.", _and2),

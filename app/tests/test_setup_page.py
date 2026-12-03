@@ -37,6 +37,11 @@ class SetupPage(unittest.TestCase):
             self.assertIn(f'data-os="{os_key}"', body)
             self.assertIn(f'id="su_p_{os_key}"', body)
         self.assertIn('role="tablist"', body)
+        self.assertIn("Page Settings", body)
+        self.assertIn("left of the address bar", body)
+        self.assertIn("On iPad, Share is already on screen.", body)
+        self.assertNotIn("The square with the arrow.", body)
+        self.assertIn('href="#r-list"', body)              # Page Settings (stacked lines) in the iPhone Safari scene
         self.assertIn("detect()", body)                       # OS auto-detect
         self.assertIn("/api/new_high?mode=alert", body)       # sample notification is the real latest rank 7+ story
         self.assertIn("get(2)", body)                         # small 48 h window first, fetched lazily near the phone
