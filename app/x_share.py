@@ -2382,6 +2382,15 @@ def _fit_parts(headline, tags, url):
     return h, tags
 
 
+def _no_credit(h):
+    """Matt t417u: no source or credit in any X text, site only."""
+    try:
+        import x_attrib as _AT
+        return _AT.strip_attribution(h) or h
+    except Exception:
+        return h
+
+
 def share_text(item, url=None, headline=None, tags=None):
     """Headline + hashtags, trimmed so headline + tags + t.co link fit in 280.
 
@@ -2391,7 +2400,7 @@ def share_text(item, url=None, headline=None, tags=None):
     """
     url = url if url is not None else story_url(item)
     tags = finalize_tags(list(tags) if tags else hashtags(item, headline=headline), item, headline)
-    h, tags = _fit_parts(_headline(item, headline), tags, url)
+    h, tags = _fit_parts(_no_credit(_headline(item, headline)), tags, url)
     return _join(h, tags)
 
 
@@ -2403,7 +2412,7 @@ def compose_intent(item, url=None, headline=None, tags=None):
     After dropping banned fluff, the set is finalized to 5 legal tags.
     """
     page = url if url is not None else story_url(item)
-    h, tags = _fit_parts(_headline(item, headline), resolve_tags(item, headline, tags), page)
+    h, tags = _fit_parts(_no_credit(_headline(item, headline)), resolve_tags(item, headline, tags), page)
     href = f"https://x.com/intent/post?text={quote(h, safe='')}&url={quote(page, safe='')}"
     if tags:
         href += f"&hashtags={quote(','.join(t.lstrip('#') for t in tags), safe=',')}"

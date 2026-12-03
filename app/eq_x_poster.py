@@ -455,6 +455,10 @@ def upload_image(requests, kind, c, path):
 
 
 def create_post(requests, kind, c, text, media_id):
+    # Matt t417u: "No sources ever here. No credit here. Ever." Every X poster (eq, wire, ufo) publishes through this function, so this is the last gate.
+    import x_attrib as _AT
+    text = _AT.gate(text)
+    if _AT.leaks(text): raise Failed("source attribution still present after the gate; refusing to publish")
     url = API + "/2/tweets"
     try:
         r = requests.post(url, headers={**auth_header(kind, c, "POST", url), "User-Agent": UA}, json={"text": text, "media": {"media_ids": [media_id]}}, timeout=60)

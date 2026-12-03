@@ -175,7 +175,7 @@ _AI_DAY = {"day": None, "n": 0}
 _UFO_SYS = ("You rewrite UFO / UAP news headlines in the sharp, urgent, original breaking-news voice of BLACKOUT.NETWORK, a global "
             "threat-monitoring wire. One sentence, 60 to 150 characters, punchy, direct, high stakes, clickable. Use ONLY facts in the "
             "STORY fields: never add names, numbers, dates, places or causes. Never copy the headline word for word. WE ARE THE SOURCE: "
-            "never name any outlet, website, platform or account, no 'according to', no hashtags, emoji, URLs or quotes. Answer with ONLY "
+            "never name any outlet, website, platform or account, never credit any source, outlet, agency or person, no 'according to', 'per', 'via', 'reported by', no hashtags, emoji, URLs or quotes. Answer with ONLY "
             'a JSON object: {"headline": "<the sentence>"}')
 
 
