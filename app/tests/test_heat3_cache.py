@@ -423,6 +423,12 @@ class T214(unittest.TestCase):
         self.assertIn('id="m3_more"', j); self.assertIn('class="m3-tog"', j)
         self.assertIn(".m3-card.m3-acc .m3-tog{all:unset;box-sizing:border-box;position:absolute;top:8px;right:56px;width:44px;height:44px", c)
         self.assertIn(".m3-card.m3-acc.m3-col .m3-more{grid-template-rows:0fr", c)
+        # Matt t420u: chevron path is a down-arrow (v). Expanded sheet (up) keeps 0deg = down (collapse).
+        # Collapsed sheet (down) rotates 180deg = up (expand).
+        self.assertIn(".m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(0deg);", c)
+        self.assertIn(".m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(180deg)}", c)
+        self.assertNotIn(".m3-card.m3-acc .m3-tog svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(180deg);", c)
+        self.assertNotIn(".m3-card.m3-acc.m3-col .m3-tog svg{transform:rotate(0deg)}", c)
 
     def test_pills_and_dark_actions(self):
         c = self.css()
