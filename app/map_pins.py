@@ -848,7 +848,18 @@ def filter_heat_rows(rows, cols):
     """
     out, dropped = [], 0
     ix = _ix(cols)
+    try:
+        import wire_qa_gate as _QG
+    except Exception:
+        _QG = None
     for row in rows or []:
+        if _QG is not None:     # Dec 3 2026 (Matt t442u): games / music licensing / film / TV / celebrity stories never get a map pin
+            try:
+                if _QG.entertainment_reason(_cell(row, ix, "title")):
+                    out.append(_hide_row(row, cols)); dropped += 1
+                    continue
+            except Exception:
+                pass
         if _cell(row, ix, "how") == "story place (AI read)" and _cell(row, ix, "lat", None) is not None:
             out.append(row)      # Nov 23 2026: a new story's stored AI-read place is shown as stored
             continue
