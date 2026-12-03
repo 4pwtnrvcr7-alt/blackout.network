@@ -50,7 +50,31 @@ html body.comms-page>main#main.comms-main{
   width:100%!important;max-width:none!important;padding:0!important;
   padding-left:env(safe-area-inset-left)!important;
   padding-right:env(safe-area-inset-right)!important}
+
+.comms-inv{margin:clamp(28px,4vw,48px) auto 0;display:flex;gap:10px;justify-content:center;align-items:center;
+  width:100%;max-width:440px;padding:0 20px;box-sizing:border-box}
+.comms-inv input{flex:1 1 auto;min-width:0;height:48px;box-sizing:border-box;border-radius:9999px;border:1px solid rgba(255,255,255,.28);
+  background:#0a0a0a;color:#fff;padding:0 20px;font:500 16px/1 var(--bn-font-ui,Inter,system-ui,sans-serif);outline:none;text-align:center;
+  -webkit-appearance:none;appearance:none}
+.comms-inv input::placeholder{color:rgba(255,255,255,.45)}
+.comms-inv input:focus{border-color:#fff}
+.comms-inv button{flex:0 0 auto;height:48px;box-sizing:border-box;border-radius:9999px;border:1px solid #fff;background:#fff;color:#000;
+  padding:0 24px;font:600 15px/1 var(--bn-font-ui,Inter,system-ui,sans-serif);cursor:pointer;-webkit-appearance:none;appearance:none}
+.comms-inv button:disabled{opacity:.5;cursor:default}
+.comms-err{min-height:20px;margin:14px 0 0;font:500 13px/20px var(--bn-font-ui,Inter,system-ui,sans-serif);color:rgba(255,255,255,.6);text-align:center}
+@media(max-width:480px){.comms-inv{max-width:360px}}
 """
+
+INVITE_JS = (
+    "(function(){var f=document.getElementById('comms_inv'),i=document.getElementById('comms_code'),b=document.getElementById('comms_go'),e=document.getElementById('comms_err');"
+    "if(!f)return;f.addEventListener('submit',function(ev){ev.preventDefault();var v=(i.value||'').trim();if(!v){e.textContent='Enter your invitation code.';return}"
+    "b.disabled=true;e.textContent='';"
+    "fetch('/comms/invite',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({code:v})})"
+    ".then(function(r){return r.json().catch(function(){return{}}).then(function(j){return[r.status,j]})})"
+    ".then(function(a){if(a[0]===200&&a[1].ok){location.reload();return}b.disabled=false;"
+    "e.textContent=a[0]===429?'Too many attempts. Try again in a minute.':'That code is not valid.';i.value='';i.focus()})"
+    ".catch(function(){b.disabled=false;e.textContent='Something went wrong. Try again.'})})})();"
+)
 
 
 def _page():
@@ -65,8 +89,14 @@ def _page():
         + sitenav.header_html("")
         + '<main class="comms-main" id="main">'
         '<div class="comms-in"><p class="comms-k">Coming soon</p>'
-        '<h1>Comms</h1></div></main>'
+        '<h1>Comms</h1>'
+        '<form class="comms-inv" id="comms_inv" autocomplete="off" novalidate>'
+        '<input id="comms_code" name="code" type="password" placeholder="Invitation code" aria-label="Invitation code" '
+        'autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" maxlength="128">'
+        '<button id="comms_go" type="submit">Unlock</button></form>'
+        '<p class="comms-err" id="comms_err" role="status" aria-live="polite"></p></div></main>'
         '<script src="/api/search/app.js" defer></script>'
+        '<script>' + INVITE_JS + '</script>'
         '</body></html>'
     )
 
@@ -660,8 +690,98 @@ def _hdr_ip(headers):
     return h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
 
 
-def handle_delete(path, data, ip=None):
+# ---------------------------------------------------------------- invitation-only gate (Dec 2 2026, Matt t90u/t91u)
+# Without a valid signed bn_comms_invite cookie ONLY `GET /comms` (Coming Soon + code box) and `POST /comms/invite` work.
+# Every other /comms* and /api/comms* route is refused (GET /comms/lab* redirects to /comms). The code lives only in the
+# COMMS_INVITE_CODE environment variable; unset = fail closed.
+import hmac, hashlib
+from urllib.parse import parse_qs
+GATE_ENABLED = True            # tests only
+INVITE_COOKIE = "bn_comms_invite"
+INVITE_TTL = 2592000
+INVITE_FAIL_MAX = 10
+INVITE_FAIL_WINDOW = 60
+_inv_fails = {}
+_inv_lock = threading.Lock()
+GATE_HEADERS = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store"}
+
+
+def _invite_code():
+    return (os.environ.get("COMMS_INVITE_CODE") or "").strip()
+
+
+def _invite_key(code):
+    import comms_auth
+    comms_auth._db()
+    return hmac.new(comms_auth._secret, b"bn-comms-invite-v1|" + hashlib.sha256(code.encode()).digest(), hashlib.sha256).digest()
+
+
+def _invite_sig(key, exp):
+    return hmac.new(key, ("invite|%d" % exp).encode(), hashlib.sha256).hexdigest()
+
+
+def _cookie_val(headers, name):
+    for part in ((headers or {}).get("cookie") or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name: return v
+    return ""
+
+
+def invite_ok(headers):
+    if not GATE_ENABLED: return True
+    code = _invite_code()
+    if not code: return False
+    try:
+        exp_s, _, sig = _cookie_val(headers, INVITE_COOKIE).partition(".")
+        exp = int(exp_s)
+        if exp < time.time(): return False
+        return hmac.compare_digest(sig, _invite_sig(_invite_key(code), exp))
+    except Exception:
+        return False
+
+
+def _hdr_ip2(headers):
+    h = headers or {}
+    return h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or "?"
+
+
+def invite_submit(data, ip=None, headers=None, raw=None):
+    code = _invite_code()
+    if not code:
+        return 503, {"ok": False, "error": "invite_unavailable"}, "application/json", dict(GATE_HEADERS)
+    ip = ip or _hdr_ip2(headers); now = time.time()
+    with _inv_lock:
+        L = [t for t in _inv_fails.get(ip, []) if now - t < INVITE_FAIL_WINDOW]
+        _inv_fails[ip] = L
+        if len(L) >= INVITE_FAIL_MAX:
+            return 429, {"ok": False, "error": "too_many_attempts"}, "application/json", dict(GATE_HEADERS)
+    sub = data.get("code") if isinstance(data, dict) else None
+    if sub is None and raw:
+        try: sub = (parse_qs(raw.decode("utf-8", "replace")).get("code") or [None])[0]
+        except Exception: sub = None
+    sub = str(sub or "").strip()[:256]
+    a = hashlib.sha256(sub.encode()).digest(); b = hashlib.sha256(code.encode()).digest()
+    if not (hmac.compare_digest(a, b) and sub):
+        with _inv_lock: _inv_fails.setdefault(ip, []).append(now)
+        return 401, {"ok": False, "error": "invalid_code"}, "application/json", dict(GATE_HEADERS)
+    exp = int(now) + INVITE_TTL
+    ck = "%s=%d.%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax" % (INVITE_COOKIE, exp, _invite_sig(_invite_key(code), exp), INVITE_TTL)
+    if ((headers or {}).get("x-forwarded-proto") or "").lower() == "https": ck += "; Secure"
+    h = dict(GATE_HEADERS); h["Set-Cookie"] = ck
+    return 200, {"ok": True}, "application/json", h
+
+
+def _is_comms_path(p):
+    return p == "/comms" or p.startswith("/comms/") or p == "/api/comms" or p.startswith("/api/comms/")
+
+
+def _denied():
+    return 403, {"error": "invite_required"}, "application/json", dict(GATE_HEADERS)
+
+
+def handle_delete(path, data, ip=None, headers=None):
     p = (path or "").rstrip("/")
+    if _is_comms_path(p) and not invite_ok(headers): return _denied()
     if p == "/comms/map/presence":
         code, body = map_presence_delete(data, ip=ip); return code, body, "application/json", dict(NO_STORE)
     if p == "/comms/map/boosters":
@@ -671,13 +791,15 @@ def handle_delete(path, data, ip=None):
 
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/") or "/"
+    if _is_comms_path(p) and not invite_ok(headers):
+        if p == "/comms": return 200, _page(), "text/html", dict(GATE_HEADERS)
+        if p == "/comms/lab" or p.startswith("/comms/lab/"): return 302, "", "text/plain", dict(GATE_HEADERS, Location="/comms")
+        return _denied()
     if p.startswith("/comms/auth/"):
         import comms_auth
         return comms_auth.handle_get(p, qs, headers)
-    if p == "/comms":
-        return 200, _page(), "text/html"
-    if p == "/comms/lab":
-        return 200, _lab_page(), "text/html", dict(NO_STORE)
+    if p in ("/comms", "/comms/lab"):   # unlocked: both serve the standalone Comms app
+        return 200, _lab_page(), "text/html", dict(GATE_HEADERS)
     if p in ("/api/comms/relay/poll_many", "/comms/relay/poll_many"):
         h = headers or {}
         ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None
@@ -700,12 +822,15 @@ def handle_get(path, qs, headers=None):
 
 
 def handle_put(path, data, ip=None, qs=None, headers=None, raw=None):
+    if _is_comms_path((path or "").rstrip("/")) and not invite_ok(headers): return _denied()
     import comms_auth
     return comms_auth.handle_put(path, data, headers, ip=ip)
 
 
 def handle_post(path, data, ip=None, qs=None, headers=None, raw=None):
     p = (path or "").rstrip("/")
+    if p == "/comms/invite": return invite_submit(data, ip=ip, headers=headers, raw=raw)
+    if _is_comms_path(p) and not invite_ok(headers): return _denied()
     if p.startswith("/comms/auth/"):
         import comms_auth
         return comms_auth.handle_post(p, data, headers, ip=ip)

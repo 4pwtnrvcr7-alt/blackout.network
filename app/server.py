@@ -786,7 +786,8 @@ class H(BaseHTTPRequestHandler):
         if code >= 500 and ctype == "application/json" and not self.path.startswith(("/api/", "/internal/")) and "text/html" in (self.headers.get("Accept") or ""):
             b, ctype = error_page_html().encode("utf-8"), "text/html"   # Nov 17: people get an HTML error page with the menu, not raw JSON
         if code < 300:   # skip HTML rewrites on redirects (e.g. /wire-next 301)
-            lab = (self.path or "").split("?", 1)[0].rstrip("/") == "/comms/lab"
+            _lp = (self.path or "").split("?", 1)[0].rstrip("/")
+            lab = _lp == "/comms/lab" or (_lp == "/comms" and b"data-bn-standalone" in (b[:8000] if isinstance(b, bytes) else b""))   # unlocked /comms serves the standalone app
             if ctype.startswith("text/html") and lab:
                 # /comms/lab is a standalone Messages app: no site footer, newsletter, follow, alerts, install guide, or other chrome.
                 try: b = _addon_mod("perf_load").rewrite(b)
@@ -856,7 +857,7 @@ class H(BaseHTTPRequestHandler):
         pth = self.path.split("?", 1)[0]
         icon = code == 200 and "v=" in (self.path.split("?", 1)[1] if "?" in self.path else "") and (pth in ("/favicon.ico", "/manifest.webmanifest", "/apple-touch-icon.png") or pth.startswith(("/icons/", "/img/")))
         small_js = code == 200 and pth == "/bn-ga-events.js"
-        self.send_header("Cache-Control", "public, max-age=2592000, immutable" if ctype.startswith("font/") or wimg else "public, max-age=31536000, immutable" if versioned
+        self.send_header("Cache-Control", "private, no-store" if pth.startswith(("/comms", "/api/comms")) else "public, max-age=2592000, immutable" if ctype.startswith("font/") or wimg else "public, max-age=31536000, immutable" if versioned
                          else "public, max-age=86400" if icon else "public, max-age=600" if small_js else "no-store"); self.send_header("X-Content-Type-Options", "nosniff")
         # hotfix/confirm-origin: was no-referrer, which makes Safari send "Origin: null" on same-site form POSTs (403 on /newsletter/confirm).
         # same-origin keeps the real Origin for our own POSTs and still sends no Referer (no token leak) to any other site.
@@ -1132,7 +1133,7 @@ class H(BaseHTTPRequestHandler):
             if not u.path.startswith("/comms/map/"): return self.send(405, {"error": "method not allowed"})
             if not d:
                 q = parse_qs(u.query); d = {k: (q.get(k) or [""])[0] for k in ("id", "key")}
-            return self.send(*_addon_mod("comms").handle_delete(u.path, d, ip=self.ip()))
+            return self.send(*_addon_mod("comms").handle_delete(u.path, d, ip=self.ip(), headers={k.lower(): v for k, v in self.headers.items()}))
         except Exception as ex:
             traceback.print_exc(); return self.send(500, {"error": str(ex)})
 
