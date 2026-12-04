@@ -836,14 +836,27 @@ function critPulse(el){
 function hideCrit(){
   clearTimeout(CRIT.t);CRIT.t=0;
   if(CRIT_AUD.raf){W.cancelAnimationFrame(CRIT_AUD.raf);CRIT_AUD.raf=0}
-  var el=$("tl_crit");if(el)el.remove();
+  var el=$("tl_crit_fb");if(el)el.remove();
+  var c=W.BNCrit&&W.BNCrit.active&&W.BNCrit.active();if(c)c.close("hide");
   critStopTone();
 }
-function showCrit(){
+/* Dec 3 2026 (Matt t472u/t473u): the alert is now the full-screen "Serving your story in 5-4-3-2-1" screen (crit.js, BNCrit).
+   It preloads the story and crossfades into it INSIDE this page, so the tone keeps playing. If crit.js did not load, the
+   old plain red screen (#tl_crit_fb) is the fallback. The tone starts with the alert and is never stopped by the hand-off;
+   only a dismiss stops it. Swap the file at CRIT_AUDIO_URL (CD-84) to change the sound. */
+/* Real alerts keep the old plain red screen until Matt picks one of the 4 designs (/wire?alertdemo=<id>&v=1..4); then flip this to true.
+   The demo trigger always uses the new screen, so a preview deploy cannot change what a real alert looks like. */
+var CRIT_V2_LIVE=false;
+function showCrit(it,v,demo){
   if(W.BN_CRIT_OFF)return;
+  if(W.BNCrit&&W.BNCrit.show&&it&&it.id&&(demo||CRIT_V2_LIVE)){
+    if(W.BNCrit.active&&W.BNCrit.active())return;
+    var c=W.BNCrit.show(it,{v:v||0,onClose:function(why){if(why!=="go")critStopTone()}});
+    if(c){if(!W.BN_CRIT_MUTE)critPlayTone();return}
+  }
   hideCrit();
   var el=d.createElement("div");
-  el.id="tl_crit";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
+  el.id="tl_crit_fb";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
   el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
   critStyleOverlay(el);
   (d.body||d.documentElement).appendChild(el);
@@ -858,9 +871,9 @@ function critFlash(it){
      QA hooks pass _qa so bnCritTest still works. */
   if((!CRIT.ready||CRIT.hold)&&!it._qa){critRemember(it);return}
   critRemember(it);
-  showCrit();
+  showCrit(it);
 }
-W.bnCritAlert=showCrit;
+W.bnCritAlert=function(it,v){return showCrit(it||{id:"crit-demo-"+Date.now(),h:"Critical alert",r:9},v,!!it)};
 W.bnCritHide=hideCrit;
 W.bnCritPlay=critPlayTone;
 W.bnCritAudioState=function(){var el=CRIT_AUD.el,src=CRIT_AUD.src;return{unlocked:!!CRIT_AUD.unlocked,hasBuf:!!CRIT_AUD.buf,hasEl:!!el,playing:!!(src||(el&&!el.paused&&!el.ended)),t:el?el.currentTime:0,muted:critMuted(),url:CRIT_AUDIO_URL,ac:!!CRIT_AUD.ac}};
@@ -1736,6 +1749,28 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   startPoll();
   frame();
   setTimeout(function(){if(CRIT._page||items.length)critArm();else{CRIT._page=1;if(CRIT._pool)critArm()}},2500);
+  critDemo();
+}
+/* Preview trigger (Matt t472u/t473u): /wire?alertdemo=<story id>&v=1..4 runs the critical alert screen on that real story without
+   a real alert. Optional &r=9 shows another rank badge. It calls showCrit directly, so it never touches the seen-ID store
+   (critRemember) and cannot change which real alerts flash. */
+function critDemo(){
+  var q;try{q=new URLSearchParams(W.location.search)}catch(e){return}
+  var id=q.get("alertdemo");if(!id||!/^[0-9a-zA-Z_-]{4,60}$/.test(id))return;
+  var v=parseInt(q.get("v"),10)||0,rr=q.get("r");
+  function run(it){if(rr!=null&&rr!==""&&isFinite(+rr))it.r=Math.max(0,Math.min(10,Math.round(+rr)));showCrit(it,v,true)}
+  setTimeout(function(){
+    var mem=null,k0;for(k0=0;k0<items.length;k0++)if(items[k0].id===id){mem=items[k0];break}
+    (mem?Promise.resolve({items:[mem]}):fetch("/api/wire_tl?limit=250&ranks=7,8,9,10",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null})).then(function(j){
+      var a=(j&&j.items)||[],hit=null,i;
+      for(i=0;i<a.length;i++)if(a[i].id===id){hit=a[i];break}
+      if(hit)return hit;
+      return fetch("/wire/"+encodeURIComponent(id),{credentials:"same-origin"}).then(function(r){return r.ok?r.text():""}).then(function(t){
+        var m=/<h1[^>]*>([^<]+)<\/h1>/.exec(t||""),k=/Rank (\d+)\/10/.exec(t||"");
+        var tmp=d.createElement("textarea");tmp.innerHTML=m?m[1]:"Critical alert";
+        return{id:id,h:tmp.value,r:k?+k[1]:9,loc:""}});
+    }).then(function(it){run(JSON.parse(JSON.stringify(it)))}).catch(function(){run({id:id,h:"Critical alert",r:9,loc:""})});
+  },600);
 }
 W.BN_TL_DEBUG={dbg:DBG,rows:function(){return rows},items:function(){return items},anchor:anchorRow,rendered:rendered,jumpTo:jumpTo,arrive:arrive,add:add,rkDisp:rkDisp,critFlash:critFlash,CRIT:CRIT,critAudio:W.bnCritAudioState,sound:function(){return W.BNWireSound?{muted:W.BNWireSound.muted()}:null},state:function(){return{condensed:condensed,anim:anim,tlTop:tlTop,listH:listH,padX:padX,topEnd:topEnd,botEnd:botEnd,n:items.length}}};
 /* Nov 27 2026 (Matt 11:30 PM ET: the Wire loads slowly): never wait on web fonts for the first request; heal() fixes heights once they land */
