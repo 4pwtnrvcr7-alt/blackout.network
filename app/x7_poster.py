@@ -35,10 +35,11 @@ X7_MAX_AGE_MIN (90, capped at 120) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X
 X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | X7_DRY_HOLD_MAIL (0: a dry run logs holds, no email) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
 X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
 Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
-import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, io, json, math, os, re, threading, time, traceback, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 
 import x_attrib as AT
+import story_image as SI
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = "blackout-scanner-worker/1.0 (x7-poster)"
@@ -84,7 +85,10 @@ def cfg(env=None):
             "state": e.get("X7_STATE") or os.path.join(st_dir, "x7_state.json"),
             "node": (e.get("X7_NODE") or e.get("BN_WORKER_NODE_URL") or "https://blackout.network").rstrip("/"),
             "public": (e.get("X7_PUBLIC_URL") or "https://blackout-scanner.onrender.com").rstrip("/"),
-            "site": (e.get("X7_SITE") or "https://blackout.network").rstrip("/")}
+            "site": (e.get("X7_SITE") or "https://blackout.network").rstrip("/"),
+            # t570u: v6 CRITICAL ALERT card (X7_CARD_V6=0 -> previous radar / map image) posted as a summary_large_image link card to /wire/<id> with UTMs
+            # (X7_LINK_CARD=0 -> media upload + Heat Map link as before)
+            "card": _truthy(e.get("X7_CARD_V6"), "1"), "link_card": _truthy(e.get("X7_LINK_CARD"), "1")}
 
 
 def x7_live(env=None):
@@ -112,13 +116,33 @@ def map_link(c, sid):
     return f"{c['site']}/map?story={urllib.parse.quote(str(sid), safe='-_')}&s=x"
 
 
+def story_link(c, sid, kind="", rank=""):
+    """t570u: the post's one link, a summary_large_image card for the story page. Tapping the image opens /wire/<id>; GA4 sees source x / social / x7_critical."""
+    q = urllib.parse.quote(str(sid), safe="-_")
+    term = re.sub(r"[^a-z0-9]+", "", str(kind or "story").lower()) or "story"
+    try: r = int(rank)
+    except (TypeError, ValueError): r = 0
+    return (f"{c['site']}/wire/{q}?utm_source=x&utm_medium=social&utm_campaign=x7_critical&utm_content={q}&utm_term={term}-r{r}")
+
+
+def post_link(c, it):
+    return story_link(c, it.get("id"), it.get("k"), it.get("r")) if c.get("link_card") else map_link(c, it.get("id"))
+
+
+_STORY_LINK_RE = r"/wire/{sid}\?utm_source=x&utm_medium=social&utm_campaign=x7_critical&utm_content={sid}&utm_term=[a-z0-9]+-r\d+"
+
+
 _URL_ANY = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
 
 
 def links_ok(t, c, sid):
     """Exactly one URL, and it is this story's map deep link. No other domain-looking token."""
     urls = _URL_ANY.findall(t)
-    if urls != [map_link(c, sid)]: return False
+    if len(urls) != 1: return False
+    q = re.escape(urllib.parse.quote(str(sid), safe="-_"))
+    if c.get("link_card"):
+        if not re.fullmatch(re.escape(c["site"]) + _STORY_LINK_RE.format(sid=q), urls[0]): return False
+    elif urls != [map_link(c, sid)]: return False
     rest = t.replace(urls[0], " ")
     return not re.search(r"\b[a-z0-9-]+\.(?:com|net|org|gov|io|co|news|network|us|uk|ly|tv)\b", rest, re.I)
 
@@ -150,7 +174,7 @@ def text_ok(t, c, sid, pack_text):
     except Exception:
         pass
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
-    if not (3 <= len(tags) <= 7): why.append(f"{len(tags)} tags")
+    if not (3 <= len(tags) <= MAX_TAGS): why.append(f"{len(tags)} tags")
     return (not why), why
 
 
@@ -380,15 +404,54 @@ def _pascal(s):
     return "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", s) if w)
 
 
+_COUNTY_SKIP = re.compile(r"\d|\b(?:zone|zones|waters|coastal|offshore|lake|bay|sound|gulf|area|region|counties|nearshore)\b", re.I)
+NO_COUNTY_STATES = ("AK", "HI", "PR", "GU", "DC")      # areaDesc there is zones / boroughs / one city, not counties
+MAX_COUNTY_TAGS = 5
+MAX_TAGS = 8
+
+
+def county_tags(pk):
+    """Hashtags for the counties (parishes) the alert itself names, for a story with no city. '#HindsCounty', '#OrleansParish'. Source names only:
+    nothing is inferred, zones / marine areas / odd strings are skipped, ASCII only, de-duplicated."""
+    st = pk["states"][0] if pk["states"] else ""
+    if st not in US_ST or st in NO_COUNTY_STATES: return []
+    unit = "Parish" if st == "LA" else "County"
+    out = []
+    for name in pk["counties"]:
+        n = re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode()).strip()
+        if not n or len(n) > 30 or _COUNTY_SKIP.search(n): continue
+        base = n if re.search(r"(?:County|Parish|City)$", n) else f"{n} {unit}"
+        t = "#" + _pascal(base)
+        if re.fullmatch(r"#[A-Za-z][A-Za-z0-9]{3,40}", t) and t not in out: out.append(t)
+    return out[:MAX_COUNTY_TAGS]
+
+
 def nws_tags(pk, city, subj):
+    """Full tag list, most important first: the city, else every named county; then the full state name and #USA; then the event tags.
+    A city is never invented: no city in the alert means counties (when the alert names them) plus state and country."""
     st = pk["states"][0] if pk["states"] else ""
     tags = []
     if city: tags.append("#" + _pascal(city["name"]))
+    else: tags += county_tags(pk)
     if st in US_ST: tags.append("#" + US_ST[st])
     tags.append("#USA")
     for t in subj:
         if t not in tags: tags.append(t)
-    return tags[:6]
+    return tags[:MAX_TAGS] if not city else tags[:6]
+
+
+def tag_sets(tags, subj, pk, city):
+    """Fallbacks when 280 is tight: drop event tags from the end first, then extra counties from the end. The place tags (state, #USA, and the
+    city or first county) always stay."""
+    sets = [list(tags)]
+    cur = list(tags)
+    for t in reversed([t for t in subj if t in cur]):
+        if len(cur) <= 3: break
+        cur = [x for x in cur if x != t]; sets.append(list(cur))
+    cts = [t for t in cur if t in county_tags(pk)] if not city else []
+    for t in reversed(cts[1:]):
+        cur = [x for x in cur if x != t]; sets.append(list(cur))
+    return sets
 
 
 def wire_tags_clean(it):
@@ -411,16 +474,21 @@ def wire_tags_clean(it):
 # ------------------------------------------------------------------ composing
 def assemble(hook, body, action, link, tags):
     mid = body.strip()
+    if "/wire/" in link:          # t570u link card: the URL goes last so X shows the card in its place
+        act = action.strip()
+        parts = [hook] + ([mid] if mid else []) + ([act] if act else []) + [" ".join(tags) + "\n" + link]
+        return "\n\n".join(parts)
     act = (action + " " if action else "") + "Live map: " + link
     return f"{hook}\n\n{mid}\n\n{act}\n\n{' '.join(tags)}" if mid else f"{hook}\n\n{act}\n\n{' '.join(tags)}"
 
 
-def fit(hook_variants, body_variants, action, link, tags):
-    """First combination that fits 280: longest hook/body first, then drop tags down to 3."""
-    for n in range(len(tags), 2, -1):
+def fit(hook_variants, body_variants, action, link, tags, sets=None):
+    """First combination that fits 280: longest hook/body first, then fewer tags. `sets` (compose_nws) is the ordered list of tag fallbacks that always keeps
+    the place tags; without it tags are dropped from the end down to 3 (the old rule, non-NWS callers)."""
+    for ts in (sets or [tags[:n] for n in range(len(tags), 2, -1)]):
         for hv in hook_variants:
             for bv in body_variants:
-                t = assemble(hv, bv, action, link, tags[:n])
+                t = assemble(hv, bv, action, link, ts)
                 if x_len(t) <= LIMIT: return t
     return ""
 
@@ -548,7 +616,7 @@ def compose_nws(it, pk, c, st, link, opener=None):
     elif line and w_src and not ("confirm" in line and "confirm" in w_src): bodies.append(f"{line}. {w_src}")
     if line: bodies.append(line + ".")
     if not bodies and w_src: bodies.append(w_src)
-    text = fit(hooks, bodies or [""], action, link, tags)
+    text = fit(hooks, bodies or [""], action, link, tags, tag_sets(tags, subj or [], pk, city))
     ws = {"who": (city["name"] if city else where), "what": pk["event"], "when": span, "where": where,
           "why": why_ai or w_src or (pk["storm"] if pk["storm"] else "")}
     return text, ws, tags, city, {"spc_url": spc_url, "spc_text": spc_txt[:600]}
@@ -584,28 +652,43 @@ def score_mapcard(meta, it):
     return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
 
 
-_VIS_SYS = ("You check an image for a news post before it is published. Score 0-100 how well the image matches the story: right place, "
+_VIS_SYS = ("You are the picture editor who decides whether an image is good enough to publish on a news account. Score 0-100 how well the image matches the story: right place, "
             "right type of event, no text or date in the image that contradicts the story, no third-party watermark, no gore, nothing misleading. "
-            "The BLACKOUT.NETWORK wordmark, the small credit line, the red event tag and the white outlined warning area are added by the "
-            "publisher on purpose; do not count them as problems. "
-            'Reply JSON {"score": n, "problems": ["..."]}.')
+            "The BLACKOUT.NETWORK wordmark, the red event tag, the place and time labels, map place names and the white outlined warning area are added by the "
+            "publisher on purpose; do not count them as problems. Everything else is judged strictly: "
+            "watermark_or_logo = any third-party watermark or logo; stray_text = any other text overlay; credit_text = any photo or source credit written into the picture; "
+            "burned_caption = a caption or headline burned into the picture; letterbox_or_stretched = black or white bars, or content visibly stretched or squashed; "
+            "blurry = soft focus, motion blur or an upscaled look; artifacts = visible JPEG blocks, banding or noise; placeholder = a logo-only, stock or placeholder picture. "
+            "looks_wonderful = 0-100, how good it looks as a share card at 1200 px wide: sharp, well framed, clear subject, strong composition. "
+            'Reply JSON {"score": n, "problems": ["..."], "looks_wonderful": n, "watermark_or_logo": bool, "stray_text": bool, "credit_text": bool, '
+            '"burned_caption": bool, "letterbox_or_stretched": bool, "blurry": bool, "artifacts": bool, "placeholder": bool}.')
+_VIS_FLAGS = ("watermark_or_logo", "stray_text", "credit_text", "burned_caption", "letterbox_or_stretched", "blurry", "artifacts", "placeholder")
 
 
-def vision_score(jpg, story_line, c, st, opener=None):
-    if not c["vision"] or not _ai_ok(c, st): return None, ["vision off"]
+def vision_check(jpg, story_line, c, st, opener=None):
+    """(score|None, problems, verdict|None). verdict carries the strict flags story_image.gate reads. Never raises."""
+    if not c["vision"] or not _ai_ok(c, st): return None, ["vision off"], None
     try:
         msg = [{"role": "system", "content": _VIS_SYS},
                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
                                             {"type": "text", "text": "Story: " + story_line[:600]}]}]
-        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener)
+        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=500)
         _ai_spend(st, usd)
         j = json.loads(out) or {}
         sc = float(j.get("score"))
+        v = {k: bool(j.get(k)) for k in _VIS_FLAGS}
+        try: v["looks_wonderful"] = max(0.0, min(100.0, float(j.get("looks_wonderful"))))
+        except (TypeError, ValueError): v["looks_wonderful"] = None
         STATUS["vision_ok"] += 1
-        return max(0.0, min(100.0, sc)), [str(x)[:120] for x in (j.get("problems") or [])][:5]
+        return max(0.0, min(100.0, sc)), [str(x)[:120] for x in (j.get("problems") or [])][:5], v
     except Exception as ex:
         STATUS["vision_fail"] += 1
-        return None, [f"vision error {str(ex)[:80]}"]
+        return None, [f"vision error {str(ex)[:80]}"], None
+
+
+def vision_score(jpg, story_line, c, st, opener=None):
+    sc, prob, _v = vision_check(jpg, story_line, c, st, opener)
+    return sc, prob
 
 
 def confidence(prog, vetoes, vis):
@@ -781,10 +864,65 @@ def eligible(it, c):
 
 
 # ------------------------------------------------------------------ build one candidate post
+def vision_card(jpg, story_line, c, st, opener=None):
+    """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises."""
+    import alert_card as AC
+    if not c["vision"] or not _ai_ok(c, st): return None
+    try:
+        msg = [{"role": "system", "content": AC.VISION_SYS},
+               {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
+                                            {"type": "text", "text": "Story: " + story_line[:600]}]}]
+        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
+        _ai_spend(st, usd)
+        j = json.loads(out) or {}
+        STATUS["vision_ok"] += 1
+        return j if isinstance(j, dict) else None
+    except Exception as ex:
+        STATUS["vision_fail"] += 1
+        return None
+
+
+def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None):
+    """t570u: build the v6 CRITICAL ALERT card at post time, QA it (deterministic gate + vision >= 7/10). A card that fails falls back to the story's
+    topic-catalog card (the /wire page's default og:image, checked at publish time), never to a weak image. Text vetoes still skip/hold as before."""
+    import alert_card as AC
+    jpg = meta = None; fail = None; verdict = None; vis = None
+    try:
+        if pk and pk.get("ring"):
+            st_full = US_ST.get((pk.get("states") or [""])[0], "")
+            jpg, meta = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
+        else:
+            jpg, meta = AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+    except Exception as ex:
+        fail = f"card not built: {str(ex)[:120]}"
+    if jpg and SI.gate_on():
+        g_ok, g_why, g_m = SI.gate(jpg, meta)
+        out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
+        if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
+    if jpg and not fail and not vetoes:
+        verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+        okv, whyv = AC.vision_ok(verdict)
+        if okv:
+            try: vis = float(verdict.get("score")) * 10.0
+            except Exception: vis = None
+        else: fail = "card QA: " + ", ".join(whyv)
+    conf = confidence(prog, vetoes, vis if not fail else None)
+    if fail or not jpg:
+        jpg, meta = None, {"kind": "catalog_fallback", "reason": fail}
+        out["card_fallback"] = fail
+    out.update(image=jpg, image_meta=meta, vision=verdict, card=bool(jpg), old_image_meta={k: v for k, v in (old_meta or {}).items() if k != "sources"},
+               scores={"programmatic": prog, "vision": vis, "vetoes": vetoes}, confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+    if vetoes: out["reasons"] += vetoes
+    if fail: out["reasons"].append("fallback to topic-catalog card: " + fail)
+    if conf < c["gate"] and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
+    if out["decision"] == "hold" and not jpg:            # nothing to show an operator: skip rather than hold
+        out["decision"] = "skip"
+
+
 def build(it, c, st, opener=None, now=None):
     """Everything short of publishing: text, image, scores, decision. Returns a dict (never raises)."""
     now = time.time() if now is None else now
-    sid = it["id"]; link = map_link(c, sid)
+    sid = it["id"]; link = post_link(c, it)
     out = {"id": sid, "rank": it.get("r"), "k": it.get("k"), "headline": it.get("h"), "link": link, "text": "", "decision": "hold", "reasons": [],
            "scores": {}, "confidence": 0.0, "image": None, "image_meta": {}, "ws": {}, "how": ""}
     try:
@@ -841,14 +979,30 @@ def build(it, c, st, opener=None, now=None):
         if not ok: vetoes = list(vetoes) + ["text: " + ", ".join(why)]
         missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
         if missing: vetoes = list(vetoes) + ["missing W: " + ",".join(missing)]
-        vis, vprob = (None, [])
-        if not vetoes:
-            vis, vprob = vision_score(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+        if c["card"]:
+            _card_stage(out, it, pk, locals().get("city"), jpg, meta, prog, vetoes, c, st, now, opener)
+            return out
+        # t519u: the image must look wonderful or nothing posts. Deterministic quality gate first (size, aspect, sharpness, upscale, JPEG, bars, placeholder),
+        # then the strict vision verdict (watermark, stray text, credit text, caption, letterbox, blur, artifacts). A failure is a SKIP (no HOLD email, no fallback image).
+        img_fail = []
+        if SI.gate_on():
+            g_ok, g_why, g_m = SI.gate(jpg, meta)
+            out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
+            if not g_ok: img_fail = ["image gate: " + w for w in g_why]
+        vis, vprob, verdict = (None, [], None)
+        if not vetoes and not img_fail:
+            vis, vprob, verdict = vision_check(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+            if verdict is not None and SI.gate_on():
+                g_ok, g_why, g_m = SI.gate(jpg, meta, verdict)
+                out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m, "vision": verdict}
+                if not g_ok: img_fail = ["image gate: " + w for w in g_why]
         conf = confidence(prog, vetoes, vis)
-        out.update(image=jpg, image_meta=meta, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
+        out.update(image=jpg, image_meta=meta, vision=verdict, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
                    confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+        if img_fail:
+            out.update(decision="skip", confidence=0.0); out["reasons"] += img_fail; out["image_rejected"] = True
         if vetoes: out["reasons"] += vetoes
-        if conf < c["gate"] and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
+        if conf < c["gate"] and not vetoes and not img_fail: out["reasons"].append(f"confidence {conf} < {c['gate']}")
     except Exception as ex:
         out["reasons"].append(f"build error {type(ex).__name__}: {str(ex)[:160]}"); out["decision"] = "hold"
         traceback.print_exc()
@@ -871,7 +1025,8 @@ def open_hold(c, st, b, now):
     ap, sk = hold_links(c, hid, exp)
     if b.get("image"): IMG_CACHE[hid] = b["image"]
     st["holds"][hid] = {"id": b["id"], "text": b["text"], "exp": exp, "status": "open", "ts": int(now), "confidence": b["confidence"],
-                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs")}
+                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs"),
+                        "sources": (b.get("image_meta") or {}).get("sources", []), "image_kind": (b.get("image_meta") or {}).get("kind") or ""}
     payload = {"kind": "hold", "hold": {"hid": hid, "id": b["id"], "rank": b["rank"], "headline": b["headline"], "text": b["text"],
                                          "confidence": b["confidence"], "reasons": b["reasons"][:8], "scores": b["scores"],
                                          "image_url": f"{c['public']}/x7/img/{hid}.jpg", "approve": ap, "skip": sk,
@@ -919,8 +1074,110 @@ def hard_gate(c, b, now):
     if not isinstance(fs, (int, float)): return "no first-seen time"
     if (now - fs) / 60.0 > min(c["max_age_min"], MAX_AGE_CAP_MIN): return "story too old"
     jpg = b.get("image")
-    if not (isinstance(jpg, (bytes, bytearray)) and jpg[:2] == b"\xff\xd8" and len(jpg) >= 4000): return "no image"
-    if not links_ok(b.get("text") or "", c, b.get("id")): return "map link missing or wrong"
+    catalog = c.get("link_card") and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
+    if not catalog and not (isinstance(jpg, (bytes, bytearray)) and jpg[:2] == b"\xff\xd8" and len(jpg) >= 4000): return "no image"
+    if not links_ok(b.get("text") or "", c, b.get("id")): return "story link missing or wrong"
+    return ""
+
+
+def node_post_raw(c, path, payload, timeout=60):
+    """Like node_call, but returns (http code, dict) so a 4xx gate refusal from the web node can be read."""
+    sec = _secret()
+    if len(sec) < 32: raise RuntimeError("no worker secret")
+    body = json.dumps(payload).encode(); ts = str(int(time.time()))
+    sig = hmac.new(sec.encode(), f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(c["node"] + path, data=body, method="POST",
+                                 headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try: return e.code, json.loads(e.read() or b"{}")
+        except ValueError: return e.code, {}
+
+
+def page_serves_image(c, sid, sha, opener=None):
+    """True when the live /wire/<id> page carries THIS image (same sha) as its hero, og:image and twitter:image, and the image URL returns the same bytes."""
+    s10 = sha[:10]
+    want = f"/og/story/{sid}.jpg?v={s10}"
+    try:
+        req = urllib.request.Request(f"{c['site']}/wire/{sid}?x7v={s10}", headers={"User-Agent": UA, "Accept": "text/html"})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r: page = r.read(3_000_000).decode("utf-8", "replace")
+        og = re.search(r'<meta property="og:image" content="([^"]+)"', page); tw = re.search(r'<meta name="twitter:image" content="([^"]+)"', page)
+        if not (og and tw and og.group(1).endswith(want) and tw.group(1).endswith(want)): return False, "page og:image / twitter:image is not the registered image"
+        if f'class="s4-himg" src="{want}"' not in page: return False, "page hero is not the registered image"
+        req = urllib.request.Request(f"{c['site']}{want}", headers={"User-Agent": UA})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r: body = r.read(MAX_IMG)
+        if hashlib.sha256(body).hexdigest() != sha: return False, "served image differs from the registered image"
+        return True, ""
+    except Exception as ex:
+        return False, f"page check failed: {type(ex).__name__} {str(ex)[:80]}"
+
+
+MAX_IMG = 4_500_000
+
+
+def ensure_story_image(c, b, opener=None, sleep=time.sleep):
+    """The one image the post, the story page hero and the share card all use (t519u + t520u). '' = the post may go out; else why it must not.
+    1) re-run the quality gate on the exact bytes, 2) register them on the web node (which gates again and stores them), 3) prove the live page serves them."""
+    jpg = b.get("image")
+    ok, why, m = SI.gate(jpg, b.get("image_meta") or {}, b.get("vision"))
+    if not ok: return "image gate: " + "; ".join(why[:4])
+    sha = hashlib.sha256(jpg).hexdigest()
+    creds = [{"what": x.get("what"), "license": x.get("license"), "url": x.get("url")} for x in ((b.get("image_meta") or {}).get("sources") or []) if isinstance(x, dict)]
+    payload = {"kind": "image", "id": b["id"], "sha": sha, "jpg_b64": base64.b64encode(jpg).decode(), "credits": creds, "alt": str(b.get("headline") or "")[:200],
+               "meta": {k: v for k, v in (b.get("image_meta") or {}).items() if k in ("source_w", "source_h", "third_party", "upscaled", "kind")},
+               "image_kind": (b.get("image_meta") or {}).get("kind") or ""}
+    last = "unknown"
+    for i in range(3):
+        try:
+            code, r = node_post_raw(c, "/internal/x7/image", payload)
+            if code == 200 and r.get("sha") == sha: break
+            if code in (400, 422): return f"web node refused the image ({code}): {'; '.join(r.get('reasons') or [r.get('error') or ''])[:160]}"
+            last = f"web node {code}"
+        except Exception as ex:
+            last = f"{type(ex).__name__} {str(ex)[:80]}"
+        sleep(4)
+    else:
+        return "image not registered on the story page: " + last
+    for i in range(4):
+        okp, why = page_serves_image(c, b["id"], sha, opener)
+        if okp: return ""
+        last = why; sleep(5)
+    return "story page does not serve the image: " + last
+
+
+TWITTERBOT_UA = "Twitterbot/1.0"
+
+
+def card_ready(c, link, sha=None, opener=None):
+    """t570u: what X's card crawler will see for the post's exact link. '' = a summary_large_image card renders with a real image (the registered card
+    when sha is given, else the page's topic-catalog card - never the lowercase-b logo); else the reason the post must not go out."""
+    try:
+        req = urllib.request.Request(link, headers={"User-Agent": TWITTERBOT_UA, "Accept": "text/html"})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            if r.status != 200: return f"page HTTP {r.status}"
+            page = r.read(3_000_000).decode("utf-8", "replace")
+    except Exception as ex:
+        return f"page fetch as Twitterbot failed: {type(ex).__name__} {str(ex)[:80]}"
+    tc = re.search(r'<meta name="twitter:card" content="([^"]+)"', page)
+    ti = re.search(r'<meta name="twitter:image" content="([^"]+)"', page) or re.search(r'<meta property="og:image" content="([^"]+)"', page)
+    if not tc or tc.group(1) != "summary_large_image": return "page has no summary_large_image twitter:card"
+    if not ti: return "page has no twitter:image"
+    img = html.unescape(ti.group(1))
+    if re.search(r"share-logo|logo-1200|/favicon|apple-touch", img, re.I): return "share image is the logo"
+    if sha and f"v={sha[:10]}" not in img: return "twitter:image is not the registered card"
+    try:
+        u = img if img.startswith("http") else c["site"] + img
+        req = urllib.request.Request(u, headers={"User-Agent": TWITTERBOT_UA})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            ct = r.headers.get("Content-Type", ""); body = r.read(MAX_IMG)
+        if not ct.startswith("image/"): return f"share image is {ct[:30]}"
+        from PIL import Image as _I
+        im = _I.open(io.BytesIO(body))
+        if im.size[0] < 1200 or not (1.7 <= im.size[0] / im.size[1] <= 2.1): return f"share image {im.size[0]}x{im.size[1]} is not a large card"
+        if sha and hashlib.sha256(body).hexdigest() != sha: return "share image bytes differ from the registered card"
+    except Exception as ex:
+        return f"share image fetch failed: {type(ex).__name__} {str(ex)[:80]}"
     return ""
 
 
@@ -929,6 +1186,8 @@ def publish(c, text, jpg, requests=None):
     if requests is None: import requests
     kind, cr = X.creds()
     if not kind: raise X.Failed("no X credentials")
+    if c.get("link_card"):
+        return X.create_post(requests, kind, cr, text, None)       # t570u: no media; X renders the /wire/<id> summary_large_image card
     path = os.path.join("/tmp", f"x7_{hashlib.sha1(jpg).hexdigest()[:12]}.jpg")
     with open(path, "wb") as f: f.write(jpg)
     try:
@@ -965,7 +1224,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             if not jpg: log_event(c, {"event": "approved_but_image_gone", "id": q["id"]}); continue
             if not live:
                 _log(f"DRY RUN approved {q['id']}:\n{q['text']}"); out["dry"].append(q["text"]); continue
-            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True}, now, requests)
+            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True,
+                                                    "headline": h.get("headline"), "image_meta": {"sources": h.get("sources") or [], "kind": h.get("image_kind") or ""}}, now, requests)
             if pid: out["posted"].append(pid)
         # 2) new stories
         for hid, h in list(st["holds"].items()):
@@ -1010,7 +1270,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             log_event(c, rec)
             if b["decision"] == "skip":
                 out["skipped"] += 1; STATUS["skipped"] += 1; continue
-            if b["decision"] == "hold" or not b.get("image") or not b["text"]:
+            cat_ok = bool(c.get("link_card")) and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
+            if b["decision"] == "hold" or not (b.get("image") or cat_ok) or not b["text"]:
                 if b["text"] and b.get("image") and not live and not _truthy(os.environ.get("X7_DRY_HOLD_MAIL"), "0"):
                     _log(f"DRY RUN would HOLD {it['id']} conf {b['confidence']} ({'; '.join(b['reasons'])[:200]}):\n{b['text']}")
                     out["held"].append(it["id"]); STATUS["held"] += 1                       # dry run: logged only, no email
@@ -1025,7 +1286,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 _log(f"DRY RUN would post {it['id']} [{it.get('k')} r{it.get('r')}] conf {b['confidence']}:\n{b['text']}")
                 out["dry"].append(b["text"]); STATUS["dry_run_logged"] += 1
                 try:
-                    with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
+                    if b.get("image"):
+                        with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
                 except OSError: pass
                 continue
             pid = _publish_record(c, st, b, now, requests)
@@ -1046,6 +1308,24 @@ def _publish_record(c, st, b, now, requests=None):
         log_event(c, {"event": "blocked_by_hard_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
         _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
         return None
+    catalog = (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
+    if SI.gate_on() and not catalog:
+        bad = ensure_story_image(c, b)
+        if bad:
+            st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
+            log_event(c, {"event": "blocked_by_image_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
+            _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
+            return None
+        log_event(c, {"event": "image_on_story_page", "id": b["id"], "sha": hashlib.sha256(b["image"]).hexdigest()})
+    if c.get("link_card"):
+        urls = _URL_ANY.findall(b.get("text") or "")
+        bad = card_ready(c, urls[0] if urls else "", None if catalog else hashlib.sha256(b["image"]).hexdigest())
+        if bad:
+            st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
+            log_event(c, {"event": "blocked_by_card_check", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
+            _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
+            return None
+        log_event(c, {"event": "card_ready", "id": b["id"], "catalog": bool(catalog)})
     rec = {"id": b["id"], "status": "pending", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))}
     st["posts"].append(rec); save_state(c["state"], st)              # write-ahead: never a double post
     try:
