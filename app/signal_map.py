@@ -34,6 +34,8 @@ FILES = {
     "map2_loader.js": "application/javascript",   # Nov 20 2026 "Signal acquisition" loader (pt1675u)
     "map3.js": "application/javascript",          # Dec 1 2026 Heat Map v3: 3D globe + live pin drops (heat3.py, Matt t161u)
     "map3.css": "text/css",
+    "map3_tools.css": "text/css",                  # Dec 4 2026 (Matt t489u): one frosted column + tools sheet (heat3.py)
+    "map3_tools.js": "application/javascript",
 }
 # Dec 1 2026: NASA VIIRS Black Marble city lights (public domain, GIBS), greyscale Web Mercator mosaics for the v3 globe.
 # Stored base64 (bm*.webp.b64) and decoded once; served as image/webp. GIBS's own empty tiles carry no CORS header, so the map

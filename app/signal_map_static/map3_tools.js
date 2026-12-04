@@ -1,0 +1,114 @@
+/* Dec 4 2026 (Matt t484u-t489u): the Tools sheet of the /map column, and the hook other features use to add a button to it.
+   Standalone (no change to map3.js): every control keeps its id, so map3.js still binds all of them. This file only opens and closes the sheet, keeps it
+   clear of the other pop-outs and the story card, and lets other scripts add round buttons.
+
+   window.bnTools.add({ id, label, icon, toggle, pressed, persist, onClick, onChange, before })  ->  the <button> (or null before the page is ready; queued calls run once it is)
+     id       unique short name ("stars"); the button gets id "m3_tool_<id>"
+     label    text under the button (keep it to about 10 characters: "Stars", "Atmosphere")
+     icon     an SVG string, or just the inner markup (paths) of a 24x24 line icon (stroke is applied for you)
+     toggle   true: a switch (aria-pressed true/false, lit when on); false/omitted: a plain button
+     pressed  initial state for a toggle (default false)
+     persist  true: the on/off state is remembered in localStorage ("bn_tool_<id>") and restored; onChange(state, true) runs once at add time so the feature is applied
+     onClick  function(event, api)       called on every tap
+     onChange function(state, restored)  called when a toggle flips
+     before   id of an existing tool ("help") to insert in front of; default is the end of the sheet
+   Other calls: bnTools.set(id, state) / bnTools.get(id) / bnTools.remove(id) / bnTools.open() / bnTools.close() / bnTools.list().
+   A script loaded before this one can call bnTools.add too: the page defines a queueing stub that this file drains. */
+(function () {
+  "use strict";
+  var W = window, d = document;
+  function $(i) { return d.getElementById(i); }
+  var sheet, tb, grid, items = {}, queue = (W.bnTools && W.bnTools.q) || [];
+  var LS = "bn_tool_";
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+
+  function isOpen() { return !!(sheet && sheet.classList.contains("on")); }
+  function place() {
+    if (!sheet || !tb) return;
+    var r = tb.getBoundingClientRect(), h = sheet.offsetHeight || 200, top0 = 64;
+    var want = r.bottom - h, max = innerHeight - h - 12;
+    sheet.style.top = Math.round(Math.max(top0 < max ? top0 : 8, Math.min(want, max))) + "px";
+  }
+  /* the pop-outs of map3.js (filters, key, time, count) are closed through their own buttons, so its state stays consistent */
+  function closeOthers() {
+    ["m3_fbtn", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); });
+    var l = $("m3_lblb"); if (l && l.getAttribute("aria-expanded") === "true") l.click();
+  }
+  function set(on) {
+    on = !!on; if (!sheet || on === isOpen()) return;
+    if (on) { closeOthers(); place(); }
+    sheet.classList.toggle("on", on);
+    if ("inert" in sheet) sheet.inert = !on;
+    tb.setAttribute("aria-expanded", String(on));
+    d.body.classList.toggle("m3-toolson", on);
+    if (on) { place(); requestAnimationFrame(place); }
+  }
+  function ready() {
+    sheet = $("m3_tools"); tb = $("m3_toolsb"); grid = $("m3_tgrid");
+    if (!sheet || !tb || !grid) return false;
+    tb.addEventListener("click", function (e) { e.stopPropagation(); set(!isOpen()); });
+    /* the buttons that open their own pop-out (count, key) or leave the sheet (hide all, help): the sheet steps aside first */
+    ["m3_stat", "m3_keybtn", "m3_hideall", "m3_lblb"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("click", function () { set(false); }, true); });
+    ["m3_fbtn", "m3_tbtn", "m3_proj", "m3_reset", "m3_north", "m3_followb", "m3_zin", "m3_zout"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { set(false); }, true); });
+    d.addEventListener("pointerdown", function (e) { var t = e.target; if (isOpen() && t && t.closest && !t.closest("#m3_tools,#m3_toolsb")) set(false); }, true);
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { set(false); try { tb.focus(); } catch (x) {} } });
+    W.addEventListener("resize", function () { if (isOpen()) place(); });
+    /* the story card and Hide all take the screen: close the sheet */
+    try {
+      var c = $("m3_card");
+      if (c && W.MutationObserver) new MutationObserver(function () { if (!c.hidden) set(false); }).observe(c, { attributes: true, attributeFilter: ["hidden", "class"] });
+      new MutationObserver(function () { if (d.documentElement.classList.contains("m3-ui-off")) set(false); }).observe(d.documentElement, { attributes: true, attributeFilter: ["class"] });
+    } catch (e) {}
+    return true;
+  }
+
+  function svgOf(icon) {
+    icon = String(icon || "");
+    if (/^\s*<svg/i.test(icon)) return icon;
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + "</svg>";
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+
+  var api = {
+    add: function (o) {
+      o = o || {}; var id = String(o.id || "").replace(/[^A-Za-z0-9_-]/g, "");
+      if (!id) return null;
+      if (!grid) { queue.push(o); return null; }
+      if (items[id]) return items[id].btn;
+      var cell = d.createElement("div"); cell.className = "m3-cell"; cell.setAttribute("data-tool", id);
+      var b = d.createElement("button"); b.type = "button"; b.className = "m3-b m3-cb m3-xtool"; b.id = "m3_tool_" + id;
+      b.setAttribute("aria-label", o.label || id); b.title = o.label || id; b.innerHTML = svgOf(o.icon);
+      var lab = d.createElement("span"); lab.className = "m3-sl"; lab.textContent = o.label || id;
+      cell.appendChild(b); cell.appendChild(lab);
+      var ref = o.before && grid.querySelector('[data-tool="' + String(o.before).replace(/[^A-Za-z0-9_-]/g, "") + '"]');
+      if (ref) grid.insertBefore(cell, ref); else grid.appendChild(cell);
+      var it = { id: id, btn: b, cell: cell, o: o, state: !!o.pressed };
+      if (o.toggle) {
+        if (o.persist) { var sv = ls(LS + id); if (sv === "1" || sv === "0") it.state = sv === "1"; }
+        b.setAttribute("aria-pressed", String(it.state));
+      }
+      items[id] = it;
+      b.addEventListener("click", function (e) {
+        if (o.toggle) { it.state = !it.state; b.setAttribute("aria-pressed", String(it.state)); if (o.persist) ls(LS + id, it.state ? "1" : "0");
+          try { if (o.onChange) o.onChange(it.state, false); } catch (x) { if (W.console) console.error(x); } }
+        try { if (o.onClick) o.onClick(e, api); } catch (x) { if (W.console) console.error(x); }
+      });
+      if (o.toggle && o.persist) { try { if (o.onChange) o.onChange(it.state, true); } catch (x) { if (W.console) console.error(x); } }
+      if (isOpen()) place();
+      return b;
+    },
+    set: function (id, on) { var it = items[id]; if (!it || !it.o.toggle) return false; it.state = !!on; it.btn.setAttribute("aria-pressed", String(it.state)); if (it.o.persist) ls(LS + id, it.state ? "1" : "0"); return true; },
+    get: function (id) { var it = items[id]; return it ? it.state : null; },
+    remove: function (id) { var it = items[id]; if (!it) return false; if (it.cell.parentNode) it.cell.parentNode.removeChild(it.cell); delete items[id]; if (isOpen()) place(); return true; },
+    open: function () { set(true); }, close: function () { set(false); }, isOpen: isOpen,
+    list: function () { return Object.keys(items); }
+  };
+
+  function boot() {
+    if (!ready()) { setTimeout(boot, 60); return; }
+    var q = queue.slice(); queue.length = 0; W.bnTools = api;
+    q.forEach(function (o) { api.add(o); });
+  }
+  W.bnTools = (function () { var s = W.bnTools; W.bnTools = s; return s; })() || { q: queue, add: function (o) { queue.push(o); return null; } };
+  boot();
+})();

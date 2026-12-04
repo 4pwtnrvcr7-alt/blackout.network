@@ -1,0 +1,109 @@
+/* Dec 4 2026 (Matt t484u-t489u): ONE slim right-edge column of frosted-glass capsules (Apple Maps style), at every size.
+   Capsule 1: 2D/3D, locate, north. Capsule 2: filters (with the countries), live follow, time. Capsule 3 (wide screens): zoom + / -.
+   Then one round Tools button that opens a frosted sheet of round buttons: signals, refresh, hide all, key, sound, spin, help (+ any button added
+   with window.bnTools.add, see map3_tools.js). Loaded after map3.css, so it replaces the two-column layout from the Dec 3 block without editing it.
+   44 px hit targets. Outer shapes are full pills / circles. Top (scanning bar), the story card and the bottom info icon stay clear. */
+:root{--m3-rail:calc(12px + env(safe-area-inset-right,0px));--m3-bw:44px;--m3-bg:10px;--m3-ctlx:var(--m3-rail);--m3-ctly:0px;--m3-pr:calc(var(--m3-rail) + var(--m3-bw) + 12px);
+  --m3-glass:rgba(16,18,24,.62);--m3-hair:rgba(255,255,255,.14)}
+@media (max-width:699px),(max-height:940px){:root{--m3-ctlx:var(--m3-rail);--m3-ctly:0px;--m3-pr:calc(var(--m3-rail) + var(--m3-bw) + 12px)}}
+
+/* the column: scrolls (never overlaps the info icon at the foot) when the screen is too short for it. The padding holds the soft shadows; clicks pass through it. */
+.m3-rcol{position:fixed;z-index:24;right:calc(var(--m3-rail) - 18px);top:calc(var(--m3-top) + 2px);display:flex;flex-direction:column;align-items:center;gap:var(--m3-bg);
+  box-sizing:border-box;width:calc(var(--m3-bw) + 36px);padding:4px 18px 22px;margin:0;max-height:calc(100dvh - var(--m3-top) - 2px - 104px - env(safe-area-inset-bottom,0px));
+  overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch;pointer-events:none}
+.m3-rcol::-webkit-scrollbar{display:none}
+.m3-rcol>*{pointer-events:auto;flex:none}
+
+/* frosted capsule */
+.m3-cap,.m3-ctl.m3-cap{position:relative;right:auto;top:auto;z-index:auto;display:flex;flex-direction:column;align-items:stretch;gap:0;width:var(--m3-bw);border-radius:9999px;
+  background:var(--m3-glass);-webkit-backdrop-filter:blur(28px) saturate(1.6);backdrop-filter:blur(28px) saturate(1.6);border:.5px solid rgba(255,255,255,.16);
+  box-shadow:0 8px 28px rgba(0,0,0,.38),0 1px 2px rgba(0,0,0,.22),inset 0 .5px 0 rgba(255,255,255,.22)}
+body.m3 .m3-cap .m3-b{width:var(--m3-bw);height:var(--m3-bw);border:0;border-radius:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;color:#F5F5F7}
+body.m3 .m3-cap .m3-b:first-child{border-radius:22px 22px 0 0}
+body.m3 .m3-cap .m3-b:last-child{border-radius:0 0 22px 22px}
+body.m3 .m3-cap .m3-b+.m3-b{box-shadow:inset 0 .5px 0 var(--m3-hair)}
+body.m3 .m3-cap .m3-b:hover{background:rgba(255,255,255,.07)}
+body.m3 .m3-cap .m3-b:active{background:rgba(255,255,255,.14)}
+body.m3 .m3-cap .m3-b svg,body.m3 .m3-sheet .m3-b svg,body.m3 .m3-toolsb svg{width:22px;height:22px;fill:none;stroke:#F5F5F7;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;opacity:1;transform:none}
+body.m3 .m3-cap .m3-proj span#m3_projl,body.m3 .m3-cap .m3-tlab{font:600 12.5px/1 var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:.02em;color:#F5F5F7;font-variant-numeric:tabular-nums}
+body.m3 .m3-cap .m3-b[aria-expanded=true],body.m3 .m3-cap .m3-north[aria-pressed=true]{background:rgba(255,255,255,.2);border:0}
+body.m3 .m3-cap .m3-b[aria-expanded=true] svg,body.m3 .m3-cap .m3-north[aria-pressed=true] svg{stroke:#fff}
+body.m3 .m3-cap .m3-b[aria-expanded=true] .m3-tlab{color:#fff}
+body.m3 .m3-cap .m3-north[aria-pressed=true]{box-shadow:inset 0 .5px 0 var(--m3-hair)}
+/* live follow: mint when on, a hollow dim arrow when off */
+body.m3 .m3-cap .m3-flw .m3-flw-dot{position:absolute;right:9px;top:9px;width:6px;height:6px;border:0;border-radius:50%;background:#3ee6b0;box-shadow:0 0 0 2px rgba(16,18,24,.5)}
+body.m3 .m3-cap .m3-flw[aria-checked=true] svg{stroke:#3ee6b0}
+body.m3 .m3-cap .m3-flw[aria-checked=false]{border:0}
+body.m3 .m3-cap .m3-flw[aria-checked=false] svg{opacity:.5}
+body.m3 .m3-cap .m3-flw[aria-checked=false] .m3-flw-dot{display:none}
+body.m3 .m3-cap .m3-flw[aria-checked=true]{box-shadow:inset 0 .5px 0 var(--m3-hair)}
+/* filter count: a small pill inside the button (the capsule edge stays clean) */
+body.m3 .m3-cap .m3-fbtn b{position:absolute;top:7px;right:6px;left:auto;min-width:15px;height:15px;padding:0 4px;border-radius:9999px;font:700 9.5px/14px var(--bnt-tx,Inter,sans-serif)}
+.m3-cap .m3-pn{display:none}
+
+/* the Tools button: a round glass button, white while the sheet is open */
+body.m3 .m3-toolsb{width:var(--m3-bw);height:var(--m3-bw);border-radius:50%;border:.5px solid rgba(255,255,255,.16);background:var(--m3-glass);color:#F5F5F7;
+  -webkit-backdrop-filter:blur(28px) saturate(1.6);backdrop-filter:blur(28px) saturate(1.6);box-shadow:0 8px 28px rgba(0,0,0,.38),0 1px 2px rgba(0,0,0,.22),inset 0 .5px 0 rgba(255,255,255,.22)}
+body.m3 .m3-toolsb[aria-expanded=true]{background:rgba(245,245,247,.95);border-color:rgba(255,255,255,.55)}
+body.m3 .m3-toolsb[aria-expanded=true] svg{stroke:#111318;color:#111318}
+
+/* zoom capsule: wide, tall screens only (a phone pinches) */
+@media (max-width:699px),(max-height:619px){#m3_cap3{display:none}}
+
+/* names beside the capsule buttons (the "?" in the sheet turns them on) */
+.m3-rcol.lbl .m3-cap .m3-bl,.m3-ctl.lbl .m3-bl{opacity:1;transform:translate(0,-50%)}
+body.m3 .m3-cap .m3-bl{right:calc(100% + 10px);background:rgba(16,18,24,.82);border:.5px solid rgba(255,255,255,.18);border-radius:9999px;padding:6px 11px;
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 4px 14px rgba(0,0,0,.3)}
+body.m3 .m3-cap .m3-proj .m3-bl{top:50%;right:calc(100% + 10px)}
+body.m3.m3-lbl .m3-rcol .m3-cap .m3-proj .m3-bl{transform:translate(0,-50%)}
+
+/* ---- the tools sheet ---- */
+.m3-sheet{position:fixed;z-index:41;right:var(--m3-pr);top:0;box-sizing:border-box;width:262px;max-width:calc(100vw - var(--m3-pr) - 10px);max-height:calc(100dvh - 24px);overflow:auto;padding:14px 14px 12px;border-radius:28px;
+  color:#F5F5F7;background:rgba(16,18,24,.72);-webkit-backdrop-filter:blur(30px) saturate(1.6);backdrop-filter:blur(30px) saturate(1.6);border:.5px solid rgba(255,255,255,.16);
+  box-shadow:0 18px 56px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.25),inset 0 .5px 0 rgba(255,255,255,.2);
+  visibility:hidden;opacity:0;pointer-events:none;transform:translateX(10px) scale(.97);transform-origin:100% 100%;transition:opacity .2s ease,transform .2s ease,visibility 0s linear .2s;scrollbar-width:none}
+.m3-sheet::-webkit-scrollbar{display:none}
+.m3-sheet.on{visibility:visible;opacity:1;pointer-events:auto;transform:none;transition:opacity .2s ease,transform .2s ease,visibility 0s}
+.m3-sh{margin:0;padding:0 4px 12px;font:600 11px/1 var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:.09em;text-transform:uppercase;color:rgba(245,245,247,.5)}
+.m3-tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 4px;justify-items:center}
+.m3-cell{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;min-width:0}
+.m3-sl{font:500 10px/1.1 var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:.01em;color:rgba(245,245,247,.66);text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m3-sheet .m3-bl{display:none}
+body.m3 .m3-sheet .m3-b,body.m3 .m3-sheet .m3-stat-b,body.m3 .m3-sheet #bnm_ref{box-sizing:border-box;width:var(--m3-bw);height:var(--m3-bw);min-width:0;padding:0;border-radius:50%;
+  background:rgba(255,255,255,.09);border:.5px solid rgba(255,255,255,.12);box-shadow:inset 0 .5px 0 rgba(255,255,255,.16);color:#F5F5F7;-webkit-backdrop-filter:none;backdrop-filter:none;
+  display:flex;align-items:center;justify-content:center;gap:0;flex:none;overflow:hidden;cursor:pointer;touch-action:manipulation}
+body.m3 .m3-sheet .m3-b:hover,body.m3 .m3-sheet .m3-stat-b:hover,body.m3 .m3-sheet #bnm_ref:hover{background:rgba(255,255,255,.15)}
+body.m3 .m3-sheet .m3-b:active{background:rgba(255,255,255,.22)}
+body.m3 .m3-sheet #bnm_ref .bn-ref-lab,body.m3 .m3-sheet #bnm_ref .tl-ref-lab{display:none!important}
+body.m3 .m3-sheet #bnm_ref>svg,body.m3 .m3-sheet #bnm_ref.busy>svg,body.m3 .m3-sheet #bnm_ref.is-filling>svg{display:block!important;width:22px!important;height:22px!important;opacity:1!important;position:relative;z-index:2}
+body.m3 .m3-sheet .m3-stat-b{all:unset;box-sizing:border-box;width:var(--m3-bw);height:var(--m3-bw);border-radius:50%;background:rgba(255,255,255,.09);border:.5px solid rgba(255,255,255,.12);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;color:#F5F5F7;box-shadow:inset 0 .5px 0 rgba(255,255,255,.16);touch-action:manipulation;-webkit-tap-highlight-color:transparent;overflow:hidden}
+body.m3 .m3-sheet .m3-stat-b .m3-live{display:none}
+body.m3 .m3-sheet .m3-stat-b b{font:700 11.5px/1 var(--bnt-tx,Inter,system-ui,sans-serif);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+body.m3 .m3-sheet .m3-lblb .m3-q{font:500 20px/1 var(--bnt-tx,Inter,system-ui,sans-serif);color:#F5F5F7}
+body.m3 .m3-sheet .m3-b[aria-expanded=true],body.m3 .m3-sheet .m3-stat-b[aria-expanded=true]{background:#F5F5F7;color:#111318}
+body.m3 .m3-sheet .m3-b[aria-expanded=true] svg{stroke:#111318}body.m3 .m3-sheet .m3-b[aria-expanded=true] .m3-q,body.m3 .m3-sheet .m3-stat-b[aria-expanded=true] b{color:#111318}
+/* toggles: lit when on, dim when off */
+body.m3 .m3-sheet .m3-b[aria-pressed=true]:not(.m3-hideall){background:rgba(255,255,255,.22)}
+body.m3 .m3-sheet .m3-b[aria-pressed=false]:not(.m3-hideall) svg{opacity:.5}
+body.m3 .m3-sheet .m3-snd .m3-snd-off{display:none}body.m3 .m3-sheet .m3-snd[aria-pressed=false] .m3-snd-on{display:none}body.m3 .m3-sheet .m3-snd[aria-pressed=false] .m3-snd-off{display:block;opacity:.6}
+body.m3 .m3-sheet .m3-snd svg{flex:none}
+body.m3 .m3-sheet .m3-b:focus-visible,body.m3 .m3-cap .m3-b:focus-visible,body.m3 .m3-toolsb:focus-visible,body.m3 .m3-sheet .m3-stat-b:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* pop-outs (filters, key, time, count) sit just left of the single column */
+.m3-pop{right:var(--m3-pr)}
+.m3-panel#m3_panel,.m3-key#m3_key{right:var(--m3-pr);max-width:calc(100vw - var(--m3-pr) - 10px)}
+.m3-spop{top:calc(var(--m3-top) + 2px)}
+.m3-card{right:calc(var(--m3-rail) + var(--m3-bw) + 14px)}
+body.m3-don .m3-card{right:calc(var(--m3-pr) + 344px + 12px);max-width:calc(100vw - var(--m3-pr) - 344px - 24px)}
+@media (max-width:699px){
+  .m3-card{right:0}body.m3-don .m3-card{right:0;max-width:none}
+  body.m3-cardon .m3-rcol,body.m3-cardon .m3-sheet{opacity:0;visibility:hidden;pointer-events:none}
+}
+html.m3-ui-off .m3-rcol,html.m3-ui-off .m3-sheet{opacity:0!important;pointer-events:none!important;visibility:hidden!important}
+.m3-showall{right:var(--m3-rail)}
+@media (prefers-reduced-motion:reduce){.m3-sheet,.m3-sheet.on{transition:none}}
+/* the shared refresh button carries its own 40px height from sitenav.css: inside the sheet it is a 44px circle like its neighbours */
+html body.m3 .m3-sheet #bnm_ref,html body.m3 .m3-sheet #bnm_ref.busy,html body.m3 .m3-sheet #bnm_ref.is-filling,html body.m3 .m3-sheet #bnm_ref.is-result{width:var(--m3-bw)!important;height:var(--m3-bw)!important;min-height:var(--m3-bw)!important;max-height:var(--m3-bw)!important;min-width:0!important}
+/* the sheet is a transient popover: while it is open it takes the place of the story card (the card comes back when it closes) */
+body.m3-toolson #m3_card{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
