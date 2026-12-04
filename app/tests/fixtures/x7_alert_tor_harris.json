@@ -1,0 +1,129 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.34254c8ae9aa4b470b3e3bb14d2dec2d578fd93d.001.1",
+    "type": "Feature",
+    "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [
+                    -95.61,
+                    29.98
+                ],
+                [
+                    -95.66,
+                    30.02
+                ],
+                [
+                    -95.58,
+                    30.15
+                ],
+                [
+                    -95.46,
+                    30.03
+                ],
+                [
+                    -95.61,
+                    29.98
+                ]
+            ]
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.34254c8ae9aa4b470b3e3bb14d2dec2d578fd93d.001.1",
+        "@type": "wx:Alert",
+        "id": "urn:oid:2.49.0.1.840.0.34254c8ae9aa4b470b3e3bb14d2dec2d578fd93d.001.1",
+        "areaDesc": "Harris, TX",
+        "geocode": {
+            "SAME": [
+                "048201"
+            ],
+            "UGC": [
+                "TXC201"
+            ]
+        },
+        "affectedZones": [
+            "https://api.weather.gov/zones/county/TXC201"
+        ],
+        "references": [],
+        "sent": "2026-12-03T17:15:00-06:00",
+        "effective": "2026-12-03T17:15:00-06:00",
+        "onset": "2026-12-03T17:15:00-06:00",
+        "expires": "2026-12-03T17:45:00-06:00",
+        "ends": "2026-12-03T17:45:00-06:00",
+        "status": "Actual",
+        "messageType": "Alert",
+        "category": "Met",
+        "severity": "Extreme",
+        "certainty": "Observed",
+        "urgency": "Immediate",
+        "event": "Tornado Warning",
+        "sender": "w-nws.webmaster@noaa.gov",
+        "senderName": "NWS Houston/Galveston TX",
+        "headline": "Tornado Warning issued December 3 at 5:15PM CST until December 3 at 5:45PM CST by NWS Houston/Galveston TX",
+        "description": "TORHGX\n\nThe National Weather Service in Houston/Galveston has issued a\n\n* Tornado Warning for...\nHarris County in southeastern Texas...\n\n* Until 545 PM CST.\n\n* At 515 PM CST, a severe thunderstorm capable of producing a tornado\nwas located near Hooks Airport, or near Tomball, moving northeast\nat 35 mph.\n\nHAZARD...Tornado and quarter size hail.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. Damage\nto roofs, windows and vehicles will occur. Tree damage is\nlikely.\n\n* Locations impacted include...\nTomball and Hooks Airport.",
+        "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.",
+        "response": "Shelter",
+        "note": null,
+        "parameters": {
+            "AWIPSidentifier": [
+                "TORHGX"
+            ],
+            "WMOidentifier": [
+                "WFUS54 KHGX 032315"
+            ],
+            "eventMotionDescription": [
+                "2026-12-03T23:15:00-00:00...storm...218DEG...28KT...30.02,-95.61"
+            ],
+            "maxHailSize": [
+                "1.00"
+            ],
+            "tornadoDetection": [
+                "RADAR INDICATED"
+            ],
+            "BLOCKCHANNEL": [
+                "EAS",
+                "NWEM"
+            ],
+            "EAS-ORG": [
+                "WXR"
+            ],
+            "VTEC": [
+                "/O.NEW.KHGX.TO.W.0010.261203T2315Z-261203T2345Z/"
+            ],
+            "eventEndingTime": [
+                "2026-12-03T17:45:00-06:00"
+            ],
+            "WEAHandling": [
+                "Imminent Threat"
+            ],
+            "CMAMtext": [
+                "NWS: TORNADO WARNING in this area til 5:45 PM CST. Take shelter now. Check media."
+            ],
+            "CMAMlongtext": [
+                "National Weather Service: TORNADO WARNING in this area until 5:45 PM CST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+            ]
+        },
+        "scope": "Public",
+        "code": "IPAWSv1.0",
+        "language": "en-US",
+        "web": "http://www.weather.gov",
+        "eventCode": {
+            "SAME": [
+                "TOR"
+            ],
+            "NationalWeatherService": [
+                "TOW"
+            ]
+        },
+        "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.e662dd290d06116617a82d65f71f912b209b2dd4.001.1",
+        "replacedAt": "2026-12-03T17:36:00-06:00"
+    }
+}

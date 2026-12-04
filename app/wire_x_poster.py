@@ -1005,6 +1005,15 @@ def poll_once(requests=None, env=None, now=None, items=None, opener=None):
             _log(f"first boot: seeded {len(items)} live Wire stories as already seen; nothing posted (no backlog)")
             return out
         STATUS["seeded"] = True
+        try:    # Dec 4 2026 (t459u): once the rank 7+ poster is live, it is the only X voice; this poster stands down (no backlog later)
+            import x7_poster
+            if x7_poster.x7_live(env):
+                for it in items:
+                    if eligible(it, c) and not any(k in st["keys"] for k in keys_of(it)): remember(st, it, "x7", now)
+                save_state(c["state"], st); STATUS["mode"] = "deferred-to-x7"; out["deferred"] = True
+                return out
+        except Exception:
+            pass
         cand = []
         for it in items:
             if not eligible(it, c): continue
