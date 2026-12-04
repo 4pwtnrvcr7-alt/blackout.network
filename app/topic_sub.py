@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "topic_sub_assets"
-VERSION = "20261204-sub3"
+VERSION = "20261204-sub4"
 SITE = "https://blackout.network"
 URL_PREFIX = "/og/topic/"
 _SLUG = re.compile(r"^[a-z][a-z0-9]{1,23}$")
@@ -74,11 +74,28 @@ CRIME = (
                    r"swat|hostage\w*|lockdown)\b"), _SPORT),
 )
 
+# Quake topic (wire_timeline cat_key "quake" also carries volcanoes). Default = seismic art; tsunami > volcano > damage.
+QUAKE = (
+    ("tsunami", _r(r"\b(tsunamis?|tidal waves?|seismic sea waves?)\b"), None),
+    ("volcano", _r(r"\b(volcan\w*|eruptions?|erupt\w*|lava|magma|calderas?|ash (plume|cloud|fall)|pyroclastic)\b"), None),
+    ("damage", _r(r"\b(collaps\w*|damag\w*|rubble|death toll|casualt\w*|trapped|rescu\w*|destroyed|"
+                  r"killed|injur\w*)\b"), None),
+)
+
+# UAP topic. Anything that is a company / union / sport / entertainment headline that merely contains "UFO"/"alien" gets the neutral set.
+_UAPNOISE = _r(r"\b(lufthansa|union|alien metals|stocks?|shares|nasdaq|earnings|investors?|fc|vs\.?|beat|game|movie|film|trailer|"
+               r"album|season|series|episode|alien: earth|airlines?|airport|flights?)\b")
+UAP = (
+    ("orb", _r(r"\b(orbs?|spheres?|spherical|fireballs?|balls? of light|glowing balls?)\b"), _UAPNOISE),
+    ("craft", _r(r"\b(triang\w+|discs?|disks?|saucers?|cigar|tic[- ]?tac|crafts?|flying objects?|metallic|hover\w*|pyramid)\b"), _UAPNOISE),
+    ("lights", _r(r"\b(lights?|formations?|flashing|streaks?|glow\w*|drones?|luminous|bright objects?)\b"), _UAPNOISE),
+)
+
 # Hazards that must never share one image. A headline naming two different families gets the neutral "general" set.
 _FAMILY = {"wildfire": "fire", "flood": "water", "tropical": "water", "winter": "cold", "heat": "hot"}
 
-RULES = {"weather": WEATHER, "crime": CRIME}
-GENERIC = {"weather": "general", "crime": "general"}
+RULES = {"weather": WEATHER, "crime": CRIME, "quake": QUAKE, "uap": UAP}
+GENERIC = {"weather": "general", "crime": "general", "quake": "quake", "uap": "general"}
 
 _LOCK = threading.Lock()
 _FILES: dict = {}

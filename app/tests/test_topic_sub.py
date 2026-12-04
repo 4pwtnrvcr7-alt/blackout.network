@@ -77,6 +77,19 @@ class Classify(unittest.TestCase):
         self.assertTrue(all("/crime/arson/" in f for f in T.files("crime", "arson")))
         self.assertEqual(T.classify("weather", "Wildfire grows to 12,000 acres"), "wildfire")
 
+    def test_quake_and_uap_subcategories(self):
+        q = {"tsunami": ["Tsunami warning issued after M7.6 quake off Japan"], "volcano": ["Volcano erupts in Indonesia, ash plume reaches 5 km", "Lava flows threaten village"],
+             "damage": ["Earthquake collapses buildings, rescuers search rubble", "Death toll rises after quake"], "quake": ["M5.2 earthquake strikes near Tonga", "Earthquake 4.8 - Southern California"]}
+        for sub, titles in q.items():
+            for t in titles:
+                self.assertEqual(T.classify("quake", t), sub, t)
+        u = {"orb": ["Pilots report glowing orb over Ohio"], "craft": ["Triangular craft filmed hovering over Arizona", "Metallic disc videoed near Phoenix"],
+             "lights": ["Strange lights seen over Lake Michigan", "Formation of lights spotted in Texas sky"], "general": ["Pentagon releases UAP report", "Congress holds UAP hearing",
+             "Lufthansa union strike grounds flights", "Alien Metals shares jump 12%", "Alien: Earth season finale beat expectations"]}
+        for sub, titles in u.items():
+            for t in titles:
+                self.assertEqual(T.classify("uap", t), sub, t)
+
     def test_no_rules_no_sub(self):
         self.assertIsNone(T.classify("conflict", "Missile strike"))
         self.assertIsNone(T.pick("h-1", "conflict", "Missile strike"))
