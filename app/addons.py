@@ -102,6 +102,7 @@ ROUTES = {
     "/api/search": "search",
     "/newsletter": "newsletter",
     "/comms": "comms",            # pt2031u: Comms coming-soon lander (newsletter signup, source=comms); /comms/lab = hidden v1.0 test
+    "/preview/story": "story_v4",  # Dec 3 2026 (Matt t463u): story page redesign PREVIEW only, noindex (story_v4.py); live /wire/<id> untouched. BN_STORY_V4_PREVIEW=0 = 404
     "/comms2": "comms2",          # Dec 3 2026 (Matt t153u): Comms 2.0 open Apple Messages sandbox (comms2.py); /comms untouched
     "/api/comms": "comms",        # Comms Lab v1.0: /api/comms/<asset>, /api/comms/firmware/*, /api/comms/relay/{send,poll}
     "/credits": "theme",            # Nov 17 (Matt 12:07): shared Image credits page fed from theme.CREDITS_LEDGER
