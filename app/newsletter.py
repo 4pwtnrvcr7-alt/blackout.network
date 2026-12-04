@@ -677,6 +677,16 @@ def topic_tier(title, brief="", category="", location=""):
 def _topic_sort_key(it):
     return (-int(it.get("rank") or 0), topic_tier(it.get("title"), it.get("what") or "", it.get("category") or "", it.get("where") or ""), it.get("title") or "")
 
+def _en_rows(rows):
+    """Dec 4 2026 (Matt pt481u): newsletter stories read in English. A foreign row is translated now (cache first); one whose English is not
+    ready is dropped from this issue rather than sent in its source language."""
+    try:
+        import wire_translate as _WTR
+        return _WTR.rows_en(rows, wait=25.0)
+    except Exception:
+        return rows
+
+
 def _on_brief_row(r):
     item = {"cluster_id": _row_get(r, "cluster_id", ""), "title": _row_get(r, "title", ""),
             "brief": _row_get(r, "brief", ""), "category": _row_get(r, "category", ""),
@@ -791,7 +801,7 @@ def _include_noted(issue):
     if missing:
         S = src()
         try:
-            rows = S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(missing))})", missing).fetchall()
+            rows = _en_rows(S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(missing))})", missing).fetchall())
         except Exception:
             rows = []
         finally:
@@ -1323,6 +1333,7 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
         erows = S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(ed_ids))})", ed_ids).fetchall() if ed_ids else []
         track = sorted(set(hist) | follows)
         trows = S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(track))})", track).fetchall() if track else []
+        rows, wrows, erows, trows = _en_rows(rows), _en_rows(wrows), _en_rows(erows), _en_rows(trows)
         ids = list({r["cluster_id"] for r in list(rows) + list(erows) + list(trows)})
         offi = {}
         if ids:
@@ -1369,6 +1380,7 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
                   ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?)) LIMIT 200""", (nmin, f"%{sub['loc_label']}%", f"%{sub['loc_label']}%", n0, s1, n0, s1)))
             noff = {x["cluster_id"]: x["o"] or 0 for x in S2.execute("SELECT cluster_id, MAX(official) o FROM alerts WHERE first_seen>=? GROUP BY cluster_id", (iso(start - timedelta(days=2)),))}
         finally: S2.close()
+        nrows = _en_rows(nrows)
         cand = []
         for r in nrows:
             dk = is_near(sub, r)
@@ -1503,7 +1515,7 @@ def _desk_note_items(at, cap_h, skip):
         keys = list(ids)
         for i in range(0, len(keys), 300):
             part = keys[i:i + 300]
-            for r in S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(part))})", part): rows[r["cluster_id"]] = r
+            for r in _en_rows(S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(part))})", part).fetchall()): rows[r["cluster_id"]] = r
     finally: S.close()
     out = {}
     for cid, n in ids.items():
@@ -1568,6 +1580,7 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
         try:
             rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=2 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
                                 ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 1500""", (s0, s1, s0, s1)).fetchall()
+            rows = _en_rows(rows)
             offi = {}
             ids = [r["cluster_id"] for r in rows]
             for i in range(0, len(ids), 500):
@@ -2786,6 +2799,7 @@ def breaking_candidates(at=None, c=None, S=None):
                 offi[x["cluster_id"]] = x["o"] or 0
     finally:
         if own: S.close()
+    rows = _en_rows(rows)
     out = []
     for r in rows:
         rule = breaking_rule(r, offi.get(r["cluster_id"], 0))

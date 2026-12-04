@@ -169,6 +169,11 @@ def db_search(q, limit=DB_LIMIT, seed=False):
     out, hidden = [], 0
     for r in rows:
         d = json.loads(r["data"]); d["relevance"] = round(-r["b"], 3)
+        try:   # Dec 4 2026 (Matt pt481u): results read in English (stored titles stay as the sources wrote them; the index still matches both)
+            import wire_translate as _WTR
+            d["title"] = _WTR.text_en(d.get("title") or "")
+            if _WTR.detect_strong(d["title"]) and _WTR.on(): continue
+        except Exception: pass
         if d["watchlist"] == 2: hidden += 1; continue
         try:
             import story_writer as SW

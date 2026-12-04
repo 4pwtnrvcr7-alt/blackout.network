@@ -137,12 +137,19 @@ def apply(row):
     if not row:
         return row
     out = dict(row)
+    held = False
+    try:   # Dec 4 2026 (Matt pt481u): every list that goes through this display layer reads in English; a story whose English is not
+        import wire_translate as _WTR      # ready yet is hidden (visible() drops it) rather than shown in its source language
+        out = _WTR.row_en(out)
+        held = bool(out.pop("_wtr_hold", False))
+    except Exception:
+        pass
     title = out.get("title") or ""
     out["category"] = display_category(title, out.get("category"))
     out["brief"] = rewrite_brief(out.get("brief") or "", title, out.get("location"))
     if (not (out.get("location") or "").strip()) and place_from_headline(title):
         out["location"] = place_from_headline(title)
-    out["hidden"] = bool(is_entertainment_junk(title))
+    out["hidden"] = bool(is_entertainment_junk(title)) or held
     return out
 
 

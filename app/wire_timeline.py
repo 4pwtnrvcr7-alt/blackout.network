@@ -1665,6 +1665,12 @@ def _hq_hide(d):
 
 def _item_junk(d):
     """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
+    try:   # Dec 4 2026 (Matt pt481u): a story whose English is not ready is held from every list, never shown in its source language
+        import wire_translate as _WTR
+        if _WTR.is_held(d):
+            return True
+    except Exception:
+        pass
     if _hq_hide(d):
         return True
     try:

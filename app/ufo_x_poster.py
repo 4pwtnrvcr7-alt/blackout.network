@@ -276,6 +276,10 @@ _TAG_RX = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*")
 def text_ok(t, max_chars=None):
     import x_attrib as AT
     if len(t) > (max_chars or LIMIT) or AT.has_attribution(t) or AT.has_image_filler(t) or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
+    try:   # Dec 4 2026 (Matt pt481u): every post is English
+        import wire_translate as _WTR
+        if not _WTR.english_ok(t): return False
+    except Exception: pass
     tags = _TAG_RX.findall(t)
     if not (5 <= len(tags) <= 8): return False
     if any(x.lower() == "#latest" for x in tags): return False
