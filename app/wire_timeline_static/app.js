@@ -1271,7 +1271,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 (function(){
   if(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")return;
   var main=$("tl_main");if(!main||!bar||!d.body)return;
-  var PTR_AUDIO_V=1; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
+  var PTR_AUDIO_V=2; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
   var HB=460,OVER=2,RUBBER=340,SLOPE=.8,MIN_BUSY=1100,MAX_BUSY=7000,DONE_MS=+W.BN_PTR_DONE_MS||500; /* BN_PTR_DONE_MS: QA hook to hold the completion state */
   var box=d.createElement("div");
   box.id="tl_ptr";box.className="tl-ptr";box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle");
@@ -1299,7 +1299,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
      womp-down is heard when it ends, and navigator.audioSession is set to "playback" for the length of a pull so the iPhone ringer switch
      does not mute Web Audio. Nothing blocks a new pull: pulling again while the banner is open starts a fresh 1-2-3 + down. */
   var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
-  var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]}; /* from Hz, to Hz, seconds, peak */
+  var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,490,.34,.85]}; /* from Hz, to Hz, seconds, peak */
   var STEP_AT=[.30,.65,1],STEP_BACK=.15,STAGGER=.095,MAX_VOICES=24,FRESH_RISE=6000,FRESH_DN=15000;
   var AU={ac:null,buf:{},src:{},ab:{},loading:{},voices:[],lastRise:0,stuck:0,lastTry:0,lastRec:0,recreated:0,q:[],keep:null,keepT:0,resuming:0,sessT:0,plays:0,missed:0};
   var fired=[0,0,0];
@@ -1674,7 +1674,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   }
   if(!W.BNWireSound){
     var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
-    var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]};
+    var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,490,.34,.85]};
     var AU={ac:null,buf:{},src:{},voices:[],q:[],idle:0,plays:0,chimeAt:0};
     function muted(){return keysMuted()}
     function synth(c,k){
