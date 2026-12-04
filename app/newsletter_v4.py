@@ -366,6 +366,21 @@ def weather_facts(w, X):
     return {"o": o, "temp": (f"{o['now']}°", f"high {o['hi']}° around {lab(o['hi_t'])}, low {o['lo']}° around {lab(o['lo_t'])}"),
             "rain": rain, "wind": wind, "hum": hum, "tz": hr.get("tzname") or "ET"}
 
+def _local_warning_top(issue, c):
+    """One compact row under 'Here's what matters right now' when the reader's own area has an active storm-class NWS alert (Flood,
+    Tornado, Severe Thunderstorm, Winter Storm, Hurricane ...). It links to the NWS page; the full storm check stays in the Weather section."""
+    w = issue.get("weather")
+    if not w or w.get("scope") != "local": return []
+    import newsletter_wx as X
+    v = X.storm_verdict(w, w.get("lat"), w.get("lon"))
+    if not v or v.get("state") != "storm" or not v.get("event"): return []
+    where = E(str(w.get("label") or "your area"))
+    ev = f'<span style="color:{RED}">{E(v["event"])}</span>' if v.get("red") else E(v["event"])
+    return [_row(f'<a href="{E(v["url"])}" class="bnt" style="display:block;padding:16px 0 4px 0;border-top:1px solid {LINE};text-decoration:none">'
+                 f'<span class="bnm" style="display:block;font:600 12px/18px {FACE};letter-spacing:2.4px;color:{MU}">NEAR YOU NOW</span>'
+                 f'<span style="display:block;font:700 18px/26px {FACE};color:{TX};margin-top:6px">{ev} for {where}</span>'
+                 f'<span class="bnm" style="display:block;font:400 13px/19px {FACE};color:{MU};margin-top:4px">{E(v.get("detail") or "National Weather Service")}</span></a>', "8px 24px 0 24px")]
+
 def _weather(issue, c=None):
     """Weather section (v5). Local US reader with an hourly forecast: photo header, storm verdict, four live-text tiles, the 24-hour strip.
     Anything else (national overview, non-US, hourly feed down) keeps the previous layout under a photo header, never an empty section."""
@@ -493,11 +508,14 @@ def render(issue, links, c):
     N._number_map(issue)
     refs = V2.Refs(); B = [_masthead(issue, c)]
     items = V2._story_items(issue)
-    top = V2.top_stories(issue, 3)
+    need = c.get("min_brief_stories"); need = 7 if need is None else int(need)
+    top = V2.top_stories(issue, max(3, need))   # Dec 3 2026 (Matt): the top section carries the day's seven, not three
     seen = set()
     if issue.get("notes_lead"):   # analyst-notes lead: the actual paragraph under "Here's what matters right now"
         B.append(_row(_headline(N.MATTERS) + _summary(issue["notes_lead"]), "0 24px 24px 24px"))
     B.append(_top_list(top, c, first=True))
+    try: B.extend(_local_warning_top(issue, c))   # Dec 3 2026: a live Flood Warning for the reader's own area never waits for the weather section
+    except Exception as ex: N.log(f"local warning row skipped: {type(ex).__name__}: {ex}"[:300], "qa")
     for lab, key in ((f"Near you &middot; {issue.get('loc_label') or 'your area'}", "near"), ("Stories you follow", "follow")):
         rows = [it for it in (issue.get(key) or []) if it.get("cluster_id") and it.get("cluster_id") not in seen]
         if not rows: continue
@@ -510,7 +528,7 @@ def render(issue, links, c):
                            "category": f_.get("category")}, _feat=f_))
     groups = V2.grouped(issue, [it for it in items if it.get("cluster_id") not in seen] + feats)
     if not groups:
-        B.append(_row(_headline(N.MATTERS) + _summary("A quiet window: nothing new passed our brief gate.") + button("Open the live site", V2._base(c) + "/"), "24px 24px 0 24px"))
+        B.append(_row(button("Open the live wire", V2._base(c) + "/wire"), "24px 24px 0 24px"))   # no "quiet window" copy (Matt t456u); ensure_top_stories makes this branch unreachable in practice
     for gi, (g, its) in enumerate(groups):
         kept = []
         for it in its:

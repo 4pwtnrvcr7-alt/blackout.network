@@ -549,7 +549,7 @@ def _space_html(sx, c, refs):
         for n_ in sx["news"]:
             i = refs.add(f"SpaceX news: {n_['source']}, \u201c{n_['title']}\u201d", n_["url"])
             H.append(_p(f'{E(n_["title"])} <span class="bnm" style="color:{MU}">({E(n_["source"])}, source {i})</span>', 6))
-    H.append(_links(("SpaceX launch tracker", _base(c) + "/spacex")))
+    H.append(_links(("Open the live wire", _base(c) + "/wire")))   # /spacex is retired (410, Dec 3 2026)
     return _card("".join(H), GROUPS["space"][1])
 
 # ------------------------------------------------------------------ preparedness tip (existing /ready guides only)
@@ -788,7 +788,7 @@ def text_part(issue, links, c, subj, why, groups=None, sx=None, refs=None):
                   "   " + " · ".join(x for x in (_STATUS.get(nx.get('status') or '', ''), str(nx.get('rocket') or ''), _launch_site(nx)) if x)]
             if sx.get("after"): T.append(f"   After that: {_launch_name(sx['after'])}, {_launch_when(sx['after'])}.")
         for n_ in sx.get("news") or []: T.append(f"- {n_['title']} ({n_['source']})")
-        T += [f"SpaceX launch tracker: {_base(c)}/spacex", ""]
+        T += [f"Open the live wire: {_base(c)}/wire", ""]
     rest = [it for it in issue.get("developing") or [] if not it.get("lead")]
     if rest or issue.get("watchlist"):
         T += ["ALSO ON THE WIRE", "=" * 16]

@@ -89,6 +89,27 @@ def _spline(pts, steps=10):
     out.append(pts[-1])
     return out
 
+
+AXIS_GAP = 18   # px (of the 1200 px strip) kept clear between NOW and the first hour label, and between any two hour labels
+
+def axis_labels(hour0, n, L, cw, right, gap=AXIS_GAP):
+    """Time-axis labels as (text, x, anchor, weight). NOW sits at the first column; the 3-hour labels follow, and a label is dropped
+    when its box would come within `gap` px of NOW or of the previous label (Dec 3 2026 brief: NOW ran into '9 PM' and read 'NOWPM').
+    Widths come from the same fonts the strip is drawn with, so the check holds on every phone width the picture is scaled to."""
+    fb, fm = font("b", 38), font("m", 38)
+    cxi = lambda i: L + cw * (i + 0.5)
+    now_x = cxi(0) - 18; now_w = fb.getlength("NOW")
+    out = [("NOW", now_x, "lm", "b")]; edge = now_x + now_w + gap
+    for i in range(2, n):
+        h = (hour0 + i) % 24
+        if h % 3: continue
+        lab = "12 AM" if h == 0 else "12 PM" if h == 12 else f"{h % 12} {'AM' if h < 12 else 'PM'}"
+        w_ = fm.getlength(lab); x = cxi(i)
+        if x + 70 >= right + 30: continue
+        if x - w_ / 2 < edge: continue
+        out.append((lab, x, "mm", "m")); edge = x + w_ / 2 + gap
+    return out
+
 def render(series):
     """-> PNG bytes."""
     from PIL import Image, ImageDraw
@@ -207,12 +228,8 @@ def render(series):
             text(((x0 + x1) / 2, hy_ + hh + 30), str(r[1]), F("b", 44), TX, "mm")
     # ---- time axis
     ay_, ah_ = secs["axis"]
-    for i in range(n):
-        h = (hour0 + i) % 24
-        if i == 0: text((cx(i) - 18, ay_ + 28), "NOW", F("b", 38), TX, "lm")
-        elif h % 3 == 0 and i >= 2:
-            lab = ("12 AM" if h == 0 else "12 PM" if h == 12 else f"{h % 12} {'AM' if h < 12 else 'PM'}")
-            if cx(i) + 70 < W - R + 30: text((cx(i), ay_ + 28), lab, F("m", 38), MU, "mm")
+    for lab_, x_, anc_, fw_ in axis_labels(hour0, n, L, cw, W - R):
+        text((x_, ay_ + 28), lab_, F("b" if fw_ == "b" else "m", 38), TX if fw_ == "b" else MU, anc_)
     # sun/moon change markers on the axis
     for i in range(1, n):
         if H[i][5] != H[i - 1][5]:

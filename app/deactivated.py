@@ -93,9 +93,23 @@ def redirects(path):
     page (off and unlisted) is 410 Gone; this now matches gone() / is_off()."""
     return gone(path)
 
-def gone(path):
-    """True if a request path must return HTTP 410 Gone (every deactivated page, off or unlisted, and its subpaths)."""
-    return is_off(path)
+# Dec 3 2026 (Matt t458ua0): the Evening Brief's "See the numbers" button links to /crime?place=<the reader's area>, and /crime was retired
+# with 410, so the button opened "This page is no longer available." The one place-lookup deep link stays live (the page still shows the FBI
+# per-100,000 rates for that place); bare /crime and every other /crime path stay 410 and out of menus, footers and the sitemap.
+LIVE_DEEP_LINKS = {"/crime": "place"}
+
+def deep_link_live(path, query=""):
+    if not ON: return False
+    key = LIVE_DEEP_LINKS.get(_norm(path))
+    if not key or not query: return False
+    from urllib.parse import parse_qs
+    try: return bool((parse_qs(query).get(key) or [""])[0].strip())
+    except Exception: return False
+
+def gone(path, query=""):
+    """True if a request path must return HTTP 410 Gone (every deactivated page, off or unlisted, and its subpaths), except the
+    place-lookup deep link the newsletter uses (LIVE_DEEP_LINKS)."""
+    return is_off(path) and not deep_link_live(path, query)
 
 GONE_ROBOTS = "noindex, nofollow, noarchive"
 GONE_HTML = (

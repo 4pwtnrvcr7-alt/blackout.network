@@ -208,6 +208,65 @@ def area_for(place, county_name=None, agency_cities=()):
     return {"key": key, "label": place.get("label") or city or county, "city": city, "county": county, "st": st, "fips": fips,
             "places": places, "registry": bool(reg), "reg": reg}
 
+
+# ---- where did it happen? (Dec 3 2026: the Ormond Beach / Seminole County card). The label is the county the STORY names for the incident,
+# never the subscriber's county by default. A person's hometown ("Ormond Beach woman ...") is not the incident place.
+_EXTRA_CITY_COUNTY = {   # towns that often appear in Central Florida crime headlines but are not in REGISTRY
+    "Volusia County": ["Ormond Beach", "Daytona Beach", "Daytona Beach Shores", "Holly Hill", "South Daytona", "Port Orange", "New Smyrna Beach", "Edgewater",
+                       "Oak Hill", "DeLand", "Deltona", "Orange City", "DeBary", "Lake Helen", "Pierson", "Ponce Inlet", "Ormond-by-the-Sea"],
+    "Brevard County": ["Titusville", "Cocoa", "Melbourne", "Palm Bay", "Rockledge", "Merritt Island", "Cocoa Beach", "Satellite Beach", "Viera"],
+    "Lake County": ["Eustis", "Mount Dora", "Leesburg", "Clermont", "Tavares", "Lady Lake", "Mascotte", "Groveland", "Umatilla"],
+    "Osceola County": ["Kissimmee", "St. Cloud", "Celebration", "Poinciana"],
+    "Flagler County": ["Palm Coast", "Bunnell", "Flagler Beach"],
+    "Polk County": ["Lakeland", "Winter Haven", "Haines City", "Bartow"],
+}
+_RESIDENT_RX = re.compile(r"\b([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2}) (?:man|woman|men|women|teen|teens|boy|girl|couple|mother|father|mom|dad|driver|resident|residents|native|grandmother|grandfather|student|worker|nurse|teacher|veteran)\b")
+_DATELINE_RX = re.compile(r"(?<![A-Za-z])([A-Z]{3,}(?: [A-Z]{3,}){0,2}) COUNTY, (?:Fla\.|FLA\.|Florida)")
+_AGENCY_CTY_RX = re.compile(r"\b((?-i:[A-Z][a-z]+(?: [A-Z][a-z]+)?)) County (?:Sheriff|deputies|deputy|Fire|police|jail|detectives|Corrections)", re.I)
+
+def _city_county_map(area=None):
+    m = {}
+    for fips, reg in REGISTRY.items():
+        cn = reg.get("county")
+        for pl in reg.get("places") or []:
+            if pl and " " not in pl.strip() or pl in ("Lake Mary", "Winter Springs", "Altamonte Springs", "Winter Park", "Winter Garden", "Pine Hills"):
+                if not pl.endswith("County") and not pl.endswith(("police", "deputies", "sheriff", "officers")): m[pl.lower()] = cn
+    for cn, cities in _EXTRA_CITY_COUNTY.items():
+        for ct in cities: m.setdefault(ct.lower(), cn)
+    return m
+
+def _county_name(raw):
+    raw = re.sub(r"\s+", " ", (raw or "").strip()).title().replace("Dekalb", "DeKalb")
+    return raw if raw.lower().endswith("county") else raw + " County"
+
+def incident_county(title, text="", area=None):
+    """-> 'Seminole County' / 'Volusia County' / None: the county where the story says the incident happened.
+    Priority: the dateline ('SEMINOLE COUNTY, Fla. -'), then '<X> County deputies/Sheriff/jail', then a known town named in the
+    headline or text, skipping a town that is only the suspect's or victim's hometown ('Ormond Beach woman ...')."""
+    blob = f"{title or ''}. {text or ''}"
+    m = _DATELINE_RX.search(blob)
+    if m: return _county_name(m.group(1))
+    m = _AGENCY_CTY_RX.search(blob)
+    if m and m.group(1).lower() not in ("the", "this", "that", "a", "any"): return _county_name(m.group(1))
+    homes = {x.lower() for x in _RESIDENT_RX.findall(blob)}
+    cmap = _city_county_map(area)
+    best = None
+    for city, cn in cmap.items():
+        if city in homes: continue
+        mm = re.search(r"(?<![A-Za-z])" + re.escape(city) + r"(?![A-Za-z])", blob, re.I)
+        if mm and (best is None or mm.start() < best[0]): best = (mm.start(), cn)
+    return best[1] if best else None
+
+_ORG_HIT = re.compile(r"\b(deputies|sheriff|police|officers)$", re.I)
+def place_label(hit, county=None, area=None):
+    """The place shown on the card: the incident county when the story names one (so a county-level match like 'Seminole deputies'
+    reads 'Seminole County'), else the matched town."""
+    if hit and _ORG_HIT.search(hit) and hit.lower().endswith(("deputies", "sheriff")):
+        return county or (area or {}).get("county") or hit
+    if hit and _ORG_HIT.search(hit): return re.sub(r"\s+(police|officers|deputies|sheriff)$", "", hit, flags=re.I)
+    if county and hit and hit.endswith("County"): return county
+    return hit
+
 def _place_hit(text, places):
     for p in places:
         if re.search(r"(?<![A-Za-z])" + re.escape(p) + r"(?![A-Za-z])", text, re.I): return p
@@ -369,6 +428,9 @@ def _collect(a):
         hit = _place_hit(blob, a["places"])
         if r.get("official"): hit = hit or (a["county"] or a["city"])
         if not hit or _other_state(t, a["st"]): continue
+        cty = incident_county(t, r.get("desc") or "", a)
+        if cty and a.get("county") and cty.lower() != a["county"].lower() and not r.get("official"): continue   # the story places the incident in another county
+        hit = place_label(hit, cty, a)
         u = r["url"]; nt = _norm(t)
         if u in seen_u: continue
         # Title-dupe: keep the first (which, given sort order, is official or a direct publisher URL).
@@ -382,7 +444,7 @@ def _collect(a):
             continue
         seen_u.add(u); seen_t.append(nt)
         out.append({"title": t[:200], "url": u, "date": w.astimezone(ETZ).isoformat(timespec="minutes"), "place": hit,
-                    "source": r.get("src_name") or dom, "domain": dom, "official": bool(r.get("official")), "earlier": age > DAYS_NEWS})
+                    "source": r.get("src_name") or dom, "domain": dom, "official": bool(r.get("official")), "earlier": age > DAYS_NEWS, "county": cty})
     out = _cluster(out, a.get("places") or [])
     out.sort(key=lambda x: x["date"], reverse=True)
     recent = [x for x in out if not x["earlier"]][:12]

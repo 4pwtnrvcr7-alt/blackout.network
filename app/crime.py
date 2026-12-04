@@ -166,7 +166,7 @@ def resolve(q):
     q = re.sub(r"\s+", " ", str(q or "")).strip()[:80]
     if not q: return None
     if q.upper() in ("US", "USA", "UNITED STATES", "UNITED STATES OF AMERICA", "AMERICA"): return {"label": "United States", "kind": "national", "cc": "US"}
-    m = re.fullmatch(r"(\d{5})(?:-\d{4})?", q)
+    m = re.fullmatch(r"(\d{5})(?:-\d{4})?", q) or re.fullmatch(r"[A-Za-z .'-]+,\s*[A-Za-z]{2}\s+(\d{5})(?:-\d{4})?", q)   # also the display label "Sanford, FL 32771"
     if m:
         z = m.group(1); fp = zip_county(z); g = _nl().geocode_place(z)
         if not fp and not g: return None
@@ -462,11 +462,13 @@ def brief_for(sub):
         if sub.get("loc_cc") and sub["loc_cc"] != "US":
             co = country(iso2=sub["loc_cc"])
             if not co: return None
+            url = f"{SITE}/crime?place={urllib.parse.quote(co['name'])}"   # the country name the lookup accepts, not a "City, Country" display label
             return {"label": co["name"], "url": url, "lines": [f"Intentional homicide rate: {r1(co['rate'])} per 100,000 people ({co['year']}), against a world median of {r1(co['median'])}."],
                     "source": "UNODC via World Bank"}
         q = lab.split(" ")[-1] if sub.get("loc_kind") == "zip" else lab
         d = lookup(q) if q else None
         if not d or not d.get("ok"): return None
+        url = f"{SITE}/crime?place={urllib.parse.quote(q)}"   # the string the lookup accepted ("32771"), not the display label ("Sanford, FL 32771"), which the page cannot resolve
         lines = []; f = d.get("feed")
         if f and f.get("daily"):
             last7 = f["daily"][-8:-1]; prev7 = f["daily"][-15:-8]   # skip the newest day: it is usually only partly published

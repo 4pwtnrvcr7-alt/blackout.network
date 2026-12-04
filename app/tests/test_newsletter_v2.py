@@ -231,7 +231,8 @@ class V2Tests(unittest.TestCase):
         self.assertIn("After that: Crew-13", body)
         self.assertIn("SpaceX launches more Starlink satellites", body); self.assertNotIn("Random Blog", html)
         self.assertIn("https://spacenews.com/a", foot); self.assertIn("Launch Library 2", foot)
-        self.assertIn("https://blackout.network/spacex", body)
+        self.assertNotIn("blackout.network/spacex", body)   # /spacex is retired (410): the card links the live wire instead
+        self.assertIn("https://blackout.network/wire", body)
         self.assertIn("PREPAREDNESS TIP", body)
         self.assertRegex(body, r'https://blackout.network/static/ready/0\d-[a-z0-9-]+\.pdf')
         self.assertIn("https://blackout.network/ready", body)
