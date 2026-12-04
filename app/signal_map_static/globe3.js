@@ -260,7 +260,8 @@
   }
 
   /* ---------- aurora (NOAA SWPC OVATION nowcast) ---------- */
-  var AU = { w: (small || weak) ? 480 : 720, h: (small || weak) ? 100 : 150, lat0: 38, lat1: 82, grid: null, base: null, cv: {}, cx: {}, im: {}, n1: null, n2: null, n3: null, on: false, raf: 0, last: 0, obs: "", t: 0, err: "" };
+  /* lat1 is 85° (just inside the mercator clip); both canvas edges fade over AU.fade degrees so the oval never ends in a hard line */
+  var AU = { w: (small || weak) ? 480 : 720, h: (small || weak) ? 100 : 150, lat0: 38, lat1: 85, fade: 5, grid: null, base: null, cv: {}, cx: {}, im: {}, n1: null, n2: null, n3: null, on: false, raf: 0, last: 0, obs: "", t: 0, err: "" };
   function ym(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * R / 2)); }
   function auroraPrep() {
     ["n", "s"].forEach(function (h) { var c = d.createElement("canvas"); c.width = AU.w; c.height = AU.h; AU.cv[h] = c; AU.cx[h] = c.getContext("2d"); AU.im[h] = AU.cx[h].createImageData(AU.w, AU.h); });
@@ -293,9 +294,10 @@
       var lat = Math.atan(Math.sinh(top + (bot - top) * (y + 0.5) / h)) / R;
       for (var x = 0; x < w; x++) {
         var lon = (x + 0.5) / w * 360 - 180;
+        var edge = sm(AU.lat0, AU.lat0 + AU.fade, lat) * sm(AU.lat1, AU.lat1 - AU.fade, lat);
         ["n", "s"].forEach(function (hh) { var la = hh === "n" ? lat : -lat, v = gridAt(lon, la);
           var z = Math.sin(la * R) * sd + Math.cos(la * R) * cd * Math.cos(lon * R - s.lon), dark = 1 - sm(-0.06, 0.08, z);
-          AU.base[hh][(hh === "n" ? y : h - 1 - y) * w + x] = sm(lo, hi, v) * dark; });
+          AU.base[hh][(hh === "n" ? y : h - 1 - y) * w + x] = sm(lo, hi, v) * dark * edge; });
       }
     }
     AU.t = Date.now(); auroraFrame(true);
