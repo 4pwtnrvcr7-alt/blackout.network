@@ -94,7 +94,7 @@ class Newsletter(unittest.TestCase):
 
     def _issue(self, rows):
         _src(self.N.P["src"], rows)
-        return self.N.build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, since=AT - timedelta(hours=12), slot="evening")
+        return self.N.build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, since=AT - timedelta(hours=12), slot="evening", c=dict(self.N.cfg(), min_brief_stories=0))   # these tests pin the STRICT gates; the 7-story floor has its own tests (test_nl_dec3_min7)
 
     def _all(self, issue):
         return [it for sec in ("near", "main", "politics", "follow", "updates", "notable", "developing", "watchlist") for it in issue.get(sec) or []]

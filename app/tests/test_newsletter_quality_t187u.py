@@ -81,7 +81,7 @@ class _NL(unittest.TestCase):
     def _issue(self, rows=ALL, sub=None):
         _src(self.N.P["src"], rows)
         with mock.patch("newsletter_wx.for_sub", return_value=None):
-            return self.N.build_issue(sub or {"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, since=AT - timedelta(hours=12), slot="evening")
+            return self.N.build_issue(sub or {"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, since=AT - timedelta(hours=12), slot="evening", c=dict(self.N.cfg(), min_brief_stories=0))   # these tests pin the STRICT gates; the 7-story floor has its own tests (test_nl_dec3_min7)
 
     @staticmethod
     def _cards(issue):

@@ -71,6 +71,21 @@ class Menus(unittest.TestCase):
             self.assertNotIn(p.rstrip("/"), locs)
             self.assertFalse(any(loc == p or loc.startswith(p.rstrip("/") + "/") for loc in locs if not p.startswith("/api")), p)
 
+class CrimeDeepLink(unittest.TestCase):
+    def test_gone_logic(self):
+        self.assertFalse(D.gone("/crime", "place=32771")); self.assertFalse(D.gone("/crime", "place=Sanford%2C+FL"))
+        for p, q in (("/crime", ""), ("/crime", "place="), ("/crime", "q=Sanford"), ("/crime/zip/32771", "place=32771"), ("/sources", "place=1"), ("/scoring", "place=1")):
+            self.assertTrue(D.gone(p, q), (p, q))
+    def test_brief_button_url_is_one_the_page_can_resolve(self):
+        import crime
+        db = os.environ.get("BN_CRIME_DB") or "/workspace/blackout/crime.db"
+        if not os.path.exists(db): self.skipTest("no crime.db on this box")
+        self.addCleanup(setattr, crime, "DB", crime.DB); crime.DB = db
+        b = crime.brief_for({"loc_label": "Sanford, FL 32771", "loc_kind": "zip", "loc_cc": "US", "loc_lat": 28.8, "loc_lon": -81.3})
+        self.assertEqual(b["url"], "https://blackout.network/crime?place=32771")
+        self.assertTrue(crime.lookup("Sanford, FL 32771").get("ok"))   # the display label resolves too
+        self.assertFalse(D.gone("/crime", b["url"].split("?", 1)[1]))
+
 class Server(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -96,6 +111,13 @@ class Server(unittest.TestCase):
             self.assertIn("no-store", (cache or "").lower(), p)
             self.assertNotIn(loc, ("/", "/live"), p)
             self.assertIn(b"no longer available", b.lower())
+    def test_crime_place_deep_link_from_the_brief_is_live(self):
+        # Dec 3 2026 (Matt t458ua0): the Evening Brief's "See the numbers" opened "This page is no longer available."
+        import server
+        s, loc, robots, cache, b = self.get("/crime?place=Sanford%2C%20FL%2032771")
+        if not os.path.exists(os.path.join(server.BASE, "crime.py")): self.skipTest("unit-test server base has no crime.py (box path); live QA covers the 200")
+        self.assertEqual(s, 200); self.assertNotIn(b"no longer available", b.lower())
+        for p in ("/crime", "/crime?place=", "/crime?q=Sanford", "/crime/zip/32771?place=Sanford"): self.assertEqual(self.get(p)[0], 410, p)
     def test_active_pages_still_200(self):
         # None of the live linked pages may be locked down. Some handlers (map/setup/grid) 500 in this
         # unit-test server when /workspace/blackout data files are missing; live QA covers those 200s.
