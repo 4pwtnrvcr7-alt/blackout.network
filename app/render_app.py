@@ -1209,6 +1209,10 @@ def _writer_admin_ok(h):
 
 def _map3_prewarm():
     t0 = time.time()
+    try:    # Dec 4 2026: serve the last good map rows from the persistent disk at once (no waiting for the handoff or the Wire); kill switch BN_M3_DISK=0
+        import heat3
+        if heat3.disk_prime(): print(f"map3 disk copy installed {round(time.time() - t0, 2)} s after the prewarm thread started", flush=True)
+    except Exception as ex: print("map3 disk prime:", str(ex)[:120], flush=True)
     while HANDOFF.get("state") == "pending" and time.time() - t0 < 600: time.sleep(2)
     time.sleep(3)
     out = {}

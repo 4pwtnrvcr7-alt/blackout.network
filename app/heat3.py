@@ -601,6 +601,122 @@ def window_rows(base_rows, cols, win, older=None):
     return _window_build(base_rows, cols, win, older, key, hx)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Dec 4 2026 (Matt): "no visitor ever sees an empty map after a deploy". Every deploy restarts the one instance, and the first 24 h map3 request
+# then built the rows inside the request (14.6 s after #546, 100 s+ after #549, ~8 min after #551: the Wire is still coming back and the core is
+# shared with the boot warm-ups). Now the last good base rows (what _build_base produced) are also kept on the Render persistent disk
+# (BN_MAP3_DISK, default <BN_PERSIST_DIR or /var/data>/map3/last_good.json, only when that disk is a real mount). A new instance installs that
+# copy into _C at boot (disk_prime, called from the boot prewarm) or on the first request, serves it at once, and builds the real rows in one
+# background thread; the first finished build replaces it. A copy older than SWR_MAX_AGE is never served. Kill switch: BN_M3_DISK=0.
+DISK_MIN = 150              # a copy needs at least this many rows (same bar as heat3_cache.MIN_ROWS)
+DISK_EVERY = 120.0          # seconds between disk writes
+KICK_EVERY = 60.0           # a failed/degraded background build is retried at most this often
+_DK = {"tried": False, "saved": 0.0, "kick": 0.0, "n": 0, "wlk": threading.Lock(), "info": {}}
+
+def disk_on():
+    return os.environ.get("BN_M3_DISK", "1") != "0"
+
+def disk_path():
+    p = os.environ.get("BN_MAP3_DISK")
+    if p: return p
+    try:
+        import disk_persist
+        if disk_persist.on(): return os.path.join(disk_persist.DIR, "map3", "last_good.json")
+    except Exception: pass
+    return None
+
+def _disk_save(v):
+    """Write the base rows atomically (temp file + os.replace) off the build thread. Never raises; at most one write per DISK_EVERY seconds."""
+    try:
+        p = disk_path()
+        rows = v.get("rows") or []
+        if not disk_on() or not p or v.get("warming") or len(rows) < DISK_MIN: return
+        now = time.time()
+        if now - _DK["saved"] < DISK_EVERY or _DK["n"] and len(rows) < 0.5 * _DK["n"]: return
+        _DK["saved"] = now
+        def _w():
+            with _DK["wlk"]:
+                tmp = None
+                try:
+                    d = os.path.dirname(p) or "."
+                    os.makedirs(d, exist_ok=True)
+                    import tempfile
+                    fd, tmp = tempfile.mkstemp(prefix=".m3_", suffix=".tmp", dir=d)
+                    with os.fdopen(fd, "w") as f:
+                        json.dump({"saved": now, "cols": COLS, "v": v}, f, separators=(",", ":")); f.flush(); os.fsync(f.fileno())
+                    os.replace(tmp, p); tmp = None
+                    _DK["n"] = len(rows)
+                    print("heat3 disk: saved %d rows to %s" % (len(rows), p), flush=True)
+                except Exception as ex: print("heat3 disk save:", str(ex)[:160], flush=True)
+                finally:
+                    if tmp:
+                        try: os.unlink(tmp)
+                        except OSError: pass
+        threading.Thread(target=_w, name="heat3-disk", daemon=True).start()
+    except Exception as ex: print("heat3 disk save:", str(ex)[:160], flush=True)
+
+def _disk_load():
+    """(v, saved_at) from the persistent disk, or None (no disk, no file, wrong columns, too few rows, older than SWR_MAX_AGE)."""
+    try:
+        p = disk_path()
+        if not disk_on() or not p or not os.path.exists(p): return None
+        with open(p) as f: j = json.load(f)
+        v, at = j.get("v"), float(j.get("saved") or 0)
+        if not isinstance(v, dict) or list(j.get("cols") or []) != list(COLS) or len(v.get("rows") or []) < DISK_MIN: return None
+        if time.time() - at >= SWR_MAX_AGE: return None
+        return v, at
+    except Exception as ex:
+        print("heat3 disk load:", str(ex)[:160], flush=True)
+        return None
+
+def disk_prime():
+    """Install the persistent-disk copy as the served rows if this process has nothing yet. True when installed. Cheap (one file read); never raises."""
+    if not swr_on() or not disk_on(): return False
+    with _LK:
+        if _C["v"] is not None: return False
+    got = _disk_load()
+    if got is None: return False
+    v, at = got
+    v = dict(v); v["disk"] = True
+    with _LK:
+        if _C["v"] is not None: return False
+        _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"], _C["bt"] = None, v, -1, -1, None, at
+    _DK["n"] = len(v["rows"])
+    print("heat3 disk: serving %d rows saved %d s ago until the first build finishes" % (len(v["rows"]), int(time.time() - at)), flush=True)
+    return True
+
+def _kick_build(force=False):
+    """One background build of the real rows (single flight with every other build). A retry of a failed/degraded one waits KICK_EVERY seconds."""
+    now = time.time()
+    if not force and now - _DK["kick"] < KICK_EVERY: return
+    if not _BLD.acquire(blocking=False): return
+    _DK["kick"] = now
+    def _run():
+        try:
+            body, H, hv, hour, hc = _keys()
+            with _LK:
+                ok = _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour
+            if not ok: _build_base(body, H, hv, hour, hc)
+        except Exception as ex: print("heat3 base build failed:", str(ex)[:160], flush=True)
+        finally: _BLD.release()
+    try: threading.Thread(target=_run, name="heat3-base", daemon=True).start()
+    except Exception: _BLD.release()
+
+def _cold_serve(qs):
+    """(v, older) from the persistent-disk copy while this process has not finished its own first build; None otherwise (normal path)."""
+    if not swr_on() or not disk_on() or _first(qs, "seed"): return None
+    with _LK:
+        have, src = _C["v"] is not None, _C["src"]
+    if not have and not _DK["tried"]:
+        _DK["tried"] = True; disk_prime()
+        with _LK: have, src = _C["v"] is not None, _C["src"]
+    if not have or src is not None: return None
+    with _LK:
+        v, older, bt = _C["v"], _C.get("older"), _C.get("bt") or 0
+    if time.time() - bt >= SWR_MAX_AGE: return None
+    _kick_build()
+    return v, older
+
 def _build_base(body, H, hv, hour, heat3_cache):
     """The map's own rows for one 10-minute slot: convert + wire_fill + history merge + seed. The slow step (Wire timeline pages, up to 19-25 s on a
     busy core). Stores the result in _C and returns (v, older)."""
@@ -627,27 +743,16 @@ def _build_base(body, H, hv, hour, heat3_cache):
     tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
     v["v"] = tok
     with _LK:
+        cur = _C["v"] if _C["src"] is None else None      # the persistent-disk copy is still being served: a build over a half-filled Wire must not replace it
+        if cur is not None and (v.get("warming") or len(v["rows"]) < 0.5 * len(cur["rows"])):
+            print("heat3 base build is degraded (%d rows vs %d on disk); still serving the disk copy" % (len(v["rows"]), len(cur["rows"])), flush=True)
+            return cur, None
         _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"], _C["bt"] = body, v, hv, hour, older, time.time()
+    _disk_save(v)
     return v, older
 
-def payload(qs=None):
-    """GET /api/signal/map3
-         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
-         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
-         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
-         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
-    qs = qs or {}
-    if _first(qs, "live"): return live(qs)
-    ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
-    if ids:
-        try:
-            import heat_all, map_pins
-            rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
-            out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
-            out.pop("counts", None); out.pop("rule", None)
-            return out
-        except Exception as ex:
-            return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
+def _keys():
+    """The cache key parts for the map's own rows right now. On a cold process the first signal_map.heat_payload() is the slow build (Wire read, 10 s to minutes)."""
     import signal_map
     body = signal_map.heat_payload()
     H = _hist()
@@ -662,6 +767,12 @@ def payload(qs=None):
     except Exception:
         heat3_cache, sv = None, 0
     hour = hour * 1000 + sv      # a new deploy seed changes the cache key
+    return body, H, hv, hour, heat3_cache
+
+
+def _current(qs):
+    """(rows body, older) for this request: the cached one, a stale one while a background build runs, or (cold node, nothing to serve) a build in the request."""
+    body, H, hv, hour, heat3_cache = _keys()
     with _LK:
         if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
         else: v = None
@@ -694,6 +805,32 @@ def payload(qs=None):
                 with _LK:
                     if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
                 if v is None: v, older = _build_base(body, H, hv, hour, heat3_cache)
+    return v, older
+
+
+def payload(qs=None):
+    """GET /api/signal/map3
+         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
+         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
+         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
+         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
+    qs = qs or {}
+    if _first(qs, "live"): return live(qs)
+    ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
+    if ids:
+        try:
+            import heat_all, map_pins
+            rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
+            out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
+            out.pop("counts", None); out.pop("rule", None)
+            return out
+        except Exception as ex:
+            return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
+    v, older = _cold_serve(qs) or _current(qs)
+    try:
+        import heat3_cache
+    except Exception:
+        heat3_cache = None
     if _first(qs, "seed"):      # asked by a newly deployed instance: answer only when this one is fully built (never seed from a half-empty Wire)
         n = len(v["rows"]) if not v.get("seeded") and not v.get("warming") else 0
         if heat3_cache is None or n < heat3_cache.SEED_MIN: return {"seed": 0, "rows_n": n}
