@@ -1438,8 +1438,9 @@ class Comms2Page(unittest.TestCase):
         js = self._src()["app.js"]
         self.assertNotIn('bg:"sky"', js)
         self.assertNotIn('bg:"aura"', js)
-        self.assertIn('return{v:2,', js)
+        self.assertIn('return{v:3,', js)
         self.assertIn('j.v===1', js)
+        self.assertIn('j.v===2', js)
         self.assertIn('t.id==="t-zach"&&t.bg==="sky"', js)
         self.assertIn('t.id==="t-crew"&&t.bg==="aura"', js)
 
@@ -1509,6 +1510,47 @@ class Comms2Page(unittest.TestCase):
         self.assertIn("#4a4a5a", css)                   # Apple slate-gray initials circle
         # native iOS bounce must stay on; only the off-iOS JS rubber band (.im2-jsbounce) may turn the browser stretch off
         self.assertNotRegex(re.sub(r"\.im2-jsbounce[^{]*\{[^}]*\}", "", css), r"overscroll-behavior(-y)?:\s*none")
+
+    def test_long_press_everywhere_ios_safe(self):
+        js, css = self._src()["app.js"], self._src()["app.css"]
+        # one touch-event engine (iOS Safari cancels pointer-only holds), ~450 ms, 10 px slop, contextmenu suppressed
+        self.assertIn('ms:450,slop:10', js)
+        for ev in ('"touchstart"', '"touchmove"', '"touchend"', '"touchcancel"', '"contextmenu"'):
+            self.assertIn('root.addEventListener(' + ev, js)
+        self.assertIn('{passive:false}', js)
+        self.assertIn('D.addEventListener("selectstart"', js)
+        for target in ('bindLongPress($("im2_pins"),".im2-pin"', 'bindLongPress($("im2_rows"),".im2-row-main"',
+                       'bindLongPress(inner,".im2-b[data-b]"', 'bindLongPress($("im2_composer"),"#im2_plus"'):
+            self.assertIn(target, js)
+        self.assertIn("-webkit-touch-callout:none;-webkit-user-select:none;user-select:none", css)
+        self.assertIn("-webkit-user-drag:none", css)
+
+    def test_preview_menu_alert_and_filters(self):
+        js, css = self._src()["app.js"], self._src()["app.css"]
+        for label in ('t:"Unpin"', 't:"Pin"', '"Mark as Unread"', '"Hide Alerts"', 't:"Delete",danger:true'):
+            self.assertIn(label, js)
+        self.assertNotIn("Ask Siri", js)
+        self.assertIn('alertBox("Pinned Conversations","You can pin up to "+n+" conversation"+(n===1?"":"s")+". To pin this conversation, unpin another one first."', js)
+        for f in ('"Messages"', '"Unknown Senders"', '"Transactions"', '"Promotions"', '"Spam"', '"Recently Deleted"', '"Manage Filtering"'):
+            self.assertIn(f, js)
+        for item in ('"Translate"', 't:"Save"', 't:"Share"', '"More\\u2026"', '"Open Link"', '"Copy Link"', '"Add emoji or sticker"'):
+            self.assertIn(item, js)
+        for c in ('>Create New Contact<', '>Add to Existing Contact<', '"Automatically Translate"', 'aria-label="Video call"', '"Block Contact"'):
+            self.assertIn(c, js)
+        self.assertIn(".im2-ctxov .im2-scrim,.im2-peekov .im2-scrim{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(24px)", css)
+        self.assertIn("blur(38px) saturate(190%)", css)
+
+    def test_sounds_synthesized_toggle_default_on(self):
+        js = self._src()["app.js"]
+        self.assertIn('var SKEY="bn_comms2_sounds"', js)
+        self.assertIn('this.on=localStorage.getItem(SKEY)!=="0"', js)
+        for n in ("_send:", "_receive:", "_tick:", "_pop:", "_menu:", "_pin:", "_del:"):
+            self.assertIn(n, js)
+        self.assertIn("createOscillator", js)
+        self.assertNotRegex(js, r"\.(caf|m4a|mp3|wav|aiff)[\"']")   # no recorded audio files
+        self.assertIn('Snd.play("receive")', js)
+        self.assertIn('id="im2_sndpill"', js.replace('b.id="im2_sndpill"', 'id="im2_sndpill"'))
+        self.assertIn("navigator.vibrate", js)
 
     def test_no_forbidden_words(self):
         bad = re.compile(r"\b(channels?|relay(ed|s)?|meshtastic|mesh|nodes?|sticks?|stones?|radios?)\b", re.I)
