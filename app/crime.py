@@ -39,10 +39,47 @@ def _has_rates(path):
         finally: c.close()
     except Exception: ok = False
     _HAS.clear(); _HAS[k] = ok; return ok
+RATES_DB_BUNDLE = os.path.join(STATIC, "crime_rates.db.gz.b64")   # Dec 4 2026: the same rates as RATES_BUNDLE, already built (sqlite file, gzip, base64): installing it is one write, no SQL replay
+def _rates_dir():
+    """Dec 4 2026 (cold-start fix): the built rates DB lives on the Render persistent disk (/var/data/crime) when it is mounted, so a deploy does not rebuild it;
+    otherwise (box, tests, no disk) the temp dir, as before. BN_CRIME_DIR overrides."""
+    d = os.environ.get("BN_CRIME_DIR")
+    if not d:
+        try:
+            import disk_persist
+            if disk_persist.on(): d = os.path.join(disk_persist.DIR, "crime")
+        except Exception: d = None
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+            if os.access(d, os.W_OK): return d
+        except Exception: pass
+    import tempfile
+    return tempfile.gettempdir()
+def _install_rates(out, raw_tag):
+    """Write the rates DB to `out` atomically. Fast path: the prebuilt DB file; slow path (missing or unreadable): replay the SQL bundle. -> True when `out` has rates."""
+    import base64, gzip, uuid
+    tmp = out + f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        try:
+            with open(tmp, "wb") as fh: fh.write(gzip.decompress(base64.b64decode(open(RATES_DB_BUNDLE, "rb").read())))
+            ok = _has_rates(tmp)
+        except Exception: ok = False
+        if not ok:
+            if os.path.exists(tmp): os.remove(tmp)
+            db = sqlite3.connect(tmp)
+            try: db.executescript(gzip.decompress(base64.b64decode(open(RATES_BUNDLE, "rb").read())).decode("utf-8")); db.commit()
+            finally: db.close()
+        os.replace(tmp, out); return True
+    finally:
+        if os.path.exists(tmp):
+            try: os.remove(tmp)
+            except OSError: pass
 def _rates_fallback():
     """The public node loses crime.db on every deploy (free-tier disk) and the box sync does not always refill it, so /crime and the brief's
-    'See the numbers' page had no numbers (Dec 3 2026). Build a read-only DB from the bundled FBI rates once per process (one builder at a time,
-    unique temp name); the synced crime.db wins whenever it has rates. A failed build is retried at most every 60 s and never blocks a request."""
+    'See the numbers' page had no numbers (Dec 3 2026). The bundled FBI rates are installed once (one builder at a time, atomic replace) into the
+    persistent disk, so later boots just open the file; the synced crime.db wins whenever it has rates. Failure is retried at most every 60 s and never
+    blocks a request."""
     p = _FALLBACK["path"]
     if p and os.path.exists(p): return p
     with _FB_LOCK:
@@ -50,27 +87,33 @@ def _rates_fallback():
         if p and os.path.exists(p): return p
         if time.time() - _FALLBACK["failed_at"] < 60: return None
         try:
-            import base64, gzip, tempfile, hashlib, uuid
-            raw = open(RATES_BUNDLE, "rb").read(); tag = hashlib.sha1(raw).hexdigest()[:12]
-            out = os.path.join(tempfile.gettempdir(), f"bn_crime_rates_{tag}.db")
+            import hashlib
+            tag = hashlib.sha1(open(RATES_DB_BUNDLE, "rb").read() + open(RATES_BUNDLE, "rb").read()).hexdigest()[:12]
+            d = _rates_dir(); out = os.path.join(d, f"bn_crime_rates_{tag}.db")
             if not (os.path.exists(out) and _has_rates(out)):
-                tmp = out + f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"; db = sqlite3.connect(tmp)
-                try: db.executescript(gzip.decompress(base64.b64decode(raw)).decode("utf-8")); db.commit()
-                finally: db.close()
-                os.replace(tmp, out)
+                _install_rates(out, tag)
+                try:   # drop copies of older bundles on the disk (keep the dir small)
+                    for f in os.listdir(d):
+                        if f.startswith("bn_crime_rates_") and f.endswith(".db") and f != os.path.basename(out): os.remove(os.path.join(d, f))
+                except OSError: pass
             _FALLBACK["path"] = out; return out
         except Exception as ex:
             _FALLBACK["failed_at"] = time.time()
             print(f"[crime] bundled rates unavailable: {type(ex).__name__}: {ex}"[:200], flush=True); return None
 def warm_once():
-    """Dec 3 2026 (t468u): the first /crime?place= hit after a deploy took ~24 s on the busy 1-vCPU node (bundled-rates DB build, the newsletter geocoder
-    import and its ZIP table, the county / world JSON). Do all of that in a background thread at boot so a visitor never pays for it. Never raises."""
+    """Boot warm-up in a background thread; never raises. Dec 4 2026: the rates DB is installed from the persistent disk (or the prebuilt bundle), then the
+    pages people land on (the newsletter's ZIP, the national page) are rendered once into the last-good store, then the heavy city index is built. Each step
+    logs its own time, so a slow boot shows where it went."""
     t0 = time.time()
-    for name, fn in (("rates", lambda: _rates_fallback() if not (os.path.exists(DB) and _has_rates(DB)) else None), ("national", national), ("feeds", feeds),
-                     ("counties", counties_json), ("global", global_json), ("geo", lambda: _nl()._geo_data()),
-                     ("lookup", lambda: lookup("32771")), ("lookup-city", lambda: lookup("Chicago, IL")), ("page", lambda: render_page("32771"))):
+    def mk(q): return lambda: lookup_swr(q)
+    for name, fn in (("rates", lambda: _rates_fallback() if not (os.path.exists(DB) and _has_rates(DB)) else None), ("zips", lambda: _zip_geo("32771")),
+                     ("national", national), ("feeds", feeds), ("counties", counties_json), ("global", global_json),
+                     ("zip-page", lambda: render_page("32771")), ("us-page", mk("United States")), ("state-page", mk("Florida")),
+                     ("geo", _geo_ready), ("city-page", mk("Chicago, IL"))):
+        t1 = time.time()
         try: fn()
         except Exception as ex: print(f"[crime] warm {name}: {type(ex).__name__}: {ex}"[:200], flush=True)
+        print(f"[crime] warm {name} {time.time() - t1:.1f}s", flush=True)
     print(f"[crime] warm-up done in {time.time() - t0:.1f} s", flush=True)
 
 def _dbpath():
@@ -195,9 +238,24 @@ def country(iso2=None, iso3=None):
 # ------------------------------------------------------------------------------------------------ geocoding (offline, reuses the newsletter geocoder)
 def _nl():
     import newsletter; return newsletter
+_GEO_LOCK = threading.Lock(); _ZIP_LOCK = threading.Lock(); _ZIPT = {}
+def _geo_ready():
+    """The newsletter geocoder tables (4 MB of cities folded into an index, about 0.7 s on a fast CPU, ~15 s on the 0.1 vCPU node). One builder at a time:
+    newsletter._geo_data() fills its dict in pieces, so a second thread arriving mid-build would see a half-filled table."""
+    with _GEO_LOCK: return _nl()._geo_data()
+def _zip_geo(z):
+    """Same answer as newsletter.geocode_place(<ZIP>) from the 1.5 MB ZIP table alone, so a ZIP page never needs the 4 MB city index (Dec 4 2026)."""
+    if not _ZIPT:
+        with _ZIP_LOCK:   # not _GEO_LOCK: a ZIP page must not wait behind the city-index build
+            if not _ZIPT:
+                try: _ZIPT["z"] = json.load(open(os.path.join(BASE, "newsletter_zip.json")))
+                except Exception: _ZIPT["z"] = {}
+    v = _ZIPT["z"].get(z)
+    if not v: return None
+    return {"label": f"{v[2]} {z}", "lat": round(float(v[0]), 1), "lon": round(float(v[1]), 1), "cc": "US", "kind": "zip", "admin": v[3]}
 def zip_county(z): r = q1("SELECT fips FROM zips WHERE zip=?", (z,)); return r[0] if r else None
 def nearest_zip(lat, lon):
-    G = _nl()._geo_data()["zip"]; best = None
+    G = _geo_ready()["zip"]; best = None
     for z, v in G.items():
         d = (v[0] - lat) ** 2 + ((v[1] - lon) * math.cos(math.radians(lat))) ** 2
         if best is None or d < best[0]: best = (d, z)
@@ -240,7 +298,7 @@ def resolve(q):
     if q.upper() in ("US", "USA", "UNITED STATES", "UNITED STATES OF AMERICA", "AMERICA"): return {"label": "United States", "kind": "national", "cc": "US"}
     m = re.fullmatch(r"(\d{5})(?:-\d{4})?", q) or re.fullmatch(r"[A-Za-z .'-]+,\s*[A-Za-z]{2}\s+(\d{5})(?:-\d{4})?", q)   # also the display label "Sanford, FL 32771"
     if m:
-        z = m.group(1); fp = zip_county(z); g = _nl().geocode_place(z)
+        z = m.group(1); fp = zip_county(z); g = _zip_geo(z)
         if not fp and not g: return None
         if not fp and g and g.get("lat") is not None: fp = nearest_county(g["lat"], g["lon"])   # ZIP missing from the crosswalk copy
         st = None; cn = county(fp) if fp else None
@@ -255,7 +313,7 @@ def resolve(q):
                   ((nm + " " + m.group(2)).lower(), nm.lower()) + ((st2,) if st2 else ()))
         if rows:
             r = rows[0]; return {"label": f"{r['name']}, {r['st']}", "kind": "county", "fips": r["fips"], "st": r["st"], "lat": r["lat"], "lon": r["lon"], "cc": "US"}
-    g = _nl().geocode_place(q)
+    _geo_ready(); g = _nl().geocode_place(q)
     if not g: return None
     if g["kind"] == "country":
         if g["cc"] == "US": return {"label": "United States", "kind": "national", "cc": "US"}
@@ -300,6 +358,90 @@ def lookup(q):
     except Exception:
         sec = ""
     out["html"] = out["html"].replace("<!--cr-news-->", sec or "", 1)   # Dec 3 2026: the reports sit after the charts, as their own stop on the page
+    return out
+
+# ------------------------------------------------------------------------------------------------ last-good results (Dec 4 2026, cold-start fix)
+# A place page is served from the last good result the moment one exists (memory, else the persistent disk), and refreshed in the background once it is
+# older than SWR_FRESH_S. Results are keyed by the code and data they were made from, so a deploy that changes crime.py / its assets or a new crime.db
+# never serves markup from an older build; a deploy that does not touch them keeps the disk copies, so the first visit after it is instant.
+SWR_FRESH_S, SWR_STALE_S, SWR_KEEP = 600, 6 * 3600, 240
+_LK = {}; _LK_LOCK = threading.Lock(); _LK_BUSY = set(); _TAGS = {}
+def _swr_on(): return os.environ.get("BN_CRIME_SWR", "").strip() != "0"
+def _code_tag():
+    if "code" not in _TAGS:
+        import hashlib; h = hashlib.sha1()
+        for f in (os.path.join(BASE, "crime.py"), os.path.join(BASE, "crime_news.py")) + tuple(os.path.join(STATIC, x) for x in ("app.js", "app.css", "charts.js", "charts.css")):
+            try: h.update(open(f, "rb").read())
+            except OSError: h.update(b"-")
+        _TAGS["code"] = h.hexdigest()[:10]
+    return _TAGS["code"]
+def _data_tag():
+    p = _dbpath()
+    if not p: return "none"
+    if p == DB:
+        try: st = os.stat(p); return f"db{st.st_size}-{int(st.st_mtime)}"
+        except OSError: return "db"
+    return os.path.basename(p)
+def _swr_key(q):
+    import hashlib
+    return hashlib.sha1(f"{_code_tag()}|{_data_tag()}|{str(q).strip().lower()}".encode("utf-8")).hexdigest()[:24]
+def _swr_dir():
+    d = os.path.join(_rates_dir(), "lookups")
+    try: os.makedirs(d, exist_ok=True); return d
+    except OSError: return None
+def _swr_load(key):
+    e = _LK.get(key)
+    if e: return e
+    d = _swr_dir()
+    if d:
+        try:
+            with open(os.path.join(d, key + ".json")) as fh: j = json.load(fh)
+            e = (float(j["t"]), j["out"]); _LK[key] = e; return e
+        except Exception: return None
+    return None
+def _swr_store(key, out):
+    e = (time.time(), out)
+    with _LK_LOCK:
+        _LK[key] = e
+        if len(_LK) > SWR_KEEP: _LK.pop(min(_LK, key=lambda k: _LK[k][0]), None)
+    d = _swr_dir()
+    if not d: return
+    try:
+        import uuid
+        tmp = os.path.join(d, key + f".{uuid.uuid4().hex[:6]}.tmp")
+        with open(tmp, "w") as fh: json.dump({"t": e[0], "out": out}, fh)
+        os.replace(tmp, os.path.join(d, key + ".json"))
+        fs = [f for f in os.listdir(d) if f.endswith(".json")]
+        if len(fs) > SWR_KEEP:
+            fs.sort(key=lambda f: os.path.getmtime(os.path.join(d, f)))
+            for f in fs[:len(fs) - SWR_KEEP]: os.remove(os.path.join(d, f))
+    except Exception: pass
+def _swr_refresh(key, q):
+    with _LK_LOCK:
+        if key in _LK_BUSY: return
+        _LK_BUSY.add(key)
+    def run():
+        try:
+            out = lookup(q)
+            if out and out.get("ok"): _swr_store(key, out)
+        except Exception as ex: print(f"[crime] refresh {q!r}: {type(ex).__name__}: {ex}"[:200], flush=True)
+        finally:
+            with _LK_LOCK: _LK_BUSY.discard(key)
+    threading.Thread(target=run, name="crime-refresh", daemon=True).start()
+def lookup_swr(q):
+    """lookup(q), but a last good result is returned at once (stale-while-revalidate). Only successful lookups are kept."""
+    if not _swr_on() or not q: return lookup(q)
+    try:
+        key = _swr_key(q); e = _swr_load(key)
+    except Exception: return lookup(q)
+    if e:
+        age = time.time() - e[0]
+        if age < SWR_FRESH_S: return e[1]
+        if age < SWR_STALE_S: _swr_refresh(key, q); return e[1]
+    out = lookup(q)
+    if out and out.get("ok"):
+        try: _swr_store(key, out)
+        except Exception: pass
     return out
 
 # ------------------------------------------------------------------------------------------------ formatting
@@ -686,7 +828,7 @@ def panel(key, inner, label):
 
 def render_page(q=""):
     fs = feeds(); nat = national() or {}; d = None
-    if q: d = lookup(q)
+    if q: d = lookup_swr(q)
     fm = meta("fbi_meta"); cm = meta("countries_meta")
     newest = max((x["newest"] for x in fs), default=None)
     n_cty = (q1("SELECT COUNT(*) FROM counties WHERE year IS NOT NULL") or [0])[0] if _db() else 0
@@ -706,7 +848,7 @@ def render_page(q=""):
             + (f'<div class="cr-stats">{stats}</div>' if stats else "") + '</section>')
     if d and d.get("ok"): res = d["html"]
     elif d: res = f'<div class="cr-empty">{E(d["message"])}</div>'
-    else: res = (lookup("United States") or {}).get("html", "") if _db() else '<div class="cr-empty">Crime data is syncing. Please check back in a few minutes.</div>'
+    else: res = (lookup_swr("United States") or {}).get("html", "") if _db() else '<div class="cr-empty">Crime data is syncing. Please check back in a few minutes.</div>'
     result = f'<section class="cr-result" id="cr-result" aria-live="polite">{res}</section>'
     cities = ""
     if fs:
@@ -791,7 +933,7 @@ def handle_get(path, qs):
     g = lambda k: ((qs.get(k) or [""])[0] if isinstance(qs.get(k), list) else (qs.get(k) or ""))
     if path in ("/crime", "/crime/"): return 200, render_page((g("place") or g("q")).strip()[:80]), "text/html"
     if path == "/api/crime/search":
-        d = lookup(g("q"))
+        d = lookup_swr(g("q"))
         return (200 if d.get("ok") else 404), d
     if path == "/api/crime/news":
         return 200, news_json(g("q").strip()[:80])
