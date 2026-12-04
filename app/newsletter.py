@@ -270,11 +270,7 @@ def db():
                 try: c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {decl}")
                 except sqlite3.OperationalError: pass
         c.commit(); _INIT[ik] = True
-    try:
-        import pg_durable
-        return pg_durable.watch_sqlite(c)
-    except Exception:
-        return c
+    return c
 
 def src():
     c = sqlite3.connect(f"file:{P['src']}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
