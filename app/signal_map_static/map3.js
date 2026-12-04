@@ -216,7 +216,7 @@
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, lv: function () { layerVis(); }, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
     ldSet(0.18, "Loading map");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
@@ -368,6 +368,8 @@
   }
   function ldCheck() {
     if (LD.done || LD.armed || !ready) return;
+    /* t489u: the map is revealed only once the photoreal globe has its Earth underlay, stars and night side in hand (LD_MAX still caps the wait) */
+    if (W.bnGlobe && !W.bnGlobe.ready()) { if (!LD.gw) { LD.gw = 1; ldSet(0.6, "Loading the Earth and the stars"); W.bnGlobe.onReady(function () { ldCheck(); }); } return; }
     if (!(shown.length > 0 && (loadedOnce || (snapUsed && Date.now() - LD.t0 > 2500)))) return;
     LD.armed = true; var lt = latestRow();
     ldSet(0.78, "Placing live signals");
@@ -507,6 +509,8 @@
     k.hidden = !st.sun; }
   function sunVis() {
     if (!ready) return;
+    /* t489u: with the photoreal globe (globe3.js) on, Day/Night drives its real-Sun night side (city lights, twilight, glint) instead of this tint */
+    if (W.bnGlobe && W.bnGlobe.photo()) { ["sun", "polecap"].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", "none"); }); W.bnGlobe.sun(!!st.sun); var sk = $("m3_sunkey"); if (sk) sk.hidden = true; return; }
     if (st.sun && !map.getLayer("sun")) {
       var coords = [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]];
       if (!map.getSource("sun")) map.addSource("sun", { type: "image", url: paintSun(), coordinates: coords });
@@ -642,6 +646,7 @@
     if (!ready || !map || !st.follow) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
+    if (W.bnGlobe) { try { W.bnGlobe.prefetch(o.lon, o.lat, z, small() ? 1 : 2); } catch (e) {} }   /* t489u: tiles at the landing spot start loading before the camera leaves */
     function openFollowed() { openCard([o], 0); }
     if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: z }); openFollowed(); return; }
     /* Matt t213u: "1-2-3, then the transition, Oooooh, and the sound stops right as the map stops". Three short pulses over LEAD ms, then a
@@ -1237,7 +1242,7 @@
     pp("lights-glow", "heatmap-color", ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, lw + "0.18)", 0.5, lw + "0.42)", 0.8, lw + "0.7)", 1, lw + "0.9)"]);
     pp("rad-l", "line-color", t === "light" || t === "day" ? "rgba(10,12,18,0.7)" : "rgba(240,240,250,0.55)");
     try { map.setSky({ "sky-color": T.sky[0], "sky-horizon-blend": 0.6, "horizon-color": T.sky[1], "horizon-fog-blend": 0.7, "fog-color": T.sky[0], "fog-ground-blend": 0.4,
-      "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] }); } catch (e) {}
+      "atmosphere-blend": W.bnGlobe ? W.bnGlobe.atmoBlend() : ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] }); } catch (e) {}
     try { map.triggerRepaint(); } catch (e) {}
   }
   function setTheme(t) { if (!THEMES[t]) t = "dark"; st.theme = t;
@@ -1445,6 +1450,7 @@
   /* Matt t435u: if map3.css has not applied yet (a dropped stylesheet request is being retried by the page head), wait for it so the map never boots into a zero-size container */
   function start() { var n = 0; (function w() { var m = $("m3_map"), ok = true; try { ok = !m || W.getComputedStyle(m).position === "fixed"; } catch (e) {} if (ok || n++ > 45) start0(); else setTimeout(w, 200); })(); }
   function start0() {
+    if (W.bnGlobe && W.bnGlobe.sunDefault) { try { st.sun = !!W.bnGlobe.sunDefault(); } catch (e) {} }   /* t489u: the real Sun is on by default with the photoreal globe */
     controls(); boot();
     if (W.BNRefresh && $("bnm_ref")) BNRefresh.bind($("bnm_ref"), function () { return refreshNow($("bnm_ref")); });
     else if ($("bnm_ref")) $("bnm_ref").addEventListener("click", function () { refreshNow($("bnm_ref")); });   /* bn-refresh.js missing or late: the button still refreshes */
