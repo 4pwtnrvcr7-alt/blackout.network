@@ -66,11 +66,42 @@ def _names(sources=None, links=None):
             names.append(l)
     return names
 
-def story_blocked(title=None, sources=None, links=None):
-    """Hide the story when the title or the primary (or only) source is blocked."""
+_PR_MEMO = {}
+_MISS = object()
+
+def press_release_reason(title=None, summary="", sources=None, links=None):
+    """Dec 4 2026 (Matt t527u/t528u): wire-service press releases (PR Newswire, Business Wire, GlobeNewswire, Accesswire ...) and promo /
+    advice copy stay off the Wire, map, newsletter and x7 unless they are a genuine threat or emergency (official recall, agency release)."""
+    try:
+        import press_release as PR
+    except Exception:
+        return None
+    # memoised: the Wire pool filter calls this for every item on every request (a rule pass over the whole pool starved /wire on Dec 4)
+    try:
+        key = (title or "", (summary or "")[:240], tuple(sources) if sources else (),
+               tuple((l.get("s") or l.get("source") or "", l.get("u") or l.get("url") or "") if isinstance(l, dict) else str(l) for l in links) if links else ())
+        hit = _PR_MEMO.get(key, _MISS)
+        if hit is not _MISS:
+            return hit
+    except Exception:
+        key = None
+    try:
+        why = PR.reason(title or "", summary or "", sources, links)
+    except Exception:
+        return None
+    if key is not None:
+        if len(_PR_MEMO) > 40000:
+            _PR_MEMO.clear()
+        _PR_MEMO[key] = why
+    return why
+
+def story_blocked(title=None, sources=None, links=None, summary=""):
+    """Hide the story when the title or the primary (or only) source is blocked, or it is a press release / promo piece."""
     if not on():
         return False
     if title_blocked(title):
+        return True
+    if press_release_reason(title, summary, sources, links):
         return True
     names = _names(sources, links)
     if names and source_blocked(names[0]):
@@ -131,4 +162,5 @@ def row_blocked(r):
             sources = json.loads(sources)
         except Exception:
             sources = [sources] if sources else []
-    return story_blocked(title, sources, links)
+    summary = _row_get(r, "brief") or _row_get(r, "d") or _row_get(r, "s") or ""
+    return story_blocked(title, sources, links, str(summary)[:1200])
