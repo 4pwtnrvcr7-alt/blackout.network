@@ -13,16 +13,33 @@ class Column(unittest.TestCase):
     @classmethod
     def setUpClass(cls): cls.h = heat3.page({})
 
-    def test_each_control_is_its_own_button_in_the_column(self):
+    def test_one_frosted_column_of_capsules_and_a_tools_sheet(self):
+        """Dec 4 2026 (Matt t484u-t489u): ONE column: capsule 1 (2D, locate, north), capsule 2 (filters, follow, 24H), zoom capsule, then a round Tools button
+        that opens a sheet of round buttons (Signals, Refresh, Hide all, Key, Sound, Spin, Help)."""
         h = self.h
-        a = h.index('<div class="m3-rcol" id="m3_col"'); b = h.index("</div>", a)
-        col = h[a:b]
-        for i in ("m3_stat", "m3_fbtn", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_followb", "m3_soundb", "m3_tbtn"):
-            self.assertIn('id="%s"' % i, col, i)
-        order = [col.index('id="%s"' % i) for i in ("m3_stat", "m3_fbtn", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_followb", "m3_soundb", "m3_tbtn")]
+        a = h.index('<div class="m3-rcol" id="m3_col"'); e = h.index('id="m3_tools"', a)
+        col = h[a:e]
+        order = [col.index('id="%s"' % i) for i in ("m3_ctl", "m3_proj", "m3_reset", "m3_north", "m3_cap2", "m3_fbtn", "m3_followb", "m3_tbtn", "m3_cap3", "m3_zin", "m3_zout", "m3_toolsb")]
         self.assertEqual(order, sorted(order))
+        for moved in ("m3_stat", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_soundb", "m3_spin", "m3_lblb"): self.assertNotIn('id="%s"' % moved, col, moved)
+        s0 = h.index('id="m3_tools"'); s1 = h.index('id="m3_spop"', s0); sheet = h[s0:s1]
+        o2 = [sheet.index('id="%s"' % i) for i in ("m3_stat", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_soundb", "m3_spin", "m3_lblb")]
+        self.assertEqual(o2, sorted(o2))
+        self.assertIn('id="m3_tgrid"', sheet); self.assertIn("inert", h[s0:s0 + 200])
         for gone in ('id="m3_dock"', 'id="m3_dtog"', 'id="m3_bar"', 'id="m3_keyrow"', 'id="m3_dclose"'): self.assertNotIn(gone, h)
+        self.assertEqual(h.count('class="m3-rcol"'), 1); self.assertNotIn("m3-ctl-rail", h)
         self.assertLess(h.index('id="m3_hb"'), h.index('id="m3_col"'))     # the scanning bar is untouched and stays above
+
+    def test_north_is_just_an_up_arrow(self):
+        h = self.h
+        a = h.index('id="m3_north"'); b = h.index("</button>", a)
+        self.assertNotIn("<circle", h[a:b]); self.assertNotIn("m3-needle", h[a:b]); self.assertNotIn("<ellipse", h[a:b])
+        self.assertIn("M12 19.5V5", h[a:b]); self.assertEqual(h[a:b].count("<path"), 2)
+
+    def test_spin_is_a_bent_arrow(self):
+        h = self.h
+        a = h.index('id="m3_spin"'); b = h.index("</button>", a)
+        self.assertNotIn("<ellipse", h[a:b]); self.assertIn("M3 8.5C7 16 14 16.5 21 11.5", h[a:b])
 
     def test_popouts_and_countries_in_filters(self):
         h = self.h
@@ -32,12 +49,6 @@ class Column(unittest.TestCase):
         self.assertEqual(h.count('id="m3_jump"'), 1)
         self.assertTrue(p0 < h.index('id="m3_jump"') < p1)                    # the countries live inside Filters
         for i in ("m3_types", "m3_regs", "m3_q"): self.assertTrue(p0 < h.index('id="%s"' % i) < p1, i)
-
-    def test_compass_larger_and_spin_is_a_bent_arrow(self):
-        h = self.h
-        a = h.index('id="m3_spin"'); b = h.index("</button>", a)
-        self.assertNotIn("<ellipse", h[a:b]); self.assertIn("M3 8.5C7 16 14 16.5 21 11.5", h[a:b])
-        self.assertIn(".m3-north svg{width:22px;height:22px}", CSS); self.assertIn(".m3-needle{width:20px;height:20px", CSS)
 
     def test_js_state_and_pop_outs(self):
         for k in ('bn_map_dock_f"', "function setPop(", "function closePops(", '"m3_col", "m3_panel"', "m3_dbadge", "paintTime", "m3-cardon"): self.assertIn(k, JS)
