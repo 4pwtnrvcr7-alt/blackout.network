@@ -53,5 +53,39 @@ class ItemJunkMemo(unittest.TestCase):
             W._IJ_TTL = old
 
 
+class HeldMemo(unittest.TestCase):
+    def test_is_held_is_checked_once_per_item_inside_the_ttl(self):
+        import wire_translate as T
+        T._HELD_MEMO.clear()
+        calls = []
+        orig = T._is_held_raw
+        T._is_held_raw = lambda d: (calls.append(1), False)[1]
+        try:
+            d = {"id": "hh1", "h": "Headline", "s": "x"}
+            for _ in range(20):
+                T.is_held(d)
+            self.assertEqual(len(calls), 1)
+            T.is_held(dict(d, h="Other"))
+            self.assertEqual(len(calls), 2)
+        finally:
+            T._is_held_raw = orig
+            T._HELD_MEMO.clear()
+
+    def test_rewritten_item_is_not_memoized(self):
+        import wire_translate as T
+        T._HELD_MEMO.clear()
+        calls = []
+        orig = T._is_held_raw
+        def raw(d):
+            calls.append(1); d["h"] = "English"; return False
+        T._is_held_raw = raw
+        try:
+            T.is_held({"id": "hh2", "h": "Foreign"}); T.is_held({"id": "hh2", "h": "Foreign"})
+            self.assertEqual(len(calls), 2)
+        finally:
+            T._is_held_raw = orig
+            T._HELD_MEMO.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

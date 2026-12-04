@@ -1993,14 +1993,54 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     return {"items": rows, "next": nxt, "end": ended, "dir": "newer" if newer else "older",
             "limit": limit, "pool": True}
 
+_PP = {"k": None, "t": 0.0, "v": None, "busy": False}
+_PP_LK = threading.Lock()
+_PP_MAX_STALE = float(os.environ.get("BN_WIRE_POOL_STALE_S", "120") or 0)
+_PP_TTL = float(os.environ.get("BN_WIRE_POOL_TTL_S", "5" if os.environ.get("RENDER") else "0") or 0)
+
+
 def pool_payload():
-    """Compact union for the /wire client: one fetch, then every major filter is instant."""
+    """Compact union for the /wire client: one fetch, then every major filter is instant.
+    Dec 4 2026 (site stability): the payload is shared by every visitor and only changes when the pool is rebuilt, so it is kept for
+    BN_WIRE_POOL_TTL_S (5 s) per pool build instead of re-tagging all ~2,500 items on each request. BN_WIRE_POOL_TTL_S=0 turns it off."""
     start_warm()
+    if _PP_TTL <= 0:
+        return _pool_payload_build()
+    now = time.time()
+    v, at = _PP["v"], _PP["t"]
+    if v is not None and now - at < _PP_TTL:
+        return v
+    if v is not None and now - at < _PP_MAX_STALE:      # stale-while-revalidate: the visitor gets the last copy now, one thread rebuilds
+        with _PP_LK:
+            go = not _PP["busy"]
+            if go:
+                _PP["busy"] = True
+        if go:
+            threading.Thread(target=_pp_refresh, name="bn-wire-poolpay", daemon=True).start()
+        return v
+    with _PP_LK:
+        if _PP["v"] is not None and time.time() - _PP["t"] < _PP_TTL:
+            return _PP["v"]
+        return _pool_payload_build()
+
+
+def _pp_refresh():
+    try:
+        _pool_payload_build()
+    except Exception:
+        pass
+    finally:
+        _PP["busy"] = False
+
+
+def _pool_payload_build():
     items = [_tag_item(it) for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
-    return {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
-            "edge_all": _POOL.get("edge_all") or "", "edge_hi": _POOL.get("edge_hi") or "",
-            "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
-            "err": _POOL.get("err") or "", "v": 1}
+    v = {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
+         "edge_all": _POOL.get("edge_all") or "", "edge_hi": _POOL.get("edge_hi") or "",
+         "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
+         "err": _POOL.get("err") or "", "v": 1}
+    _PP.update(t=time.time(), v=v)
+    return v
 
 def _pool_refresh():
     """Background rebuild of the preloaded union. Never called on the request path."""
@@ -3309,7 +3349,53 @@ def ptr_on():
     """Matt t113u/t164u pull-to-refresh on /wire (banner is built by app.js). BN_WIRE_PTR=0 disables the gesture and the banner."""
     return os.environ.get("BN_WIRE_PTR", "1") != "0"
 
+_PH = {"html": None, "at": 0.0, "busy": False}
+_PH_LK = threading.Lock()
+_PH_TTL = float(os.environ.get("BN_WIRE_HTML_TTL_S", "6" if os.environ.get("RENDER") else "0") or 0)   # on for the public node only, like wire_depth
+_PH_MAX_STALE = float(os.environ.get("BN_WIRE_HTML_STALE_S", "300") or 0)
+
+
+def _ph_refresh():
+    try:
+        h = _page_html_build()
+        if h:
+            _PH["html"], _PH["at"] = h, time.time()
+    except Exception:
+        pass
+    finally:
+        _PH["busy"] = False
+
+
 def page_html():
+    """Stale-while-revalidate wrapper (Dec 4 2026, site stability). The /wire document is the same for every visitor, but every request rebuilt it
+    (SSR rows, pipeline strip and stats, menu) on the GIL-bound web node: 1 s when idle, 10-25 s whenever the background threads were busy.
+    Fresh for BN_WIRE_HTML_TTL_S (6 s on the public node, off elsewhere); older copies are served at once while one background thread rebuilds, up to BN_WIRE_HTML_STALE_S (5 min).
+    BN_WIRE_HTML_TTL_S=0 restores a build on every request."""
+    if _PH_TTL <= 0:
+        return _page_html_build()
+    now = time.time()
+    h, at = _PH["html"], _PH["at"]
+    if h is not None and now - at < _PH_TTL:
+        return h
+    if h is not None and now - at < _PH_MAX_STALE:
+        with _PH_LK:
+            go = not _PH["busy"]
+            if go:
+                _PH["busy"] = True
+        if go:
+            threading.Thread(target=_ph_refresh, name="bn-wire-html", daemon=True).start()
+        return h
+    with _PH_LK:   # nothing usable cached: one request builds, the others wait for it and share the result
+        h, at = _PH["html"], _PH["at"]
+        if h is not None and time.time() - at < _PH_TTL:
+            return h
+        h = _page_html_build()
+        if h:
+            _PH["html"], _PH["at"] = h, time.time()
+        return h
+
+
+def _page_html_build():
     start_warm()
     try:
         import wire_v2; menu = wire_v2.menu_html(); w2 = wire_v2.ST

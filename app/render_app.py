@@ -29,6 +29,15 @@ for k, v in {"NEWSLETTER_NO_WORKER": "1", "BN_NO_STREAMWATCH": "1", "BN_NO_SNAPS
 os.makedirs(os.path.join(BASE, "logs"), exist_ok=True)
 import render_rules as R
 
+# Dec 4 2026 (site stability, Matt: speed first). This one process runs ~15 CPU-hungry background threads (story-writer, depth mirror, warm builds,
+# netwatch, hub...) next to the request threads. With CPython's default 5 ms GIL switch interval a request thread that needs the GIL again after
+# every socket/DB call waits a full 5 ms turn behind each busy thread, so a 100 ms request took 1-3 s (even /healthz and /). A 1 ms interval
+# measured 2.5 s -> 0.12 s for such a request against 12 busy threads, for a small throughput cost. BN_SWITCH_INTERVAL_S=0.005 restores the default.
+try:
+    sys.setswitchinterval(max(0.0001, float(os.environ.get("BN_SWITCH_INTERVAL_S", "0.001") or 0.001)))
+except Exception:
+    pass
+
 SYNC_SECRET = os.environ.get("BN_SYNC_SECRET", "")
 MAX_PUSH = int(os.environ.get("BN_SYNC_MAX_MB", "96")) * 1024 * 1024
 BOOT_ID = secrets.token_hex(8)
