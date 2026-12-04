@@ -474,6 +474,7 @@ def _c_nws(src, b):
         if not hl: continue
         sev = (p.get("severity") or "").lower()
         rank = {"extreme": 7, "severe": 5, "moderate": 4, "minor": 2}.get(sev, 3)
+        if re.search(r"\bWatch\b", ev): rank = min(rank, 6)      # Dec 4 2026 (t459u): a watch (possible) is never a rank 7 event; warnings keep 7
         lat = lon = None
         g = f.get("geometry") or {}
         try:

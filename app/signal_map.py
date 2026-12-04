@@ -34,11 +34,20 @@ FILES = {
     "map2_loader.js": "application/javascript",   # Nov 20 2026 "Signal acquisition" loader (pt1675u)
     "map3.js": "application/javascript",          # Dec 1 2026 Heat Map v3: 3D globe + live pin drops (heat3.py, Matt t161u)
     "map3.css": "text/css",
+    "map3_tools.css": "text/css",                  # Dec 4 2026 (Matt t489u): one frosted column + tools sheet (heat3.py)
+    "map3_tools.js": "application/javascript",
+    "globe3.js": "application/javascript",        # Dec 4 2026 photoreal globe: real sky, Blue Marble / Sentinel-2 imagery, real Sun, aurora (Matt t489u)
 }
 # Dec 1 2026: NASA VIIRS Black Marble city lights (public domain, GIBS), greyscale Web Mercator mosaics for the v3 globe.
 # Stored base64 (bm*.webp.b64) and decoded once; served as image/webp. GIBS's own empty tiles carry no CORS header, so the map
 # cannot read them live without console errors.
 B64_FILES = {"bm2048.webp": "image/webp", "bm4096.webp": "image/webp", "crit-alert-defcon.mp3": "audio/mpeg"}
+# Dec 4 2026 (t489u) photoreal globe assets, all served with ?v=g3* and cached immutably (server.py):
+#  earth1024/2048.webp  NASA GIBS Blue Marble Shaded Relief + Bathymetry mosaic (public domain), the always-on underlay
+#  milkyway2048/4096.webp  NASA SVS Deep Star Maps 2020 Milky Way background, celestial plate carree (NASA SVS; Gaia DR2: ESA/Gaia/DPAC)
+#  stars.bin  Yale Bright Star Catalogue 5th rev., 9,096 stars: int16 x,y,z unit vector (J2000) + uint8 (V+2)*25 + uint8 (B-V+0.5)*100
+B64_FILES.update({"earth1024.webp": "image/webp", "earth2048.webp": "image/webp", "milkyway2048.webp": "image/webp", "milkyway4096.webp": "image/webp",
+                  "stars.bin": "application/octet-stream"})
 _B64 = {}
 def _b64_file(name):
     if name not in _B64:

@@ -52,6 +52,46 @@
   }
   var HEATK = { "war/conflict": "conflict", "natural disaster": "weather", "disease": "disease", "cyber": "cyber", "political": "politics", "financial": "markets", "space weather": "space", "infrastructure": "infra", "crime": "crime", "wreck": "wreck", "other": "other" };
 
+  /* X deep link (Dec 4 2026, t459u; marker bnStoryDeepLink, checked live by x7_poster before it posts a link):
+     /map?story=<id>&s=x flies to the story's pin and opens its card. The pin is read by id when the loaded rows do not have it;
+     a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin).
+     storyHold is set the moment the URL is read, so the loader's jump-to-latest and Live Follow cannot move the camera off this story. */
+  var storyHold = false;
+  try {
+    var _sid = new URLSearchParams(W.location.search).get("story");
+    if (_sid && /^[0-9a-zA-Z_-]{4,60}$/.test(_sid)) { storyHold = true; st.userMoved = true; }
+  } catch (e) {}
+  function storyDeepLink() {
+    var q; try { q = new URLSearchParams(W.location.search); } catch (e) { return; }
+    var id = q.get("story"); if (!id || !/^[0-9a-zA-Z_-]{4,60}$/.test(id)) return;
+    var done = false;
+    storyHold = true; st.userMoved = true;
+    function fly() {
+      var o = byId[id]; if (!o || !map || done) return; done = true;
+      lastInt = Date.now(); try { hideTip(); } catch (e) {}
+      try { ++followTok; MA.stopGlide(); } catch (e) {}
+      var z = o.approx ? 4.5 : (small() ? 7.5 : 8.5), opened = false;
+      function open() { if (opened) return; opened = true; try { ripple(o); } catch (e) {} openCard([o], 0); }
+      if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z) }); open(); return; }
+      map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z), pitch: 0, bearing: 0, duration: 2600, essential: true });
+      map.once("moveend", open); setTimeout(open, 3800);
+      setTimeout(function () { storyHold = false; }, 20000);
+    }
+    (function wait(n) {
+      if (ready && map && loadedOnce && LD.done) {
+        if (byId[id]) { setTimeout(fly, 300); return; }
+        fetch("/api/signal/map3?ids=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          if (j && j.rows) fromCols(j.cols, j.rows).forEach(function (x) { add(x, false); });
+          if (byId[id]) { apply(); setTimeout(fly, 300); } else W.location.replace("/wire/" + encodeURIComponent(id) + "?s=x");
+        }).catch(function () {});
+        return;
+      }
+      if (n < 240) setTimeout(function () { wait(n + 1); }, 150);
+    })(0);
+  }
+  setTimeout(storyDeepLink, 500);
+  W.bnStoryDeepLink = storyDeepLink;
+
   /* ---------- rows ---------- */
   function fromCols(cols, list) {
     var ix = {}; (cols || []).forEach(function (c, i) { ix[c] = i; });
@@ -216,7 +256,7 @@
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, lv: function () { layerVis(); }, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
     ldSet(0.18, "Loading map");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
@@ -368,6 +408,8 @@
   }
   function ldCheck() {
     if (LD.done || LD.armed || !ready) return;
+    /* t489u: the map is revealed only once the photoreal globe has its Earth underlay, stars and night side in hand (LD_MAX still caps the wait) */
+    if (W.bnGlobe && !W.bnGlobe.ready()) { if (!LD.gw) { LD.gw = 1; ldSet(0.6, "Loading the Earth and the stars"); W.bnGlobe.onReady(function () { ldCheck(); }); } return; }
     if (!(shown.length > 0 && (loadedOnce || (snapUsed && Date.now() - LD.t0 > 2500)))) return;
     LD.armed = true; var lt = latestRow();
     ldSet(0.78, "Placing live signals");
@@ -501,12 +543,13 @@
       map.setPaintProperty(t[0], t[1], t[3]); } catch (e) {} });
   }
   var sunTimer = 0;
-  function sunNote() { var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, k = $("m3_sunkey");
-    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); ($("m3_keyrow") || d.body).appendChild(k); }
-    k.innerHTML = '<span class="m3-sk"><i class="m3-skd"></i>Day</span><span class="m3-sk"><i class="m3-skn"></i>Night</span><em>Sun over ' + Math.abs(la).toFixed(0) + "°" + (la < 0 ? "S " : "N ") + Math.abs(s.lon).toFixed(0) + "°" + (s.lon < 0 ? "W" : "E") + "</em>";
-    k.hidden = !st.sun; }
+  /* Dec 4 2026 (Matt, iPad 3:19 AM): the old "Day / Night - Sun over ..." strip was appended to <body> once #m3_keyrow left the page and floated across the middle of the map.
+     It is gone: Day/Night is a toggle in the Tools sheet (globe3.js, id g3-sun) and the Sun position is that button's tooltip. Any stale strip is removed here. */
+  function sunNote() { var k = $("m3_sunkey"); if (k && k.parentNode) k.parentNode.removeChild(k); }
   function sunVis() {
     if (!ready) return;
+    /* t489u: with the photoreal globe (globe3.js) on, Day/Night drives its real-Sun night side (city lights, twilight, glint) instead of this tint */
+    if (W.bnGlobe && W.bnGlobe.photo()) { ["sun", "polecap"].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", "none"); }); W.bnGlobe.sun(!!st.sun); var sk = $("m3_sunkey"); if (sk) sk.hidden = true; return; }
     if (st.sun && !map.getLayer("sun")) {
       var coords = [[-180, 85.0511], [180, 85.0511], [180, -85.0511], [-180, -85.0511]];
       if (!map.getSource("sun")) map.addSource("sun", { type: "image", url: paintSun(), coordinates: coords });
@@ -639,9 +682,10 @@
   }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
   function followTo(o) {
-    if (!ready || !map || !st.follow) return;
+    if (!ready || !map || !st.follow || storyHold) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
+    if (W.bnGlobe) { try { W.bnGlobe.prefetch(o.lon, o.lat, z, small() ? 1 : 2); } catch (e) {} }   /* t489u: tiles at the landing spot start loading before the camera leaves */
     function openFollowed() { openCard([o], 0); }
     if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: z }); openFollowed(); return; }
     /* Matt t213u: "1-2-3, then the transition, Oooooh, and the sound stops right as the map stops". Three short pulses over LEAD ms, then a
@@ -1237,7 +1281,7 @@
     pp("lights-glow", "heatmap-color", ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, lw + "0.18)", 0.5, lw + "0.42)", 0.8, lw + "0.7)", 1, lw + "0.9)"]);
     pp("rad-l", "line-color", t === "light" || t === "day" ? "rgba(10,12,18,0.7)" : "rgba(240,240,250,0.55)");
     try { map.setSky({ "sky-color": T.sky[0], "sky-horizon-blend": 0.6, "horizon-color": T.sky[1], "horizon-fog-blend": 0.7, "fog-color": T.sky[0], "fog-ground-blend": 0.4,
-      "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] }); } catch (e) {}
+      "atmosphere-blend": W.bnGlobe ? W.bnGlobe.atmoBlend() : ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] }); } catch (e) {}
     try { map.triggerRepaint(); } catch (e) {}
   }
   function setTheme(t) { if (!THEMES[t]) t = "dark"; st.theme = t;
@@ -1445,6 +1489,7 @@
   /* Matt t435u: if map3.css has not applied yet (a dropped stylesheet request is being retried by the page head), wait for it so the map never boots into a zero-size container */
   function start() { var n = 0; (function w() { var m = $("m3_map"), ok = true; try { ok = !m || W.getComputedStyle(m).position === "fixed"; } catch (e) {} if (ok || n++ > 45) start0(); else setTimeout(w, 200); })(); }
   function start0() {
+    if (W.bnGlobe && W.bnGlobe.sunDefault) { try { st.sun = !!W.bnGlobe.sunDefault(); } catch (e) {} }   /* t489u: the real Sun is on by default with the photoreal globe */
     controls(); boot();
     if (W.BNRefresh && $("bnm_ref")) BNRefresh.bind($("bnm_ref"), function () { return refreshNow($("bnm_ref")); });
     else if ($("bnm_ref")) $("bnm_ref").addEventListener("click", function () { refreshNow($("bnm_ref")); });   /* bn-refresh.js missing or late: the button still refreshes */

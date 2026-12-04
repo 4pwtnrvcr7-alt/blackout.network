@@ -231,7 +231,34 @@ def loop():
 
 
 class H(BaseHTTPRequestHandler):
+    def _x7(self, r):
+        code, ctype, body = r
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store"); self.send_header("X-Robots-Tag", "noindex"); self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers(); self.wfile.write(body)
+
+    def do_POST(self):
+        # rank 7+ X poster HOLD decisions (x7_poster.http_post): signed one-time links, the confirm page posts here
+        try:
+            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+            import x7_poster; r = x7_poster.http_post(self.path.split("?")[0], self.rfile.read(n) if n else b"")
+        except Exception:
+            r = (500, "text/plain", b"error")
+        if r is None:
+            self.send_response(404); self.end_headers(); return
+        self._x7(r)
+
     def do_GET(self):
+        if self.path.startswith("/x7/"):
+            try:
+                import x7_poster
+                from urllib.parse import urlsplit, parse_qs
+                u = urlsplit(self.path); r = x7_poster.http_get(u.path, parse_qs(u.query))
+            except Exception:
+                r = (500, "text/plain", b"error")
+            if r is None:
+                self.send_response(404); self.end_headers(); return
+            self._x7(r); return
         if self.path.split("?")[0] not in ("/", "/healthz"):
             self.send_response(404); self.end_headers(); return
         d = {k: v for k, v in ST.items() if not k.startswith("_")}
@@ -244,6 +271,9 @@ class H(BaseHTTPRequestHandler):
         except Exception: pass
         try:
             import wire_x_poster; d["wire_x"] = wire_x_poster.status()
+        except Exception: pass
+        try:
+            import x7_poster; d["x7"] = x7_poster.status()
         except Exception: pass
         b = json.dumps(d).encode()
         self.send_response(200 if ST["ok"] else 503); self.send_header("Content-Type", "application/json")
@@ -267,4 +297,8 @@ if __name__ == "__main__":
         import wire_x_poster; wire_x_poster.start()
     except Exception as _ex:
         print(f"wire_x poster not started: {_ex}", flush=True)
+    try:   # rank 7+ X poster (Dec 4 2026, t459u-t462u): approved sample format, image gate 80, HOLD email below; off unless X7_ENABLED=1
+        import x7_poster; x7_poster.start()
+    except Exception as _ex:
+        print(f"x7 poster not started: {_ex}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "10000"))), H).serve_forever()
