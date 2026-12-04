@@ -81,6 +81,7 @@ class Seed(unittest.TestCase):
         v = self.v(["a"]); self.assertIs(C.merge_seed(v, ["id", "t"]), v); self.assertFalse(C.start_seed())
     def test_payload_serves_the_seed_while_the_local_wire_is_empty(self):
         import heat3, signal_map
+        heat3._C.update(src=None, v=None, bt=0.0)      # a cold node: nothing stale to serve
         cols = heat3.COLS; now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         mk = lambda i: [("s%d" % i), 10.0, 20.0, 5, "conflict", "x", "gl", now, "Kyiv, Ukraine", "src", "http://u", "city", now, ""]
         C.seed_set(cols, [mk(i) for i in range(1500)])
