@@ -54,22 +54,31 @@
 
   /* X deep link (Dec 4 2026, t459u; marker bnStoryDeepLink, checked live by x7_poster before it posts a link):
      /map?story=<id>&s=x flies to the story's pin and opens its card. The pin is read by id when the loaded rows do not have it;
-     a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin). */
+     a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin).
+     storyHold is set the moment the URL is read, so the loader's jump-to-latest and Live Follow cannot move the camera off this story. */
+  var storyHold = false;
+  try {
+    var _sid = new URLSearchParams(W.location.search).get("story");
+    if (_sid && /^[0-9a-zA-Z_-]{4,60}$/.test(_sid)) { storyHold = true; st.userMoved = true; }
+  } catch (e) {}
   function storyDeepLink() {
     var q; try { q = new URLSearchParams(W.location.search); } catch (e) { return; }
     var id = q.get("story"); if (!id || !/^[0-9a-zA-Z_-]{4,60}$/.test(id)) return;
     var done = false;
+    storyHold = true; st.userMoved = true;
     function fly() {
       var o = byId[id]; if (!o || !map || done) return; done = true;
       lastInt = Date.now(); try { hideTip(); } catch (e) {}
+      try { ++followTok; MA.stopGlide(); } catch (e) {}
       var z = o.approx ? 4.5 : (small() ? 7.5 : 8.5), opened = false;
       function open() { if (opened) return; opened = true; try { ripple(o); } catch (e) {} openCard([o], 0); }
       if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z) }); open(); return; }
       map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z), pitch: 0, bearing: 0, duration: 2600, essential: true });
       map.once("moveend", open); setTimeout(open, 3800);
+      setTimeout(function () { storyHold = false; }, 20000);
     }
     (function wait(n) {
-      if (ready && map && loadedOnce) {
+      if (ready && map && loadedOnce && LD.done) {
         if (byId[id]) { setTimeout(fly, 300); return; }
         fetch("/api/signal/map3?ids=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
           if (j && j.rows) fromCols(j.cols, j.rows).forEach(function (x) { add(x, false); });
@@ -674,7 +683,7 @@
   }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
   function followTo(o) {
-    if (!ready || !map || !st.follow) return;
+    if (!ready || !map || !st.follow || storyHold) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
     if (W.bnGlobe) { try { W.bnGlobe.prefetch(o.lon, o.lat, z, small() ? 1 : 2); } catch (e) {} }   /* t489u: tiles at the landing spot start loading before the camera leaves */
