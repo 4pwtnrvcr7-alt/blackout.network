@@ -32,12 +32,12 @@
   /* the pop-outs of map3.js (filters, key, time, count) are closed through their own buttons, so its state stays consistent */
   function closeOthers() {
     if (W.bnMapSheet) W.bnMapSheet.close();
-    ["m3_fbtn", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); });
+    ["m3_fbtn", "m3_placeb", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); });
     var l = $("m3_lblb"); if (l && l.getAttribute("aria-expanded") === "true") l.click();
   }
   function set(on) {
     on = !!on; if (!sheet || on === isOpen()) return;
-    if (on) { closeOthers(); place(); }
+    if (on) { closeOthers(); place(); try { if (W.bnRailTip && W.bnRailTip.hide) W.bnRailTip.hide(); } catch (e) {} }
     sheet.classList.toggle("on", on);
     if ("inert" in sheet) sheet.inert = !on;
     tb.setAttribute("aria-expanded", String(on));
@@ -50,7 +50,7 @@
     tb.addEventListener("click", function (e) { e.stopPropagation(); set(!isOpen()); });
     /* the buttons that open their own pop-out (count, key) or leave the sheet (hide all, help): the sheet steps aside first */
     ["m3_stat", "m3_keybtn", "m3_hideall", "m3_lblb"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("click", function () { set(false); }, true); });
-    ["m3_fbtn", "m3_tbtn", "m3_proj", "m3_reset", "m3_north", "m3_followb", "m3_zin", "m3_zout"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { set(false); }, true); });
+    ["m3_fbtn", "m3_placeb", "m3_tbtn", "m3_proj", "m3_reset", "m3_north", "m3_followb", "m3_zin", "m3_zout"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { set(false); }, true); });
     d.addEventListener("pointerdown", function (e) { var t = e.target; if (isOpen() && t && t.closest && !t.closest("#m3_tools,#m3_toolsb")) set(false); }, true);
     d.addEventListener("keydown", function (e) { if (e.key === "Escape" && isOpen()) { set(false); try { tb.focus(); } catch (x) {} } });
     W.addEventListener("resize", function () { if (isOpen()) place(); });
@@ -121,7 +121,8 @@
   function msOpen() { return !!(MS.el && !MS.el.hidden); }
   function msSet(on) {
     if (!MS.el || !MS.b) return; on = !!on; if (on === msOpen()) return;
-    if (on) { set(false); ["m3_fbtn", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); }); }
+    if (on) { set(false); ["m3_fbtn", "m3_placeb", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); });
+      try { if (W.bnRailTip && W.bnRailTip.hide) W.bnRailTip.hide(); } catch (e) {} }
     MS.el.hidden = !on; MS.el.classList.toggle("on", on); MS.b.setAttribute("aria-expanded", String(on));
     d.body.classList.toggle("m3-mapon", on);
     if (on) { styPaint(); viewPaint(); }
@@ -152,7 +153,7 @@
     $("m3_view").addEventListener("click", function (e) { var b = e.target.closest("button[data-view]"); if (!b) return;
       var wantFlat = b.getAttribute("data-view") === "flat", p = $("m3_proj");
       if (p && wantFlat !== d.body.classList.contains("m3-flat")) p.click(); viewPaint(); });
-    ["m3_fbtn", "m3_tbtn", "m3_keybtn", "m3_stat", "m3_toolsb"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { msSet(false); }, true); });
+    ["m3_fbtn", "m3_placeb", "m3_tbtn", "m3_keybtn", "m3_stat", "m3_toolsb"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { msSet(false); }, true); });
     d.addEventListener("pointerdown", function (e) { var t = e.target; if (msOpen() && t && t.closest && !t.closest("#m3_mapsheet,#m3_mapb")) msSet(false); }, true);
     d.addEventListener("keydown", function (e) { if (e.key === "Escape" && msOpen()) { msSet(false); try { MS.b.focus(); } catch (x) {} } });
     try { var c = $("m3_card"); if (c && W.MutationObserver) new MutationObserver(function () { if (!c.hidden && innerWidth < 700) msSet(false); }).observe(c, { attributes: true, attributeFilter: ["hidden"] }); } catch (e) {}
@@ -172,10 +173,99 @@
     })(0);
   }
 
+
+  /* Menu help tips live in a single #m3_bltip on the body (position:fixed, z-index 80) so the
+     column's overflow:hidden cannot clip them. Desktop: hover. Touch: tap shows the tip without
+     eating the button action, then it hides after a couple of seconds. Flips to stay in view. */
+  function railTips() {
+    var tip = $("m3_bltip");
+    if (!tip) {
+      tip = d.createElement("div");
+      tip.id = "m3_bltip";
+      tip.className = "m3-bltip";
+      tip.setAttribute("role", "tooltip");
+      tip.hidden = true;
+      (d.body || d.documentElement).appendChild(tip);
+    }
+    var cur = null, hideT = 0, savedTitle = "";
+    function isRailBtn(el) {
+      return el && el.closest && el.closest("#m3_col button, button#m3_toolsb");
+    }
+    function textOf(b) {
+      var bl = b.querySelector(".m3-bl");
+      if (bl) { var t = (bl.textContent || "").replace(/\s+/g, " ").trim(); if (t) return t; }
+      var title = (b.getAttribute("data-tip") || b.getAttribute("title") || "").trim();
+      if (title) return title;
+      var a = (b.getAttribute("aria-label") || "").trim();
+      if (!a) return "";
+      return (a.split(".")[0] || a).trim();
+    }
+    function hide() {
+      clearTimeout(hideT);
+      if (cur && savedTitle && !cur.getAttribute("title")) cur.setAttribute("title", savedTitle);
+      if (cur) cur.removeAttribute("aria-describedby");
+      tip.hidden = true; tip.textContent = ""; cur = null; savedTitle = "";
+    }
+    function place(b) {
+      var txt = textOf(b); if (!txt) { hide(); return; }
+      if (cur && cur !== b) {
+        if (savedTitle && !cur.getAttribute("title")) cur.setAttribute("title", savedTitle);
+        cur.removeAttribute("aria-describedby");
+      }
+      savedTitle = b.getAttribute("title") || "";
+      if (savedTitle) b.removeAttribute("title");
+      tip.textContent = txt; tip.hidden = false;
+      tip.style.left = "0px"; tip.style.top = "0px";
+      var r = b.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight, pad = 8, gap = 10;
+      var left = r.left - tw - gap, top = r.top + r.height / 2 - th / 2;
+      if (left < pad) left = r.right + gap;
+      if (left + tw > innerWidth - pad) left = Math.max(pad, innerWidth - tw - pad);
+      if (top < pad) top = pad;
+      if (top + th > innerHeight - pad) top = Math.max(pad, innerHeight - th - pad);
+      tip.style.left = Math.round(left) + "px";
+      tip.style.top = Math.round(top) + "px";
+      b.setAttribute("aria-describedby", "m3_bltip");
+      cur = b;
+    }
+    d.addEventListener("pointerover", function (e) {
+      var b = e.target && e.target.closest && isRailBtn(e.target.closest("button"));
+      if (!b || e.pointerType === "touch") return;
+      clearTimeout(hideT); place(b);
+    }, true);
+    d.addEventListener("pointerout", function (e) {
+      var b = e.target && e.target.closest && isRailBtn(e.target.closest("button"));
+      if (!b || e.pointerType === "touch") return;
+      if (e.relatedTarget && (b === e.relatedTarget || b.contains(e.relatedTarget))) return;
+      hideT = setTimeout(hide, 80);
+    }, true);
+    d.addEventListener("pointerdown", function (e) {
+      var b = e.target && e.target.closest && isRailBtn(e.target.closest("button"));
+      if (!b) { if (cur) hide(); return; }
+      if (e.pointerType === "touch" || e.pointerType === "pen") {
+        clearTimeout(hideT); place(b);
+        hideT = setTimeout(hide, 2200);
+      }
+    }, true);
+    d.addEventListener("focusin", function (e) {
+      var b = e.target && isRailBtn(e.target.closest && e.target.closest("button"));
+      if (b) { clearTimeout(hideT); place(b); }
+    });
+    d.addEventListener("focusout", function (e) {
+      var b = e.target && isRailBtn(e.target.closest && e.target.closest("button"));
+      if (!b) return;
+      if (e.relatedTarget && b.contains(e.relatedTarget)) return;
+      hideT = setTimeout(hide, 80);
+    });
+    d.addEventListener("scroll", function () { if (cur) hide(); }, true);
+    W.addEventListener("resize", function () { if (cur) hide(); });
+    W.bnRailTip = { show: place, hide: hide, el: tip };
+  }
+
   function boot() {
     if (!ready()) { setTimeout(boot, 60); return; }
     watchSun();
     try { mapSheet(); } catch (e) { if (W.console) console.error(e); }
+    try { railTips(); } catch (e) { if (W.console) console.error(e); }
     var q = queue.slice(); queue.length = 0; W.bnTools = api;
     q.forEach(function (o) { api.add(o); });
   }

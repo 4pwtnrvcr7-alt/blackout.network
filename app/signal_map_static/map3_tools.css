@@ -38,7 +38,7 @@ body.m3 .m3-cap .m3-flw[aria-checked=false] svg{opacity:.5}
 body.m3 .m3-cap .m3-flw[aria-checked=false] .m3-flw-dot{display:none}
 body.m3 .m3-cap .m3-flw[aria-checked=true]{box-shadow:inset 0 .5px 0 var(--m3-hair)}
 /* filter count: a small pill inside the button (the capsule edge stays clean) */
-body.m3 .m3-cap .m3-fbtn b{position:absolute;top:7px;right:6px;left:auto;min-width:15px;height:15px;padding:0 4px;border-radius:9999px;font:700 9.5px/14px var(--bnt-tx,Inter,sans-serif)}
+body.m3 .m3-cap .m3-fbtn b,body.m3 .m3-cap .m3-placeb b{position:absolute;top:7px;right:6px;left:auto;min-width:15px;height:15px;padding:0 4px;border-radius:9999px;font:700 9.5px/14px var(--bnt-tx,Inter,sans-serif)}
 .m3-cap .m3-pn{display:none}
 
 /* the Tools button: a round glass button, white while the sheet is open */
@@ -241,3 +241,46 @@ html body.m3 #m3_panel .m3-l .m3-mini[aria-pressed=true]{background:#F5F5F7;colo
 
 /* Dec 4 2026 (t513u): decorative previews and close-button marks never steal the tap from the button */
 html body.m3 .m3-pv,html body.m3 .m3-x svg,html body.m3 .m3-styb i,html body.m3 .m3-hi{pointer-events:none}
+
+
+/* Place sheet + portaled menu tips (Dec 4 2026, t595): Filters is time / rank / type only.
+   Region, search and radius live in the Place sheet. Help tips are #m3_bltip on the body so
+   the column's overflow cannot clip them. */
+html body.m3 #m3_placesheet{position:fixed;z-index:42;top:var(--m3-top);right:var(--m3-pr);left:auto;bottom:auto;width:352px;max-width:calc(100vw - var(--m3-pr) - 10px);
+  max-height:calc(100dvh - var(--m3-top) - 14px - env(safe-area-inset-bottom,0px));box-sizing:border-box;border-radius:28px;color:#F5F5F7;
+  background:rgba(16,18,24,.82);-webkit-backdrop-filter:blur(30px) saturate(1.6);backdrop-filter:blur(30px) saturate(1.6);border:.5px solid rgba(255,255,255,.16);
+  box-shadow:0 18px 56px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.25),inset 0 .5px 0 rgba(255,255,255,.2);
+  overflow:auto;padding:14px 18px 18px;scrollbar-width:none;overscroll-behavior:contain;--lab:rgba(245,245,247,.5)}
+html body.m3 #m3_placesheet[hidden]{display:none!important}
+html body.m3 #m3_placesheet::-webkit-scrollbar{display:none}
+html body.m3 #m3_placesheet .m3-l{margin:16px 0 8px;font:600 11px/1 var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:.06em;text-transform:uppercase;color:var(--lab)}
+html body.m3 #m3_placesheet .m3-l:first-of-type{margin-top:8px}
+html body.m3 #m3_placesheet .m3-mini{font:600 12px/1 var(--bnt-tx,Inter,system-ui,sans-serif);text-transform:none;letter-spacing:0;text-decoration:none;color:#0a84ff;padding:4px 8px;margin:-4px -8px}
+html body.m3 #m3_placesheet .m3-mini[aria-pressed=true]{color:var(--lab)}
+html body.m3 #m3_placesheet .m3-chips{display:flex;flex-wrap:wrap;gap:6px}
+html body.m3 #m3_placesheet .m3-c{height:32px;padding:0 12px;font:500 13px/1 var(--bnt-tx,Inter,system-ui,sans-serif);background:rgba(255,255,255,.08);border:0;color:#F5F5F7;border-radius:9999px}
+html body.m3 #m3_placesheet .m3-c[aria-pressed=true]{background:#F5F5F7;color:#111318}
+html body.m3 #m3_placesheet .m3-c.m3-zero:not([aria-pressed=true]){display:none}
+html body.m3 #m3_placesheet .m3-search{height:40px;border-radius:9999px;background:rgba(118,118,128,.24);border:0;padding:0 14px;display:flex;align-items:center;gap:8px}
+html body.m3 #m3_placesheet .m3-search input{flex:1;min-width:0;height:40px;border:0;background:transparent;color:#F5F5F7;font:500 14px/1 var(--bnt-tx,Inter,system-ui,sans-serif)}
+html body.m3 #m3_placesheet .m3-loc{margin-top:8px;display:flex;gap:8px}
+html body.m3 #m3_placesheet .m3-loc input{flex:1;min-width:0;height:40px;padding:0 16px;border-radius:9999px;background:rgba(118,118,128,.24);border:0;color:#F5F5F7;font:500 14px/1 var(--bnt-tx,Inter,system-ui,sans-serif)}
+html body.m3 #m3_placesheet .m3-set{height:40px;line-height:40px;padding:0 16px;border-radius:9999px;border:0;background:rgba(255,255,255,.14);font:600 13px/40px var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:0;color:#F5F5F7}
+html body.m3 #m3_placesheet .m3-seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;margin:8px 0 0;background:rgba(118,118,128,.24);border:0;border-radius:9999px}
+html body.m3 #m3_placesheet .m3-seg button{flex:1 1 0;min-width:0;height:30px;padding:0 6px;border-radius:9999px;font:500 12.5px/30px var(--bnt-tx,Inter,system-ui,sans-serif);color:#F5F5F7;text-align:center;white-space:nowrap;border:0;background:transparent}
+html body.m3 #m3_placesheet .m3-seg button[aria-pressed=true]{background:#F5F5F7;color:#111318;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+html body.m3 #m3_placesheet .m3-msg{margin:8px 0 0;font:500 13px/1.35 var(--bnt-tx,Inter,system-ui,sans-serif);color:rgba(245,245,247,.7)}
+html body.m3 #m3_placesheet .m3-pf{margin:16px 0 0}
+html body.m3 #m3_placesheet .m3-clear{height:42px;padding:0 18px;border-radius:9999px;border:0;background:rgba(255,255,255,.1);font:600 13px/1 var(--bnt-tx,Inter,system-ui,sans-serif);letter-spacing:0;text-transform:none;color:#F5F5F7}
+
+/* in-button .m3-bl is only a text source now; the visible tip is #m3_bltip */
+html body.m3 .m3-b .m3-bl,html body.m3 .m3-cap .m3-bl,html body.m3 .m3-toolsb .m3-bl,
+html body.m3 .m3-rcol.lbl .m3-cap .m3-bl,html body.m3 .m3-ctl.lbl .m3-bl{
+  position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;
+  opacity:0!important;pointer-events:none!important;left:-9999px!important;right:auto!important;transform:none!important;padding:0!important;border:0!important}
+html body.m3 #m3_bltip,.m3-bltip{position:fixed;z-index:80;left:0;top:0;max-width:min(240px,calc(100vw - 16px));padding:6px 11px;border-radius:9999px;
+  background:rgba(16,18,24,.9);border:.5px solid rgba(255,255,255,.18);color:#F5F5F7;font:600 12px/1.2 var(--bnt-tx,Inter,system-ui,sans-serif);
+  letter-spacing:.02em;white-space:nowrap;pointer-events:none;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+  box-shadow:0 4px 14px rgba(0,0,0,.3)}
+html body.m3 #m3_bltip[hidden],.m3-bltip[hidden]{display:none!important}
+html.m3-ui-off #m3_bltip,body.m3-cardon #m3_bltip{display:none!important}
