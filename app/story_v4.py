@@ -37,6 +37,16 @@ def on():
     return os.environ.get("BN_STORY_V4_PREVIEW", "1") != "0"
 
 
+def live_on():
+    """Dec 4 2026 (Matt pt497u "All over"): /wire/<id> serves this layout. BN_STORY_V4_LIVE=0 = the previous story page (kill switch);
+    ?layout=classic on one URL shows the previous page too. Any error in this module also falls back to the previous page."""
+    return os.environ.get("BN_STORY_V4_LIVE", "1") != "0"
+
+
+class Gone(Exception):
+    """headline_quality says this story must not be published (a photo caption as its title): same 410 as the previous page."""
+
+
 # ------------------------------------------------------------------ time helpers
 def _dt(ts):
     if not ts: return None
@@ -246,8 +256,11 @@ def xlogo():
 def build(cid):
     """Gather everything the page shows. Returns a dict, or None when the story is unknown."""
     import story
-    r, al = story.load(cid)
+    r, al = story._known_row(cid)      # same lookup as the previous page: blackout.db, hub store, writer db, ledger (old and new ids)
     if not r: return None
+    try: story._ensure_writeup(cid, r, al)
+    except Exception: pass
+    al = al or []
     pr = _pool_row(cid)
     note = _note(cid)
     title_raw = r.get("title") or pr.get("h") or ""
@@ -261,6 +274,7 @@ def build(cid):
     except Exception:
         pass
     rank = int(r.get("rank") or pr.get("r") or 0)
+    watch = int(r.get("watchlist") or 0)
     cat = str(r.get("category") or pr.get("k") or "").strip()
     loc = r.get("location") or pr.get("loc") or ""
     place = _place(title, loc)
@@ -284,6 +298,20 @@ def build(cid):
         what = story._what(brief, title_raw)
     except Exception:
         what = ""
+    try:
+        import wire_translate as WTR2
+        what = WTR2.text_en(what)
+    except Exception:
+        pass
+    try:   # t482u: never publish a photo caption / alt text as the story H1
+        import headline_quality as HQ
+        t2, _why = HQ.apply(title, what or brief)
+        if t2 is None: raise Gone()
+        title = t2
+    except Gone:
+        raise
+    except Exception:
+        pass
     norm = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
     dek = (note.get("story", {}) or {}).get("dek") if isinstance(note.get("story"), dict) else ""
     dek = dek or note.get("why_it_matters") or ""
@@ -321,9 +349,25 @@ def build(cid):
                          "label": c.get("label") or c.get("caption") or "", "link": c.get("link") or ""}
         except Exception:
             photo = None
-    return dict(cid=cid, r=r, pr=pr, note=note, title=title, rank=rank, cat=cat, place=place, loc=loc, lat=lat, lon=lon, prec=prec,
-                nws=nws, dek=dek, what=what, summ=summ, first=first, seen=seen, upd=upd, srcs=srcs, n_out=n_out, photo=photo,
-                tags=[t for t in (pr.get("tg") or []) if isinstance(t, str)][:8], xu=pr.get("xu") or "")
+    xu = ""
+    try:   # the previous page's Post on X intent: baked-in ready.tags, hub tag builder (5+ ordered legal tags), x_share body
+        xu = story._story_intent(cid, title, r.get("location") or "", r.get("category") or "", brief, rank, watch, r.get("hidden") or 0, al, what) or ""
+    except Exception:
+        xu = ""
+    xu = xu or pr.get("xu") or ""
+    tags = []
+    try:
+        from urllib.parse import urlparse, parse_qs, unquote
+        q = parse_qs(urlparse(xu).query)
+        tags = [("#" + t.lstrip("#")) for t in re.split(r"[,\s]+", (q.get("hashtags") or [""])[0]) if t.strip("#")]
+        if not tags: tags = re.findall(r"#\w+", unquote((q.get("text") or [""])[0]))
+    except Exception:
+        tags = []
+    if not tags: tags = [t if str(t).startswith("#") else "#" + str(t) for t in (pr.get("tg") or []) if isinstance(t, str)]
+    since_n = 0
+    return dict(cid=cid, r=r, pr=pr, note=note, title=title, rank=rank, watch=watch, cat=cat, place=place, loc=loc, lat=lat, lon=lon, prec=prec,
+                nws=nws, dek=dek, what=what, summ=summ, first=first, seen=seen, upd=upd, srcs=srcs, n_out=n_out, photo=photo, al=al,
+                tags=tags[:8], xu=xu)
 
 
 def _tile(label, value, sub=""):
@@ -498,17 +542,18 @@ def next_story(cid, pool, cat):
     return c[0] if c else None
 
 
-def _card(x, extra=""):
+def _card(x, extra="", base="/preview/story/"):
     rx = int(x.get("r") or 0)
     k = str(x.get("k") or "").lower()
-    return (f'<a class="s4-rel s4-rv" href="/preview/story/{E(x.get("id"))}"><span class="s4-relr{" s4-hot" if rx >= 7 else ""}">{rx}</span>'
+    return (f'<a class="s4-rel s4-rv" href="{base}{E(x.get("id"))}"><span class="s4-relr{" s4-hot" if rx >= 7 else ""}">{rx}</span>'
             f'<span class="s4-relb"><span class="s4-relm">{E(CAT_LABEL.get(k, k.title()))}' + (f' · {E(x.get("loc"))}' if x.get("loc") else "")
             + f'</span><span class="s4-relh">{E(x.get("h") or "")}</span><span class="s4-relt"><span data-ago="{E(x.get("t") or "")}"></span>{E(extra)}</span></span></a>')
 
 
-def render(cid):
+def render(cid, live=False, since=""):
     d = build(cid)
     if not d: return None
+    base = "/wire/" if live else "/preview/story/"
     nws, rank, cat = d["nws"], d["rank"], d["cat"]
     hot = rank >= 7
     catl = CAT_LABEL.get(cat.lower(), cat.title() if cat else "Story")
@@ -634,6 +679,9 @@ def render(cid):
         wh = secs_.get("happened") or note.get("what_happened") or ""
         if wh: prose.extend(_sentences(wh)[:6])
         elif d["summ"] and _clean(d["summ"]) != d["dek"]: prose.append(_clean(d["summ"]))
+        if not prose and d["what"]:
+            nrm = lambda t: re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+            prose.extend(x for x in _sentences(_clean(d["what"]))[:4] if nrm(x) not in (nrm(d["dek"]), nrm(d["title"])))
     impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
     if prose:
         body.append(_sec("s4-story", _hd("What happened", "The story") + '<div class="s4-beats">'
@@ -679,10 +727,14 @@ def render(cid):
                       + (f'<p class="s4-tls">{E(s)}</p>' if s else "") + '</div></li>' for t, h, s in moments)
         body.append(_sec("s4-tl", _hd("Timeline", "How it unfolded")
                          + f'<ol class="s4-tlist">{lis}<li class="s4-now s4-rv"><time>Now</time><div><p class="s4-tlh" data-nowline>Tracking</p></div></li></ol>', "s4-wrap s4-mid"))
+    since_note = ""
+    if live and re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$", since or ""):
+        n_new = len({(a.get("source_url") or a.get("title")) for a in d["al"] if (a.get("first_seen") or "") > since})
+        since_note = f"{n_new} new report{'s' if n_new != 1 else ''} since {et_full(_dt(since))} ET"
     if d["srcs"]:
         rows = "".join(f'<li class="s4-rv"><a href="{E(s["url"])}" target="_blank" rel="noopener nofollow"><span class="s4-srcn">{E(s["name"])}</span>'
                        f'<span class="s4-srch">{E(s["host"])}</span>{ic("out")}</a></li>' for s in d["srcs"][:8])
-        body.append(_sec("s4-srcs", _hd("Coverage", "Who is reporting it") + f'<ul class="s4-srclist">{rows}</ul>', "s4-wrap s4-mid"))
+        body.append(_sec("s4-srcs", _hd("Coverage", "Who is reporting it", since_note) + f'<ul class="s4-srclist">{rows}</ul>', "s4-wrap s4-mid"))
     # ---------------- 7. keep going
     nx = next_story(cid, pool, str((d["pr"] or {}).get("k") or cat).lower())
     near = nearby(cid, pool, d["lat"], d["lon"])
@@ -691,7 +743,7 @@ def render(cid):
     rel = [x for x in rel if str(x.get("id")) not in near_ids][:4]
     more = ['<section class="s4-sec s4-more" id="s4_more"><div class="s4-wrap">' + _hd("Keep going", "What to read next")]
     if nx:
-        more.append(f'<a class="s4-next s4-rv" href="/preview/story/{E(nx.get("id"))}"><span class="s4-nextl">Next story</span>'
+        more.append(f'<a class="s4-next s4-rv" href="{base}{E(nx.get("id"))}"><span class="s4-nextl">Next story</span>'
                     f'<span class="s4-nexth">{E(nx.get("h") or "")}</span><span class="s4-nextm">Rank {int(nx.get("r") or 0)} · '
                     f'{E(CAT_LABEL.get(str(nx.get("k") or "").lower(), str(nx.get("k") or "").title()))}'
                     + (f' · {E(nx.get("loc"))}' if nx.get("loc") else "") + f'</span><span class="s4-nexta">{ic("out")}</span></a>')
@@ -703,10 +755,10 @@ def render(cid):
     more.append(f'<div class="s4-pills s4-acts s4-rv">{"".join(acts)}</div>')
     if near:
         more.append('<div class="s4-subsec" id="s4_near"><h3 class="s4-h3 s4-rv">Also in this area</h3><div class="s4-relrow">'
-                    + "".join(_card(x, f" · {int(round(dk / 1.609))} mi away") for dk, x in near[:4]) + '</div></div>')
+                    + "".join(_card(x, f" · {int(round(dk / 1.609))} mi away", base) for dk, x in near[:4]) + '</div></div>')
     if rel:
         more.append(f'<div class="s4-subsec"><h3 class="s4-h3 s4-rv">More {E(catl.lower())} stories</h3><div class="s4-relrow">'
-                    + "".join(_card(x) for x in rel) + '</div></div>')
+                    + "".join(_card(x, "", base) for x in rel) + '</div></div>')
     tags = "".join(f'<span class="s4-tag">{E(t)}</span>' for t in d["tags"])
     xu = d["xu"] or ("https://x.com/intent/post?" + __import__("urllib.parse").parse.urlencode({"text": d["title"], "url": f"https://blackout.network/wire/{cid}?s=x"}))
     more.append('<div class="s4-subsec s4-center"><h3 class="s4-h3 s4-rv">Share this story</h3>'
@@ -725,16 +777,42 @@ def render(cid):
     if d["srcs"] and not nws: cred.append("Reporting: " + ", ".join(dict.fromkeys(s["name"] for s in d["srcs"][:6])))
     body.append('<section class="s4-foot"><div class="s4-wrap s4-mid s4-center">'
                 f'<p class="s4-cred">{E(" · ".join(cred))}. <a href="/credits">Image credits</a></p>'
-                f'<p class="s4-prev"><span class="s4-pill s4-pill-xs">Preview layout</span><a class="s4-pill s4-pill-xs" href="/wire/{E(cid)}">Current page</a></p>'
+                + ('' if live else f'<p class="s4-prev"><span class="s4-pill s4-pill-xs">Preview layout</span><a class="s4-pill s4-pill-xs" href="/wire/{E(cid)}?layout=classic">Current page</a></p>') +
                 '</div></section>')
     data = {"chart": cd, "geo": geo_json}
     dj = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     lightbox = ('<div class="s4-lb" id="s4_lb" hidden role="dialog" aria-modal="true" aria-label="Images"><div class="s4-lbrow" id="s4_lbrow"></div>'
                 '<button type="button" class="s4-pill s4-lbx" id="s4_lbx">Close</button><p class="s4-lbc" id="s4_lbc"></p></div>') if len(album) >= 2 else ""
-    page_body = (f'<article class="s4" data-cid="{E(cid)}">' + "".join(body) + '</article>' + lightbox
+    page_body = (f'<article class="s4" data-cid="{E(cid)}" data-base="{base}">' + "".join(body) + '</article>' + lightbox
                  + f'<script type="application/json" id="s4_data">{dj}</script><style>{CSS}</style><script>{JS}</script>')
     import wire_v2 as W
-    out = W.shell(f"{d['title']} | BLACKOUT.NETWORK", d["dek"] or d["title"], page_body, f"/preview/story/{cid}", rank=rank, noindex=True)
+    if live:
+        import story as ST
+        tname = ST.tier(rank)[1]
+        eff = int(d["r"].get("eff_families") or 0) or len([f for f in str(d["r"].get("families") or "").split(",") if f])
+        conf = ("Watchlist, unconfirmed (single source or social only)" if d["watch"] == 1 else ("Background" if d["watch"] == 2 else
+                f"Confirmed by {eff} independent source{'' if eff == 1 else 's'}"))
+        desc = (f"{(d['what'] or d['title'])[:150]}. Rank {rank}/10 ({tname}). {conf}. Every report linked to its source on BLACKOUT.NETWORK.")[:300]
+        noindex = (d["watch"] != 0 or rank < 3) and not bool(d["r"].get("desk_story"))
+        loc_ = d["place"] or ""
+        ld = {"@type": "NewsArticle", "headline": d["title"], "description": desc, "datePublished": d["r"].get("first_seen"),
+              "dateModified": d["r"].get("updated"), "url": f"https://blackout.network/wire/{cid}",
+              "publisher": {"@type": "NewsMediaOrganization", "@id": "https://blackout.network/#org", "name": "BLACKOUT.NETWORK", "url": "https://blackout.network",
+                            "logo": {"@type": "ImageObject", "url": "https://blackout.network/icons/icon-512.png", "width": 512, "height": 512}},
+              "author": {"@type": "Organization", "name": "BLACKOUT.NETWORK", "url": "https://blackout.network"},
+              "mainEntityOfPage": f"https://blackout.network/wire/{cid}", "image": [ST._topic_og_url(cid, d["r"].get("category"), d["title"])],
+              "articleSection": (d["r"].get("category") or "News").title(),
+              "isBasedOn": [x["url"] for x in d["srcs"][:10]]}
+        if loc_ and loc_ not in ("Not listed", "Global"):
+            ld["contentLocation"] = {"@type": "Place", "name": loc_, **({"geo": {"@type": "GeoCoordinates", "latitude": d["r"]["lat"], "longitude": d["r"]["lon"]}}
+                                     if d["r"].get("lat") is not None and d["r"].get("lon") is not None else {})}
+        ldj = {"@context": "https://schema.org", "@graph": [ld, {"@type": "BreadcrumbList", "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "The Wire", "item": "https://blackout.network/wire"},
+            {"@type": "ListItem", "position": 2, "name": d["title"], "item": f"https://blackout.network/wire/{cid}"}]}]}
+        page_body += '<script type="application/ld+json">' + json.dumps(ldj, separators=(",", ":")).replace("</", "<\\/") + '</script>'
+        out = W.shell(f"{d['title']} | BLACKOUT.NETWORK", desc, page_body, f"/wire/{cid}", rank=rank, noindex=noindex, category=d["r"].get("category"))
+    else:
+        out = W.shell(f"{d['title']} | BLACKOUT.NETWORK", d["dek"] or d["title"], page_body, f"/preview/story/{cid}", rank=rank, noindex=True)
     out = out.replace('<body class="w2">', '<body class="w2 s4b">', 1)
     out = out.replace("</head>", '<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>'
                       + ('<link rel="preconnect" href="https://mesonet.agron.iastate.edu" crossorigin>' if (hero_kind == "radar" or album) else "")
@@ -760,10 +838,37 @@ def _moments(d, nws, rank):
 
 
 
+_LC = {}          # (cid, since) -> (built_at, html): 90 s page cache for /wire/<id>
+_LC_TTL = 90.0
+
+
+def live(cid, qs=None, headers=None):
+    """(code, body, ctype[, headers]) for /wire/<id>, or None to let the previous page render (kill switch, ?layout=classic, unknown id, any error)."""
+    if not live_on(): return None
+    qs = qs or {}
+    if (qs.get("layout") or [""])[0] == "classic": return None
+    since = (qs.get("since") or [""])[0][:25]
+    key = (cid, since)
+    hit = _LC.get(key)
+    if hit and time.time() - hit[0] < _LC_TTL: return 200, hit[1], "text/html"
+    try:
+        out = render(cid, live=True, since=since)
+    except Gone:
+        gone = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">'
+                "<title>Story unavailable | BLACKOUT.NETWORK</title></head><body><p>This story is no longer listed.</p></body></html>")
+        return 410, gone, "text/html"
+    except Exception:
+        import traceback; traceback.print_exc()
+        return None
+    if not out: return None
+    if len(_LC) > 300: _LC.clear()
+    _LC[key] = (time.time(), out)
+    return 200, out, "text/html"
+
+
 def handle_get(path, qs=None):
-    if not on(): return 404, {"error": "not found"}
     m = ID_RE.match(path or "")
-    if not m: return 404, {"error": "not found"}
+    if not m or not (on() or (live_on() and m.group(2))): return 404, {"error": "not found"}
     cid = m.group(1)
     if m.group(2):
         try:
@@ -817,6 +922,7 @@ body.s4b{background:#05060a}
 .s4-veil{position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(0deg,#05060a 0%,rgba(5,6,10,.92) 22%,rgba(5,6,10,.45) 52%,rgba(5,6,10,.05) 72%,rgba(5,6,10,.55) 100%)}
 .s4-hero-radar .s4-veil{background:linear-gradient(0deg,#05060a 0%,rgba(5,6,10,.9) 26%,rgba(5,6,10,.25) 55%,rgba(5,6,10,0) 75%,rgba(5,6,10,.6) 100%)}
 .s4-hc{width:100%;max-width:1180px;margin:0 auto;padding:120px var(--gut) clamp(64px,8vw,104px)}
+.w2-mbtn,#w2_open.w2-mbtn{border-radius:9999px}
 .s4-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}
 .s4-chip{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 13px;border-radius:9999px;border:1px solid var(--ln2);background:rgba(5,6,10,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   font:600 11px/1 "S4M",Montserrat,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#d7dae2;white-space:nowrap}
@@ -1103,7 +1209,7 @@ if(bw&&C){var H=C.hours,N=H.length,span=N,sel=-1,rng=D.getElementById("s4_span")
   if(sel<lo)sel=C.mark>=lo?C.mark:N-1;pick(sel)}
  function pick(gi){sel=gi;var lo=N-span;rects.forEach(function(r,i){r.setAttribute("fill",lo+i===gi?"#ffffff":"rgba(255,255,255,.26)")});
   var x=H[gi];if(!x)return;bn.textContent=x.n;bt.textContent=(x.n===1?"story":"stories")+" in the hour from "+fmtD.format(new Date(x.t))+" ET"+(gi===C.mark?" · this story":"");
-  if(x.top&&x.top[0]){bh.textContent=x.top[0].h;bh.href="/preview/story/"+x.top[0].id;bh.style.visibility="visible"}else{bh.textContent="";bh.style.visibility="hidden"}}
+  if(x.top&&x.top[0]){bh.textContent=x.top[0].h;bh.href=(art.getAttribute("data-base")||"/preview/story/")+x.top[0].id;bh.style.visibility="visible"}else{bh.textContent="";bh.style.visibility="hidden"}}
  function at(e){var b=bw.getBoundingClientRect(),i=Math.floor((e.clientX-b.left)/b.width*span);return N-span+Math.max(0,Math.min(span-1,i))}
  var down=false;bw.addEventListener("pointerdown",function(e){down=true;pick(at(e))});bw.addEventListener("pointermove",function(e){if(down||e.pointerType==="mouse")pick(at(e))});
  ["pointerup","pointercancel","pointerleave"].forEach(function(t){bw.addEventListener(t,function(){down=false})});
@@ -1125,7 +1231,7 @@ if(dn&&C&&C.slices){var sl=C.slices,tot=0,hotS=!!art.querySelector(".s4-rank.s4-
   bt_.addEventListener("click",function(){pk(i)});li.appendChild(bt_);lg.appendChild(li);btns.push(bt_)});
  function pk(i){var s=sl[i];paths.forEach(function(p,j){var on=j===i,dx=on?Math.cos(sl[j].mid)*12:0,dy=on?Math.sin(sl[j].mid)*12:0;p.style.transform="translate("+dx+"px,"+dy+"px)";p.style.opacity=on?1:.4});
   btns.forEach(function(b,j){b.classList.toggle("on",j===i)});cn.textContent=s.n;var lab=s.label.toUpperCase();cl.textContent=lab.length>22?lab.slice(0,21)+"…":lab;
-  tp.innerHTML=s.top&&s.top.length?s.top.map(function(x){return'<a href="/preview/story/'+esc(x.id)+'"><small>Rank '+x.r+'</small>'+esc(x.h)+'</a>'}).join(""):'<p>'+Math.round(s.n/tot*100)+'% of the last 24 hours, spread across smaller groups.</p>'}
+  tp.innerHTML=s.top&&s.top.length?s.top.map(function(x){return'<a href="'+(art.getAttribute("data-base")||"/preview/story/")+esc(x.id)+'"><small>Rank '+x.r+'</small>'+esc(x.h)+'</a>'}).join(""):'<p>'+Math.round(s.n/tot*100)+'% of the last 24 hours, spread across smaller groups.</p>'}
  var o=0;sl.forEach(function(s,i){if(s.own)o=i});pk(o)}
 /* photo album: swipe, tap to open full screen */
 var ar=D.getElementById("s4_album");

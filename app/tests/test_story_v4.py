@@ -26,6 +26,21 @@ class T(unittest.TestCase):
         finally:
             os.environ.pop("BN_STORY_V4_PREVIEW", None)
 
+    def test_live_kill_switch_and_classic(self):
+        os.environ["BN_STORY_V4_LIVE"] = "0"
+        try:
+            self.assertFalse(S.live_on())
+            self.assertIsNone(S.live("h-3cf7d66f2cf11e", {}, {}))
+        finally:
+            os.environ.pop("BN_STORY_V4_LIVE", None)
+        self.assertTrue(S.live_on())
+        self.assertIsNone(S.live("h-3cf7d66f2cf11e", {"layout": ["classic"]}, {}))
+
+    def test_story_py_routes_wire_ids_to_v4(self):
+        src = open(os.path.join(os.path.dirname(S.__file__), "story.py"), encoding="utf-8").read()
+        self.assertIn("_story_v4_live(m4.group(1), qs, headers)", src)
+        self.assertIn("is_social_crawler", src)
+
     def test_group_keys(self):
         self.assertEqual(S._group_key({"loc": "Raleigh, NC, USA"}, False), "North Carolina")
         self.assertEqual(S._group_key({"loc": "North Carolina, USA"}, False), "North Carolina")
