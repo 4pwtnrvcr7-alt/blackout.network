@@ -86,7 +86,7 @@ var crH=null;function crHost(){if(!crH){crH=document.createElement("div");crH.id
 function go(q,push){q=(q||"").trim();if(!q)return;res.classList.add("busy");if(inp)inp.value=q;var BP=window.BNProgress,pg=null;
  var pt=setTimeout(function(){if(BP){pg=BP.create(crHost(),{label:"Finding "+q.slice(0,60)+"…",name:"Crime lookup"});pg.stage(null,0.05).ease(0.9,8000)}},150);
  getJ("/api/crime/search?q="+encodeURIComponent(q)).then(function(d){clearTimeout(pt);if(pg)pg.done(d.place?"Done":"No match");res.innerHTML=d.html||'<div class="cr-empty">'+esc(d.message||"Not found")+'</div>';
-  if(d.place){document.title="Crime in "+d.place.label+": rates, trends and map | BLACKOUT.NETWORK"}if(push)history.pushState({q:q},"","/crime?place="+encodeURIComponent(q));initHeat();initNews()})
+  if(d.place){document.title="Crime in "+d.place.label+": rates, trends and map | BLACKOUT.NETWORK"}if(push)history.pushState({q:q},"","/crime?place="+encodeURIComponent(q));if(window.BNCrimeViz)BNCrimeViz.init(res);initHeat();initNews()})
  .catch(function(st){clearTimeout(pt);if(st===404){if(pg)pg.done("No match");return fetch("/api/crime/search?q="+encodeURIComponent(q)).then(function(r){return r.json()}).then(function(d){res.innerHTML='<div class="cr-empty">'+esc(d.message||"We couldn't find that place.")+'</div>'})}
   if(BP){if(!pg)pg=BP.create(crHost(),{label:"Crime lookup"});pg.fail("Something went wrong loading that place.",function(){go(q,false)});res.innerHTML=""}
   else res.innerHTML='<div class="cr-empty">Something went wrong loading that place. Please try again.</div>'})

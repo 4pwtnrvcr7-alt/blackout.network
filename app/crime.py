@@ -62,6 +62,17 @@ def _rates_fallback():
         except Exception as ex:
             _FALLBACK["failed_at"] = time.time()
             print(f"[crime] bundled rates unavailable: {type(ex).__name__}: {ex}"[:200], flush=True); return None
+def warm_once():
+    """Dec 3 2026 (t468u): the first /crime?place= hit after a deploy took ~24 s on the busy 1-vCPU node (bundled-rates DB build, the newsletter geocoder
+    import and its ZIP table, the county / world JSON). Do all of that in a background thread at boot so a visitor never pays for it. Never raises."""
+    t0 = time.time()
+    for name, fn in (("rates", lambda: _rates_fallback() if not (os.path.exists(DB) and _has_rates(DB)) else None), ("national", national), ("feeds", feeds),
+                     ("counties", counties_json), ("global", global_json), ("geo", lambda: _nl()._geo_data()),
+                     ("lookup", lambda: lookup("32771")), ("lookup-city", lambda: lookup("Chicago, IL")), ("page", lambda: render_page("32771"))):
+        try: fn()
+        except Exception as ex: print(f"[crime] warm {name}: {type(ex).__name__}: {ex}"[:200], flush=True)
+    print(f"[crime] warm-up done in {time.time() - t0:.1f} s", flush=True)
+
 def _dbpath():
     if os.path.exists(DB) and _has_rates(DB): return DB
     return _rates_fallback() or (DB if os.path.exists(DB) else None)
@@ -116,9 +127,26 @@ def _state_rates(st):
         if x.get("months", 0) >= 12 and x.get("cov_pop"):
             trend.append({"year": int(yy), "v": rate_of(x.get("violent-crime"), x["cov_pop"]), "p": rate_of(x.get("property-crime"), x["cov_pop"])})
     cats = {k: rate(v.get(k)) for k in ("homicide", "rape", "robbery", "aggravated-assault", "burglary", "larceny", "motor-vehicle-theft", "arson")}
+    full = []
+    for yy in sorted(s, key=int):
+        x = s[yy]
+        if x.get("months", 0) >= 12 and x.get("cov_pop"):
+            full.append({"year": int(yy), "v": rate_of(x.get("violent-crime"), x["cov_pop"]), "p": rate_of(x.get("property-crime"), x["cov_pop"]),
+                         "cov": round(x["cov_pop"] / x["pop"], 2) if x.get("pop") else None})
+    cov_now = round(cp / v["pop"], 3) if v.get("pop") else None
+    pv = s.get(str(int(y) - 1)) or {}; pcp = pv.get("cov_pop") or 0
+    pcov = (pcp / pv["pop"]) if (pcp and pv.get("pop")) else None
+    comparable = bool(pcp and pv.get("months", 0) >= 12 and (pcov is None or pcov >= 0.6) and (cov_now is None or cov_now >= 0.6))
+    offense = []
+    for k, lab in OFF_LAB.items():
+        cnt = v.get(k)
+        if not cnt: continue
+        pr_ = rate_of(pv.get(k), pcp) if comparable else None
+        offense.append({"id": k, "label": lab, "grp": OFF_GRP[k], "count": cnt, "rate": rate(cnt), "prev": pr_, "chg": chg(rate(cnt), pr_) if pr_ else None})
+    offense.sort(key=lambda o: -(o["rate"] or 0))
     return {"st": st, "name": r["name"], "year": y, "v_rate": rate(v.get("violent-crime")), "p_rate": rate(v.get("property-crime")),
-            "violent": v.get("violent-crime"), "property": v.get("property-crime"), "coverage": round(cp / v["pop"], 3) if v.get("pop") else None,
-            "cats": cats, "trend": trend[-6:]}
+            "violent": v.get("violent-crime"), "property": v.get("property-crime"), "coverage": cov_now,
+            "cats": cats, "trend": trend[-6:], "full": full, "offense": offense, "prev_year": (int(y) - 1) if comparable else None}
 def rate_of(n, p): return round(n / p * 1e5, 1) if (n is not None and p) else None
 def state(st): return cached("st:" + st, lambda: _state_rates(st))
 def national(): return state("US")
@@ -133,7 +161,7 @@ def county(fips):
     tr = []
     for y, v in sorted((d.get("series") or {}).items(), key=lambda kv: int(kv[0])):
         if v.get("cov_pop"): tr.append({"year": int(y), "v": rate_of(v["v"], v["cov_pop"]), "p": rate_of(v["p"], v["cov_pop"]), "cov": round(v["cov_pop"] / d["pop"], 2) if d.get("pop") else None})
-    d["trend"] = tr[-6:]
+    d["trend"] = tr[-6:]; d["full"] = [{"year": t["year"], "v": t["v"], "p": t["p"], "cov": t["cov"]} for t in tr]
     return d
 
 def agency_for_city(city, st):
@@ -151,6 +179,8 @@ def _agency(r):
         except Exception: d[k] = None
     d["trend"] = [{"year": int(y), "v": rate_of(v["v"] * 12 / v["m"], v["pop"]) if v["m"] else None, "p": rate_of(v["p"] * 12 / v["m"], v["pop"]) if v["m"] else None}
                   for y, v in sorted((d.get("series") or {}).items(), key=lambda kv: int(kv[0])) if v.get("m", 0) >= 10 and v.get("pop")][-6:]
+    d["full"] = [{"year": int(y), "v": rate_of(v["v"] * 12 / v["m"], v["pop"]), "p": rate_of(v["p"] * 12 / v["m"], v["pop"]), "cov": None}
+                 for y, v in sorted((d.get("series") or {}).items(), key=lambda kv: int(kv[0])) if v.get("m", 0) >= 10 and v.get("pop")]
     return d
 
 def country(iso2=None, iso3=None):
@@ -267,9 +297,9 @@ def lookup(q):
     out["html"] = render_result(out)
     try:
         sec = news_section(q, p)
-        if sec: out["html"] = out["html"].replace("</div>", "</div>" + sec, 1)   # right under the place heading
     except Exception:
-        pass
+        sec = ""
+    out["html"] = out["html"].replace("<!--cr-news-->", sec or "", 1)   # Dec 3 2026: the reports sit after the charts, as their own stop on the page
     return out
 
 # ------------------------------------------------------------------------------------------------ formatting
@@ -290,141 +320,169 @@ def chg_html(c, noun="vs. same months last year"):
     arrow = "▲" if c > 0 else ("▼" if c < 0 else "■")
     return f'<span class="cr-chg {cls}">{arrow} {abs(c)}% {E(noun)}</span>'
 
-def bars_compare(rows, key):
-    """rows: [(label, value, highlight)] -> horizontal comparison bars."""
-    vals = [v for _, v, _ in rows if v is not None]
-    if not vals: return ""
-    mx = max(vals) or 1
-    return '<ul class="cr-cmp">' + "".join(
-        f'<li class="{"hi" if hi else ""}"><span class="l">{E(lab)}</span><span class="b"><i style="width:{max(2, v / mx * 100) if v is not None else 0:.1f}%;background:{key}"></i></span>'
-        f'<b>{r1(v)}</b></li>' for lab, v, hi in rows) + "</ul>"
-
-def trend_html(tr, title):
-    tr = [t for t in tr if t.get("v") is not None]
-    if len(tr) < 2: return ""
-    mv = max(t["v"] for t in tr) or 1; mp = max((t["p"] or 0) for t in tr) or 1
-    cols = "".join(f'<div class="cr-tc"><div class="cr-tb"><i class="v" style="height:{t["v"] / mv * 92:.0f}%" title="Violent {r1(t["v"])}"></i>'
-                   f'<i class="p" style="height:{(t["p"] or 0) / mp * 92:.0f}%" title="Property {r1(t["p"])}"></i></div><span>{t["year"]}</span></div>' for t in tr)
-    return (f'<div class="cr-card"><h3>{E(title)}</h3><div class="cr-trend">{cols}</div>'
-            f'<div class="cr-leg"><span><i style="background:{VCOL}"></i>Violent per 100k (scaled)</span><span><i style="background:{PCOL}"></i>Property per 100k (scaled)</span></div></div>')
-
-def cats_html(cats, title, note=""):
-    cats = [c for c in (cats or []) if c.get("n")]
-    if not cats: return ""
-    mx = max(c["n"] for c in cats)
-    col = lambda nm: VCOL if nm in ("Homicide", "Shooting", "Robbery", "Sexual offense", "Aggravated assault", "Kidnapping", "Assault") else (
-        PCOL if nm in ("Burglary", "Vehicle theft", "Arson", "Theft", "Vandalism", "Fraud") else OCOL)
-    li = "".join(f'<li><span class="fill" style="width:{c["n"] / mx * 100:.1f}%;background:{col(c["cat"])}33;border-right:3px solid {col(c["cat"])}"></span>'
-                 f'<span class="in"><span>{E(c["cat"])}</span><b>{n(c["n"])}{" " + chg_html(chg(c["n"], c.get("prev")), "") if c.get("prev") else ""}</b></span></li>' for c in cats[:12])
-    return f'<div class="cr-card"><h3>{E(title)}</h3><ul class="cr-bars">{li}</ul>{note}</div>'
-
-def daily_html(daily):
-    if not daily or len(daily) < 3: return ""
-    daily = daily[-30:]; mx = max(sum(x[1]) for x in daily) or 1
-    cols = "".join(f'<div class="cr-dc" title="{E(d)}: {sum(v)} reports, {v[0]} violent"><i class="t" style="height:{sum(v) / mx * 100:.0f}%"></i>'
-                   f'<i class="v" style="height:{v[0] / mx * 100:.0f}%"></i></div>' for d, v in daily)
-    return (f'<div class="cr-card"><h3>Reports per day</h3><div class="cr-daily">{cols}</div><div class="cr-axis"><span>{E(dfmt(daily[0][0], "%b %-d"))}</span>'
-            f'<span>{E(dfmt(daily[-1][0], "%b %-d"))}</span></div><div class="cr-leg"><span><i style="background:{VCOL}"></i>Violent</span>'
-            f'<span><i style="background:#3a4350"></i>All reported</span></div></div>')
-
-def kpi(label, val, sub, col):
-    return f'<div class="cr-k" style="--c:{col}"><small>{E(label)}</small><b>{val}</b><span>{sub}</span></div>'
-
 def _src(text, url): return f'<a href="{E(url)}" target="_blank" rel="noopener">{E(text)}</a>'
 FBI_URL = "https://cde.ucr.cjis.gov/LATEST/webapp/#/pages/explorer/crime/crime-trend"
 WB_URL = "https://data.worldbank.org/indicator/VC.IHR.PSRC.P5"
 
+# ------------------------------------------------------------------------------------------------ native charts (Dec 3 2026, Matt t468u)
+# Every chart on the page is drawn by crime_static/charts.js straight onto the page background (inline SVG, no chart library, no boxes).
+# The server only emits section headings plus one JSON block of REAL figures from crime.db / the bundled FBI rates; a module without data is not emitted.
+OFF_LAB = {"homicide": "Homicide", "rape": "Rape", "robbery": "Robbery", "aggravated-assault": "Aggravated assault", "burglary": "Burglary",
+           "larceny": "Larceny-theft", "motor-vehicle-theft": "Vehicle theft", "arson": "Arson"}
+OFF_GRP = {"homicide": "v", "rape": "v", "robbery": "v", "aggravated-assault": "v", "burglary": "p", "larceny": "p", "motor-vehicle-theft": "p", "arson": "p"}
+COV_MIN = 0.6   # below this share of residents covered by reporting agencies a year is marked partial and never used for a change figure
+
+def _cov_ok(c): return c is None or c >= COV_MIN
+def _pts(rows):
+    return [[r["year"], r["v"], r["p"], r.get("cov")] for r in (rows or []) if r.get("year") and r.get("v") is not None and r.get("p") is not None]
+def _delta(rows):
+    """Change in the latest full-year rates vs the year before, only when both years have usable coverage. -> {"year","prev","v","p"} or None."""
+    rows = [r for r in (rows or []) if r.get("v") is not None and r.get("p") is not None]
+    if len(rows) < 2: return None
+    a, b = rows[-2], rows[-1]
+    if b["year"] - a["year"] != 1 or not (_cov_ok(a.get("cov")) and _cov_ok(b.get("cov"))): return None
+    return {"year": b["year"], "prev": a["year"], "v": chg(b["v"], a["v"]), "p": chg(b["p"], a["p"])}
+
+def _trend_json(lvl, lname, ag, cn, st, nat):
+    prim = {"agency": ag, "county": cn, "state": st, "national": nat}.get(lvl) or {}
+    pts = _pts(prim.get("full"))
+    if len(pts) < 2: return None
+    years = {x[0] for x in pts}
+    lines = [{"id": "place", "name": lname, "pts": pts}]
+    def add(id_, name, row):
+        q = [x for x in _pts((row or {}).get("full")) if x[0] in years]
+        if len(q) >= 2: lines.append({"id": id_, "name": name, "pts": q})
+    if lvl == "agency" and cn: add("county", f'{cn["name"]}, {cn["st"]}', cn)
+    if lvl in ("agency", "county") and st: add("state", st["name"], st)
+    if lvl != "national": add("us", "United States", nat)
+    return {"lines": lines}
+
+def _compare_json(lvl, lname, vr, pr, ag, cn, st, nat):
+    rows = []
+    if lvl == "agency" and cn and cn.get("v_rate") is not None: rows.append({"name": f'{cn["name"]}', "v": cn["v_rate"], "p": cn["p_rate"], "hi": False})
+    if lvl in ("agency", "county", "state", "national") and vr is not None:
+        rows.insert(0, {"name": lname, "v": vr, "p": pr, "hi": True})
+    if lvl in ("agency", "county") and st and st.get("v_rate") is not None: rows.append({"name": st["name"], "v": st["v_rate"], "p": st["p_rate"], "hi": False})
+    if lvl != "national" and nat.get("v_rate") is not None: rows.append({"name": "United States", "v": nat["v_rate"], "p": nat["p_rate"], "hi": False})
+    return {"rows": rows} if len(rows) >= 2 else None
+
+def _num_span(v, label, sub, delta=None, dnote=""):
+    """One big hero figure. The delta is drawn in the page by charts.js from data-d (a percentage), or omitted."""
+    d = ""
+    if delta is not None: d = f'<em class="cv-d {"up" if delta > 0 else ("dn" if delta < 0 else "eq")}" data-d="{delta}" data-t="{E(dnote)}"></em>'
+    return (f'<div class="cv-n"><small>{E(label)}</small><b class="cv-count" data-to="{v}" data-dec="{0 if v >= 100 else 1}">{r1(v)}</b>'
+            f'<span>{E(sub)}</span>{d}</div>')
+
+def _sec(kick, title, inner, cls="", sid=""):
+    return (f'<section class="cv-sec {cls}"' + (f' id="{sid}"' if sid else "") + f'><span class="cv-k">{E(kick)}</span><h3 class="cv-h">{E(title)}</h3>{inner}</section>')
+def _viz_slot(name): return f'<div class="cv-viz" data-v="{name}"></div>'
+
 def render_result(d):
     p = d["place"]; nat = d.get("national") or {}; st = d.get("state"); cn = d.get("county"); ag = d.get("agency"); f = d.get("feed"); co = d.get("country")
-    h = []
+    h = []; viz = {}
     kind_lbl = {"zip": "ZIP code", "city": "City", "county": "County", "state": "State", "national": "Country", "country": "Country", "intl_city": "City"}.get(p["kind"], "")
-    h.append(f'<div class="cr-place"><span class="cr-kick">{E(kind_lbl)}</span><h2>{E(p["label"])}</h2>')
-    if p["kind"] in ("zip", "city") and cn: h.append(f'<p class="cr-mu">In {E(cn["name"])}, {E(cn["st"])}.' + (' Near-real-time city data available.' if f else '') + '</p>')
-    h.append('</div>')
+    h.append(f'<header class="cv-head"><span class="cv-k">{E(kind_lbl)}</span><h2 class="cv-place">{E(p["label"])}</h2>')
+    if p["kind"] in ("zip", "city") and cn: h.append(f'<p class="cv-sub">In {E(cn["name"])}, {E(cn["st"])}.</p>')
+    h.append('</header>')
     if co is not None or p["kind"] in ("country", "intl_city"):
         if not co:
             h.append('<div class="cr-empty">No recent official homicide figure is published for this country in the UNODC / World Bank series.</div>')
         else:
-            yrs = sorted(co["series"].items(), key=lambda kv: int(kv[0]))[-8:]
-            h.append('<div class="cr-kpis">' + kpi("Homicides per 100k", r1(co["rate"]), f'{co["year"]}, latest official year', VCOL)
-                     + kpi("World median", r1(co["median"]), f'{co["n_ranked"]} countries reporting since 2015', OCOL)
-                     + kpi("Rank (highest = 1)", f'{co["rank"]}', f'of {co["n_ranked"]} countries', PCOL) + '</div>')
-            mx = max(v for _, v in yrs) or 1
-            cols = "".join(f'<div class="cr-tc"><div class="cr-tb"><i class="v" style="height:{v / mx * 100:.0f}%" title="{v}"></i></div><span>{y}</span></div>' for y, v in yrs)
-            h.append(f'<div class="cr-grid2"><div class="cr-card"><h3>Homicide rate trend</h3><div class="cr-trend">{cols}</div></div>'
-                     f'<div class="cr-card"><h3>How it compares</h3>{bars_compare([(co["name"], co["rate"], True), ("World median", co["median"], False), ("United States", (country(iso2="US") or {}).get("rate"), False)], VCOL)}'
-                     '<p class="cr-mu">Intentional homicide is the most comparable crime measure between countries; theft and assault are defined and recorded too differently to rank fairly.</p></div></div>')
-        h.append(f'<div class="cr-note"><b>No near-real-time feed here.</b> Live incident maps are available only for US cities whose police publish open incident data. '
-                 f'Source: UNODC via {_src("World Bank WDI (VC.IHR.PSRC.P5)", WB_URL)}, CC BY 4.0.</div>')
+            yrs = sorted(((int(y), v) for y, v in co["series"].items() if v is not None), key=lambda kv: kv[0])[-12:]
+            h.append('<div class="cv-nums">' + _num_span(co["rate"], "Homicides per 100k", f'{co["year"]} · latest official year')
+                     + _num_span(co["median"], "World median", f'{co["n_ranked"]} countries since 2015')
+                     + f'<div class="cv-n"><small>Rank, highest = 1</small><b class="cv-count" data-to="{co["rank"]}" data-dec="0">{co["rank"]}</b><span>of {co["n_ranked"]} countries</span></div></div>')
+            if len(yrs) >= 2:
+                viz["country"] = {"name": co["name"], "pts": [[y, v] for y, v in yrs]}
+                h.append(_sec("The trend", "Year by year", _viz_slot("ctrend"), "cv-s1"))
+            us = (country(iso2="US") or {}).get("rate")
+            rows = [{"name": co["name"], "v": co["rate"], "hi": True}, {"name": "World median", "v": co["median"], "hi": False}] + ([{"name": "United States", "v": us, "hi": False}] if us is not None else [])
+            if len(rows) >= 2 and all(r["v"] is not None for r in rows):
+                viz["ccompare"] = {"rows": rows}
+                h.append(_sec("How it compares", "Against the world", _viz_slot("ccompare") +
+                              '<p class="cv-fine">Intentional homicide is the most comparable crime measure between countries; theft and assault are recorded too differently to rank fairly.</p>', "cv-s2"))
+        h.append(f'<p class="cv-fine">No near-real-time feed here: live incident maps exist only for US cities whose police publish open data. '
+                 f'Source: UNODC via {_src("World Bank WDI (VC.IHR.PSRC.P5)", WB_URL)}, CC BY 4.0.</p>')
+        h.append(_viz_json(viz))
         return "".join(h)
     # ---- US: pick the most local official level with data
-    lvl, lname, vr, pr, yr, cov, tr, ytd = None, None, None, None, None, None, [], None
+    lvl, lname, vr, pr, yr, cov, ytd, prim = None, None, None, None, None, None, None, None
     if ag and ag.get("latest"):
-        lvl, lname, vr, pr, yr, tr, ytd = "agency", ag["name"], ag["v_rate"], ag["p_rate"], ag["latest"], ag["trend"], ag.get("ytd")
+        lvl, lname, vr, pr, yr, ytd, prim = "agency", ag["name"], ag["v_rate"], ag["p_rate"], ag["latest"], ag.get("ytd"), ag
     elif cn and cn.get("year"):
-        lvl, lname, vr, pr, yr, cov, tr, ytd = "county", f'{cn["name"]}, {cn["st"]}', cn["v_rate"], cn["p_rate"], cn["year"], cn.get("coverage"), cn["trend"], cn.get("ytd")
+        lvl, lname, vr, pr, yr, cov, ytd, prim = "county", f'{cn["name"]}, {cn["st"]}', cn["v_rate"], cn["p_rate"], cn["year"], cn.get("coverage"), cn.get("ytd"), cn
     elif st and st.get("year"):
-        lvl, lname, vr, pr, yr, tr = "state", st["name"], st["v_rate"], st["p_rate"], st["year"], st["trend"]
+        lvl, lname, vr, pr, yr, prim = "state", st["name"], st["v_rate"], st["p_rate"], st["year"], st
     elif p["kind"] == "national" and nat.get("year"):
-        lvl, lname, vr, pr, yr, tr = "national", "United States", nat["v_rate"], nat["p_rate"], nat["year"], nat["trend"]
+        lvl, lname, vr, pr, yr, prim = "national", "United States", nat["v_rate"], nat["p_rate"], nat["year"], nat
     if lvl:
-        sub = {"agency": f"{yr} · FBI data for {E(lname)}", "county": f"{yr} · {E(lname)} (all reporting agencies)", "state": f"{yr} · statewide",
-               "national": f"{yr} · nationwide"}[lvl]
-        yv = chg(ytd["v"], ytd["v_prev"]) if ytd else None; ypc = chg(ytd["p"], ytd["p_prev"]) if ytd else None
-        h.append('<div class="cr-kpis">' + kpi("Violent crime per 100k", r1(vr), sub, VCOL) + kpi("Property crime per 100k", r1(pr), sub, PCOL))
-        if ytd: h.append(kpi(f"{datetime.now().year} so far (Jan–{datetime(2000, ytd['months'], 1).strftime('%b')})", (f'{"+" if yv and yv > 0 else ""}{yv}%' if yv is not None else "—"),
-                             f'violent vs. same months {datetime.now().year - 1}; property {("+" if ypc and ypc > 0 else "") + str(ypc) + "%" if ypc is not None else "—"}', OCOL))
-        h.append('</div>')
-        if lvl == "county" and cov is not None and cov < 0.6:
-            h.append(f'<div class="cr-note warn">Partial data: agencies that reported to the FBI cover about {pct(cov)} of {E(lname)}\'s population, so treat these rates as an estimate.</div>')
-        rows_v = []; rows_p = []
-        if lvl in ("agency",) and cn and cn.get("v_rate") is not None: rows_v.append((f'{cn["name"]}', cn["v_rate"], False)); rows_p.append((f'{cn["name"]}', cn["p_rate"], False))
-        if lvl in ("agency", "county"): rows_v.insert(0, (lname, vr, True)); rows_p.insert(0, (lname, pr, True))
-        if st and st.get("v_rate") is not None: rows_v.append((st["name"], st["v_rate"], lvl == "state")); rows_p.append((st["name"], st["p_rate"], lvl == "state"))
-        if nat.get("v_rate") is not None: rows_v.append(("United States", nat["v_rate"], lvl == "national")); rows_p.append(("United States", nat["p_rate"], lvl == "national"))
-        h.append(f'<div class="cr-grid2"><div class="cr-card"><h3>Violent crime per 100,000 people</h3>{bars_compare(rows_v, VCOL)}</div>'
-                 f'<div class="cr-card"><h3>Property crime per 100,000 people</h3>{bars_compare(rows_p, PCOL)}</div></div>')
-        cats_s = (st or nat or {}).get("cats") if lvl != "national" else nat.get("cats")
-        ct = trend_html(tr, f"Trend, {lname}")
-        if cats_s:
-            lab = {"homicide": "Homicide", "rape": "Rape", "robbery": "Robbery", "aggravated-assault": "Aggravated assault", "burglary": "Burglary",
-                   "larceny": "Larceny-theft", "motor-vehicle-theft": "Vehicle theft", "arson": "Arson"}
-            nm = (st or {}).get("name") if lvl != "national" and st else "United States"
-            rows = [{"cat": lab[k], "n": v} for k, v in cats_s.items() if v]
-            rows.sort(key=lambda x: -x["n"])
-            mx = max(r["n"] for r in rows) if rows else 1
-            li = "".join(f'<li><span class="fill" style="width:{r["n"] / mx * 100:.1f}%;background:{(VCOL if r["cat"] in ("Homicide", "Rape", "Robbery", "Aggravated assault") else PCOL)}33;'
-                         f'border-right:3px solid {(VCOL if r["cat"] in ("Homicide", "Rape", "Robbery", "Aggravated assault") else PCOL)}"></span><span class="in"><span>{E(r["cat"])}</span><b>{r1(r["n"])}</b></span></li>' for r in rows)
-            h.append(f'<div class="cr-grid2">{ct or ""}<div class="cr-card"><h3>By offense, {E(nm)} ({(st or nat).get("year")}), per 100k</h3><ul class="cr-bars">{li}</ul></div></div>')
-        elif ct: h.append(ct)
+        dl = _delta(prim.get("full")); yv = chg(ytd["v"], ytd["v_prev"]) if ytd else None
+        where = {"agency": lname, "county": "all reporting agencies", "state": "statewide", "national": "nationwide"}[lvl]
+        nums = [_num_span(vr, "Violent crime", f"per 100,000 people · {yr} · {where}", dl["v"] if dl else None, f'vs {dl["prev"]}' if dl else ""),
+                _num_span(pr, "Property crime", f"per 100,000 people · {yr} · {where}", dl["p"] if dl else None, f'vs {dl["prev"]}' if dl else "")]
+        h.append('<section class="cv-sec cv-top"><div class="cv-nums">' + "".join(nums) + '</div>')
+        if dl: h.append(f'<p class="cv-fine">Arrows compare {dl["year"]} with {dl["prev"]}, both full years.</p>')
+        if ytd and yv is not None:
+            mname = datetime(2000, ytd["months"], 1).strftime("%b")
+            h.append(f'<p class="cv-fine">{datetime.now().year} so far (Jan to {mname}): violent crime {"up" if yv > 0 else ("down" if yv < 0 else "flat")}'
+                     f'{"" if yv == 0 else f" {abs(yv)}%"} against the same months of {datetime.now().year - 1}.</p>')
+        if lvl == "county" and cov is not None and cov < COV_MIN:
+            h.append(f'<p class="cv-fine warn">Partial data: agencies that reported to the FBI cover about {pct(cov)} of {E(lname)}\'s population, so treat these rates as an estimate.</p>')
+        h.append('<a class="cv-cue" href="#cv-s1" aria-label="Scroll to the trend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></a></section>')
+        tj = _trend_json(lvl, lname, ag, cn, st, nat)
+        if tj:
+            viz["trend"] = tj; h.append(_sec("The trend", "Year by year", _viz_slot("trend"), "cv-s1", "cv-s1"))
+        cj = _compare_json(lvl, lname, vr, pr, ag, cn, st, nat)
+        if cj:
+            viz["compare"] = cj; h.append(_sec("How it compares", "Against everyone else", _viz_slot("compare"), "cv-s2"))
+        src = nat if lvl == "national" else st
+        if src and src.get("offense"):
+            viz["offense"] = {"name": src["name"], "year": src["year"], "items": src["offense"]}
+            h.append(_sec("What's behind it", "Offenses nationwide" if lvl == "national" else f'Offenses in {src["name"]}', _viz_slot("offense") +
+                          ('' if lvl in ("national", "state") else '<p class="cv-fine">Shown statewide: the FBI figures we hold are not split by offense below state level.</p>'), "cv-s3"))
     else:
         h.append('<div class="cr-empty">The FBI has no complete recent year for this area yet (for example, agencies still moving to the new NIBRS system). '
                  'State and national figures are shown below when available.</div>')
+    h.append('<!--cr-news-->')
     # ---- near-real-time
     if f:
-        tzab = f["tzabbr"]
-        h.append(f'<div class="cr-sec"><h2><span class="cr-live"><i></i>Near-real-time</span> {E(f["city"])}: last 30 days of reports</h2>'
-                 f'<span class="cr-mu">Data window {E(dfmt(f["window_start"], "%b %-d"))} to {E(dfmt(f["window_end"], "%b %-d, %Y"))} ({E(tzab)}). Publishing lag: {E(f["lag"])}.</span></div>')
-        h.append('<div class="cr-kpis">' + kpi("Reports, last 30 days", n(f["n_window"]), chg_html(f.get("change"), "vs. previous 30 days") or "&nbsp;", OCOL)
-                 + kpi("Violent", n(f["violent"]), f'{(f["violent"] / f["total"] * 100 if f["total"] else 0):.0f}% of reports', VCOL)
-                 + kpi("Property", n(f["property"]), f'{(f["property"] / f["total"] * 100 if f["total"] else 0):.0f}% of reports', PCOL) + '</div>')
-        h.append(f'<div class="cr-mapwrap"><div class="cr-maptools" role="group" aria-label="Map filter"><button type="button" class="on" data-g="all">All</button>'
-                 f'<button type="button" data-g="v">Violent</button><button type="button" data-g="p">Property</button><span class="cr-mu">Each glow is a ~200 m block; red dots are serious violent reports in the last 14 days of data.</span></div>'
-                 f'<div class="cr-map" id="cr-heat" data-feed="{E(f["id"])}" data-lat="{p.get("lat") or f["lat"]}" data-lon="{p.get("lon") or f["lon"]}" role="img" aria-label="Heat map of reported crime in {E(f["city"])}, last 30 days"></div></div>')
+        tzab = f["tzabbr"]; daily = [x for x in (f.get("daily") or []) if x and len(x) == 2 and len(x[1]) >= 2][-30:]
+        tot = f["total"] or 0
+        nums = ('<div class="cv-nums">' + _num_span(f["n_window"], "Reports, last 30 days", "", f.get("change"), "vs the 30 days before") +
+                f'<div class="cv-n"><small>Violent</small><b class="cv-count" data-to="{f["violent"]}" data-dec="0">{n(f["violent"])}</b><span>{(f["violent"] / tot * 100 if tot else 0):.0f}% of reports</span></div>'
+                f'<div class="cv-n"><small>Property</small><b class="cv-count" data-to="{f["property"]}" data-dec="0">{n(f["property"])}</b><span>{(f["property"] / tot * 100 if tot else 0):.0f}% of reports</span></div></div>')
+        inner = nums + f'<p class="cv-fine">{E(dfmt(f["window_start"], "%b %-d"))} to {E(dfmt(f["window_end"], "%b %-d, %Y"))} ({E(tzab)}). Police publishing lag: {E(f["lag"])}.</p>'
+        chart_days = daily[:-1] if len(daily) >= 8 else daily   # the newest day is usually only partly published (same rule as the brief); drawing it would show a false cliff
+        if len(chart_days) >= 3:
+            viz["daily"] = {"city": f["city"], "days": [[x[0], x[1][0], x[1][1], (x[1][2] if len(x[1]) > 2 else 0)] for x in chart_days]}
+            inner += _viz_slot("daily") + ('<p class="cv-fine">The newest day is left off the chart: police usually publish it only in part.</p>' if chart_days is not daily else "")
+        h.append(_sec("Right now", f'{f["city"]}, last 30 days', inner, "cv-s4"))
+        fc = [c for c in (f.get("cats") or []) if c.get("n")]
+        if fc:
+            viz["fcats"] = {"city": f["city"], "items": [{"id": c["cat"], "label": c["cat"], "count": c["n"], "prev": c.get("prev"), "grp": ("v" if c["cat"] in ("Homicide", "Shooting", "Robbery", "Sexual offense", "Aggravated assault", "Kidnapping", "Assault") else "p" if c["cat"] in ("Burglary", "Vehicle theft", "Arson", "Theft", "Vandalism", "Fraud") else "o")} for c in fc[:10]]}
+            h.append(_sec("What was reported", "By type", _viz_slot("fcats"), "cv-s5"))
+        h.append(_sec("The map", "Where it happened",
+                      f'<div class="cr-mapwrap"><div class="cr-maptools" role="group" aria-label="Map filter"><button type="button" class="on" data-g="all">All</button>'
+                      f'<button type="button" data-g="v">Violent</button><button type="button" data-g="p">Property</button></div>'
+                      f'<div class="cr-map" id="cr-heat" data-feed="{E(f["id"])}" data-lat="{p.get("lat") or f["lat"]}" data-lon="{p.get("lon") or f["lon"]}" role="img" aria-label="Heat map of reported crime in {E(f["city"])}, last 30 days"></div></div>'
+                      '<p class="cv-fine">Each glow is a block of about 200 m. Red dots are serious violent reports from the last 14 days of data.</p>', "cv-s6"))
         rs = f.get("recent_serious") or []
-        rs_html = "".join(f'<li><b>{E(r["cat"])}</b><span>{E(dfmt(r["local"], "%a %b %-d, %-I %p"))} {E(r.get("tz") or tzab)}</span></li>' for r in rs[:8])
-        h.append('<div class="cr-grid2">' + cats_html(f.get("cats"), "What was reported (with change vs. previous 30 days)") +
-                 '<div>' + daily_html(f.get("daily")) +
-                 (f'<div class="cr-card"><h3>Latest serious violent reports</h3><ul class="cr-recent">{rs_html}</ul><p class="cr-mu">Shown by category and hour only, never by address or person.</p></div>' if rs_html else "")
-                 + '</div></div>')
-        h.append(f'<div class="cr-note">Source: {_src(f["source"], f["url"])} ({E(f["license"])}). Reports are initial police reports and can be reclassified later. '
-                 f'Counts follow BLACKOUT.NETWORK\'s category grouping, not legal charges. Last checked {E(_ago(f.get("last_ok")))}.</div>')
-    elif p["kind"] != "national":
+        if rs:
+            li = "".join(f'<li><b>{E(r["cat"])}</b><span>{E(dfmt(r["local"], "%a %b %-d, %-I %p"))} {E(r.get("tz") or tzab)}</span></li>' for r in rs[:6])
+            h.append(_sec("Latest", "Serious violent reports", f'<ul class="cv-list">{li}</ul><p class="cv-fine">Shown by category and hour only, never by address or person.</p>', "cv-s7"))
+        h.append(f'<p class="cv-fine">Source: {_src(f["source"], f["url"])} ({E(f["license"])}). Reports are initial police reports and can be reclassified later. '
+                 f'Counts follow BLACKOUT.NETWORK\'s category grouping, not legal charges. Last checked {E(_ago(f.get("last_ok")))}.</p>')
+    elif p["kind"] != "national" and feeds():
         names = ", ".join(x["city"] for x in feeds())
-        h.append(f'<div class="cr-note"><b>No near-real-time public feed covers {E(p["label"])} yet.</b> Showing the latest official FBI statistics instead. '
-                 f'Near-real-time maps are available for: {E(names)}.</div>')
-    h.append(f'<div class="cr-note">Official statistics: {_src("FBI Crime Data Explorer (UCR/NIBRS)", FBI_URL)}, public domain. Rates are offenses per 100,000 residents covered by reporting agencies.</div>')
+        h.append(f'<p class="cv-fine"><b>No near-real-time public feed covers {E(p["label"])} yet.</b> Showing the latest official FBI statistics. '
+                 f'Live maps exist for: {E(names)}.</p>')
+    h.append(f'<p class="cv-fine">Official statistics: {_src("FBI Crime Data Explorer (UCR/NIBRS)", FBI_URL)}, public domain. Rates are offenses per 100,000 residents covered by reporting agencies.</p>')
+    h.append(_viz_json(viz))
     return "".join(h)
+
+def _viz_json(viz):
+    return '<script type="application/json" class="cv-json">' + json.dumps(viz, separators=(",", ":")).replace("</", "<\\/") + '</script>'
+
 
 def _ago(iso):
     try: t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
@@ -467,20 +525,21 @@ def news_json(q):
     return {"ok": True, "area": a["label"], "items": d["items"], "fetched": d.get("fetched"), "stale": d.get("stale"), "html": news_html(a, d)}
 
 def news_html(a, d):
-    """Recent local crime reports: headline, date, place, source link. Monochrome; no images."""
+    """Recent local crime reports: headline, date, place, source link. Monochrome; no images. First 4 show, the rest sit behind a pill."""
     import crime_news as CN
     items = (d or {}).get("items") or []
     if not a or not items:
-        return ('<div class="cr-nw-empty">No recent local crime reports found from police or local news sources for this area in the last 7 days. '
-                'The statistics below are still current.</div>')
-    row = lambda x: (f'<li><a href="{E(x["url"])}" target="_blank" rel="noopener nofollow">{E(x["title"])}</a>'
-                     f'<span>{E(CN.fmt_date(x["date"]))} &middot; {E(x["place"])} &middot; {E(x["source"])}{" &middot; official release" if x.get("official") else ""}</span></li>')
+        return ('<p class="cr-nw-empty">No recent local crime reports found from police or local news sources for this area in the last 7 days. '
+                'The statistics above are still current.</p>')
+    row = lambda x, hid: (f'<li{" class=cv-hid hidden" if hid else ""}><a href="{E(x["url"])}" target="_blank" rel="noopener nofollow">{E(x["title"])}</a>'
+                          f'<span>{E(CN.fmt_date(x["date"]))} &middot; {E(x["place"])} &middot; {E(x["source"])}{" &middot; official release" if x.get("official") else ""}</span></li>')
     rec = [x for x in items if not x.get("earlier")][:10]; old = [x for x in items if x.get("earlier")][:6]
-    li = ("".join(row(x) for x in rec) if rec else '<li class="cr-nw-none">No new reports in the last 7 days.</li>') + \
-         (('<li class="cr-nw-sep">Earlier, last 30 days</li>' + "".join(row(x) for x in old)) if old else "")
-    return (f'<ul class="cr-nw-list">{li}</ul><p class="cr-mu">Headlines as published by each police agency or news outlet, last 7 days '
-            f'(earlier items fill in a quiet week). Open a headline to read the original report. Updated {E(CN.fmt_date((d or {}).get("fetched") or ""))}'
-            f'{", showing the last good list" if (d or {}).get("stale") else ""}.</p>')
+    allr = rec + old
+    li = "".join(row(x, i >= 4) for i, x in enumerate(allr))
+    more = f'<button type="button" class="cv-pill cv-more" data-n="{len(allr) - 4}">Show {len(allr) - 4} more</button>' if len(allr) > 4 else ""
+    quiet = '' if rec else '<p class="cv-fine">Nothing new in the last 7 days. These are the latest from the past month.</p>'
+    return (f'{quiet}<ul class="cr-nw-list">{li}</ul>{more}<p class="cv-fine">Headlines as published by each police agency or news outlet. Open one to read the original report. '
+            f'Updated {E(CN.fmt_date((d or {}).get("fetched") or ""))}{", showing the last good list" if (d or {}).get("stale") else ""}.</p>')
 
 def news_section(q, p):
     """Server-side shell for the reports block; app.js fills it from /api/crime/news (cached lists render immediately)."""
@@ -491,9 +550,9 @@ def news_section(q, p):
         d = CN.reports(a, allow_fetch=False)
     except Exception:
         d = None
-    inner = news_html(a, d) if d and d.get("items") else '<div class="cr-nw-empty">Loading recent reports from local police and news sources&hellip;</div>'
-    return (f'<section class="cr-nw" data-nwq="{E(q)}" aria-labelledby="cr-nw-h"><span class="cr-kick">Latest reports</span>'
-            f'<h3 id="cr-nw-h">Crime reports near {E(a["label"])}</h3><div class="cr-nw-body"{"" if d and d.get("items") else " data-load=1"}>{inner}</div></section>')
+    inner = news_html(a, d) if d and d.get("items") else '<p class="cr-nw-empty">Loading recent reports from local police and news sources&hellip;</p>'
+    return (f'<section class="cv-sec cr-nw" data-nwq="{E(q)}" aria-labelledby="cr-nw-h"><span class="cv-k">In the news</span>'
+            f'<h3 class="cv-h" id="cr-nw-h">Latest reports</h3><p class="cv-sub">Near {E(a["label"])}</p><div class="cr-nw-body"{"" if d and d.get("items") else " data-load=1"}>{inner}</div></section>')
 
 # ------------------------------------------------------------------------------------------------ newsletter hooks
 def brief_for(sub):
@@ -630,45 +689,57 @@ def render_page(q=""):
     if q: d = lookup(q)
     fm = meta("fbi_meta"); cm = meta("countries_meta")
     newest = max((x["newest"] for x in fs), default=None)
-    hero = (f'<section class="cr-hero"><div class="cr-row">{TILE}<div class="cr-ht"><div class="cr-live"><i></i>BLACKOUT.NETWORK · CRIME DATA</div>'
-            '<h2 class="cr-h2">Look up a place</h2>'
-            '<p>Type a US ZIP code, city, county or state, or any country. You get official rates per 100,000 people, how they compare and how they are trending, '
-            'plus a live heat map of recent police reports where the city publishes them.</p></div></div>'
+    n_cty = (q1("SELECT COUNT(*) FROM counties WHERE year IS NOT NULL") or [0])[0] if _db() else 0
+    n_cn = (q1("SELECT COUNT(*) FROM countries") or [0])[0] if _db() else 0
+    stats = "".join(x for x in (
+        f'<span><b>{len(fs)}</b> cities with live maps</span>' if fs else "",
+        f'<span><b>{n(n_cty)}</b> US counties</span>' if n_cty else "",
+        f'<span><b>{n(n_cn)}</b> countries</span>' if n_cn else "",
+        f'<span>Newest police report <b>{E(dfmt(newest, "%b %-d"))}</b></span>' if newest else "") if x)
+    hero = ('<section class="cr-hero"><div class="cr-ht"><h2 class="cr-h2">Look up a place</h2>'
+            '<p>A US ZIP, city, county or state, or any country.</p></div>'
             f'<form class="cr-search" action="/crime" method="get" role="search"><label for="cr-q" class="cr-vh">Place</label>'
             f'<input id="cr-q" name="place" type="search" value="{E(q)}" maxlength="80" autocomplete="off" placeholder="ZIP, city, county, state or country" enterkeyhint="search">'
             '<button type="submit">Look up</button></form>'
             '<div class="cr-chips">' + "".join(f'<a class="cr-chip" href="/crime?place={urllib.parse.quote(x)}" data-q="{E(x)}">{E(x)}</a>' for x in
                                                 ("60614", "Chicago, IL", "Cook County, IL", "Philadelphia", "Florida", "Canada")) + '</div>'
-            f'<div class="cr-stats"><span><b>{len(fs)}</b> cities with near-real-time maps</span><span><b>{n(q1("SELECT COUNT(*) FROM counties WHERE year IS NOT NULL")[0] if _db() else 0)}</b> US counties with FBI rates</span>'
-            f'<span><b>{n(q1("SELECT COUNT(*) FROM countries")[0] if _db() else 0)}</b> countries</span>'
-            + (f'<span>Newest police report: <b>{E(dfmt(newest, "%b %-d"))}</b></span>' if newest else "") + '</div></section>')
+            + (f'<div class="cr-stats">{stats}</div>' if stats else "") + '</section>')
     if d and d.get("ok"): res = d["html"]
     elif d: res = f'<div class="cr-empty">{E(d["message"])}</div>'
     else: res = (lookup("United States") or {}).get("html", "") if _db() else '<div class="cr-empty">Crime data is syncing. Please check back in a few minutes.</div>'
     result = f'<section class="cr-result" id="cr-result" aria-live="polite">{res}</section>'
-    cards = "".join(f'<a class="cr-city" href="/crime?place={urllib.parse.quote(x["city"] + ", " + x["st"])}" data-q="{E(x["city"] + ", " + x["st"])}">'
-                    f'<b>{E(x["city"])}, {E(x["st"])}</b><span>{n(x["n_window"])} reports · 30 days</span>'
-                    f'<small>Through {E(dfmt(x["window_end"], "%b %-d"))} · lag {E(x["lag"].split(" (")[0])}</small>{chg_html(chg(x["n_window"], x["n_prev"]), "vs. prior 30 days")}</a>' for x in fs)
-    cities = ('<div class="cr-sec"><h2>Cities with near-real-time police data</h2><span class="cr-mu">Updated every 30 minutes from each city\'s official open-data portal. '
-              'Everywhere else falls back to the latest official FBI statistics.</span></div>' f'<div class="cr-cities">{cards}</div>')
-    usmap = ('<div class="cr-sec"><h2>US counties: violent crime per 100,000</h2><span class="cr-mu">Latest full year each county\'s agencies reported to the FBI. '
-             'Grey means no recent complete data (often an agency still moving to NIBRS). Tap a county for details.</span></div>'
-             '<div class="cr-mapwrap"><div class="cr-map tall" id="cr-us" role="img" aria-label="Map of US counties shaded by violent crime rate"></div>'
-             f'<div class="cr-scale"><span>Lower</span><i class="cr-grad"></i><span>Higher</span></div></div>')
-    top = qa("SELECT name, rate, year FROM countries WHERE year>=2018 ORDER BY rate DESC LIMIT 10"); low = qa("SELECT name, rate, year FROM countries WHERE year>=2018 ORDER BY rate ASC LIMIT 10")
-    tl = lambda rows: "".join(f'<li><a href="/crime?place={urllib.parse.quote(r["name"])}" data-q="{E(r["name"])}">{E(r["name"])}</a><b>{r1(r["rate"])}</b><small>{r["year"]}</small></li>' for r in rows)
-    world = ('<div class="cr-sec"><h2>World: intentional homicides per 100,000</h2><span class="cr-mu">Latest official year per country (UNODC via World Bank). '
-             'Homicide is the most comparable crime measure across borders.</span></div>'
-             '<div class="cr-mapwrap"><div class="cr-map tall" id="cr-world" role="img" aria-label="World map of countries shaded by homicide rate"></div>'
-             f'<div class="cr-scale"><span>0</span><i class="cr-grad"></i><span>30+</span></div></div>'
-             f'<div class="cr-grid2"><div class="cr-card"><h3>Highest rates (2018 or later)</h3><ol class="cr-rank">{tl(top)}</ol></div>'
-             f'<div class="cr-card"><h3>Lowest rates (2018 or later)</h3><ol class="cr-rank">{tl(low)}</ol></div></div>')
-    nl = ('<section class="cr-cta"><div><div class="cr-kick">FREE · 7 AM &amp; 7 PM ET</div><h2>Get your area\'s crime numbers in the brief</h2>'
-          '<p>Add your ZIP, city or country, then tick <b>Include local crime summary in my briefs</b> and, if you want them, '
-          '<b>Real-time crime alerts for my area</b>. Both start off and you can change them any time in Manage preferences. Nothing is sent until you confirm by email.</p></div>'
-          '<div class="bng-inline-slot" data-src="crime"><a class="cr-btn red" href="/newsletter?utm_source=crime&amp;utm_medium=cta&amp;utm_campaign=crime">Get the free brief</a></div>'
-          '<p class="cr-mu">Follow us on YouTube and X too. Links are at the top of every page on blackout.network.</p></section>')
-    how = ('<section class="cr-card cr-how"><h3>How this works, and what we never show</h3><ul>'
+    cities = ""
+    if fs:
+        cards = "".join(f'<a class="cr-city" href="/crime?place={urllib.parse.quote(x["city"] + ", " + x["st"])}" data-q="{E(x["city"] + ", " + x["st"])}">'
+                        f'<b>{E(x["city"])}, {E(x["st"])}</b><span>{n(x["n_window"])} reports · 30 days</span>'
+                        f'<small>Through {E(dfmt(x["window_end"], "%b %-d"))} · lag {E(x["lag"].split(" (")[0])}</small>{chg_html(chg(x["n_window"], x["n_prev"]), "vs. prior 30 days")}</a>' for x in fs)
+        cities = _sec("Live data", "Cities with police feeds", '<p class="cv-sub">Updated every 30 minutes from each city\'s open-data portal.</p>' f'<div class="cr-cities">{cards}</div>', "cv-s8")
+    usmap = _sec("The country", "Every US county",
+                 '<p class="cv-sub">Violent crime per 100,000 residents, latest full FBI year. Grey means no recent complete data. Tap a county.</p>'
+                 '<div class="cr-mapwrap"><div class="cr-map tall" id="cr-us" role="img" aria-label="Map of US counties shaded by violent crime rate"></div>'
+                 '<div class="cr-scale"><span>Lower</span><i class="cr-grad"></i><span>Higher</span></div></div>', "cv-s9") if n_cty else ""
+    top = qa("SELECT name, rate, year FROM countries WHERE year>=2018 ORDER BY rate DESC LIMIT 10") if _db() else []
+    low = qa("SELECT name, rate, year FROM countries WHERE year>=2018 ORDER BY rate ASC LIMIT 10") if _db() else []
+    rk = lambda rows: [{"name": r["name"], "v": r["rate"], "year": r["year"]} for r in rows]
+    world = ""
+    if n_cn:
+        wviz = {"top": rk(top), "low": rk(low)}
+        world = _sec("The world", "Homicide, country by country",
+                     '<p class="cv-sub">Intentional homicides per 100,000 people, latest official year (UNODC via World Bank). Tap a country on the map or a bar.</p>'
+                     '<div class="cr-mapwrap"><div class="cr-map tall" id="cr-world" role="img" aria-label="World map of countries shaded by homicide rate"></div>'
+                     '<div class="cr-scale"><span>0</span><i class="cr-grad"></i><span>30+</span></div></div>'
+                     '<div class="cv-twin"><div><h4 class="cv-h4">Highest</h4><div class="cv-viz" data-v="rank-top"></div></div>'
+                     '<div><h4 class="cv-h4">Lowest</h4><div class="cv-viz" data-v="rank-low"></div></div></div>'
+                     '<script type="application/json" class="cv-json">' + json.dumps({"rank": wviz}, separators=(",", ":")).replace("</", "<\\/") + '</script>', "cv-s10")
+    go_ = ('<section class="cv-sec cv-go" id="cv-go"><span class="cv-k">Keep going</span><h3 class="cv-h">Don\'t stop here.</h3>'
+           '<p class="cv-sub">Four more ways to see what is going on near you.</p>'
+           '<div class="cv-gobtns">'
+           '<a class="cv-btn" href="/map"><b>See it on the map</b><span>Live signals, pinned</span></a>'
+           '<a class="cv-btn" href="/wire"><b>Latest crime stories</b><span>The Wire, newest first</span></a>'
+           '<a class="cv-btn" href="#cr-look" data-focus="cr-q"><b>Compare another place</b><span>Any ZIP, city or country</span></a>'
+           '<a class="cv-btn" href="/newsletter?utm_source=crime&amp;utm_medium=cta&amp;utm_campaign=crime"><b>Get crime alerts</b><span>Free brief, 7 AM &amp; 7 PM ET</span></a>'
+           '</div></section>')
+    how = ('<details class="cv-how"><summary class="cv-pill">How we get these numbers</summary><ul>'
            '<li><b>Official rates</b> come from the FBI Crime Data Explorer (UCR/NIBRS): offenses reported by city police and sheriffs, divided by the population those agencies cover. '
            'County figures add up every reporting agency in the county; when they cover less than 60% of residents we say so. The FBI publishes monthly data about 1 to 3 months behind.</li>'
            '<li><b>Near-real-time maps</b> use each city\'s own open-data incident feed, checked every 30 minutes. Most cities publish with a lag of 1 to 7 days, New York quarterly; '
@@ -681,13 +752,13 @@ def render_page(q=""):
            'US Census ZIP-to-county and population files (public domain) · city portals listed on each map. Map tiles: '
            f'{_src("OpenFreeMap", "https://openfreemap.org/")} © {_src("OpenMapTiles", "https://www.openmaptiles.org/")} data © {_src("OpenStreetMap contributors", "https://www.openstreetmap.org/copyright")}. '
            f'FBI data last refreshed {E(_ago(fm.get("fetched")))}; homicide data updated by the World Bank {E(cm.get("lastupdated") or "")}.</li>'
-           '<li>Research only: BLACKOUT.NETWORK is not a police or emergency service. In an emergency call 911 (or your local number).</li></ul></section>')
+           '<li>Research only: BLACKOUT.NETWORK is not a police or emergency service. In an emergency call 911 (or your local number).</li></ul></details>')
     body = (f'<main class="cr cr-full" id="main">{media_hero()}'
             f'<div class="cr-in">{hero}</div>'
             + panel("a", f'<div class="cr-in">{result}</div>', "Reports, statistics and the local heat map")
-            + panel("b", f'<div class="cr-in">{cities}{usmap}</div>', "Cities and US counties")
-            + panel("c", f'<div class="cr-in">{world}</div>', "World")
-            + f'<div class="cr-in">{nl}{how}</div></main>')
+            + (panel("b", f'<div class="cr-in">{cities}{usmap}</div>', "Cities and US counties") if (cities or usmap) else "")
+            + (panel("c", f'<div class="cr-in">{world}</div>', "World") if world else "")
+            + f'<div class="cr-in">{go_}{how}</div></main>')
     foot = ('<footer class="cr-foot">BLACKOUT.NETWORK · <a href="/">The Wire</a> · <a href="/weather">Weather</a> · <a href="/#preppers">Preppers</a> · '
             '<a href="/newsletter">Newsletter</a> · <a href="/sources">Sources</a> · <a href="/privacy">Privacy</a> · <a href="/tos">Terms</a> · <a href="/credits#crime">Image credits</a></footer>')
     path = "/crime" + (f"?place={urllib.parse.quote(q)}" if q else "")
@@ -708,12 +779,12 @@ def render_page(q=""):
     head = (sitenav.head_html("crime", path) + '<meta name="robots" content="index,follow,max-image-preview:large">'
             '<meta name="keywords" content="crime map, crime rate by ZIP code, crime statistics, county crime rate, violent crime rate, property crime, crime near me, homicide rate by country, FBI crime data">'
             '<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False).replace("</", "<\\/") + '</script>'
-            '<link rel="stylesheet" href="/api/crime/app.css?v=4">')
+            '<link rel="stylesheet" href="/api/crime/app.css?v=6"><link rel="stylesheet" href="/api/crime/static/charts.css?v=6">')
     if title != TITLE: head = head.replace(f"<title>{E(TITLE)}</title>", f"<title>{E(title)}</title>", 1)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + head +
             '<link rel="stylesheet" href="/theme.css"><link rel="icon" href="/favicon.ico?v=b2" sizes="any">'
             '<style>body{margin:0;background:var(--bn-bg,#0B0D10);overflow-x:hidden;overflow-x:clip}</style></head><body><a class="skip bn-skip" href="#main" style="position:absolute;left:-999px">Skip to content</a>'
-            + sitenav.header_html("@crime") + body + foot + '<script src="/api/crime/app.js" defer></script></body></html>').encode("utf-8")
+            + sitenav.header_html("@crime") + body + foot + '<script src="/api/crime/static/charts.js?v=6" defer></script><script src="/api/crime/app.js?v=6" defer></script></body></html>').encode("utf-8")
 
 def handle_get(path, qs):
     qs = qs or {}
