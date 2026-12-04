@@ -329,6 +329,11 @@ class T213(unittest.TestCase):
     def test_refresh_sound(self):
         self.assertIn('MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); }', self.js)
         for k in ('ptr-womp-down', 'navigator.audioSession', 'S.type = "playback"', '"bn_wire_sound"', '"bn_wire_mute"', "IDLE_MS"): self.assertIn(k, self.js)
+        self.assertIn('fetch("/audio/" + STEMS[k] + ".mp3?v=4")', self.js)
+        self.assertNotIn('fetch("/audio/" + STEMS[k] + ".mp3?v=3")', self.js)
+        self.assertIn('dn: [275, 135, .34, .85]', self.js)
+        self.assertNotIn('dn: [275, 490, .34, .85]', self.js)
+        self.assertIn('var CRIT_AUDIO_URL="/api/signal/crit-alert-defcon.mp3?v=2";', self.js)
     def test_follow_audio_synced_to_flight(self):
         self.assertIn("LEAD_MS = 420, FLY_MS = 2600", self.js)
         self.assertIn("duration: FLY_MS, essential: true", self.js)
