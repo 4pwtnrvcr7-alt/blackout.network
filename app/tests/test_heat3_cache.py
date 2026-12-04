@@ -327,13 +327,40 @@ class T213(unittest.TestCase):
     def test_rail_follow_and_labels(self):
         h = self.html
         self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_soundb"', h); self.assertIn('id="m3_mapb"', h); self.assertIn('id="m3_north"', h)
-        for lab in ("Map", "Zoom In", "Zoom Out", "My Location", "North", "Refresh"): self.assertIn(">%s</span>" % lab, h)
+        for lab in ("Map", "Zoom In", "Zoom Out", "My Location", "North", "Place", "More", "Refresh"): self.assertIn(">%s</span>" % lab, h)
         self.assertNotIn("Auto-Follow", h)          # t238u: Follow left the rail; it is a HUD pill beside Key
         self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_keybtn"'))      # Dec 4 2026: follow is in capsule 2; Key and Sound are in the Tools sheet
+        self.assertLess(h.index('id="m3_fbtn"'), h.index('id="m3_placeb"'))
+        self.assertLess(h.index('id="m3_placeb"'), h.index('id="m3_followb"'))
         self.assertLess(h.index('id="m3_tools"'), h.index('id="m3_soundb"')); self.assertLess(h.index('id="m3_tools"'), h.index('id="m3_keybtn"'))      # Sound and Help sit in the More sheet
         self.assertNotIn('id="m3_lblb"', h)      # Dec 4 2026 (t513u): the Labels button left the More sheet (labels show on hover / tap)
         self.assertNotIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
         self.assertIn("BN_M3_LBL_MS || 5000", self.js)
+    def test_filters_are_only_time_rank_type_and_tips_are_portaled(self):
+        # Dec 4 2026 (t595): Filters holds time, severity and type only. Region / search / radius are the Place sheet.
+        # Menu help tips render in #m3_bltip (fixed, high z-index) so the column cannot clip them; tap works on phones.
+        h, js = self.html, self.js
+        p0, p1 = h.index('id="m3_panel"'), h.index("</section>", h.index('id="m3_panel"'))
+        panel = h[p0:p1]
+        self.assertIn('id="m3_ftime"', panel); self.assertIn('id="m3_types"', panel); self.assertIn('id="m3_rkf"', panel)
+        self.assertNotIn('id="m3_regs"', panel); self.assertNotIn('id="m3_q"', panel); self.assertNotIn('id="m3_locf"', panel)
+        self.assertIn('id="m3_placeb"', h); self.assertIn('id="m3_placesheet"', h)
+        ps = h[h.index('id="m3_placesheet"'):h.index("</section>", h.index('id="m3_placesheet"'))]
+        self.assertIn('id="m3_regs"', ps); self.assertIn('id="m3_q"', ps); self.assertIn('id="m3_locf"', ps); self.assertIn('id="m3_rad"', ps)
+        self.assertIn("<b>Filters</b>Time, severity and type", h)
+        self.assertIn("<b>Place</b>Region, search, and a distance from a ZIP or city", h)
+        self.assertNotIn("Time, severity, type, region and place", h)
+        self.assertIn('p: ["m3_placeb", "m3_placesheet"]', js)
+        self.assertIn("function nFilter()", js); self.assertIn("function nPlace()", js)
+        self.assertIn("if (ready && map && loadedOnce) {", js)
+        self.assertNotIn("loadedOnce && LD.done", js)
+        tools = open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))), "signal_map_static", "map3_tools.js")).read()
+        tcss = open(__import__("os").path.join(__import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__))), "signal_map_static", "map3_tools.css")).read()
+        self.assertIn("function railTips", tools)
+        self.assertIn('id = "m3_bltip"', tools)
+        self.assertIn("z-index:80", tcss)
+        self.assertIn("#m3_bltip", tcss)
+        self.assertIn("#m3_placesheet", tcss)
     def test_refresh_sound(self):
         self.assertIn('MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); }', self.js)
         for k in ('ptr-womp-down', 'navigator.audioSession', 'S.type = "playback"', '"bn_wire_sound"', '"bn_wire_mute"', "IDLE_MS"): self.assertIn(k, self.js)
