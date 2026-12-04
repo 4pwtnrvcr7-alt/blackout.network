@@ -2967,7 +2967,7 @@ def build_mime(to, subject, html_, text, unsub_url=None, kind="issue", c=None, t
     return m
 
 RESERVED = re.compile(r"(@|\.)(example\.(com|net|org)|test|invalid|localhost|example)$")
-TRANSACTIONAL_KINDS = ("confirm", "already", "test_live")   # test_live: admin one-off test issue to a confirmed subscriber
+TRANSACTIONAL_KINDS = ("confirm", "already", "test_live", "x7_hold")   # test_live: admin one-off test issue; x7_hold: rank 7+ X HOLD mail to X7_HOLD_TO
 def sender_status(kind="issue"):
     """Effective mode + why. Never returns secret values, only whether each required key is present.
     Transactional mail (confirm / already-subscribed) may go live with transactional_sending_approved alone; issues stay gated by
