@@ -918,6 +918,12 @@ def _ingest_source(src, c, now, recent, res):
         why = _reject(title, cat, rank, [host, _host(src["url"])], official, src.get("name") or "")
         if why:
             _rej(why); continue
+        try:   # Dec 4 2026 (Matt t527u/t528u): wire-service press releases and promo copy never enter the Wire (official recalls / agency releases pass)
+            import wire_block as _WBp
+            if _WBp.press_release_reason(title, it.get("summary") or "", [src.get("name") or ""], [{"u": it.get("link") or ""}]):
+                _rej("press release"); continue
+        except Exception:
+            pass
         if _clerical_item(title, it.get("summary") or ""):
             _rej("clerical junk"); continue
         toks = _toks(title)
@@ -1276,6 +1282,13 @@ def _verify(c, now, cid, row):
     hosts = [h for h in (_host(l.get("url")) for l in row.get("links") or []) if h][:3] or ["example.com"]
     official = row.get("confidence") == "High"
     why = None if official else _reject(row["title"], row.get("category") or "", int(row.get("rank") or 3), hosts, official)
+    if not why and not official:   # Dec 4 2026 (Matt t527u/t528u): queued press releases are dropped at release time too
+        try:
+            import wire_block as _WBp
+            if _WBp.press_release_reason(row["title"], row.get("brief") or "", [(l or {}).get("source") or "" for l in row.get("links") or []], row.get("links") or []):
+                why = "press release"
+        except Exception:
+            pass
     toks = _toks(row["title"])
     pub = _published_recent(c, now, cid); mac = _mac_recent(now)
     if not why and not official:
@@ -1485,15 +1498,20 @@ def backfill_places():
     try:
         with c:
             c.execute("CREATE TABLE IF NOT EXISTS hub_loc(cid TEXT PRIMARY KEY, v INTEGER, orig_loc TEXT, orig_lat REAL, orig_lon REAL, label TEXT, how TEXT, at REAL)")
+        with c:   # Dec 4 2026: rows already placed by v3 with a real place cannot change in v4 -> mark them current in SQL, no Python pass over every row
+            c.execute("""UPDATE hub_loc SET v=? WHERE v >= 3 AND v < ? AND cid IN
+                         (SELECT cluster_id FROM clusters WHERE cluster_id LIKE 'h-%' AND TRIM(COALESCE(location,'')) NOT IN ('', 'Not listed'))""",
+                      (HP.VERSION, HP.VERSION))
         rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links, h.v FROM clusters k
-                            LEFT JOIN hub_loc h ON h.cid = k.cluster_id WHERE k.cluster_id LIKE 'h-%' AND (h.v IS NULL OR h.v < ?)""",
+                            LEFT JOIN hub_loc h ON h.cid = k.cluster_id WHERE k.cluster_id LIKE 'h-%' AND (h.v IS NULL OR h.v < ?)
+                            ORDER BY k.first_seen DESC""",
                          (HP.VERSION,)).fetchall()
         done = []
         import location_tags as _LT
         bumped = []
         for cid, title, brief, loc, lat, lon, links, hv in rows:
-            if hv is not None and hv >= 2 and not (_LT.has_origin(title) or _LT.has_origin(brief)):
-                bumped.append(cid); continue          # already placed by v2 and no origin phrase: nothing can change, just mark it v3
+            if hv is not None and hv >= 2 and (loc or "").strip() not in ("", "Not listed") and not (_LT.has_origin(title) or _LT.has_origin(brief)):
+                bumped.append(cid); continue          # already placed by v2 and no origin phrase: nothing can change, just mark it current (v4 re-locates rows with no place: datelines, AP states, body text)
             try: src = (json.loads(links or "[]") or [{}])[0].get("source") or ""
             except Exception: src = ""
             prev = c.execute("SELECT orig_loc, orig_lat, orig_lon FROM hub_loc WHERE cid=?", (cid,)).fetchone()
@@ -1502,6 +1520,7 @@ def backfill_places():
                 g = HP.locate(title or "", brief or "", o_loc or "", src, o_lat, o_lon)
             except Exception:
                 continue
+            time.sleep(0.002)          # yield: this runs on the publisher thread beside live requests
             nl = g.get("label") or o_loc
             nla, nlo = (o_lat, o_lon) if o_lat is not None else (g.get("lat"), g.get("lon"))
             done.append((cid, o_loc, o_lat, o_lon, g, nl, nla, nlo))
