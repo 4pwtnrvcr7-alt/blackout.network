@@ -1063,7 +1063,9 @@
   function closePops(quiet) { for (var n in POPS) if (popIs(n)) setPop(n, false, quiet); }
   function setPanel(open, quiet) { if (!open && !popIs("f")) return; setPop("f", open, quiet); }
   function setDock(open) { if (!open) closePops(); }
-  function setKey(open) { if (!open && $("m3_key").hidden) return; setPop("k", open); }
+  function setKey(open) { if (!open && $("m3_key").hidden) return;
+    if (open) { try { if (W.bnTools && W.bnTools.close) W.bnTools.close(); } catch (e) {} try { if (W.bnMapSheet && W.bnMapSheet.close) W.bnMapSheet.close(); } catch (e) {} }
+    setPop("k", open); }
   var keyLog = [];
 
   var UI_LS = "bn_map_hide_all";
