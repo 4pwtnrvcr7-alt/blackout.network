@@ -880,34 +880,51 @@ class CommsInviteGate(unittest.TestCase):
         self.assertEqual(code, 200); self.assertEqual(body, {"ok": True})
         return {"cookie": h["Set-Cookie"].split(";", 1)[0]}, h["Set-Cookie"]
 
-    def test_comms_is_open_real_app_no_invite_box(self):
-        """Dec 4 2026 (Matt pt180u): /comms is the real Comms 2.0 app for everyone, no invitation code."""
+    def test_locked_shows_invite_page_unlocked_shows_comms2(self):
+        """Dec 4 2026 (Matt pt190u): without the cookie, /comms is the existing invite page; with it, Comms 2.0."""
         code, body, typ, h = comms.handle_get("/comms", {}, headers={})
-        self.assertEqual(code, 200); self.assertIn("data-bn-standalone", body); self.assertIn('id="im2"', body)
-        self.assertNotIn('id="comms_code"', body); self.assertNotIn("Invitation code", body); self.assertNotIn("Coming soon", body)
+        self.assertEqual(code, 200)
+        self.assertIn("Coming soon", body); self.assertIn('id="comms_code"', body); self.assertIn("Invitation code", body)
+        self.assertIn("<h1>Comms</h1>", body); self.assertNotIn("Welcome to Comms", body); self.assertNotIn('id="im2"', body)
         self.assertIn("no-store", h["Cache-Control"])
-        self.assertIn("Welcome to Comms", body)
         self.assertNotIn(self.CODE, body)
+        # buttons are full pills, dark theme, no forbidden words in visible copy
+        self.assertIn("border-radius:9999px", comms.CSS)
+        self.assertIn("background:#000!important", comms.CSS)
+        vis = re.sub(r"<(script|style)\b.*?</\1>", "", body, flags=re.S)
+        vis = re.sub(r"<[^>]+>", " ", vis)
+        self.assertIsNone(re.search(r"\b(channels?|relays?|meshtastic|mesh|nodes?|sticks?|stones?)\b", vis, re.I))
+        hdr, _ = self._cookie()
+        code, body, typ, h = comms.handle_get("/comms", {}, headers=hdr)
+        self.assertEqual(code, 200); self.assertIn("data-bn-standalone", body); self.assertIn('id="im2"', body)
+        self.assertIn("Welcome to Comms", body); self.assertNotIn("Coming soon", body); self.assertNotIn('id="comms_code"', body)
 
-    def test_open_routes_and_still_gated_legacy_extras(self):
+    def test_auth_and_delivery_need_the_cookie(self):
         c, _, _, h = comms.handle_get("/comms/lab", {}, headers={})
         self.assertEqual((c, h["Location"]), (302, "/comms"))
         self.assertEqual(comms.handle_get("/comms/lab/x", {}, headers={})[0], 302)
-        # open: accounts + delivery
-        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers={})[0], 200)
-        self.assertEqual(comms.handle_get("/comms/auth/status", {}, headers={})[0], 200)
-        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {"r": ["ab" * 16 + ":0"]}, headers={})[0], 200)
-        self.assertEqual(comms.handle_get("/comms/relay/poll", {"room": ["ab" * 16]}, headers={})[0], 200)
+        # accounts + delivery stay locked without the cookie (signup rate limits still apply once unlocked)
+        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers={})[0], 403)
+        self.assertEqual(comms.handle_get("/comms/auth/status", {}, headers={})[0], 403)
+        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {"r": ["ab" * 16 + ":0"]}, headers={})[0], 403)
+        self.assertEqual(comms.handle_get("/comms/relay/poll", {"room": ["ab" * 16]}, headers={})[0], 403)
         for p in ("/comms/auth/register", "/comms/auth/login", "/comms/relay/send", "/api/comms/relay/send"):
-            r = comms.handle_post(p, {}, ip="2.2.2.2", headers={})
-            self.assertNotEqual(r[0], 403, p)
-        self.assertNotEqual(comms.handle_put("/comms/auth/vault", {}, headers={})[0], 403)
-        # retired v1.0 extras keep the old gate
+            self.assertEqual(comms.handle_post(p, {}, ip="2.2.2.2", headers={})[:2], (403, {"error": "invite_required"}), p)
+        self.assertEqual(comms.handle_put("/comms/auth/vault", {}, headers={})[0], 403)
         for p in ("/comms/assets/app.js", "/api/comms/app.js", "/comms/map/state", "/comms/anything"):
             self.assertEqual(comms.handle_get(p, {}, headers={})[0], 403, p)
         for p in ("/comms/map/presence", "/comms/map/boosters"):
             self.assertEqual(comms.handle_post(p, {}, ip="2.2.2.2", headers={})[:2], (403, {"error": "invite_required"}), p)
         self.assertEqual(comms.handle_delete("/comms/map/presence", {}, headers={})[0], 403)
+        # POST /comms/invite itself stays open
+        self.assertEqual(comms.handle_post("/comms/invite", {"code": "nope"}, ip="2.2.2.2", headers={})[0], 401)
+        # with the cookie, accounts + delivery + the real app work
+        hdr, _ = self._cookie()
+        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers=hdr)[0], 200)
+        st = comms.handle_get("/comms/auth/status", {}, headers=hdr)
+        self.assertEqual(st[0], 200); self.assertTrue(st[1]["invite_required"])
+        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {"r": ["ab" * 16 + ":0"]}, headers=hdr)[0], 200)
+        self.assertNotEqual(comms.handle_post("/comms/auth/register", {}, ip="2.2.2.2", headers=hdr)[0], 403)
 
     def test_invalid_code_no_cookie(self):
         code, body, typ, h = comms.handle_post("/comms/invite", {"code": "nope"}, ip="3.3.3.3", headers={})
@@ -1024,12 +1041,19 @@ class CommsDirectory(unittest.TestCase):
         self.assertEqual(self.pub({})[0], 401)
 
     def test_directory_and_lookup_need_a_signed_in_account(self):
-        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"   # the old gate no longer applies here
+        # invite off (this class): lookup still needs a signed-in token (401, not an open directory)
         self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={})[0], 401)
         self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={"authorization": "Bearer x.y"})[0], 401)
         self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 401)
         self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "qq_viewer"}, headers=self.V)[0], 200)
         self.assertIn('"/comms/auth"', open(_os.path.join(_os.path.dirname(comms.__file__), "render_app.py"), encoding="utf-8").read())
+        # invite on, no cookie: 403 before the token check
+        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"
+        try:
+            self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={})[0], 403)
+            self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 403)
+        finally:
+            comms.GATE_ENABLED = False
 
     # ---- /comms/auth/search (people directory search)
     def srch(self, q, hdr=None, **kw):
@@ -1396,13 +1420,13 @@ class Comms2Page(unittest.TestCase):
         self.assertEqual(addons.ROUTES.get("/comms"), "comms")
         self.assertEqual(addons.ROUTES.get("/api/comms"), "comms")
         old = comms.GATE_ENABLED
-        comms.GATE_ENABLED = True       # even with the legacy gate on, /comms is the open app
+        comms.GATE_ENABLED = True       # without a cookie, the existing invite page; the real app needs the cookie
         try:
             code, body = comms.handle_get("/comms", {}, headers={})[:2]
         finally:
             comms.GATE_ENABLED = old
         self.assertEqual(code, 200)
-        self.assertIn("im2-app", body); self.assertNotIn("<h1>Comms</h1>", body); self.assertNotIn("Coming soon", body)
+        self.assertIn("Coming soon", body); self.assertIn("<h1>Comms</h1>", body); self.assertNotIn("im2-app", body)
         for p in ("/comms2", "/comms2/"):
             c, _, _, h = comms2.handle_get(p, {}, headers={})
             self.assertEqual((c, h["Location"]), (302, "/comms"))

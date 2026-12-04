@@ -63,6 +63,10 @@ html body.comms-page>main#main.comms-main{
 .comms-inv button:disabled{opacity:.5;cursor:default}
 .comms-err{min-height:20px;margin:14px 0 0;font:500 13px/20px var(--bn-font-ui,Inter,system-ui,sans-serif);color:rgba(255,255,255,.6);text-align:center}
 @media(max-width:480px){.comms-inv{max-width:360px}}
+/* This page only: every control is a full pill (Matt, Dec 4). */
+body.comms-page button,body.comms-page input,body.comms-page a.bna-cta,body.comms-page a.bn-cta,
+body.comms-page .bn-pop-btn,body.comms-page .bn-close,body.comms-page .bns-x{
+  border-radius:9999px!important}
 """
 
 INVITE_JS = (
@@ -872,15 +876,14 @@ def invite_submit(data, ip=None, headers=None, raw=None):
 
 
 def _is_comms_path(p):
-    """Routes that still need the (legacy) invitation cookie. Dec 4 2026 (Matt pt180u): /comms is the open Comms app, so the page,
-    accounts (/comms/auth/*) and message delivery (/comms/relay/*) are open to everyone, protected by their own rate limits.
-    Only the retired v1.0 extras (map, lab assets, firmware) stay behind the old gate."""
-    if p in OPEN_PATHS or p.startswith(OPEN_PREFIXES): return False
+    """Dec 4 2026 (Matt pt190u): /comms, accounts and message delivery sit behind the existing invitation cookie again.
+    Only POST /comms/invite is open (GET /comms is handled separately and serves the invite page when locked)."""
+    if p in OPEN_PATHS or (OPEN_PREFIXES and p.startswith(OPEN_PREFIXES)): return False
     return p == "/comms" or p.startswith("/comms/") or p == "/api/comms" or p.startswith("/api/comms/")
 
 
-OPEN_PATHS = ("/comms", "/comms/invite")
-OPEN_PREFIXES = ("/comms/auth/", "/comms/relay/", "/api/comms/relay/")
+OPEN_PATHS = ("/comms/invite",)
+OPEN_PREFIXES = ()
 
 
 def _denied():
@@ -901,9 +904,11 @@ def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/") or "/"
     if p == "/comms/lab" or p.startswith("/comms/lab/"):   # v1.0 lab retired (blank slate): its old sessions must not come back
         return 302, "", "text/plain", dict(GATE_HEADERS, Location="/comms")
-    if p == "/comms":                                        # Comms 2.0, the real app (comms2.py, real accounts + end-to-end)
-        import comms2
-        return 200, comms2.page(real=True), "text/html", dict(GATE_HEADERS)
+    if p == "/comms":                                        # locked: existing invite page; unlocked: Comms 2.0
+        if invite_ok(headers):
+            import comms2
+            return 200, comms2.page(real=True), "text/html", dict(GATE_HEADERS)
+        return 200, _page(), "text/html", dict(GATE_HEADERS)
     if _is_comms_path(p) and not invite_ok(headers):
         return _denied()
     if p.startswith("/comms/auth/"):
