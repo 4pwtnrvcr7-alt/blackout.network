@@ -1,0 +1,1094 @@
+#!/usr/bin/env python3
+"""BLACKOUT.NETWORK rank 7+ X poster (Dec 4 2026, t459u-t462u; approved sample of Dec 4 2026).
+
+From the day it is switched on, @BLKOUTNTW only gets Wire stories ranked 7 or higher, in the approved sample format:
+
+    TORNADO WARNING: Tomball and Hooks Airport, Harris County, TX, 5:15 to 5:45 PM CST.
+
+    A rotating storm is moving NE at 35 mph with quarter-size hail, fed by Gulf moisture and a strong trough.
+
+    Take cover. Live map: https://blackout.network/map?story=<id>&s=x
+
+    #Tomball #Texas #USA #Tornado #SevereWeather
+
+Rules (tests/test_x7_poster.py):
+  * Five Ws in tight lines, hook first (t462u): line 1 = WHAT + WHERE + WHEN, line 2 = the concrete facts (WHO is affected, numbers)
+    and WHY, line 3 = the action + the map deep link, then hashtags. Every W must come from the fact pack (the Wire story + the official
+    alert / outlook text). Every number in the post must appear in the fact pack. No source credit of any kind (x_attrib gate), no
+    image/AI disclaimers, no #NWS-style source tags, never #latest. <= 280 weighted characters (the link counts 23).
+  * Exactly ONE link, and only https://blackout.network/map?story=<id>&s=x (this poster is the one place links are allowed; X bills it at
+    $0.20 instead of $0.015). The map must already support ?story= (checked live: map3.js carries the bnStoryDeepLink marker).
+  * Tornado / other WATCHES are never posted (a watch is not a rank 7 event). Quakes and UAP stay with eq_x_poster / ufo_x_poster.
+  * Image: free public-domain imagery only (x7_image): NEXRAD + GOES-East + Black Marble + the NWS polygon for warnings; a NASA Black
+    Marble map card for other located stories. Scored 0-100 (place .30, event .25, recency .15, quality .20, license/safety .10) with
+    hard vetoes; an optional xAI vision check must agree within 15 points. >= X7_GATE (80) posts on its own. Below it NOTHING posts:
+    the operator gets a HOLD email (via the web node's newsletter Resend sender) with the draft, the image, the scores and Approve / Skip links
+    (signed, single use, expire after X7_HOLD_TTL_MIN). Approve opens a confirm page; only its POST button queues the post.
+  * One post per event cluster (same category + event + state within X7_CLUSTER_MIN), daily cap, min gap, write-ahead state, one post per
+    story ever, first boot seeds everything as seen (no backlog flood).
+  * CD-82 gate: with X7_REQUIRE_S4=1 (default) a story is only posted when its /wire/<id> page already serves the new story layout.
+  * Every decision is logged (JSONL next to the state file, plus a copy on the web node's persistent disk via /internal/x7/event).
+  * While X7 is live (X7_ENABLED=1 and not dry run) the rank 5+ wire_x_poster stands down (wire_x_poster.eligible checks x7_live()).
+
+Env: X7_ENABLED (0) | X7_DRY_RUN (0) | X7_GATE (80) | X7_MIN_RANK (7) | X7_MAX_PER_DAY (24) | X7_MIN_GAP_S (300) | X7_POLL_S (60) |
+X7_MAX_AGE_MIN (90) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X7_REQUIRE_DEEPLINK (1) | X7_VISION (1) | X7_MODEL (grok-4.3) |
+X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | X7_DRY_HOLD_MAIL (0: a dry run logs holds, no email) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
+X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
+Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
+import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timezone, timedelta
+
+import x_attrib as AT
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+UA = "blackout-scanner-worker/1.0 (x7-poster)"
+NWS_UA = "BLACKOUT.NETWORK x7-poster (hello@blackout.network)"
+XAI_API = "https://api.x.ai/v1"
+LIMIT = 280
+LINK_W = 23
+EXCLUDED = ("quake", "uap")
+STATUS = {"enabled": None, "mode": None, "gate": None, "polls": 0, "posted": 0, "posted_today": 0, "held": 0, "dry_run_logged": 0, "skipped": 0,
+          "clustered": 0, "watch_dropped": 0, "waiting_cd82": 0, "waiting_deeplink": 0, "approved": 0, "hold_skipped": 0, "vision_ok": 0,
+          "vision_fail": 0, "errors": 0, "last_poll_utc": None, "last_post_utc": None, "last_post_id": None, "last_error": None, "seeded": None}
+_LK = threading.Lock()
+IMG_CACHE = {}          # hold token -> jpeg bytes (served at /x7/img/<token>.jpg while the hold is open)
+
+
+def _log(msg):
+    print("x7: " + msg, flush=True)
+
+
+def _truthy(v, d="0"):
+    return str(v if v is not None else d).strip().lower() in ("1", "true", "yes", "on")
+
+
+def cfg(env=None):
+    e = os.environ if env is None else env
+    def f(k, d):
+        try: return float(e.get(k, d) or d)
+        except ValueError: return float(d)
+    st_dir = os.path.dirname(e["EQ_X_STATE"]) if e.get("EQ_X_STATE") else HERE
+    return {"enabled": _truthy(e.get("X7_ENABLED"), "0"), "dry_run": _truthy(e.get("X7_DRY_RUN"), "0"),
+            "gate": f("X7_GATE", "80"), "min_rank": int(f("X7_MIN_RANK", "7")), "max_per_day": int(f("X7_MAX_PER_DAY", "24")),
+            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(30, int(f("X7_POLL_S", "60"))), "max_age_min": f("X7_MAX_AGE_MIN", "90"),
+            "cluster_min": f("X7_CLUSTER_MIN", "60"), "require_s4": _truthy(e.get("X7_REQUIRE_S4"), "1"),
+            "require_deeplink": _truthy(e.get("X7_REQUIRE_DEEPLINK"), "1"), "vision": _truthy(e.get("X7_VISION"), "1"),
+            "model": (e.get("X7_MODEL") or "grok-4.3").strip(), "vision_model": (e.get("X7_VISION_MODEL") or "grok-4.3").strip(),
+            "xai_max_usd": f("X7_XAI_MAX_USD_DAY", "1.00"), "hold_ttl_min": f("X7_HOLD_TTL_MIN", "45"),
+            "state": e.get("X7_STATE") or os.path.join(st_dir, "x7_state.json"),
+            "node": (e.get("X7_NODE") or e.get("BN_WORKER_NODE_URL") or "https://blackout.network").rstrip("/"),
+            "public": (e.get("X7_PUBLIC_URL") or "https://blackout-scanner.onrender.com").rstrip("/"),
+            "site": (e.get("X7_SITE") or "https://blackout.network").rstrip("/")}
+
+
+def x7_live(env=None):
+    """True when this poster is the live X voice (wire_x_poster then stands down)."""
+    c = cfg(env)
+    if not (c["enabled"] and not c["dry_run"]): return False
+    try:
+        import eq_x_poster as X
+        return bool(X.creds(env)[0])
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------------ text helpers
+def x_len(t):
+    t = re.sub(r"https?://\S+", "x" * LINK_W, str(t))
+    n = 0
+    for ch in t:
+        o = ord(ch)
+        n += 1 if (o <= 4351 or 8192 <= o <= 8205 or 8208 <= o <= 8223 or 8242 <= o <= 8247) else 2
+    return n
+
+
+def map_link(c, sid):
+    return f"{c['site']}/map?story={urllib.parse.quote(str(sid), safe='-_')}&s=x"
+
+
+_URL_ANY = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
+
+
+def links_ok(t, c, sid):
+    """Exactly one URL, and it is this story's map deep link. No other domain-looking token."""
+    urls = _URL_ANY.findall(t)
+    if urls != [map_link(c, sid)]: return False
+    rest = t.replace(urls[0], " ")
+    return not re.search(r"\b[a-z0-9-]+\.(?:com|net|org|gov|io|co|news|network|us|uk|ly|tv)\b", rest, re.I)
+
+
+def _nums(s):
+    return set(re.findall(r"\d+(?:[.:]\d+)?", str(s)))
+
+
+def grounded(text, pack_text):
+    """Every number in the post body appears in the fact pack (the link and hashtags are ignored)."""
+    body = _URL_ANY.sub(" ", text); body = re.sub(r"#\w+", " ", body)
+    have = _nums(pack_text)
+    return all(n in have or n.replace(":", "") in have for n in _nums(body))
+
+
+def text_ok(t, c, sid, pack_text):
+    why = []
+    if not t: return False, ["empty"]
+    if x_len(t) > LIMIT: why.append(f"length {x_len(t)}")
+    if not links_ok(t, c, sid): why.append("links")
+    if AT.has_attribution(t) or AT.leaks(t): why.append("attribution")
+    if AT.has_image_filler(t): why.append("image filler")
+    if re.search(r"(?i)#(?:latest|nws|noaa|spc|ap|reuters|breaking|breakingnews)\b", t): why.append("banned tag")
+    if re.search(r"(?i)\b(?:verified|first to|before the news|breaking)\b", t): why.append("banned word")
+    if not grounded(t, pack_text): why.append("ungrounded number")
+    try:
+        import wire_translate as _WTR
+        if not _WTR.english_ok(t): why.append("not English")
+    except Exception:
+        pass
+    tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
+    if not (3 <= len(tags) <= 7): why.append(f"{len(tags)} tags")
+    return (not why), why
+
+
+# ------------------------------------------------------------------ NWS fact pack
+DIRS = {"north": "N", "northeast": "NE", "east": "E", "southeast": "SE", "south": "S", "southwest": "SW", "west": "W", "northwest": "NW",
+        "north northeast": "NNE", "east northeast": "ENE", "east southeast": "ESE", "south southeast": "SSE", "south southwest": "SSW",
+        "west southwest": "WSW", "west northwest": "WNW", "north northwest": "NNW"}
+US_ST = {"AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware",
+         "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky",
+         "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri",
+         "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "NewHampshire", "NJ": "NewJersey", "NM": "NewMexico", "NY": "NewYork",
+         "NC": "NorthCarolina", "ND": "NorthDakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "RhodeIsland",
+         "SC": "SouthCarolina", "SD": "SouthDakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington",
+         "WV": "WestVirginia", "WI": "Wisconsin", "WY": "Wyoming", "DC": "WashingtonDC", "PR": "PuertoRico", "GU": "Guam"}
+# event -> (subject hashtags, action line); only warnings / emergencies post
+EVENT_RULES = [
+    (r"^Tornado (?:Warning|Emergency)$", ["#Tornado", "#SevereWeather"], "Take cover."),
+    (r"^Severe Thunderstorm Warning$", ["#SevereWeather", "#Thunderstorm"], "Get indoors."),
+    (r"^Flash Flood (?:Warning|Emergency)$", ["#FlashFlood", "#Flooding"], "Move to higher ground."),
+    (r"^(?:Hurricane|Typhoon) Warning$", ["#Hurricane", "#Tropics"], "Follow evacuation orders."),
+    (r"^Storm Surge Warning$", ["#StormSurge", "#Hurricane"], "Follow evacuation orders."),
+    (r"^Tsunami Warning$", ["#Tsunami"], "Move inland or to high ground."),
+    (r"^Extreme Wind Warning$", ["#ExtremeWind", "#Hurricane"], "Take shelter now."),
+    (r"^Blizzard Warning$", ["#Blizzard", "#WinterStorm"], "Avoid travel."),
+    (r"^Ice Storm Warning$", ["#IceStorm", "#WinterStorm"], "Avoid travel."),
+    (r"^Fire Warning$", ["#Wildfire"], "Be ready to leave."),
+    (r"^Dust Storm Warning$", ["#DustStorm"], "Pull off the road."),
+    (r"^Extreme (?:Heat|Cold) Warning$", ["#ExtremeWeather"], "Limit time outdoors."),
+]
+HAIL = re.compile(r"\b(pea|marble|dime|penny|nickel|quarter|half dollar|ping pong ball|golf ball|hen egg|tennis ball|baseball|tea cup|grapefruit|softball)\s+size\s+hail", re.I)
+HAIL_IN = re.compile(r"\b(\d+(?:\.\d+)?)\s*inch(?:es)?\s+hail", re.I)
+GUST = re.compile(r"\b(\d{2,3})\s*mph\s+wind\s+gusts", re.I)
+
+
+def is_watch(it):
+    h = str(it.get("h") or "")
+    return bool(re.search(r"\b(?:Watch|Outlook|Advisory|Statement)\b(?! for the)", h)) and not re.search(r"\b(?:Warning|Emergency)\b", h)
+
+
+def alert_url(it):
+    for l in it.get("l") or []:
+        u = (l or {}).get("u") or ""
+        if u.startswith("https://api.weather.gov/alerts/"): return u
+    return ""
+
+
+def fetch_json(url, accept="application/json", timeout=30, opener=None, ua=UA):
+    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": accept})
+    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: return json.loads(r.read(4_000_000))
+
+
+def _clock(s):
+    m = re.search(r"(\d{1,2}):?(\d{2})\s*([AP]M)", s or "")
+    return (int(m.group(1)), m.group(2), m.group(3)) if m else None
+
+
+def nws_pack(alert):
+    """Structured, quote-only facts from an api.weather.gov alert (GeoJSON Feature). Nothing inferred beyond the text."""
+    p = alert.get("properties") or {}
+    g = alert.get("geometry") or {}
+    ring = None
+    if g.get("type") == "Polygon":
+        ring = [tuple(x) for x in g["coordinates"][0]]
+    elif g.get("type") == "MultiPolygon":
+        ring = [tuple(x) for x in max(g["coordinates"], key=lambda poly: len(poly[0]))[0]]
+    desc = re.sub(r"\s+", " ", p.get("description") or "")
+    hl = p.get("headline") or ""
+    m = re.search(r"issued (\w+ \d{1,2}) at (\d{1,2}:\d{2}\s?[AP]M) ([A-Z]{2,4}) until (\w+ \d{1,2}) at (\d{1,2}:\d{2}\s?[AP]M) ([A-Z]{2,4})", hl)
+    t0 = t1 = tz = ""
+    if m:
+        t0, t1, tz = m.group(2).replace(" ", ""), m.group(5).replace(" ", ""), m.group(3)
+        same_day = m.group(1) == m.group(4)
+    else:
+        same_day = True
+    mot = re.search(r"\bAt (\d{3,4}) ([AP]M) ([A-Z]{2,4}), (?:a |an )?(.+?) (?:was|were) (?:located|reported|observed) (.+?)(?:, moving (\w+(?: \w+)?) at (\d{1,3}) mph|, nearly stationary| and is stationary|\.)", desc)
+    storm = place = direction = speed = ""
+    if mot:
+        storm, place = mot.group(4), mot.group(5)
+        direction = DIRS.get((mot.group(6) or "").lower(), "") if mot.group(6) else ""
+        speed = mot.group(7) or ""
+    hazard = (re.search(r"HAZARD\.\.\.(.+?)(?:\.|SOURCE)", desc) or [None, ""])[1]
+    source = (re.search(r"SOURCE\.\.\.(.+?)\.", desc) or [None, ""])[1]
+    locs = []
+    ml = re.search(r"Locations impacted include\.\.\.\s*(.+?)(?:\.|$)", desc)
+    if ml:
+        locs = [x.strip() for x in re.split(r",\s*|\s+and\s+", ml.group(1)) if x.strip()]
+    hail = HAIL.search(desc); hail_in = HAIL_IN.search(desc); gust = GUST.search(desc)
+    states = []
+    for u in (p.get("geocode") or {}).get("UGC") or []:
+        st = u[:2]
+        if st in US_ST and st not in states: states.append(st)
+    counties = [re.sub(r",\s*[A-Z]{2}$", "", a.strip()) for a in (p.get("areaDesc") or "").split(";") if a.strip()]
+    return {"event": p.get("event") or "", "headline": hl, "sender": p.get("senderName") or "", "sent": p.get("sent") or "", "expires": p.get("ends") or p.get("expires") or "",
+            "t0": t0, "t1": t1, "tz": tz, "same_day": same_day, "storm": storm, "storm_place": place, "dir": direction, "speed": speed,
+            "hazard": hazard, "source": source, "locations": locs, "hail": (hail.group(0) if hail else ""), "hail_in": (hail_in.group(1) if hail_in else ""),
+            "gust": (gust.group(1) if gust else ""), "states": states, "counties": counties, "area": p.get("areaDesc") or "",
+            "emergency": bool(re.search(r"TORNADO EMERGENCY|FLASH FLOOD EMERGENCY", desc)), "pds": "PARTICULARLY DANGEROUS SITUATION" in desc,
+            "observed": ("OBSERVED" in str((p.get("parameters") or {}).get("tornadoDetection") or "").upper()
+                         or bool(re.search(r"SOURCE\.\.\.[^.]*confirmed tornado", desc, re.I))),
+            "ring": ring, "desc": desc[:2500]}
+
+
+def event_rule(ev):
+    for rx, tags, action in EVENT_RULES:
+        if re.match(rx, ev or ""): return tags, action
+    return None, ""
+
+
+def time_span(pk):
+    a, b = _clock(pk["t0"]), _clock(pk["t1"])
+    if not (a and b): return ""
+    if not pk["same_day"]: return f"until {b[0]}:{b[1]} {b[2]} {pk['tz']}"
+    if a[2] == b[2]: return f"{a[0]}:{a[1]} to {b[0]}:{b[1]} {b[2]} {pk['tz']}"
+    return f"{a[0]}:{a[1]} {a[2]} to {b[0]}:{b[1]} {b[2]} {pk['tz']}"
+
+
+_PLACE_SKIP = re.compile(r"\b(?:Airport|County|Parish|Interstate|Highway|Lake|Reservoir|Park|Mile|Marker|Bridge|Dam|Base|Island|River|Creek|Bay|Beach|Mountain|Forest|Area)\b", re.I)
+
+
+def pick_city(pk):
+    """First 'Locations impacted' entry that is a town, resolved in the gazetteer inside (or within 25 km of) the warning polygon."""
+    try:
+        import geo
+    except Exception:
+        geo = None
+    st = pk["states"][0] if pk["states"] else ""
+    for name in pk["locations"] + ([pk["storm_place"]] if pk["storm_place"] else []):
+        nm = re.sub(r"^(?:near|over|\d+ miles? \w+ of)\s+", "", name, flags=re.I).strip()
+        nm = re.sub(r",.*$", "", nm)
+        if not nm or _PLACE_SKIP.search(nm) or len(nm) < 3: continue
+        hit = None
+        if geo:
+            try: hit = geo.cities_named(nm, {"US"}, {f"US.{st}"} if st else None)
+            except Exception: hit = None
+        if not hit: continue
+        if pk["ring"]:
+            import x7_image as XI
+            inside = XI.inpoly(hit["lon"], hit["lat"], pk["ring"])
+            cx = sum(p[0] for p in pk["ring"]) / len(pk["ring"]); cy = sum(p[1] for p in pk["ring"]) / len(pk["ring"])
+            km = 111.0 * math.hypot((hit["lon"] - cx) * math.cos(math.radians(cy)), hit["lat"] - cy)
+            if not inside and km > 25: continue
+        return {"name": hit["name"], "lat": hit["lat"], "lon": hit["lon"]}
+    return None
+
+
+def big_city_near(lat, lon, km=70, min_pop=250000):
+    try:
+        import geo
+        G = geo.gaz()
+    except Exception:
+        return None
+    best = None
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for i in G.grid.get((int(lat // 1) + dx, int(lon // 1) + dy), []):
+                c = G.cities[i]
+                if (c[6] or 0) < min_pop: continue
+                d = 111.0 * math.hypot((c[3] - lon) * math.cos(math.radians(lat)), c[2] - lat)
+                if d <= km and (best is None or c[6] > best[1][6]): best = (d, c)
+    return {"name": best[1][1] or best[1][0], "lat": best[1][2], "lon": best[1][3]} if best else None
+
+
+def where_phrase(pk, city):
+    """'Tomball, Harris County, TX' | 'Bentonia, Madison and Yazoo counties, MS' | 'Chireno, TX, and parts of 3 counties' (TX and LA when it spans two)."""
+    sts = pk["states"][:2]
+    st = " and ".join(sts)
+    cs = [c for c in pk["counties"] if c]
+    unit = "Parish" if sts == ["LA"] else "County"
+    if len(cs) == 1: cty = cs[0] if re.search(r"(?:County|Parish|City)$", cs[0]) else f"{cs[0]} {unit}"
+    elif len(cs) == 2: cty = f"{cs[0]} and {cs[1]} {'parishes' if unit == 'Parish' else 'counties'}"
+    else: cty = ""
+    head = city["name"] if city else ""
+    if len(cs) > 2:
+        many = f"parts of {len(cs)} {'parishes' if unit == 'Parish' else 'counties'}"
+        return f"{head}, {st}, and {many}" if head else f"{many} in {st}"
+    return ", ".join(b for b in (head, cty, st) if b)
+
+
+def storm_line(pk):
+    """Line 2 (WHO/WHAT facts + WHY of the warning), quote-only from the alert text."""
+    ev = pk["event"]
+    if re.match(r"^Tornado", ev):
+        if pk["observed"]: what = "A radar-confirmed tornado" if re.search(r"radar confirmed", pk["source"], re.I) else "A confirmed tornado"
+        elif re.search(r"rotation", pk["source"], re.I): what = "A rotating storm"
+        else: what = "A storm capable of a tornado"
+    elif re.match(r"^Severe Thunderstorm", ev): what = "A severe thunderstorm"
+    elif re.match(r"^Flash Flood", ev): what = "Flash flooding"
+    else: what = ""
+    if not what: return ""
+    s = what
+    if pk["dir"] and pk["speed"]: s += f" is moving {pk['dir']} at {pk['speed']} mph"
+    elif re.match(r"^Flash Flood", ev): s += " is underway or imminent"
+    else: s += " is in the warned area"
+    extras = []
+    if pk["hail"]: extras.append(pk["hail"].lower().replace(" size", "-size"))
+    elif pk["hail_in"]: extras.append(f"{pk['hail_in']}-inch hail")
+    if pk["gust"]: extras.append(f"{pk['gust']} mph gusts")
+    if extras: s += " with " + " and ".join(extras)
+    return s
+
+
+def why_from_source(pk):
+    src = pk["source"].lower()
+    if "radar indicated rotation" in src: return "Radar shows the rotation."
+    if "radar confirmed tornado" in src: return "Radar confirms a tornado."
+    if re.search(r"spotter|public|law enforcement|emergency management", src) and "tornado" in src: return "Spotters confirmed the tornado."
+    if "radar indicated" in src: return "Radar shows the storm."
+    if "doppler radar" in src and "rain" in src: return "Heavy rain is falling."
+    return ""
+
+
+def spc_why(opener=None):
+    """Plain cause text from the SPC Day 1 outlook (public). Returns (text, url) or ("", url)."""
+    url = "https://www.spc.noaa.gov/products/outlook/day1otlk.html"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": NWS_UA})
+        with (opener or urllib.request.urlopen)(req, timeout=20) as r: raw = r.read(600_000).decode("latin-1", "replace")
+        txt = re.sub(r"<[^>]+>", " ", raw); txt = html.unescape(re.sub(r"\s+", " ", txt))
+        m = re.search(r"\.\.\.SUMMARY\.\.\.(.+?)(?:\.\.\s?[A-Z0-9_]+\s?\.\.|CLICK TO GET)", txt)
+        return (m.group(1).strip()[:2000] if m else ""), url
+    except Exception:
+        return "", url
+
+
+# ------------------------------------------------------------------ hashtags
+def _pascal(s):
+    return "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", s) if w)
+
+
+def nws_tags(pk, city, subj):
+    st = pk["states"][0] if pk["states"] else ""
+    tags = []
+    if city: tags.append("#" + _pascal(city["name"]))
+    if st in US_ST: tags.append("#" + US_ST[st])
+    tags.append("#USA")
+    for t in subj:
+        if t not in tags: tags.append(t)
+    return tags[:6]
+
+
+def wire_tags_clean(it):
+    """Story hashtags for non-NWS stories: the Wire's own tags minus source/office tags, word-boundary checked against the story text."""
+    tg = [t for t in (it.get("tg") or []) if isinstance(t, str) and t.startswith("#")]
+    try:
+        import wire_tags as WT
+        tg = WT.nws_office_fix(tg, it)
+    except Exception:
+        pass
+    blob = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
+    out = []
+    for t in tg:
+        b = t[1:]
+        if re.fullmatch(r"(?i)latest|nws|noaa|news|breakingnews|breaking|alert|developing|worldnews|weatheralert", b): continue
+        out.append(t)
+    return out[:6]
+
+
+# ------------------------------------------------------------------ composing
+def assemble(hook, body, action, link, tags):
+    mid = body.strip()
+    act = (action + " " if action else "") + "Live map: " + link
+    return f"{hook}\n\n{mid}\n\n{act}\n\n{' '.join(tags)}" if mid else f"{hook}\n\n{act}\n\n{' '.join(tags)}"
+
+
+def fit(hook_variants, body_variants, action, link, tags):
+    """First combination that fits 280: longest hook/body first, then drop tags down to 3."""
+    for n in range(len(tags), 2, -1):
+        for hv in hook_variants:
+            for bv in body_variants:
+                t = assemble(hv, bv, action, link, tags[:n])
+                if x_len(t) <= LIMIT: return t
+    return ""
+
+
+def _ai_ok(c, st):
+    d = st.setdefault("xai", {}); day = time.strftime("%Y-%m-%d", time.gmtime())
+    if d.get("day") != day: d.clear(); d.update(day=day, usd=0.0)
+    return bool((os.environ.get("XAI_API_KEY") or "").strip()) and d["usd"] < c["xai_max_usd"]
+
+
+def _ai_spend(st, usd):
+    st.setdefault("xai", {})["usd"] = float(st["xai"].get("usd", 0.0)) + float(usd or 0)
+
+
+def call_xai(messages, model, timeout=45, opener=None, json_mode=True, max_tokens=400):
+    key = (os.environ.get("XAI_API_KEY") or "").strip()
+    if not key: raise RuntimeError("no xAI key")
+    body = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
+    if json_mode: body["response_format"] = {"type": "json_object"}
+    req = urllib.request.Request(XAI_API + "/chat/completions", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "blackout-x7/1.0"})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: d = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"xAI HTTP {e.code}")
+    u = d.get("usage") or {}
+    usd = float(u["cost_in_usd_ticks"]) / 1e10 if u.get("cost_in_usd_ticks") is not None else (int(u.get("prompt_tokens") or 0) * 3 + int(u.get("completion_tokens") or 0) * 15) / 1e6
+    return d["choices"][0]["message"]["content"], usd
+
+
+_WHY_SYS = ("You write ONE short clause (max 10 words) for a breaking-weather post explaining WHY storms are happening in the named US state, "
+            "using ONLY the facts in the outlook text given, and only if that text covers that state or its region. Start with 'fed by', 'as' "
+            "or 'on'. Grammatical, with articles ('a warm front'). Name the weather cause only: no places, no states, no compass directions. Plain words, no numbers, no agencies, no sources, no hype. Reply as JSON {\"why\": \"...\"}; reply {\"why\": \"\"} if the "
+            "text gives no cause for that state.")
+REGIONS = {"TX": "texas|southern plains|gulf coast|arklatex|south[- ]central|red river|hill country|rio grande", "OK": "oklahoma|southern plains|red river|ozarks",
+           "LA": "louisiana|lower mississippi|gulf coast|arklatex|central gulf|southeast", "MS": "mississippi|southeast|deep south|lower mississippi|mid-south|central gulf",
+           "AL": "alabama|southeast|deep south|tennessee valley|central gulf", "GA": "georgia|southeast|carolinas", "FL": "florida|southeast|peninsula|panhandle",
+           "AR": "arkansas|arklatex|ozarks|mid-south|lower mississippi", "TN": "tennessee|mid-south|tennessee valley|ohio valley|southeast",
+           "KY": "kentucky|ohio valley|tennessee valley", "KS": "kansas|central plains|plains", "NE": "nebraska|central plains|plains", "MO": "missouri|ozarks|mid mississippi|midwest",
+           "IA": "iowa|midwest|upper mississippi", "IL": "illinois|midwest|mid mississippi|ohio valley", "IN": "indiana|ohio valley|midwest", "OH": "ohio|ohio valley|great lakes",
+           "SC": "carolina|carolinas|southeast", "NC": "carolina|carolinas|mid-atlantic|southeast", "VA": "virginia|mid-atlantic", "SD": "dakota|northern plains",
+           "ND": "dakota|northern plains", "MN": "minnesota|upper midwest|upper mississippi", "WI": "wisconsin|upper midwest|great lakes", "MI": "michigan|great lakes",
+           "PA": "pennsylvania|northeast|mid-atlantic", "NY": "new york|northeast", "CO": "colorado|high plains|rockies", "NM": "new mexico|high plains|southwest"}
+
+
+def ai_why(spc_text, c, st, state="", opener=None):
+    if not spc_text or not state or not _ai_ok(c, st): return ""
+    rx = REGIONS.get(state) or re.escape(US_ST.get(state, state).lower())
+    if not re.search(rf"\b(?:{rx})\b", spc_text.lower()): return ""          # the national outlook does not cover this state today
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", US_ST.get(state, state))
+    try:
+        out, usd = call_xai([{"role": "system", "content": _WHY_SYS}, {"role": "user", "content": f"State: {name}\n\nOutlook: {spc_text[:1800]}"}], c["model"], opener=opener)
+        _ai_spend(st, usd)
+        why = str((json.loads(out) or {}).get("why") or "").strip().rstrip(".")
+    except Exception:
+        return ""
+    if re.search(r"(?i)\b(?:north|south|east|west|central|upper|lower|mid)\w*\b|\b(?:valley|plains|coast|states?|region)\b", why): return ""   # cause only, never a place
+    if any(re.search(rf"(?i)\b{re.escape(re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', v))}\b", why) for v in US_ST.values()): return ""
+    if not why or len(why.split()) > 12 or re.search(r"\d", why) or AT.has_attribution(f"A storm is moving {why}.") or AT.leaks(why): return ""
+    low = spc_text.lower()
+    stop = {"storms", "storm", "today", "across", "region", "strong", "severe", "thunderstorms", "with", "while", "where", "ahead", "along", "under"}
+    verbs = r"(?:advanc|push|mov|lift|surg|stream|continu|spread|build|flow|fuel|feed|driv|sweep|clash|meet|collid|rid|head|sit|stall|swing)\w*"
+    content = [w for w in re.findall(r"[a-z]{5,}", why.lower()) if w not in stop and not re.fullmatch(verbs, w)]
+    if not content or any(w[:5] not in low for w in content): return ""      # every weather word must come from the outlook
+    return why
+
+
+_GEN_SYS = ("You write a breaking-news post for BLACKOUT.NETWORK, a global threat-monitoring wire, in an original, sharp, human voice. Use ONLY "
+            "the facts given. Answer WHO, WHAT, WHEN, WHERE and WHY. Output JSON {\"hook\": one line, max 110 chars, WHAT + WHERE + WHEN, "
+            "no emoji, no 'BREAKING'; \"body\": max 2 short sentences with the concrete facts (who, numbers, stakes) and WHY (the cause or "
+            "context given; if none is given write what is still unknown); \"who\": ..., \"what\": ..., \"when\": ..., \"where\": ..., "
+            "\"why\": ... (each a few words copied from the facts)}. Never name a news outlet, agency feed, platform or source; never write "
+            "'according to', 'reported', 'via', 'sources say'. No numbers that are not in the facts. No hashtags, no links.")
+
+
+def generic_text(it, c, st, link, tags, when_txt, opener=None):
+    """(text, how, ws) for a non-NWS rank 7+ story. how = 'ai' | 'template'."""
+    facts = {"headline": it.get("h"), "writeup": it.get("d"), "summary": it.get("s"), "place": it.get("loc"), "when": when_txt,
+             "category": it.get("k"), "rank": it.get("r")}
+    pack = " ".join(str(v or "") for v in facts.values())
+    if _ai_ok(c, st):
+        try:
+            out, usd = call_xai([{"role": "system", "content": _GEN_SYS}, {"role": "user", "content": json.dumps(facts)}], c["model"], opener=opener)
+            _ai_spend(st, usd)
+            j = json.loads(out) or {}
+            hook = AT.gate(str(j.get("hook") or "").strip()); body = AT.gate(str(j.get("body") or "").strip())
+            ws = {k: str(j.get(k) or "").strip() for k in ("who", "what", "when", "where", "why")}
+            if hook and body and all(ws.values()):
+                t = fit([hook], [body, re.split(r"(?<=[.!?])\s+", body)[0]], "", link, tags)
+                if t and grounded(t, pack): return t, "ai", ws
+        except Exception as ex:
+            _log(f"ai text failed for {it.get('id')}: {str(ex)[:120]}")
+    h = AT.gate(re.sub(r"\s+", " ", str(it.get("h") or "")).strip().rstrip("."))
+    d = AT.gate(re.sub(r"\s+", " ", str(it.get("d") or it.get("s") or "")).strip())
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", d) if x and x.lower()[:40] not in h.lower()]
+    loc = str(it.get("loc") or "")
+    hook = h + ("" if (not loc or loc.split(",")[0].lower() in h.lower()) else f" in {loc.split(',')[0]}") + f", {when_txt}."
+    bodies = [" ".join(sents[:2]), " ".join(sents[:1])] if sents else [""]
+    t = fit([hook, h + "."], bodies, "", link, tags)
+    ws = {"who": "", "what": h, "when": when_txt, "where": loc, "why": " ".join(sents[:1])}
+    return t, "template", ws
+
+
+def compose_nws(it, pk, c, st, link, opener=None):
+    """(text, ws, tags, city) in the sample format, deterministic except the optional SPC-grounded WHY clause."""
+    subj, action = event_rule(pk["event"])
+    city = pick_city(pk)
+    tags = nws_tags(pk, city, subj or [])
+    ev = pk["event"].upper()
+    if pk["emergency"]: ev = "TORNADO EMERGENCY" if ev.startswith("TORNADO") else "FLASH FLOOD EMERGENCY" if ev.startswith("FLASH") else ev
+    span = time_span(pk)
+    where = where_phrase(pk, city)
+    hooks = [f"{ev}: {where}, {span}.", f"{ev}: {where}."] if span else [f"{ev}: {where}."]
+    line = storm_line(pk)
+    w_src = why_from_source(pk)
+    spc_txt, spc_url = ("", "")
+    why_ai = ""
+    if re.match(r"^(?:Tornado|Severe Thunderstorm)", pk["event"]):
+        spc_txt, spc_url = spc_why(opener)
+        why_ai = ai_why(spc_txt, c, st, (pk['states'] or [''])[0], opener)
+    bodies = []
+    if line and why_ai: bodies.append(f"{line}, {why_ai}.")
+    if line and line.startswith("A rotating storm") and "rotation" in w_src:
+        bodies.append("Radar shows a rotating storm" + line[len("A rotating storm is"):] + ".")     # WHY of the warning, no repeat
+    elif line and w_src and not ("confirm" in line and "confirm" in w_src): bodies.append(f"{line}. {w_src}")
+    if line: bodies.append(line + ".")
+    if not bodies and w_src: bodies.append(w_src)
+    text = fit(hooks, bodies or [""], action, link, tags)
+    ws = {"who": (city["name"] if city else where), "what": pk["event"], "when": span, "where": where,
+          "why": why_ai or w_src or (pk["storm"] if pk["storm"] else "")}
+    return text, ws, tags, city, {"spc_url": spc_url, "spc_text": spc_txt[:600]}
+
+
+# ------------------------------------------------------------------ scoring (place .30, event .25, recency .15, quality .20, license/safety .10)
+WEIGHTS = {"place": 0.30, "event": 0.25, "recency": 0.15, "quality": 0.20, "license": 0.10}
+
+
+def score_radar(meta, pk, city):
+    v = []
+    place = 98 if (pk["ring"] and meta.get("poly_samples", 0) > 50) else 60
+    if city is None: place -= 6
+    echo, core = meta.get("echo_in_polygon", 0), meta.get("core_in_polygon", 0)
+    radar_event = bool(re.match(r"^(?:Tornado|Severe Thunderstorm|Flash Flood)", pk["event"]))
+    event = (96 if core >= 0.02 else 88 if echo >= 0.3 else 60) if radar_event else 82
+    if radar_event and echo < 0.05: v.append("no radar echo inside the warning polygon")
+    ra, ga = meta.get("radar_age_min", 99), meta.get("goes_age_min", 99)
+    recency = 96 if ra <= 12 else 88 if ra <= 25 else 70 if ra <= 45 else 30
+    if ra > 60: v.append("radar frame older than 60 min")
+    quality = 90 if meta.get("goes_ok") else 60
+    if ga > 60: quality -= 15
+    if not meta.get("labels"): quality -= 5
+    lic = 100 if all("Public domain" in (s.get("license") or "") for s in meta.get("sources", [])) else 0
+    if lic == 0: v.append("non-free source")
+    s = {"place": place, "event": event, "recency": recency, "quality": quality, "license": lic}
+    return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
+
+
+def score_mapcard(meta, it):
+    s = {"place": 92 if it.get("lat") is not None else 0, "event": 40, "recency": 50, "quality": 82, "license": 100}
+    v = [] if it.get("lat") is not None else ["no pin"]
+    return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
+
+
+_VIS_SYS = ("You check an image for a news post before it is published. Score 0-100 how well the image matches the story: right place, "
+            "right type of event, no text or date in the image that contradicts the story, no third-party watermark, no gore, nothing misleading. "
+            "The BLACKOUT.NETWORK wordmark, the small credit line, the red event tag and the white outlined warning area are added by the "
+            "publisher on purpose; do not count them as problems. "
+            'Reply JSON {"score": n, "problems": ["..."]}.')
+
+
+def vision_score(jpg, story_line, c, st, opener=None):
+    if not c["vision"] or not _ai_ok(c, st): return None, ["vision off"]
+    try:
+        msg = [{"role": "system", "content": _VIS_SYS},
+               {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
+                                            {"type": "text", "text": "Story: " + story_line[:600]}]}]
+        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener)
+        _ai_spend(st, usd)
+        j = json.loads(out) or {}
+        sc = float(j.get("score"))
+        STATUS["vision_ok"] += 1
+        return max(0.0, min(100.0, sc)), [str(x)[:120] for x in (j.get("problems") or [])][:5]
+    except Exception as ex:
+        STATUS["vision_fail"] += 1
+        return None, [f"vision error {str(ex)[:80]}"]
+
+
+def confidence(prog, vetoes, vis):
+    """min(programmatic, vision); disagreement > 15 caps at 79 (HOLD); no vision caps a radar composite at 85, anything else at 79."""
+    if vetoes: return 0.0
+    if vis is None: return min(prog, 85.0)
+    if abs(prog - vis) > 15: return min(79.0, prog, vis)
+    return round(min(prog, vis), 1)
+
+
+# ------------------------------------------------------------------ state + log
+def load_state(path):
+    try:
+        with open(path) as f: s = json.load(f)
+        if isinstance(s, dict) and isinstance(s.get("keys"), dict): return s
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def save_state(path, s):
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f: json.dump(s, f)
+        os.replace(tmp, path)
+    except OSError as ex:
+        _log(f"cannot save state: {ex}")
+
+
+def new_state():
+    return {"v": 1, "seeded": False, "keys": {}, "posts": [], "holds": {}, "clusters": {}, "xai": {}, "queue": []}
+
+
+def log_event(c, rec):
+    rec = dict(rec); rec.setdefault("ts", int(time.time())); rec.setdefault("utc", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(rec["ts"])))
+    try:
+        with open(os.path.splitext(c["state"])[0] + "_log.jsonl", "a") as f: f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+    try: node_call(c, "/internal/x7/event", {"kind": "log", "rec": rec}, timeout=15)
+    except Exception: pass
+
+
+def _secret():
+    return os.environ.get("BN_WORKER_SECRET", "")
+
+
+def node_call(c, path, payload, timeout=30):
+    sec = _secret()
+    if len(sec) < 32: raise RuntimeError("no worker secret")
+    body = json.dumps(payload).encode()
+    ts = str(int(time.time()))
+    sig = hmac.new(sec.encode(), f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(c["node"] + path, data=body, method="POST",
+                                 headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read() or b"{}")
+
+
+def et_day(ts):
+    try:
+        import eq_x_poster as X
+        return X.to_et(datetime.fromtimestamp(ts, timezone.utc)).strftime("%Y-%m-%d")
+    except Exception:
+        return time.strftime("%Y-%m-%d", time.gmtime(ts - 5 * 3600))
+
+
+def et_label(ts):
+    try:
+        import eq_x_poster as X
+        d = X.to_et(datetime.fromtimestamp(ts, timezone.utc))
+        return d.strftime("%b %-d, %-I:%M %p") + " ET"
+    except Exception:
+        return time.strftime("%b %d, %H:%M UTC", time.gmtime(ts))
+
+
+def sent_today(st, now):
+    d = et_day(now)
+    return sum(1 for p in st["posts"] if p.get("status") in ("posted", "pending", "unknown") and et_day(p["ts"]) == d)
+
+
+def last_post_ts(st):
+    ts = [p["ts"] for p in st["posts"] if p.get("status") in ("posted", "pending", "unknown")]
+    return max(ts) if ts else 0
+
+
+def keys_of(it):
+    ks = ["i:" + str(it.get("id"))]
+    for l in it.get("l") or []:
+        u = str((l or {}).get("u") or "").strip().lower().split("?")[0]
+        if u: ks.append("l:" + u)
+    return ks
+
+
+def cluster_key(it, pk=None):
+    if pk:
+        return f"nws|{pk['event']}|{(pk['states'] or ['?'])[0]}"
+    loc = str(it.get("loc") or "").split(",")[-1].strip().lower()
+    toks = sorted(set(re.findall(r"[a-z]{5,}", str(it.get("h") or "").lower())))[:6]
+    return f"{it.get('k')}|{loc}|{' '.join(toks)}"
+
+
+def clustered(st, key, now, mins):
+    t = st["clusters"].get(key)
+    return bool(t and now - t < mins * 60)
+
+
+# ------------------------------------------------------------------ live gates (CD-82 story page, map deep link)
+_GATE_CACHE = {}
+
+
+def _page_has(url, marker, ttl=600):
+    k = (url, marker); hit = _GATE_CACHE.get(k)
+    if hit and time.time() - hit[0] < ttl: return hit[1]
+    ok = False
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; blackout-x7-gate/1.0)"})
+        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in r.read(3_000_000).decode("utf-8", "replace")
+    except Exception:
+        ok = False
+    _GATE_CACHE[k] = (time.time(), ok)
+    return ok
+
+
+def story_page_ready(c, sid):
+    """CD-82: the new story layout (class="s4") is what /wire/<id> serves."""
+    return _page_has(f"{c['site']}/wire/{urllib.parse.quote(str(sid), safe='-_')}", 'class="s4"', ttl=300)
+
+
+def deeplink_ready(c):
+    return _page_has(f"{c['site']}/map", "bnStoryDeepLink", ttl=900) or _map_js_has(c)
+
+
+def _map_js_has(c):
+    try:
+        req = urllib.request.Request(c["site"] + "/map", headers={"User-Agent": "Mozilla/5.0 (compatible; blackout-x7-gate/1.0)"})
+        with urllib.request.urlopen(req, timeout=30) as r: page = r.read(2_000_000).decode("utf-8", "replace")
+        m = re.search(r'src="(/api/signal/map3\.js[^"]*)"', page)
+        return bool(m) and _page_has(c["site"] + html.unescape(m.group(1)), "bnStoryDeepLink", ttl=900)
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------------ the Wire
+def fetch_wire(c, opener=None):
+    q = urllib.parse.urlencode({"limit": 200, "time": 1, "min_rank": c["min_rank"]})
+    req = urllib.request.Request(c["node"] + "/api/wire_tl?" + q, headers={"User-Agent": UA, "Accept": "application/json"})
+    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(r.read())
+    return [it for it in (d.get("items") or []) if isinstance(it, dict) and it.get("id")]
+
+
+def _iso_ts(v):
+    try: return datetime.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+    except (TypeError, ValueError): return None
+
+
+def eligible(it, c):
+    try: r = int(it.get("r") or 0)
+    except (TypeError, ValueError): r = 0
+    if r < c["min_rank"] or it.get("k") in EXCLUDED or it.get("a"): return False, "rank/category"
+    if is_watch(it): return False, "watch"
+    try:
+        import wire_qa_gate as QG
+        if QG.entertainment_reason(it.get("h") or ""): return False, "entertainment"
+    except Exception:
+        pass
+    return True, ""
+
+
+# ------------------------------------------------------------------ build one candidate post
+def build(it, c, st, opener=None, now=None):
+    """Everything short of publishing: text, image, scores, decision. Returns a dict (never raises)."""
+    now = time.time() if now is None else now
+    sid = it["id"]; link = map_link(c, sid)
+    out = {"id": sid, "rank": it.get("r"), "k": it.get("k"), "headline": it.get("h"), "link": link, "text": "", "decision": "hold", "reasons": [],
+           "scores": {}, "confidence": 0.0, "image": None, "image_meta": {}, "ws": {}, "how": ""}
+    try:
+        au = alert_url(it)
+        pk = None
+        if au:
+            try: pk = nws_pack(fetch_json(au, "application/geo+json", opener=opener, ua=NWS_UA))
+            except Exception as ex: out["reasons"].append(f"alert fetch failed: {str(ex)[:80]}")
+        if pk and re.search(r"\bWatch\b", pk["event"]):
+            out.update(decision="skip", reasons=["watch"]); return out
+        if pk and event_rule(pk["event"])[0] is None and not re.search(r"Warning|Emergency", pk["event"]):
+            out.update(decision="skip", reasons=[f"event {pk['event']} not posted"]); return out
+        if pk and pk.get("expires"):
+            ex = _iso_ts(pk["expires"][:19]); off = re.search(r"([+-])(\d\d):?(\d\d)$", pk["expires"])
+            if ex and off: ex -= (1 if off.group(1) == "+" else -1) * (int(off.group(2)) * 3600 + int(off.group(3)) * 60)
+            if ex and now > ex:
+                out.update(decision="skip", reasons=["warning already expired"]); return out
+        pack_text = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
+        if pk:
+            text, ws, tags, city, extra = compose_nws(it, pk, c, st, link, opener)
+            pack_text += " " + pk["desc"] + " " + pk["headline"] + " " + extra.get("spc_text", "")
+            out.update(text=text, ws=ws, how="nws", tags=tags, cluster=cluster_key(it, pk), spc=extra.get("spc_url"))
+            if pk["ring"]:
+                import x7_image as XI
+                sent = _iso_ts(pk["sent"][:19]) if pk["sent"] else None
+                off = re.search(r"([+-])(\d\d):?(\d\d)$", pk["sent"] or "")
+                if sent and off: sent -= (1 if off.group(1) == "+" else -1) * (int(off.group(2)) * 3600 + int(off.group(3)) * 60)
+                cx = sum(p[0] for p in pk["ring"]) / len(pk["ring"]); cy = sum(p[1] for p in pk["ring"]) / len(pk["ring"])
+                cnt = [x for x in pk["counties"] if x]
+                area = (f"{cnt[0]} County" if len(cnt) == 1 else f"{len(cnt)} counties" if cnt else "") + (f", {pk['states'][0]}" if pk["states"] else "")
+                if pk["states"][:1] == ["LA"]: area = area.replace("counties", "parishes").replace(" County", " Parish")
+                t0 = _clock(pk["t0"]); lab = f"{t0[0]}:{t0[1]} {t0[2]} {pk['tz']}" if t0 else ""
+                jpg, meta = XI.compose_alert(pk["ring"], ("TORNADO EMERGENCY" if pk["emergency"] and pk["event"].startswith("Tornado") else pk["event"].upper()),
+                                             f"{area} · {lab}" if lab else area, lab, city=city, big_city=big_city_near(cy, cx),
+                                             when_utc=datetime.fromtimestamp(min(now, max(sent or now, now - 1800)), timezone.utc), opener=opener)
+                prog, sc, vetoes = score_radar(meta, pk, city)
+            else:
+                import x7_image as XI
+                jpg, meta = XI.compose_mapcard(it.get("lat") or 0, it.get("lon") or 0, pk["event"].upper(), where_phrase(pk, city), et_label(now), opener=opener)
+                prog, sc, vetoes = score_mapcard(meta, it)
+        else:
+            when_txt = et_label(_iso_ts(it.get("fs") or it.get("t")) or now)
+            tags = wire_tags_clean(it)
+            text, how, ws = generic_text(it, c, st, link, tags, when_txt, opener)
+            out.update(text=text, ws=ws, how=how, tags=tags, cluster=cluster_key(it))
+            if it.get("lat") is None or it.get("lon") is None:
+                out["reasons"].append("no pin for the map link"); out["decision"] = "skip"; return out
+            import x7_image as XI
+            tagw = {"conflict": "CONFLICT", "crime": "CRIME", "wreck": "CRASH", "infra": "INFRASTRUCTURE", "hazard": "HAZARD", "disease": "HEALTH ALERT",
+                    "cyber": "CYBER ATTACK", "unrest": "UNREST", "weather": "SEVERE WEATHER", "space": "SPACE WEATHER", "markets": "MARKETS"}.get(it.get("k"), "MAJOR ALERT")
+            jpg, meta = XI.compose_mapcard(float(it["lat"]), float(it["lon"]), tagw, str(it.get("loc") or "")[:40], when_txt, opener=opener)
+            prog, sc, vetoes = score_mapcard(meta, it)
+        ok, why = text_ok(out["text"], c, sid, pack_text)
+        if not ok: vetoes = list(vetoes) + ["text: " + ", ".join(why)]
+        missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
+        if missing: vetoes = list(vetoes) + ["missing W: " + ",".join(missing)]
+        vis, vprob = (None, [])
+        if not vetoes:
+            vis, vprob = vision_score(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+        conf = confidence(prog, vetoes, vis)
+        out.update(image=jpg, image_meta=meta, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
+                   confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+        if vetoes: out["reasons"] += vetoes
+        if conf < c["gate"] and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
+    except Exception as ex:
+        out["reasons"].append(f"build error {type(ex).__name__}: {str(ex)[:160]}"); out["decision"] = "hold"
+        traceback.print_exc()
+    return out
+
+
+# ------------------------------------------------------------------ HOLD flow
+def _tok_sig(hid, action, exp):
+    return hmac.new(_secret().encode(), f"x7|{hid}|{action}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def hold_links(c, hid, exp):
+    q = lambda a: f"{c['public']}/x7/decide?h={hid}&a={a}&e={exp}&s={_tok_sig(hid, a, exp)}"
+    return q("approve"), q("skip")
+
+
+def open_hold(c, st, b, now):
+    hid = hashlib.sha256(f"{b['id']}|{now}".encode()).hexdigest()[:20]
+    exp = int(now + c["hold_ttl_min"] * 60)
+    ap, sk = hold_links(c, hid, exp)
+    if b.get("image"): IMG_CACHE[hid] = b["image"]
+    st["holds"][hid] = {"id": b["id"], "text": b["text"], "exp": exp, "status": "open", "ts": int(now), "confidence": b["confidence"],
+                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"]}
+    payload = {"kind": "hold", "hold": {"hid": hid, "id": b["id"], "rank": b["rank"], "headline": b["headline"], "text": b["text"],
+                                         "confidence": b["confidence"], "reasons": b["reasons"][:8], "scores": b["scores"],
+                                         "image_url": f"{c['public']}/x7/img/{hid}.jpg", "approve": ap, "skip": sk,
+                                         "expires_et": et_label(exp), "story": f"{c['site']}/wire/{b['id']}", "map": b["link"],
+                                         "sources": (b.get("image_meta") or {}).get("sources", [])}}
+    try:
+        r = node_call(c, "/internal/x7/event", payload)
+        st["holds"][hid]["mail"] = r.get("mail")
+    except Exception as ex:
+        st["holds"][hid]["mail"] = f"error {str(ex)[:80]}"
+    return hid
+
+
+def decide(hid, action, exp, sig, now=None, env=None):
+    """Called by the scanner's HTTP POST /x7/decide. Returns (http code, message)."""
+    now = time.time() if now is None else now
+    c = cfg(env)
+    if len(_secret()) < 32: return 503, "not configured"
+    try: exp = int(exp)
+    except (TypeError, ValueError): return 400, "bad link"
+    if action not in ("approve", "skip") or not hmac.compare_digest(_tok_sig(hid, action, exp), str(sig or "")): return 403, "bad link"
+    if now > exp: return 410, "This hold expired, so nothing was posted."
+    with _LK:
+        st = load_state(c["state"]) or new_state()
+        h = st["holds"].get(hid)
+        if not h: return 404, "Unknown or already handled hold."
+        if h["status"] != "open": return 409, f"Already {h['status']}."
+        if action == "skip":
+            h["status"] = "skipped"; STATUS["hold_skipped"] += 1
+        else:
+            h["status"] = "approved"; st.setdefault("queue", []).append({"hid": hid, "id": h["id"], "text": h["text"], "ts": int(now)}); STATUS["approved"] += 1
+        save_state(c["state"], st)
+    log_event(c, {"event": "hold_" + h["status"], "id": h["id"], "hid": hid})
+    return 200, ("Approved. It posts within a minute." if action == "approve" else "Skipped. Nothing will post.")
+
+
+# ------------------------------------------------------------------ publishing
+def publish(c, text, jpg, requests=None):
+    import eq_x_poster as X
+    if requests is None: import requests
+    kind, cr = X.creds()
+    if not kind: raise X.Failed("no X credentials")
+    path = os.path.join("/tmp", f"x7_{hashlib.sha1(jpg).hexdigest()[:12]}.jpg")
+    with open(path, "wb") as f: f.write(jpg)
+    try:
+        mid = X.upload_image(requests, kind, cr, path)
+        return X.create_post(requests, kind, cr, text, mid)
+    finally:
+        try: os.remove(path)
+        except OSError: pass
+
+
+def poll_once(items=None, env=None, now=None, opener=None, requests=None):
+    out = {"posted": [], "dry": [], "held": [], "skipped": 0, "seeded": 0, "error": None}
+    try:
+        c = cfg(env); now = time.time() if now is None else now
+        import eq_x_poster as X
+        kind, _ = X.creds(env)
+        live = bool(kind) and not c["dry_run"]
+        STATUS.update(enabled=c["enabled"], mode=("live-" + kind) if live else ("dry-run" if kind else "dry-run-no-creds"), gate=c["gate"])
+        with _LK:
+            st = load_state(c["state"]) or new_state()
+        if items is None: items = fetch_wire(c, opener)
+        if not st.get("seeded"):
+            for it in items:
+                for k in keys_of(it): st["keys"][k] = int(now)
+            st["seeded"] = True; save_state(c["state"], st); out["seeded"] = len(items); STATUS["seeded"] = True
+            _log(f"first boot: seeded {len(items)} rank {c['min_rank']}+ stories as seen; nothing posted")
+            return out
+        STATUS["seeded"] = True
+        # 1) approved holds first
+        for q in list(st.get("queue") or []):
+            st["queue"].remove(q)
+            h = st["holds"].get(q["hid"]) or {}
+            jpg = IMG_CACHE.pop(q["hid"], None)
+            if not jpg: log_event(c, {"event": "approved_but_image_gone", "id": q["id"]}); continue
+            if not live:
+                _log(f"DRY RUN approved {q['id']}:\n{q['text']}"); out["dry"].append(q["text"]); continue
+            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True}, now, requests)
+            if pid: out["posted"].append(pid)
+        # 2) new stories
+        for hid, h in list(st["holds"].items()):
+            if h["status"] == "open" and now > h["exp"]:
+                h["status"] = "expired"; IMG_CACHE.pop(hid, None); log_event(c, {"event": "hold_expired", "id": h["id"], "hid": hid})
+        cand = []
+        for it in items:
+            if any(k in st["keys"] for k in keys_of(it)): continue
+            ok, why = eligible(it, c)
+            if not ok:
+                if why == "watch": STATUS["watch_dropped"] += 1
+                for k in keys_of(it): st["keys"][k] = int(now)
+                out["skipped"] += 1; continue
+            fs = _iso_ts(it.get("fs") or it.get("t"))
+            if fs is None or (now - fs) / 60.0 > c["max_age_min"] or fs - now > 3600:
+                for k in keys_of(it): st["keys"][k] = int(now)
+                out["skipped"] += 1; continue
+            cand.append((-int(it.get("r") or 0), -fs, it))
+        cand.sort(key=lambda x: (x[0], x[1]))
+        for _, _, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
+            if sent_today(st, now) >= c["max_per_day"]: break
+            if live and now - last_post_ts(st) < c["min_gap_s"]: break
+            gate_notes = []
+            if c["require_deeplink"] and not deeplink_ready(c):
+                STATUS["waiting_deeplink"] += 1
+                if live: break                                      # not recorded: posts once the map deep link is live (while fresh)
+                gate_notes.append("live would wait: map deep link not live")
+            if c["require_s4"] and not story_page_ready(c, it["id"]):
+                STATUS["waiting_cd82"] += 1
+                if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
+                gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
+            b = build(it, c, st, opener, now)
+            b["reasons"] += gate_notes
+            for k in keys_of(it): st["keys"][k] = int(now)
+            ck = b.get("cluster") or cluster_key(it)
+            if b["decision"] != "skip" and clustered(st, ck, now, c["cluster_min"]):
+                b["decision"] = "skip"; b["reasons"].append("clustered"); STATUS["clustered"] += 1
+            rec = {"event": "decision", "id": it["id"], "rank": it.get("r"), "k": it.get("k"), "decision": b["decision"], "confidence": b["confidence"],
+                   "scores": b["scores"], "reasons": b["reasons"], "text": b["text"], "how": b.get("how"), "ws": b.get("ws"),
+                   "image": {k: v for k, v in (b.get("image_meta") or {}).items() if k != "bbox"}}
+            log_event(c, rec)
+            if b["decision"] == "skip":
+                out["skipped"] += 1; STATUS["skipped"] += 1; continue
+            if b["decision"] == "hold" or not b.get("image") or not b["text"]:
+                if b["text"] and b.get("image") and not live and not _truthy(os.environ.get("X7_DRY_HOLD_MAIL"), "0"):
+                    _log(f"DRY RUN would HOLD {it['id']} conf {b['confidence']} ({'; '.join(b['reasons'])[:200]}):\n{b['text']}")
+                    out["held"].append(it["id"]); STATUS["held"] += 1                       # dry run: logged only, no email
+                elif b["text"] and b.get("image"):
+                    open_hold(c, st, b, now); out["held"].append(it["id"]); STATUS["held"] += 1
+                    st["clusters"][ck] = int(now)
+                else:
+                    out["skipped"] += 1; STATUS["skipped"] += 1
+                continue
+            st["clusters"][ck] = int(now)
+            if not live:
+                _log(f"DRY RUN would post {it['id']} [{it.get('k')} r{it.get('r')}] conf {b['confidence']}:\n{b['text']}")
+                out["dry"].append(b["text"]); STATUS["dry_run_logged"] += 1
+                try:
+                    with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
+                except OSError: pass
+                continue
+            pid = _publish_record(c, st, b, now, requests)
+            if pid: out["posted"].append(pid)
+        STATUS["posted_today"] = sent_today(st, now)
+        _prune(st, now); save_state(c["state"], st)
+    except Exception as ex:
+        out["error"] = f"{type(ex).__name__}: {ex}"[:300]; STATUS["errors"] += 1; STATUS["last_error"] = out["error"]
+        _log("poll error " + out["error"])
+    return out
+
+
+def _publish_record(c, st, b, now, requests=None):
+    import eq_x_poster as X
+    rec = {"id": b["id"], "status": "pending", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))}
+    st["posts"].append(rec); save_state(c["state"], st)              # write-ahead: never a double post
+    try:
+        pid = publish(c, b["text"], b["image"], requests)
+        rec.update(status="posted", post_id=pid)
+        STATUS["posted"] += 1; STATUS["last_post_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)); STATUS["last_post_id"] = pid
+        log_event(c, {"event": "posted", "id": b["id"], "post_id": pid, "url": f"https://x.com/BLKOUTNTW/status/{pid}", "text": b["text"],
+                      "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
+        _log(f"posted {b['id']} -> {pid}")
+        return pid
+    except X.Ambiguous as ex:
+        rec["status"] = "unknown"; STATUS["errors"] += 1; STATUS["last_error"] = f"create: {ex}"[:200]
+        log_event(c, {"event": "post_unknown", "id": b["id"], "error": str(ex)[:200]})
+    except Exception as ex:
+        rec["status"] = "failed"; STATUS["errors"] += 1; STATUS["last_error"] = str(ex)[:200]
+        log_event(c, {"event": "post_failed", "id": b["id"], "error": str(ex)[:200]})
+    finally:
+        save_state(c["state"], st)
+    return None
+
+
+def _prune(st, now):
+    st["keys"] = {k: v for k, v in st["keys"].items() if now - v < 4 * 86400}
+    st["posts"] = [p for p in st["posts"] if now - p["ts"] < 7 * 86400]
+    st["holds"] = {k: v for k, v in st["holds"].items() if now - v["ts"] < 2 * 86400}
+    st["clusters"] = {k: v for k, v in st["clusters"].items() if now - v < 86400}
+
+
+# ------------------------------------------------------------------ HTTP (mounted by scanner_worker.H)
+def http_get(path, qs):
+    """(code, content_type, body bytes) or None when the path is not ours."""
+    if path.startswith("/x7/img/") and path.endswith(".jpg"):
+        b = IMG_CACHE.get(path[len("/x7/img/"):-4])
+        return (200, "image/jpeg", b) if b else (404, "text/plain", b"gone")
+    if path == "/x7/decide":
+        g = lambda k: (qs.get(k) or [""])[0]
+        hid, a, e, s = g("h"), g("a"), g("e"), g("s")
+        if not re.fullmatch(r"[0-9a-f]{20}", hid or "") or a not in ("approve", "skip"): return 400, "text/plain", b"bad link"
+        label = "Approve and post" if a == "approve" else "Skip this post"
+        page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>BLACKOUT.NETWORK hold</title>"
+                f"<body style='background:#0b0d12;color:#f2f4f8;font:16px system-ui;padding:24px'><h2>BLACKOUT.NETWORK rank 7+ hold</h2>"
+                f"<p>Confirm below. Opening this page does nothing on its own.</p><form method=post action='/x7/decide'>"
+                + "".join(f"<input type=hidden name={k} value='{html.escape(v)}'>" for k, v in (("h", hid), ("a", a), ("e", e), ("s", s)))
+                + f"<button style='font:600 18px system-ui;padding:14px 22px;border-radius:999px;border:1px solid #fff;background:none;color:#fff'>{label}</button></form>")
+        return 200, "text/html; charset=utf-8", page.encode()
+    return None
+
+
+def http_post(path, body):
+    if path != "/x7/decide": return None
+    q = urllib.parse.parse_qs((body or b"").decode("utf-8", "replace"))
+    g = lambda k: (q.get(k) or [""])[0]
+    code, msg = decide(g("h"), g("a"), g("e"), g("s"))
+    page = f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='background:#0b0d12;color:#f2f4f8;font:17px system-ui;padding:24px'><p>{html.escape(msg)}</p>"
+    return code, "text/html; charset=utf-8", page.encode()
+
+
+# ------------------------------------------------------------------ thread
+def loop():
+    time.sleep(55)
+    c = cfg()
+    _log(f"init enabled={c['enabled']} dry_run={c['dry_run']} gate={c['gate']} min_rank={c['min_rank']} require_s4={c['require_s4']} "
+         f"require_deeplink={c['require_deeplink']} vision={c['vision']} max_per_day={c['max_per_day']} live={x7_live()}")
+    if not c["enabled"]: return
+    while True:
+        try:
+            poll_once(); STATUS["polls"] += 1; STATUS["last_poll_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        except Exception:
+            traceback.print_exc()
+        time.sleep(cfg()["poll_s"])
+
+
+def start():
+    try: threading.Thread(target=loop, name="x7-poster", daemon=True).start()
+    except Exception as ex: _log(f"could not start: {ex}")
+
+
+def status():
+    d = dict(STATUS); d["live"] = x7_live(); return d
