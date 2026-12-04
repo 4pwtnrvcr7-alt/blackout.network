@@ -399,6 +399,18 @@ class CritAlertMap(unittest.TestCase):
         self.assertIn("map.flyTo(", js[js.find("function critFlyToPin(it)"):js.find("function showCrit(")])
         self.assertIn("function critDemoMap()", js)
         self.assertIn("alertdemo", js)
+        # t483u follow-up: loader jump-to-latest and Live Follow must not steal the camera from the alert (1440 landed on Israel/Gaza)
+        self.assertIn("st.userMoved=true", js[js.find("function critDemoMap()"):])
+        self.assertIn("st.userMoved=true", js[js.find("function critFlyToPin(it)"):js.find("function showCrit(")])
+        self.assertIn("st.userMoved=true", js[js.find("function showCrit("):js.find("function critFlash(")])
+        ld = js[js.find("function ldFinish"):js.find("function ldCheck")]
+        self.assertIn("!st.userMoved", ld)
+        self.assertIn("!storyHold", ld)
+        self.assertIn("critBusyUntil", ld)
+        self.assertIn("BNCrit.active", ld)
+        fol = js[js.find("function followTo(o)"):js.find("function followTo(o)")+800]
+        self.assertIn("critBusyUntil", fol)
+        self.assertIn("BNCrit.active", fol)
         self.assertIn('"tl_crit_fb"', js)                    # old plain red screen is only the fallback
         self.assertIn("W.bnCritAlert=function(it)", js)
         # the audio hooks are as they were
