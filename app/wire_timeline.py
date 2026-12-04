@@ -1070,6 +1070,23 @@ def _derived_place(cid, title, texts, src, d=None):
             _DPQ_T["t"].start()
     return None
 
+def _map_href(cid):
+    """Same Heat Map deep link x7 posts: /map?story=<id>&s=x."""
+    return "/map?story=%s&s=x" % urllib.parse.quote(str(cid), safe="-_")
+
+
+def _has_map_loc(d):
+    """Coordinates or a resolved Where (not empty, not 'Not listed')."""
+    place = " ".join(str(d.get("loc") or "").split())
+    if place and place.lower() != "not listed":
+        return True
+    try:
+        la, lo = float(d.get("lat")), float(d.get("lon"))
+    except (TypeError, ValueError):
+        return False
+    return abs(la) <= 90 and abs(lo) <= 180 and not (abs(la) < 0.01 and abs(lo) < 0.01)
+
+
 def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     title = _tidy_title(_clean(r["title"])); h = _display_headline(title, r["id"] if "id" in r.keys() else None)
     alert = _alert_rewrite(title, r["location"] if r["location"] else "")      # Nov 29 2026: NWS/FAA/MeteoAlarm titles become readable, complete headlines
@@ -1151,6 +1168,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     if archive:
         d["xu"] = ""          # the timeline shows no Post on X for archive rows
         _tag_item(d)           # Dec 2 2026 (Matt t288u): five tags minimum on every story, archive rows included
+        d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
         return d
     e = _VR.get(r["id"]) if apply_verdict else None
     if e is not None:          # validator corrections (category, headline, location) for the public row
@@ -1220,6 +1238,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         except Exception:
             d["loc"] = "Not listed"
     _tag_item(d)               # Dec 2 2026 (Matt t288u): >= 5 tags in order location, subject, people, companies, viral SEO (wire_tags.py)
+    d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
     return d
 
 # Nov 25 2026 (Matt's 390px screenshot): the list was ordered by last activity (a mass-updated column) while the stamps and day

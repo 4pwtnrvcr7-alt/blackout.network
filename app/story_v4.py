@@ -284,6 +284,24 @@ def _long_place(lab):
 
 
 _DPLACE = {}
+def map_story_href(cid):
+    """Same Heat Map deep link x7 posts: /map?story=<id>&s=x flies to the pin and opens the card (map3.js storyDeepLink)."""
+    import urllib.parse
+    return "/map?story=%s&s=x" % urllib.parse.quote(str(cid), safe="-_")
+
+
+def has_map_location(lat=None, lon=None, place=""):
+    """True when the story has coordinates or a resolved Where (not empty, not 'Not listed')."""
+    p = " ".join(str(place or "").split())
+    if p and p.lower() != "not listed":
+        return True
+    try:
+        la, lo = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return False
+    return abs(la) <= 90 and abs(lo) <= 180 and not (abs(la) < 0.01 and abs(lo) < 0.01)
+
+
 def _derive_place(cid, title, texts, src=""):
     """The place a story names when its stored place is empty: headline, dek, dateline, body (hub_place.locate: strict word-boundary,
     anti-false-positive rules). -> {'label', 'lat', 'lon'} or None."""
@@ -814,10 +832,11 @@ def render(cid, live=False, since=""):
              f'<span class="s4-chip">{E(catl)}</span>']
     if nws and nws.get("ends"):
         chips.insert(0, f'<span class="s4-chip s4-status" data-ends="{E(iso(nws["ends"]))}" data-start="{E(iso(nws.get("onset") or nws.get("sent")))}">{E(nws["event"] or "Alert")}</span>')
-    map_href = f"/map?story={E(cid)}"
+    map_href = map_story_href(cid)
+    show_map = has_map_location(d["lat"], d["lon"], d.get("place") or d.get("loc") or "")
     pills = []
-    if d["lat"] is not None:
-        pills.append(f'<a class="s4-pill s4-pill-solid" href="{map_href}">{ic("map")}<span>View on map</span></a>')
+    if show_map:
+        pills.append(f'<a class="s4-pill" href="{E(map_href)}">{ic("map")}<span>Show on map</span></a>')
     pills.append(f'<a class="s4-pill" href="#s4_more">{ic("share")}<span>Share</span></a>')
     body = [(f'<section class="s4-hero s4-hero-{hero_kind}"><div class="s4-hm">{hero_media}</div><div class="s4-veil"></div>'
              f'<div class="s4-hc"><div class="s4-chips">{"".join(chips)}</div><h1 class="s4-h1">{E(d["title"])}</h1>'
@@ -938,7 +957,7 @@ def render(cid, live=False, since=""):
         cap = d["place"] + (" · approximate area" if d["prec"] == "state" else "")
         body.append(f'<section class="s4-sec s4-where"><div class="s4-wrap">{_hd("Where", d["place"] or "On the map")}</div>'
                     f'<div class="s4-mapbleed s4-rv"><div class="s4-map" id="s4_map" data-lat="{E(d["lat"])}" data-lon="{E(d["lon"])}" data-prec="{E(d["prec"])}" data-hot="{1 if hot else 0}"></div>'
-                    f'<div class="s4-mapbar"><span>{ic("pin")}{E(cap)}</span><a class="s4-pill s4-pill-solid" href="{map_href}">{ic("map")}<span>View on map</span></a></div></div></section>')
+                    f'<div class="s4-mapbar"><span>{ic("pin")}{E(cap)}</span><a class="s4-pill" href="{E(map_href)}">{ic("map")}<span>Show on map</span></a></div></div></section>')
     todo = (nws or {}).get("instruction") or note.get("what_to_do") or ""
     wea = (nws or {}).get("wea") or ""
     if todo or wea:
@@ -984,7 +1003,7 @@ def render(cid, live=False, since=""):
                     f'{E(CAT_LABEL.get(str(nx.get("k") or "").lower(), str(nx.get("k") or "").title()))}'
                     + (f' · {E(nx.get("loc"))}' if nx.get("loc") else "") + f'</span><span class="s4-nexta">{ic("out")}</span></a>')
     acts = []
-    if d["lat"] is not None: acts.append(f'<a class="s4-pill s4-pill-solid" href="{map_href}">{ic("map")}<span>View on map</span></a>')
+    if show_map: acts.append(f'<a class="s4-pill" href="{E(map_href)}">{ic("map")}<span>Show on map</span></a>')
     if near: acts.append(f'<a class="s4-pill" href="#s4_near">{ic("pin")}<span>See what else is happening in this area</span></a>')
     acts.append(f'<a class="s4-pill" href="/wire">{ic("back")}<span>All stories on the Wire</span></a>')
     acts.append(f'<a class="s4-pill" href="https://x.com/BlkoutNtw" target="_blank" rel="noopener">{xlogo()}<span>Follow @BlkoutNtw</span></a>')
@@ -1000,7 +1019,8 @@ def render(cid, live=False, since=""):
     more.append('<div class="s4-subsec s4-center"><h3 class="s4-h3 s4-rv">Share this story</h3>'
                 + (f'<div class="s4-tags s4-rv">{tags}</div>' if tags else "")
                 + '<div class="s4-pills s4-pills-c s4-rv">'
-                f'<a class="s4-pill s4-pill-solid" href="{E(xu)}" target="_blank" rel="noopener">{xlogo()}<span>Post on X</span></a>'
+                + (f'<a class="s4-pill" href="{E(map_href)}">{ic("map")}<span>Show on map</span></a>' if show_map else "")
+                + f'<a class="s4-pill s4-pill-solid" href="{E(xu)}" target="_blank" rel="noopener">{xlogo()}<span>Post on X</span></a>'
                 f'<button type="button" class="s4-pill" data-copy="https://blackout.network/wire/{E(cid)}">{ic("link")}<span>Copy link</span></button>'
                 f'<button type="button" class="s4-pill" data-share hidden>{ic("share")}<span>Share</span></button></div></div></div></section>')
     body.append("".join(more))

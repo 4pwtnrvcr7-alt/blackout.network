@@ -144,6 +144,7 @@ class StoryPage(unittest.TestCase):
                              "WHAT: LOS ANGELES, Dec. 4, 2026 /PRNewswire/ -- XYZ Foods is recalling 12-ounce bags of granola because they may contain undeclared almonds, the FDA said. "
                              "No illnesses have been reported. Customers should return the product for a refund.", "PR Newswire releases (patent filter)"),
         "h-dddddddddddddd": ("Fire damages warehouse in Tulsa", "", "WHAT: A fire damaged a warehouse in Tulsa early Friday. Crews stayed on scene while investigators worked, and the cause of the fire is still...", "KJRH"),
+        "h-eeeeeeeeeeeeee": ("Markets close mixed after a quiet session", "", "WHAT: Stocks finished mixed after a quiet session as traders waited for the next policy decision.", "Reuters"),
     }
 
     def setUp(self):
@@ -198,6 +199,27 @@ class StoryPage(unittest.TestCase):
         self.assertNotIn("still", beats[-1])
         dek = re.search(r'<p class="s4-dek">(.*?)</p>', h, re.S)
         self.assertRegex(self.text(dek.group(1)), r"[.!?]$")
+
+    def test_show_on_map_beside_post_on_x_when_place_is_known(self):
+        h = self.S.render("h-aaaaaaaaaaaaaa", live=True)
+        href = self.S.map_story_href("h-aaaaaaaaaaaaaa")
+        self.assertEqual(href, "/map?story=h-aaaaaaaaaaaaaa&s=x")
+        self.assertIn("Show on map", h)
+        self.assertNotIn("View on map", h)
+        # outlined pill (not the solid fill used for Post on X), and it sits in the same share row
+        self.assertIn('href="/map?story=h-aaaaaaaaaaaaaa&amp;s=x"', h)
+        self.assertIn("<span>Show on map</span>", h)
+        self.assertNotIn('s4-pill-solid" href="/map?story=', h)
+        share = h.split('s4-pills-c')[1].split("</div>")[0]
+        self.assertIn("Show on map", share)
+        self.assertIn("Post on X", share)
+        self.assertLess(share.find("Show on map"), share.find("Post on X"))
+
+    def test_show_on_map_omitted_without_location(self):
+        h = self.S.render("h-eeeeeeeeeeeeee", live=True)
+        self.assertNotIn("Show on map", h)
+        self.assertNotIn("/map?story=h-eeeeeeeeeeeeee", h)
+        self.assertIn("Post on X", h)
 
 
 if __name__ == "__main__":
