@@ -297,6 +297,33 @@ class Queue(Base):
         first = T._S["pq"].get()
         self.assertEqual(first[3], ES_H)
 
+    def test_verification_cannot_starve_translation(self):
+        T.enqueue, T.enqueue_verify = self._eq, self._ev
+        T._S["pq"] = type(T._S["pq"])(maxsize=100)
+        T._S["thread"] = type("D", (), {"is_alive": lambda s: True})()
+        spent = T.xai_spent_today
+        try:
+            T.xai_spent_today = lambda: 0.5               # over the 40% verify share of the $1.00 cap
+            self.assertTrue(T.verify_over_budget())
+            self.assertFalse(T.enqueue_verify("English looking text three"))
+            self.assertEqual(T._S["pq"].qsize(), 0)
+            self.assertTrue(T.enqueue("en", ES_H))        # real translations are never refused by the verify budget
+            T.xai_spent_today = lambda: 0.0
+            self.assertTrue(T.enqueue_verify("English looking text four"))
+        finally:
+            T.xai_spent_today = spent
+
+    def test_verification_queue_is_bounded(self):
+        T.enqueue, T.enqueue_verify = self._eq, self._ev
+        T._S["pq"] = type(T._S["pq"])(maxsize=100)
+        T._S["thread"] = type("D", (), {"is_alive": lambda s: True})()
+        old = T.VERIFY_MAX_Q; T.VERIFY_MAX_Q = 3
+        try:
+            res = [T.enqueue_verify("English looking text n%d" % i) for i in range(6)]
+            self.assertEqual(res, [True, True, True, False, False, False])
+        finally:
+            T.VERIFY_MAX_Q = old
+
 
 class LanguageSwitch(Base):
     def test_other_site_language_still_translates_from_english_base(self):
