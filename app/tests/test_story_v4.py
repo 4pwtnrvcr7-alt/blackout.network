@@ -45,6 +45,14 @@ class T(unittest.TestCase):
         self.assertEqual(sum(h["n"] for h in cd["hours"]), 30)
         self.assertTrue(any(s["own"] for s in cd["slices"]))
 
+    def test_chart_respects_pool_scan_edge(self):
+        now = datetime(2026, 12, 4, 3, 30, tzinfo=timezone.utc)
+        pool = [{"id": f"h-{i:06x}", "t": (now - timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M:%SZ"), "k": "crime", "h": f"S {i}", "r": 7,
+                 "loc": "Raleigh, NC, USA"} for i in range(20)]
+        d = {"pr": {"k": "crime"}, "cat": "crime", "seen": now, "rank": 7, "title": "x", "loc": "Raleigh, NC, USA"}
+        cd = S.chart_data(d, pool, now=now, edge=now - timedelta(hours=5, minutes=30))
+        self.assertLessEqual(cd["nh"], 6)
+
     def test_no_banned_copy(self):
         src = open(S.__file__, encoding="utf-8").read().lower()
         for w in ("verified", "before the news", "first to report"):
