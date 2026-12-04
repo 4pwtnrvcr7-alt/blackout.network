@@ -176,6 +176,167 @@ class Guards(unittest.TestCase):
             import importlib.util
             self.assertIsNotNone(importlib.util.find_spec("psycopg"), "psycopg must be installed in the image")
 
+    def test_dsn_adds_keepalives(self):
+        dsn = P._dsn("postgresql://u:p@host/db")
+        self.assertIn("sslmode=prefer", dsn)
+        self.assertIn("keepalives=1", dsn)
+        self.assertIn("keepalives_idle=30", dsn)
+        already = P._dsn("postgresql://u:p@host/db?sslmode=require&keepalives=1")
+        self.assertIn("sslmode=require", already)
+        self.assertEqual(already.count("keepalives=1"), 1)
+
+    def test_transient_ssl_eof(self):
+        class OperationalError(Exception):
+            pass
+        OperationalError.__name__ = "OperationalError"
+        self.assertTrue(P._transient(OperationalError("consuming input failed: SSL SYSCALL error: EOF detected")))
+        class InterfaceError(Exception):
+            pass
+        InterfaceError.__name__ = "InterfaceError"
+        self.assertTrue(P._transient(InterfaceError("connection already closed")))
+        self.assertTrue(P._transient(RuntimeError("SSL SYSCALL error: EOF detected")))
+        self.assertFalse(P._transient(ValueError("bad identifier")))
+
+    def test_flush_retries_on_ssl_eof(self):
+        class OperationalError(Exception):
+            pass
+        OperationalError.__name__ = "OperationalError"
+        hits = {"n": 0}
+
+        class FakeConn:
+            def execute(self, sql, params=None):
+                class R:
+                    def fetchone(self_):
+                        if "COUNT" in sql:
+                            return (2,)
+                        return (1,)
+                    def fetchall(self_):
+                        return []
+                return R()
+            def commit(self):
+                pass
+            def rollback(self):
+                pass
+            def close(self):
+                pass
+            def cursor(self):
+                raise AssertionError("not used")
+
+        def boom_then_ok(url=None):
+            hits["n"] += 1
+            if hits["n"] == 1:
+                raise OperationalError("consuming input failed: SSL SYSCALL error: EOF detected")
+            return FakeConn()
+
+        def schema(conn):
+            return None
+
+        def sync(conn, path=None):
+            P.STATE["newsletter_rows"] = 5
+            P.STATE["newsletter_active"] = 3
+            return "skipped", "ok", {"rows": 5, "active": 3}
+
+        def blobs(box, only=None):
+            P.STATE["blobs"] = 2
+            return 2
+
+        def stats(conn):
+            return {"rows": 5, "active": 3, "newest": None, "newest_raw": ""}
+
+        prev = (P.connect, P.ensure_schema, P.sync_newsletter, P.push_blobs, P.pg_newsletter_stats)
+        orig_flag = os.environ.get("BN_PG_DURABLE")
+        orig_url = os.environ.get("DATABASE_URL")
+        try:
+            os.environ["BN_PG_DURABLE"] = "1"
+            os.environ["DATABASE_URL"] = "postgresql://u:p@host/db"
+            P.connect = boom_then_ok
+            P.ensure_schema = schema
+            P.sync_newsletter = sync
+            P.push_blobs = blobs
+            P.pg_newsletter_stats = stats
+            P.STATE["last_sync"] = None
+            P.STATE["last_error"] = "stale"
+            self.assertTrue(P.flush_all())
+            self.assertEqual(hits["n"], 2)
+            self.assertEqual(P.STATE["newsletter_rows"], 5)
+            self.assertEqual(P.STATE["newsletter_active"], 3)
+            self.assertEqual(P.STATE["blobs"], 2)
+            self.assertIsNotNone(P.STATE["last_sync"])
+            self.assertIsNone(P.STATE["last_error"])
+        finally:
+            P.connect, P.ensure_schema, P.sync_newsletter, P.push_blobs, P.pg_newsletter_stats = prev
+            if orig_flag is None:
+                os.environ.pop("BN_PG_DURABLE", None)
+            else:
+                os.environ["BN_PG_DURABLE"] = orig_flag
+            if orig_url is None:
+                os.environ.pop("DATABASE_URL", None)
+            else:
+                os.environ["DATABASE_URL"] = orig_url
+
+    def test_push_blobs_reconnects_after_drop(self):
+        class OperationalError(Exception):
+            pass
+        OperationalError.__name__ = "OperationalError"
+        tmp = os.path.join(TMP, "blobdir")
+        os.makedirs(tmp, exist_ok=True)
+        small = os.path.join(tmp, "votes.db")
+        open(small, "wb").write(b"SQLite format 3\x00" + b"x" * 40)
+
+        class Conn:
+            def __init__(self, fail_first=False):
+                self.fail_first = fail_first
+                self.closed = False
+                self.rows = {}
+                self.n = 0
+            def execute(self, sql, params=None):
+                self.n += 1
+                if self.fail_first and self.n == 1:
+                    raise OperationalError("consuming input failed: SSL SYSCALL error: EOF detected")
+                su = sql.upper()
+                class R:
+                    def fetchone(self_):
+                        if "COUNT" in su:
+                            return (len(self.rows),)
+                        if "SELECT NBYTES" in su or "SHA256" in su:
+                            name = params[0] if params else None
+                            rec = self.rows.get(name)
+                            return (rec[1], rec[0]) if rec else None
+                        return None
+                    def fetchall(self_):
+                        return []
+                return R()
+            def commit(self):
+                pass
+            def rollback(self):
+                pass
+            def close(self):
+                self.closed = True
+
+        conns = {"n": 0, "items": []}
+        def fake_connect(url=None):
+            conns["n"] += 1
+            c = Conn(fail_first=False)
+            conns["items"].append(c)
+            return c
+
+        first = Conn(fail_first=True)
+        box = [first]
+        prev = (P.connect, P.ensure_schema, P.blob_paths, P._consistent_sqlite_copy)
+        try:
+            P.connect = fake_connect
+            P.ensure_schema = lambda c: None
+            P.blob_paths = lambda: {"votes.db": small}
+            P._consistent_sqlite_copy = lambda src, dest: open(dest, "wb").write(open(src, "rb").read())
+            n = P.push_blobs(box)
+            self.assertGreaterEqual(n, 1)
+            self.assertGreaterEqual(conns["n"], 1)  # reconnected after first EOF
+            self.assertIsNot(box[0], first)
+        finally:
+            P.connect, P.ensure_schema, P.blob_paths, P._consistent_sqlite_copy = prev
+
+
+
 
 if __name__ == "__main__":
     unittest.main()

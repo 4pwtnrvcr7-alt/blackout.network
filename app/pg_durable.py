@@ -24,6 +24,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 NL_PREFIX = "nl_"
 MAX_BLOB_MB = max(8, int(os.environ.get("BN_PG_BLOB_MAX_MB", "100")))
 SYNC_S = max(15, int(os.environ.get("BN_PG_SYNC_S", "30")))
+FLUSH_ATTEMPTS = max(1, int(os.environ.get("BN_PG_FLUSH_ATTEMPTS", "3")))
 EXTRA_SQLITE = (
     "story_writer.db", "story_places.db", "xtags.db", "cards.db",
     "wire_translate.db", "wire_lastgood.db", "votes.db", "source_submissions.db",
@@ -74,13 +75,48 @@ def _pg_type(decl):
 
 
 def _dsn(url):
-    if "sslmode=" in url:
-        return url
-    return url + ("&" if "?" in url else "?") + "sslmode=prefer"
+    """Append sslmode=prefer and libpq keepalives when unset. Never log the result."""
+    out = url
+    def _add(fragment):
+        nonlocal out
+        out = out + ("&" if "?" in out else "?") + fragment
+    if "sslmode=" not in out:
+        _add("sslmode=prefer")
+    if "keepalives=" not in out:
+        _add("keepalives=1&keepalives_idle=30&keepalives_interval=10&keepalives_count=5")
+    return out
+
+
+def _transient(ex):
+    """True when a Postgres/SSL drop is worth a fresh connection and retry."""
+    name = type(ex).__name__
+    if name in ("OperationalError", "InterfaceError"):
+        return True
+    msg = str(ex).lower()
+    needles = (
+        "ssl syscall", "eof detected", "consuming input", "server closed",
+        "connection already closed", "connection refused", "connection reset",
+        "broken pipe", "terminating connection", "could not receive data",
+        "ssl error", "connection timed out",
+    )
+    return any(s in msg for s in needles)
+
+
+def _close(conn):
+    if conn is None:
+        return
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def connect(url=None):
-    """Open a connection. Caller must close. Never logs the URL."""
+    """Open a new connection each call (no long-lived pool). Caller must _close. Never logs the URL."""
     u = url or database_url()
     if not u:
         return None
@@ -373,51 +409,50 @@ def blob_paths():
     return out
 
 
-def push_blobs(conn, only=None):
+def _unlink_quiet(path):
+    if not path:
+        return
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+
+
+def _push_one_blob(conn, name, path):
+    """Upsert one durable file. Returns True if the row is represented in Postgres (written or already current)."""
     import tempfile
-    paths = blob_paths()
-    n = 0
-    for name, path in paths.items():
-        if only and name not in only:
-            continue
-        if not path or not os.path.isfile(path):
-            continue
-        size = os.path.getsize(path)
-        if size <= 0:
-            continue
-        if size > MAX_BLOB_MB * 1024 * 1024:
-            _log(f"skip blob {name}: {size} bytes over {MAX_BLOB_MB} MB cap")
-            continue
-        src = path
-        tmp = None
-        if src.endswith(".db"):
-            fd, tmp = tempfile.mkstemp(prefix="pgblob_", suffix=".db")
-            os.close(fd)
-            try:
-                _consistent_sqlite_copy(path, tmp)
-                src = tmp
-                size = os.path.getsize(src)
-            except Exception:
-                src = path
-                tmp = None
+    if not path or not os.path.isfile(path):
+        return False
+    size = os.path.getsize(path)
+    if size <= 0:
+        return False
+    if size > MAX_BLOB_MB * 1024 * 1024:
+        _log(f"skip blob {name}: {size} bytes over {MAX_BLOB_MB} MB cap")
+        return False
+    src = path
+    tmp = None
+    if src.endswith(".db"):
+        fd, tmp = tempfile.mkstemp(prefix="pgblob_", suffix=".db")
+        os.close(fd)
+        try:
+            _consistent_sqlite_copy(path, tmp)
+            src = tmp
+            size = os.path.getsize(src)
+        except Exception:
+            _unlink_quiet(tmp)
+            src = path
+            tmp = None
+    try:
         existing = conn.execute(
             "SELECT nbytes, sha256 FROM durable_blobs WHERE name=%s", (name,)
         ).fetchone()
         inc_sha = _sha256_file(src)
         exist_n = int(existing[0]) if existing else 0
         if existing and existing[1] == inc_sha:
-            if tmp:
-                try:
-                    os.unlink(tmp)
-                except FileNotFoundError:
-                    pass
-            n += 1
-            continue
-        # newsletter.db also uses the subscriber guard
+            return True
         if name == "newsletter.db" and existing:
             import nl_restore_guard as G
-            import tempfile as _tf
-            fd2, old = _tf.mkstemp(prefix="pgblob_old_", suffix=".db")
+            fd2, old = tempfile.mkstemp(prefix="pgblob_old_", suffix=".db")
             os.close(fd2)
             try:
                 payload = conn.execute("SELECT payload FROM durable_blobs WHERE name=%s", (name,)).fetchone()
@@ -427,17 +462,14 @@ def push_blobs(conn, only=None):
                     ok, why = G.should_save(src, old)
                     if not ok:
                         _log(why)
-                        continue
+                        return False
             finally:
-                try:
-                    os.unlink(old)
-                except FileNotFoundError:
-                    pass
+                _unlink_quiet(old)
         else:
             ok, why = should_replace_blob(exist_n, size)
             if not ok:
                 _log(f"{name}: {why}")
-                continue
+                return False
         with open(src, "rb") as f:
             payload = f.read()
         conn.execute(
@@ -448,13 +480,72 @@ def push_blobs(conn, only=None):
             (name, payload, inc_sha, size),
         )
         conn.commit()
-        n += 1
-        if tmp:
+        return True
+    finally:
+        _unlink_quiet(tmp)
+
+
+def push_blobs(box, only=None):
+    """Push durable files, smallest first. `box` is a one-element list holding the live connection
+    so a dropped SSL socket can be replaced mid-cycle without aborting the rest of the set.
+    """
+    conn = box[0]
+    paths = blob_paths()
+    items = []
+    for name, path in paths.items():
+        if only and name not in only:
+            continue
+        if not path or not os.path.isfile(path):
+            continue
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            continue
+        if size <= 0:
+            continue
+        items.append((size, name, path))
+    items.sort()  # smaller first so a large-blob drop still leaves blobs > 0
+    n = 0
+    for size, name, path in items:
+        attempts = 2
+        for i in range(attempts):
             try:
-                os.unlink(tmp)
-            except FileNotFoundError:
-                pass
-    STATE["blobs"] = n if only else conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
+                if _push_one_blob(conn, name, path):
+                    n += 1
+                break
+            except Exception as ex:
+                if _transient(ex) and i + 1 < attempts:
+                    _log(f"blob {name} dropped ({type(ex).__name__}); reconnecting")
+                    _close(conn)
+                    conn = connect()
+                    if conn is None:
+                        raise
+                    ensure_schema(conn)
+                    box[0] = conn
+                    continue
+                _log(f"skip blob {name}: {type(ex).__name__}: {str(ex)[:160]}")
+                if _transient(ex):
+                    _close(conn)
+                    conn = connect()
+                    if conn is None:
+                        raise
+                    ensure_schema(conn)
+                    box[0] = conn
+                break
+    conn = box[0]
+    try:
+        STATE["blobs"] = n if only else conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
+    except Exception as ex:
+        if not _transient(ex):
+            raise
+        _log("blob count dropped; reconnecting")
+        _close(conn)
+        conn = connect()
+        if conn is None:
+            raise
+        ensure_schema(conn)
+        box[0] = conn
+        STATE["blobs"] = n if only else conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
     return n
 
 
@@ -514,84 +605,54 @@ def restore_on_boot():
     if not enabled():
         _log("off (no DATABASE_URL or BN_PG_DURABLE=0)")
         return False
-    conn = None
-    try:
-        conn = connect()
-        ensure_schema(conn)
-        import nl_restore_guard as G
-        path = newsletter_path()
-        pg = pg_newsletter_stats(conn)
-        sq = G.stats(path)
-        # Prefer an exact sqlite blob when present; fall back to nl_* tables.
-        blob = conn.execute("SELECT payload, nbytes FROM durable_blobs WHERE name='newsletter.db'").fetchone()
-        pulled = False
-        if blob and blob[0] and int(blob[1] or 0) > 0:
-            import tempfile as _tf
-            fd, tmp = _tf.mkstemp(prefix="nl_pg_blob_", suffix=".db")
-            os.close(fd)
-            try:
-                with open(tmp, "wb") as f:
-                    f.write(bytes(blob[0]))
-                inc = G.stats(tmp)
-                ok, why = should_pull_newsletter(sq, inc)
-                if ok:
-                    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-                    G.snapshot_to(tmp, path)
-                    pulled = True
-                    STATE["pulled"] = True
-                    _log("restored newsletter from postgres blob: " + why)
-                else:
-                    _log(why)
-            finally:
-                try:
-                    os.unlink(tmp)
-                except FileNotFoundError:
-                    pass
-        if not pulled:
-            pull_ok, pull_why = should_pull_newsletter(sq, pg)
-            if pull_ok:
-                ok, why = pull_newsletter(conn, path)
-                STATE["pulled"] = bool(ok)
-                _log(("restored newsletter from postgres tables: " if ok else "pull failed: ") + why)
-            else:
-                _log(pull_why)
-        # blobs: restore missing/empty local files first, then push
-        restored = pull_blobs(conn)
-        if restored:
-            STATE["pulled"] = True
-        sync_newsletter(conn, path)
-        push_blobs(conn)
-        st = pg_newsletter_stats(conn)
-        STATE["on"] = True
-        STATE["newsletter_rows"] = st["rows"]
-        STATE["newsletter_active"] = st["active"]
-        STATE["blobs"] = conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
-        STATE["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        _log(f"boot sync done; postgres newsletter {st['active']} active/{st['rows']} rows, blobs={STATE['blobs']}")
-        return True
-    except Exception as ex:
-        STATE["last_error"] = type(ex).__name__ + ": " + str(ex)[:200]
-        _log("restore_on_boot failed: " + STATE["last_error"])
-        traceback.print_exc()
-        return False
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
-
-def flush_all():
-    if not enabled():
-        return False
-    with _lock:
-        conn = None
+    last_ex = None
+    for attempt in range(FLUSH_ATTEMPTS):
+        box = [None]
         try:
-            conn = connect()
+            box[0] = connect()
+            conn = box[0]
             ensure_schema(conn)
-            sync_newsletter(conn)
-            push_blobs(conn)
+            import nl_restore_guard as G
+            path = newsletter_path()
+            pg = pg_newsletter_stats(conn)
+            sq = G.stats(path)
+            # Prefer an exact sqlite blob when present; fall back to nl_* tables.
+            blob = conn.execute("SELECT payload, nbytes FROM durable_blobs WHERE name='newsletter.db'").fetchone()
+            pulled = False
+            if blob and blob[0] and int(blob[1] or 0) > 0:
+                import tempfile as _tf
+                fd, tmp = _tf.mkstemp(prefix="nl_pg_blob_", suffix=".db")
+                os.close(fd)
+                try:
+                    with open(tmp, "wb") as f:
+                        f.write(bytes(blob[0]))
+                    inc = G.stats(tmp)
+                    ok, why = should_pull_newsletter(sq, inc)
+                    if ok:
+                        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                        G.snapshot_to(tmp, path)
+                        pulled = True
+                        STATE["pulled"] = True
+                        _log("restored newsletter from postgres blob: " + why)
+                    else:
+                        _log(why)
+                finally:
+                    _unlink_quiet(tmp)
+            if not pulled:
+                pull_ok, pull_why = should_pull_newsletter(sq, pg)
+                if pull_ok:
+                    ok, why = pull_newsletter(conn, path)
+                    STATE["pulled"] = bool(ok)
+                    _log(("restored newsletter from postgres tables: " if ok else "pull failed: ") + why)
+                else:
+                    _log(pull_why)
+            # blobs: restore missing/empty local files first, then push
+            restored = pull_blobs(conn)
+            if restored:
+                STATE["pulled"] = True
+            sync_newsletter(conn, path)
+            push_blobs(box)
+            conn = box[0]
             st = pg_newsletter_stats(conn)
             STATE["on"] = True
             STATE["newsletter_rows"] = st["rows"]
@@ -599,17 +660,56 @@ def flush_all():
             STATE["blobs"] = conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
             STATE["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             STATE["last_error"] = None
+            _log(f"boot sync done; postgres newsletter {st['active']} active/{st['rows']} rows, blobs={STATE['blobs']}")
             return True
         except Exception as ex:
+            last_ex = ex
             STATE["last_error"] = type(ex).__name__ + ": " + str(ex)[:200]
-            _log("flush failed: " + STATE["last_error"])
+            _log("restore_on_boot failed: " + STATE["last_error"])
+            if _transient(ex) and attempt + 1 < FLUSH_ATTEMPTS:
+                _log(f"restore_on_boot retry {attempt+1}/{FLUSH_ATTEMPTS-1}")
+                time.sleep(min(8, 1.0 * (attempt + 1)))
+                continue
+            traceback.print_exc()
             return False
         finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+            _close(box[0])
+    return False
+
+
+def flush_all():
+    if not enabled():
+        return False
+    with _lock:
+        for attempt in range(FLUSH_ATTEMPTS):
+            box = [None]
+            try:
+                box[0] = connect()
+                if box[0] is None:
+                    return False
+                ensure_schema(box[0])
+                sync_newsletter(box[0])
+                push_blobs(box)
+                conn = box[0]
+                st = pg_newsletter_stats(conn)
+                STATE["on"] = True
+                STATE["newsletter_rows"] = st["rows"]
+                STATE["newsletter_active"] = st["active"]
+                STATE["blobs"] = conn.execute("SELECT COUNT(*) FROM durable_blobs").fetchone()[0]
+                STATE["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                STATE["last_error"] = None
+                return True
+            except Exception as ex:
+                STATE["last_error"] = type(ex).__name__ + ": " + str(ex)[:200]
+                _log("flush failed: " + STATE["last_error"])
+                if _transient(ex) and attempt + 1 < FLUSH_ATTEMPTS:
+                    _log(f"flush retry {attempt+1}/{FLUSH_ATTEMPTS-1}")
+                    time.sleep(min(8, 1.0 * (attempt + 1)))
+                    continue
+                return False
+            finally:
+                _close(box[0])
+        return False
 
 
 def schedule_sync():
