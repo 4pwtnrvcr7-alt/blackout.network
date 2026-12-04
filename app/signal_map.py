@@ -48,6 +48,36 @@ B64_FILES = {"bm2048.webp": "image/webp", "bm4096.webp": "image/webp", "crit-ale
 #  stars.bin  Yale Bright Star Catalogue 5th rev., 9,096 stars: int16 x,y,z unit vector (J2000) + uint8 (V+2)*25 + uint8 (B-V+0.5)*100
 B64_FILES.update({"earth1024.webp": "image/webp", "earth2048.webp": "image/webp", "milkyway2048.webp": "image/webp", "milkyway4096.webp": "image/webp",
                   "stars.bin": "application/octet-stream"})
+# NOAA SWPC OVATION aurora nowcast (US Government work, public domain), refreshed at most every 5 min in the background and cut to the
+# two polar bands the globe draws (|lat| >= 35), so every visitor gets ~30 KB from us instead of 920 KB from NOAA.
+_AUR = {"t": 0.0, "body": None, "busy": False}
+_AUR_LOCK = _th.Lock()
+def _aurora_fetch():
+    import urllib.request, json as _j, base64 as _b, time as _t
+    try:
+        req = urllib.request.Request("https://services.swpc.noaa.gov/json/ovation_aurora_latest.json", headers={"User-Agent": "BLACKOUT.NETWORK map aurora layer"})
+        with urllib.request.urlopen(req, timeout=12) as r: j = _j.loads(r.read().decode("utf-8"))
+        grid = bytearray(360 * 181)
+        for c in j.get("coordinates") or []:
+            try:
+                lon, lat, v = int(c[0]) % 360, int(c[1]) + 90, int(round(float(c[2])))
+                if 0 <= lat <= 180: grid[lat * 360 + lon] = max(0, min(255, v))
+            except Exception: continue
+        for la in range(55, 126): grid[la * 360:(la + 1) * 360] = bytes(360)   # |lat| < 35 never drawn
+        body = {"obs": j.get("Observation Time"), "fc": j.get("Forecast Time"), "w": 360, "h": 181, "g": _b.b64encode(bytes(grid)).decode("ascii"),
+                "src": "NOAA SWPC OVATION aurora nowcast"}
+        with _AUR_LOCK: _AUR.update(t=_t.time(), body=body)
+    except Exception as ex:
+        print("aurora fetch:", str(ex)[:160], flush=True)
+    finally:
+        with _AUR_LOCK: _AUR["busy"] = False
+def aurora_payload():
+    import time as _t
+    with _AUR_LOCK:
+        if _t.time() - _AUR["t"] > 300 and not _AUR["busy"]:
+            _AUR["busy"] = True; _th.Thread(target=_aurora_fetch, daemon=True, name="aurora-fetch").start()
+        body = _AUR["body"]
+    return body or {"pending": True}
 _B64 = {}
 def _b64_file(name):
     if name not in _B64:
@@ -737,6 +767,8 @@ def handle_get(path, qs):
     if path == "/api/signal/map3/item":
         import heat3
         return heat3.item(qs or {})
+    if path == "/api/signal/aurora":
+        return 200, aurora_payload()
     if path == "/api/signal/places-status":
         import story_places
         return 200, story_places.status()

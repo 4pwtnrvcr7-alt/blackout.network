@@ -879,7 +879,7 @@ class H(BaseHTTPRequestHandler):
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob: https:",
-        "connect-src 'self' https://api.rainviewer.com https://tilecache.rainviewer.com https://tiles.openfreemap.org https://tiles.versatiles.org https://services.swpc.noaa.gov https://unpkg.com https://cdn.jsdelivr.net https://translate.googleapis.com https://translate-pa.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com",
+        "connect-src 'self' https://api.rainviewer.com https://tilecache.rainviewer.com https://tiles.openfreemap.org https://tiles.versatiles.org https://gibs.earthdata.nasa.gov https://tiles.maps.eox.at https://s3.amazonaws.com https://services.swpc.noaa.gov https://unpkg.com https://cdn.jsdelivr.net https://translate.googleapis.com https://translate-pa.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com",
         "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://rumble.com https://t.me https://translate.google.com",
         "worker-src 'self' blob:",
         "manifest-src 'self'",
