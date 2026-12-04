@@ -810,6 +810,33 @@ def _current(qs):
     return v, older
 
 
+def _hq_scrub(v):
+    """Drop caption-style headlines from a map3 body, including last-good disk copies (t482u)."""
+    if not v or not v.get("rows"):
+        return v
+    try:
+        import headline_quality as _HQ
+        cols = v.get("cols") or COLS
+        hi = cols.index("h") if "h" in cols else 7
+        si = cols.index("s") if "s" in cols else None
+        rows = []
+        dropped = 0
+        for row in v["rows"]:
+            h = row[hi] if len(row) > hi else ""
+            s = row[si] if si is not None and len(row) > si else ""
+            if _HQ.should_hide(str(h or ""), str(s or "")):
+                dropped += 1
+                continue
+            rows.append(row)
+        if not dropped:
+            return v
+        out = dict(v)
+        out["rows"] = rows
+        return out
+    except Exception:
+        return v
+
+
 def payload(qs=None):
     """GET /api/signal/map3
          (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
@@ -829,6 +856,7 @@ def payload(qs=None):
         except Exception as ex:
             return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
     v, older = _cold_serve(qs) or _current(qs)
+    v = _hq_scrub(v)
     try:
         import heat3_cache
     except Exception:

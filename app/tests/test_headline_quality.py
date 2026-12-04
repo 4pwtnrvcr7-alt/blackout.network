@@ -92,6 +92,14 @@ class Gate(unittest.TestCase):
         self.assertIsNone(new)
         self.assertIn("market", reason)
 
+    def test_spanish_brent_brief_is_also_dropped(self):
+        brief = "El precio del barril de Brent del Mar del Norte para entrega en febrero cayo un 2,51%, hasta los 92,94 dolares."
+        new, reason = HQ.apply("An oil extraction pump.", brief)
+        self.assertIsNone(new)
+        self.assertIn("market", reason)
+        new, reason = HQ.apply("Una bomba extractora de petroleo.", brief)
+        self.assertIsNone(new)
+
     def test_caption_rewrites_from_summary_when_it_is_a_real_event(self):
         summary = "A fire at a fuel depot in Colon killed three workers late Thursday."
         new, reason = HQ.apply("An oil extraction pump.", summary)
