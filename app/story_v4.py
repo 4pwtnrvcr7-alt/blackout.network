@@ -190,41 +190,115 @@ def _nws_prose(nws, dek=""):
     return [p for p in prose if p]
 
 
-def _desk_prose(note, summ="", what="", dek=""):
-    """The full desk / writer / scanner story text. Never a sentence cap; abbreviation-safe splits only."""
+def _ell(t):
+    return bool(re.search(r"(?:\u2026|\.{3,})\s*$", (t or "").strip()))
+
+
+def _what_full(brief):
+    """The WHAT: text of a brief with its closing punctuation / ellipsis kept (story._what strips both, which hides a feed-truncated sentence)."""
+    m = re.search(r"WHAT:\s*(.*?)\s*(?:WHERE:|WHEN:|CONFIDENCE:|$)", brief or "", re.S)
+    if not m: return ""
+    return re.sub(r"\s+", " ", re.sub(r"\s*\[[^\[\]]{2,200}\]", "", m.group(1))).strip()
+
+
+def _desk_prose(note, summ="", what="", dek="", what_raw=""):
+    """The full desk / writer / scanner story text. Never a sentence cap; abbreviation-safe splits only.
+    A scanner / feed fallback text that the source cut off mid-sentence keeps a cut marker so _finish_prose can drop the fragment."""
     note = note or {}
     st_ = note.get("story") if isinstance(note.get("story"), dict) else {}
     secs_ = st_.get("sections") if isinstance(st_.get("sections"), dict) else {}
     wh = (secs_.get("happened") or note.get("what_happened") or "").strip()
     prose = _brief_beats(wh) if wh else []
+    cut = _ell(wh) if wh else False
     bg = (secs_.get("background") or "").strip()
     if bg and _norm_txt(bg) not in _norm_txt(" ".join(prose)):
-        prose.extend(_brief_beats(bg))
+        prose.extend(_brief_beats(bg)); cut = _ell(bg)
+    try:
+        import press_release as _PR
+        _is_cut = _PR.is_cut
+    except Exception:
+        _is_cut = _ell
     if not prose and summ and _clean(summ) != _clean(dek) and not _is_generic_dek(summ):
-        prose.extend(_brief_beats(summ))
+        prose.extend(_brief_beats(summ)); cut = _is_cut(summ)
     if not prose and what:
-        prose.extend(x for x in _brief_sents(_clean(what)) if _norm_txt(x) not in (_norm_txt(dek), _norm_txt(what[:20])))
-    return [p for p in prose if p]
+        raw = what_raw or what
+        prose.extend(x for x in _brief_sents(_clean(raw if not _ell(raw) else raw.rstrip(". \u2026"))) if _norm_txt(x) not in (_norm_txt(dek), _norm_txt(what[:20])))
+        cut = _is_cut(raw)
+    prose = [p for p in prose if p]
+    if prose and cut and not _ell(prose[-1]):
+        prose[-1] = prose[-1].rstrip() + "\u2026"
+    return _finish_prose(prose)
+
+
+def _finish_prose(prose):
+    """Display clean-up for the story text: datelines and wire boilerplate gone, a feed-truncated tail dropped, so no beat ends mid-sentence."""
+    try:
+        import press_release as PR
+    except Exception:
+        return [p for p in prose if p]
+    out = []
+    for p in prose:
+        p = PR.strip_dateline(p or "")
+        if not p: continue
+        if _ell(p):
+            p = PR.complete(p)
+        if p: out.append(p)
+    if out and not re.search(r"[.!?][\"'\u201d\u2019)\]]*$", out[-1]):
+        out[-1] = out[-1].rstrip() + "."        # story._what strips the closing period of a complete brief
+    return out
 
 
 def _lead_dek(prose, dek, why=""):
-    """Dek under the headline is the lead (who, what, when, where). Drop why-it-matters and the generic risk filler."""
+    """Dek under the headline is always this story's lead (who, what, when, where).
+    A near-duplicate's dek / why_it_matters must not appear under the headline."""
     lead = (prose[0] if prose else "") or ""
-    dek = _clean(dek or "")
-    why = _clean(why or "")
-    if lead and (not dek or _is_generic_dek(dek) or (why and _norm_txt(dek) == _norm_txt(why))):
+    if lead:
         return lead
+    dek = _clean(dek or "")
+    try:
+        import press_release as PR
+        if PR.is_cut(dek): dek = PR.complete(dek)
+    except Exception:
+        pass
     if dek and not _is_generic_dek(dek):
         return dek
-    return lead
+    return ""
 
 
 def _place(title, loc):
     try:
         import geo
-        return geo.place_label(title or "", loc or "") or loc or ""
+        return _long_place(geo.place_label(title or "", loc or "") or loc or "")
     except Exception:
-        return loc or ""
+        return _long_place(loc or "")
+
+
+def _long_place(lab):
+    """'Rochester, NY, USA' -> 'Rochester, New York, USA' (Matt t527u: the story page spells the state out)."""
+    lab = (lab or "").strip()
+    m = re.match(r"^(.*?),\s*([A-Z]{2}),\s*(USA|United States)$", lab)
+    if m and m.group(2) in _ST:
+        st = "Washington, D.C." if m.group(2) == "DC" else _ST[m.group(2)]
+        return f"{m.group(1)}, {st}, USA" if m.group(2) != "DC" else f"{m.group(1)}, D.C., USA"
+    return lab
+
+
+_DPLACE = {}
+def _derive_place(cid, title, texts, src=""):
+    """The place a story names when its stored place is empty: headline, dek, dateline, body (hub_place.locate: strict word-boundary,
+    anti-false-positive rules). -> {'label', 'lat', 'lon'} or None."""
+    if cid in _DPLACE: return _DPLACE[cid]
+    g = None
+    try:
+        import hub_place as HP
+        body = " ".join(str(x) for x in texts if x)[:2400]
+        g = HP.locate(title or "", body, "", src or "")
+        if not g or not g.get("label") or g["label"] == "Global": g = None
+    except Exception:
+        g = None
+    if len(_DPLACE) > 3000: _DPLACE.clear()
+    _DPLACE[cid] = g
+    return g
 
 def _geocode(loc):
     """Coordinates for a place name from the offline gazetteer (no network). -> (lat, lon, precision) or None."""
@@ -275,6 +349,11 @@ def nws_fetch(url):
 
 def _clean(s):
     s = re.sub(r"\s+", " ", s or "").strip()
+    try:   # Dec 4 2026 (Matt t527u/t528u): no "ROCHESTER, N.Y., Dec. 4, 2026 /PRNewswire/ --" or "(AP) --" in display text
+        import press_release as _PR
+        s = _PR.strip_dateline(s)
+    except Exception:
+        pass
     s = re.sub(r"\.\.\.+$", "", s).strip()
     return s
 
@@ -423,6 +502,20 @@ def build(cid):
     nws = nws_parse(nws_fetch(nws_url(links))) if nws_url(links) else None
     summ = (pr.get("d") or pr.get("s") or "").strip()
     brief = r.get("brief") or ""
+    try:   # Dec 4 2026 (Matt t527u/t528u): a wire-service press release or promo / advice piece is not a Wire story (official recalls and agency releases pass)
+        import press_release as _PRg
+        if not nws and _PRg.reason(title_raw, " ".join([summ, brief])[:1500], [str((l or {}).get("source") or "") for l in links], links):
+            raise Gone()
+    except Gone:
+        raise
+    except Exception:
+        pass
+    if (not str(loc or "").strip() or str(loc).strip() == "Not listed") and not nws:
+        # Dec 4 2026 (Matt t527u/t528u): the stored place is empty -> read it from the dateline, headline, dek and body
+        g_ = _derive_place(cid, title_raw, [brief, summ, (note.get("what_happened") or "") if isinstance(note, dict) else ""], str((links[0] or {}).get("source") or "") if links else "")
+        if g_:
+            loc = g_["label"]; place = _place(title, loc)
+            if lat is None and g_.get("lat") is not None: lat, lon, prec = g_["lat"], g_["lon"], "city"
     try:
         what = story._what(brief, title_raw)
     except Exception:
@@ -464,6 +557,11 @@ def build(cid):
         u = str((l or {}).get("url") or "")
         if not u.startswith("http"): continue
         s = str(l.get("source") or "") or re.sub(r"^https?://(www\.)?([^/]+).*$", r"\2", u)
+        try:   # Dec 4 2026 (Matt t527u/t528u): a reader sees the outlet, never an internal feed label ("PR Newswire energy (patent filter)")
+            import press_release as _PRo
+            s = _PRo.clean_outlet(s) or s
+        except Exception:
+            pass
         host = re.sub(r"^www\.", "", re.sub(r"^https?://", "", u).split("/")[0])
         if u in sset: continue
         sset.add(u); srcs.append({"name": s, "host": host, "url": u})
@@ -496,7 +594,7 @@ def build(cid):
     if not tags: tags = [t if str(t).startswith("#") else "#" + str(t) for t in (pr.get("tg") or []) if isinstance(t, str)]
     since_n = 0
     return dict(cid=cid, r=r, pr=pr, note=note, title=title, rank=rank, watch=watch, cat=cat, place=place, loc=loc, lat=lat, lon=lon, prec=prec,
-                nws=nws, dek=dek, what=what, summ=summ, first=first, seen=seen, upd=upd, srcs=srcs, n_out=n_out, photo=photo, al=al,
+                nws=nws, dek=dek, what=what, what_raw=_what_full(brief), summ=summ, first=first, seen=seen, upd=upd, srcs=srcs, n_out=n_out, photo=photo, al=al,
                 tags=tags[:8], xu=xu)
 
 
@@ -690,7 +788,7 @@ def render(cid, live=False, since=""):
     pool = _pool_items()
     note = d["note"]
     # Full story text first, so the dek under the headline can be the lead (who, what, when, where).
-    prose = _nws_prose(nws, d.get("dek") or "") if nws else _desk_prose(note, d.get("summ") or "", d.get("what") or "", d.get("dek") or "")
+    prose = _nws_prose(nws, d.get("dek") or "") if nws else _desk_prose(note, d.get("summ") or "", d.get("what") or "", d.get("dek") or "", d.get("what_raw") or "")
     d["dek"] = _lead_dek(prose, d.get("dek") or "", note.get("why_it_matters") or "")
     impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
     # ---------------- hero media
@@ -930,7 +1028,15 @@ def render(cid, live=False, since=""):
         eff = int(d["r"].get("eff_families") or 0) or len([f for f in str(d["r"].get("families") or "").split(",") if f])
         conf = ("Watchlist, unconfirmed (single source or social only)" if d["watch"] == 1 else ("Background" if d["watch"] == 2 else
                 f"Confirmed by {eff} independent source{'' if eff == 1 else 's'}"))
-        desc = (f"{(d['what'] or d['title'])[:150]}. Rank {rank}/10 ({tname}). {conf}. Every report linked to its source on BLACKOUT.NETWORK.")[:300]
+        lead_ = d.get("dek") or _clean(d["what"] or d["title"])
+        try:   # Dec 4 2026 (Matt t527u/t528u): the share description is the lead, a whole sentence, no dateline
+            import press_release as _PRd
+            lead_ = _PRd.complete(lead_, 170) or lead_
+        except Exception:
+            pass
+        lead_ = lead_.rstrip()
+        if lead_ and lead_[-1] not in ".!?": lead_ += "."
+        desc = (f"{lead_} Rank {rank}/10 ({tname}). {conf}. Every report linked to its source on BLACKOUT.NETWORK.")[:300]
         noindex = (d["watch"] != 0 or rank < 3) and not bool(d["r"].get("desk_story"))
         loc_ = d["place"] or ""
         ld = {"@type": "NewsArticle", "headline": d["title"], "description": desc, "datePublished": d["r"].get("first_seen"),

@@ -12,7 +12,8 @@ Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Cou
 import re, sqlite3, threading
 import geo
 
-VERSION = 3          # v3 (Dec 2 2026): origin phrases ("are from Australia") are not places; published rows with one are re-located
+VERSION = 4          # v4 (Dec 4 2026, Matt t527u/t528u): datelines (ROCHESTER, N.Y., Dec. 4 /PRNewswire/), AP state abbreviations and body text; published rows with no place are re-located
+                     # v3 (Dec 2 2026): origin phrases ("are from Australia") are not places; published rows with one are re-located
 _LK = threading.RLock()
 
 # ------------------------------------------------------------------ outlet homes (wire_hub_sources names)
@@ -294,6 +295,7 @@ CTX = {"ABC News": "US", "CBS News": "US", "NBC News": "US", "NPR": "US", "Fox N
        "BBC News": "GB", "Daily Mail": "GB", "Daily Express": "GB", "Metro": "GB", "Sky News": "GB", "The Sun": "GB",
        "The Guardian": "GB", "The Straits Times": "SG", "CNA": "SG", "South China Morning Post": "HK"}
 CTX.update({"RFI English": "FR"})   # CD-30
+COUNTRY.update({"Dhaka Tribune": "BD", "IPN Moldova": "MD", "MyJoyOnline": "GH", "Tribune 242": "BS", "gov.uk all news and communications": "GB"})   # Dec 4 2026: national outlets that were "Not listed"
 COUNTRY.update({"Ariana News": "AF", "Antigua Observer": "AG", "Albanian Telegraphic Agency": "AL", "PanARMENIAN": "AM", "Trend News Agency": "AZ", "N1 Bosnia": "BA", "Barbados Today": "BB", "Sidwaya": "BF", "MeteoAlarm Bulgaria": "BG", "The Daily Tribune Bahrain": "BH", "The Scoop Brunei": "BN", "Opinion Bolivia": "BO", "Bahamas Press": "BS", "The Voice Botswana": "BW", "Breaking Belize News": "BZ", "Actualite.cd": "CD", "Radio Ndeke Luka": "CF", "ADIAC Congo": "CG", "La Tercera": "CL", "Journal du Cameroun": "CM", "Expresso das Ilhas": "CV", "Dominica News Online": "DM", "El Comercio Ecuador": "EC", "Awate": "ER", "Gabon Review": "GA", "Now Grenada": "GD", "Civil.ge": "GE", "Guinee Matin": "GN", "Greek Reporter": "GR", "Proceso Honduras": "HN", "Le Nouvelliste": "HT", "Antara": "ID", "Iraqi News": "IQ", "Roya News": "JO", "AKIpress": "KG", "St Lucia Times": "LC", "Lie:zeit": "LI", "Ada Derana": "LK", "FrontPage Africa": "LR", "MeteoAlarm Lithuania": "LT", "Libya Herald": "LY", "Hespress English": "MA", "Monaco Life": "MC", "Vijesti": "ME", "Madagascar Tribune": "MG", "Marshall Islands Journal": "MH", "Meta.mk English": "MK", "Studio Tamani": "ML", "News.mn": "MN", "Times of Malta": "MT", "Defi Media": "MU", "Club of Mozambique": "MZ", "The Namibian": "NA", "Confidencial": "NI", "Times of Oman": "OM", "TVN Panama": "PA", "Andina": "PE", "Island Times Palau": "PW", "ABC Color": "PY", "Romania Insider": "RO", "N1 Serbia": "RS", "KT Press": "RW", "Solomon Islands Broadcasting": "SB", "The Slovak Spectator": "SK", "Sierra Leone Telegraph": "SL", "Libertas San Marino": "SM", "Seneweb": "SN", "Waterkant": "SR", "Eye Radio": "SS", "STP-Press": "ST", "Asia-Plus Tajikistan": "TJ", "Tatoli": "TL", "Mosaique FM": "TN", "Matangi Tonga": "TO", "The Independent Uganda": "UG", "La Diaria": "UY", "Gazeta.uz English": "UZ", "iWN SVG": "VC", "Cronica Uno": "VE", "Vanuatu Daily Post": "VU", "Yemen Press Agency": "YE"})  # CD-35 Wave 1 national mini-feeds
 COUNTRY.update({"Diari Andorra": "AD", "Altaveu": "AD", "Consell General Andorra": "AD", "Diario Co Latino": "SV", "ContraPunto El Salvador": "SV", "SKNIS St Kitts and Nevis": "KN", "SKN Pulse": "KN", "BBS Bhutan": "BT", "Bhutan Times": "BT", "BPA Kiribati": "KI", "Laotian Times": "LA", "ReliefWeb Micronesia": "FM", "Talamua Online": "WS", "Samoa Newshub": "WS", "Tuvalu Ministry of Finance": "TV", "Tuvalu Fisheries Authority": "TV", "Chronicles of Turkmenistan": "TM", "Libnanews": "LB", "Annahar": "LB", "PNN Palestine": "PS", "Al-Quds Palestine": "PS", "Doha News": "QA", "Gulf Times Qatar": "QA", "Correio da Kianda": "AO", "Expansao Angola": "AO", "Comoresinfos": "KM", "AIP Ivory Coast": "CI", "Linfodrome": "CI", "La Nation Djibouti": "DJ", "ReliefWeb Djibouti": "DJ", "Ahora EG": "GQ", "Eswatini Observer": "SZ", "The Alkamba Times": "GM", "Gambiana": "GM", "Public Eye Lesotho": "LS", "Government of Lesotho": "LS", "Le Sahel Niger": "NE", "Agence Nigerienne de Presse": "NE", "Seychelles Broadcasting Corporation": "SC"})  # CD-35 Wave 2 national mini-feeds
 # Dec 2 2026 (CD-27): homes for official political / figures feeds (public event locations still come from the story text)
@@ -357,6 +359,10 @@ def source_home(name):
         return {"cc": a.split(".")[0], "a1": a, "a1s": [a], "city": None, "mode": "state"}
     if n in COUNTRY: return {"cc": COUNTRY[n], "a1": None, "a1s": [], "city": None, "mode": "country"}
     if n in CTX: return {"cc": CTX[n], "a1": None, "a1s": [], "city": None, "mode": "ctx"}
+    m = re.match(r"^([A-Z][A-Za-z .'\u2019\-]{2,40}):\s", n)      # official "South Africa: South African Weather Service" feeds name their own country
+    if m:
+        ccs = {r for kind, r in (geo.gaz().idx.get(geo.key_of(m.group(1))) or []) if kind == "country"}
+        if len(ccs) == 1: return {"cc": next(iter(ccs)), "a1": None, "a1s": [], "city": None, "mode": "country"}
     return {}
 
 # ------------------------------------------------------------------ labels
@@ -666,7 +672,65 @@ def _consistent(a, b):
     if b.get("level") in ("state", "region") and b.get("a1") and a.get("a1") and a["a1"] != b["a1"]: return False
     return True
 
+_DOT_ST = {"N.Y": "NY", "N.J": "NJ", "N.C": "NC", "N.D": "ND", "N.H": "NH", "N.M": "NM", "S.C": "SC", "S.D": "SD", "R.I": "RI", "D.C": "DC", "W.VA": "WV"}
+_DOTTED = re.compile(r"(,\s*)(N\.\s?Y|N\.\s?J|N\.\s?C|N\.\s?D|N\.\s?H|N\.\s?M|S\.\s?C|S\.\s?D|R\.\s?I|D\.\s?C|W\.\s?Va)\.?(?=[\s,;:)\-\u2014\u2013]|$)")
+
+def norm_places(text):
+    """AP state abbreviations after a comma ("Rochester, N.Y." / "Charleston, W.Va.") -> postal codes the gazetteer reads ("Rochester, NY")."""
+    return _DOTTED.sub(lambda m: m.group(1) + _DOT_ST[re.sub(r"[\s]", "", m.group(2)).upper()], text or "")
+
+def _caps_title(name):
+    """ROCHESTER -> Rochester, ST. LOUIS -> St. Louis, O'FALLON -> O'Fallon."""
+    out = []
+    for w in (name or "").split():
+        w = w.title() if w.isupper() or w.islower() else w
+        w = re.sub(r"(?<=')([a-z])", lambda m: m.group(1).upper(), w) if re.match(r"^[A-Z]'", w) else w
+        out.append(w)
+    return " ".join(out)
+
+def from_dateline(text, home=None):
+    """Place named by a dateline in the text ("ROCHESTER, N.Y., Dec. 4, 2026 /PRNewswire/ --", "WASHINGTON (AP) --"), through the same
+    gazetteer rules as every other text place (a state must match, a bare city must be a 500k+ city or unique)."""
+    try:
+        import press_release as PR
+        dl = PR.dateline(text)
+    except Exception:
+        dl = ""
+    if not dl: return None
+    t = norm_places(re.sub(r"[A-Za-z][A-Za-z'\u2019.\- ]+", lambda m: _caps_title(m.group(0)) if m.group(0).isupper() or sum(c.isupper() for c in m.group(0)) > 1 else m.group(0), dl))
+    hit = _city_state(t, home)
+    if hit: return dict(hit, how="dateline")
+    if "," not in t:
+        L = cities(t)
+        h = _unique([x for x in L if not x["alt"]])
+        if h and (int(h["pop"] or 0) >= 500000 or (h["cc"] == "US" and int(h["pop"] or 0) >= 100000)): return dict(h, level="city", how="dateline")
+        return None
+    city, reg = [x.strip() for x in t.split(",", 1)]
+    st = _us_states().get(geo.key_of(reg))
+    if st:
+        h = _unique(cities(city, "US", st))
+        if h: return dict(h, level="city", how="dateline")
+        return {"name": None, "cc": "US", "a1": st, "level": "state", "how": "dateline"}
+    try:
+        for cc in {x["cc"] for x in cities(city)}:
+            nm = country_name(cc)
+            if geo.key_of(nm) == geo.key_of(reg) or geo.key_of(reg) in (geo.key_of(nm), geo.key_of(admin_name_for(cc, reg))):
+                h = _unique(cities(city, cc))
+                if h: return dict(h, level="city", how="dateline")
+    except Exception:
+        pass
+    return None
+
+def admin_name_for(cc, name):
+    try:
+        for a1, a in geo.gaz().admin1.items():
+            if a1.startswith(cc + ".") and geo.key_of(a.get("name") or "") == geo.key_of(name): return a.get("name") or ""
+    except Exception:
+        pass
+    return ""
+
 def from_text(text, home=None):
+    text = norm_places(text)
     hit = _from_text(text, home)
     side = _georgia(disambiguate(text or "", home), home)
     if side == "GE" and (not hit or (hit.get("cc") == "US" and hit.get("a1") in ("US.GA", None)) or (hit["level"] == "country" and hit.get("cc") != "GE")):
@@ -723,7 +787,7 @@ def _states_named(t):
 _US_TAIL = re.compile(r",\s*([A-Z]{2})$")
 def from_field(loc, title="", src=""):
     loc = re.sub(r"\s+", " ", (loc or "")).strip(" ,;")
-    if not loc or re.match(r"^(?:location pending|global|unknown)$", loc, re.I): return None
+    if not loc or re.match(r"^(?:location pending|global|unknown|not listed)$", loc, re.I): return None
     if ";" in loc or src == "weather.gov":
         try: lab = geo.place_label(title or "", loc)
         except Exception: lab = ""
@@ -770,6 +834,26 @@ _NATION = [
 ]
 _WORLD_ORG = re.compile(r"\bNATO\b|\bUnited Nations\b|\bU\.N\.\b|\bthe WHO\b|\bWorld Health Organization\b|\bInternational Criminal Court\b|\bthe IMF\b|\bWorld Bank\b|\bG20\b|\bG7\b")
 
+# Dec 4 2026 (Matt t527u/t528u): "Polish public health institute restricts IT access" names Poland. A demonym directly in front of a state body or
+# institution ("Polish ministry", "Ukrainian police") is the country; "Chinese-speaking hackers" or "Russian hackers" are not.
+_DEMO_INST = re.compile(
+    r"(?<![A-Za-z])([A-Z][a-z]+)\s+(?:public\s+health\s+(?:institute|agency|authority|service|ministry)|health\s+ministry|ministry|government|parliament|police|"
+    r"armed\s+forces|army|navy|air\s+force|military|authorities|national\s+(?:police|guard|bank|assembly)|central\s+bank|supreme\s+court|"
+    r"constitutional\s+court|prime\s+minister|president|foreign\s+ministry|interior\s+ministry|defen[cs]e\s+ministry|embassy|capital|"
+    r"institute\s+of|data\s+protection\s+authority|tax\s+authority|customs|border\s+guard|coast\s+guard)\b")
+_DEMO_SKIP = {"Chinese-speaking", "Russian-speaking", "English", "French-speaking"}
+_US_MIL = re.compile(r"\bDepartment of the (?:Air Force|Army|Navy)\b|\bU\.?S\.?\s+(?:Air Force|Army|Navy|Marine Corps|Space Force|Coast Guard)\b|\bSpace Force\b|\bMarine Corps\b")
+
+def _demonym_cue(text):
+    if _US_MIL.search(text or ""):
+        return "US"
+    for m in _DEMO_INST.finditer(text or ""):
+        refs = geo.gaz().idx.get(geo.key_of(m.group(1))) or []
+        ccs = {r for kind, r in refs if kind == "demonym"}
+        if len(ccs) == 1:
+            return next(iter(ccs))
+    return None
+
 def _nation_cue(title, summary=""):
     """A locate-style country/city hit from a well-known figure or institution, or None."""
     text = "%s %s" % (title or "", summary or "")
@@ -785,6 +869,9 @@ def _nation_cue(title, summary=""):
     for rx, cc, a1, city in _NATION[1:]:
         if rx.search(text):
             return {"cc": cc, "a1": a1, "city": city, "how": "cue", "level": "city" if city else "country"}
+    dcc = _demonym_cue(text)
+    if dcc:
+        return {"cc": dcc, "a1": None, "city": None, "how": "cue", "level": "country"}
     return None
 
 def _skip_source_home(title, summary, home):
@@ -880,7 +967,11 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
         pass
     hit = from_text(title, home)
     if not hit or hit["level"] in ("state", "country", "region"):
-        s = re.sub(r"\s+", " ", re.sub(r"^WHAT:\s*", "", summary or "")).strip()[:600]
+        dl = from_dateline(" ".join([title or "", summary or ""]), home)      # Dec 4 2026 (Matt t527u/t528u): "ROCHESTER, N.Y., Dec. 4, 2026 /PRNewswire/ --"
+        if dl and dl["level"] in ("city", "state", "country") and (not hit or (_RANK.get(dl["level"], 0) > _RANK.get(hit["level"], 0) and _consistent(dl, hit))):
+            hit = dl
+    if not hit or hit["level"] in ("state", "country", "region"):
+        s = re.sub(r"\s+", " ", re.sub(r"^WHAT:\s*", "", summary or "")).strip()[:1600]
         h2 = from_text(s, home) if s else None
         if h2 and (not hit or (_RANK.get(h2["level"], 0) > _RANK.get(hit["level"], 0) and _consistent(h2, hit))):
             hit = h2 if hit else h2
