@@ -15,6 +15,7 @@ Toggles (instant rollback on Render, no code change):
   BN_BLOCKED_COUNTRIES    comma list (default: CN,RU,KP,IR)
   BN_BOT_SHIELD=0         disable probe / scraper / /api rate-limit (default: on)
   BN_API_RATE_PER_MIN     sliding-window cap on /api/* (default: 120)
+  BN_API_RATE_SITE_PER_MIN  separate, higher cap for /api/* calls our own pages make (Origin/Referer is blackout.network; default: 600)
 
 Geo-blocking uses IP geolocation. A VPN or mis-located IP can bypass it.
 """
@@ -289,15 +290,21 @@ def reset_limiter():
         _last_sweep = 0.0
 
 
-def _rate_limited(ip, now=None):
+def _rate_limited(ip, now=None, site=False):
+    # Dec 4 2026 (site stability): one open /wire or /map tab makes 70-80 /api calls a minute on its own (the /api/wire_tl/pipe progress poll alone
+    # is 24-41 a minute), so a phone + laptop + iPad behind one home IP went over 120 and got 429 on the page's own data calls (~9% of all
+    # origin responses today were 429). Calls our own pages make now count in their own, higher bucket; everything else keeps the 120 cap.
+    env, dflt = ("BN_API_RATE_SITE_PER_MIN", "600") if site else ("BN_API_RATE_PER_MIN", "120")
     try:
-        limit = int(os.environ.get("BN_API_RATE_PER_MIN") or "120")
+        limit = int(os.environ.get(env) or dflt)
     except ValueError:
-        limit = 120
+        limit = int(dflt)
     if limit <= 0:
         return False
     now = time.monotonic() if now is None else now
-    key = ip or "unknown"
+    key = ("site:" + ip) if site else (ip or "unknown")
+    if site and not ip:
+        key = "site:unknown"
     global _last_sweep
     with _lock:
         q = _buckets.get(key)
@@ -354,7 +361,7 @@ def decide(path, query="", headers=None, ip=""):
         return {"status": 403, "body": DENY_BODY, "ctype": "text/plain; charset=utf-8", "reason": "cli_api"}
 
     if api and not _good_bot(ua):
-        if _rate_limited(ip or client_ip(hdrs)):
+        if _rate_limited(ip or client_ip(hdrs), site=_from_site(hdrs)):
             return {
                 "status": 429,
                 "body": RATE_BODY,

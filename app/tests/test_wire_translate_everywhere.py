@@ -313,6 +313,42 @@ class Queue(Base):
         finally:
             T.xai_spent_today = spent
 
+    def test_spend_lookup_is_memoized_and_schema_runs_once(self):
+        # Dec 4 2026: enqueue_verify asks for today's spend once per field per request; it must not open SQLite every time.
+        T.enqueue, T.enqueue_verify = self._eq, self._ev
+        calls = []
+        real = T._db
+        def counting():
+            calls.append(1)
+            return real()
+        T._db = counting
+        T._SPENT.update(t=0.0, day="", v=0.0)
+        try:
+            T.xai_spent_today()
+            n = len(calls)
+            for _ in range(500):
+                T.xai_spent_today()
+            self.assertEqual(len(calls), n, "memoized: no extra DB opens inside the TTL")
+            T._xai_add(0.01)                      # a write drops the memo
+            self.assertGreater(len(calls), n)
+            self.assertAlmostEqual(T.xai_spent_today(), 0.01, places=4)
+        finally:
+            T._db = real
+            T._SPENT.update(t=0.0, day="", v=0.0)
+
+    def test_already_queued_verify_skips_the_budget_lookup(self):
+        T.enqueue, T.enqueue_verify = self._eq, self._ev
+        T._S["pq"] = type(T._S["pq"])(maxsize=100)
+        T._S["thread"] = type("D", (), {"is_alive": lambda s: True})()
+        spent = T.verify_over_budget
+        try:
+            self.assertTrue(T.enqueue_verify("English looking text queued once"))
+            T.verify_over_budget = lambda: (_ for _ in ()).throw(AssertionError("budget lookup for an already queued string"))
+            self.assertTrue(T.enqueue_verify("English looking text queued once"))
+            self.assertEqual(T._S["pq"].qsize(), 1)
+        finally:
+            T.verify_over_budget = spent
+
     def test_verification_queue_is_bounded(self):
         T.enqueue, T.enqueue_verify = self._eq, self._ev
         T._S["pq"] = type(T._S["pq"])(maxsize=100)
