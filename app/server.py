@@ -792,7 +792,7 @@ class H(BaseHTTPRequestHandler):
             b, ctype = error_page_html().encode("utf-8"), "text/html"   # Nov 17: people get an HTML error page with the menu, not raw JSON
         if code < 300:   # skip HTML rewrites on redirects (e.g. /wire-next 301)
             _lp = (self.path or "").split("?", 1)[0].rstrip("/")
-            lab = _lp == "/comms/lab" or (_lp == "/comms" and b"data-bn-standalone" in (b[:8000] if isinstance(b, bytes) else b""))   # unlocked /comms serves the standalone app
+            lab = _lp == "/comms/lab" or (_lp == "/comms" and b"data-bn-standalone" in (b[:8000] if isinstance(b, bytes) else b"")) or (_lp == "/comms2" and b"data-bn-standalone" in (b[:8000] if isinstance(b, bytes) else b""))   # unlocked /comms serves the standalone app
             if ctype.startswith("text/html") and lab:
                 # /comms/lab is a standalone Messages app: no site footer, newsletter, follow, alerts, install guide, or other chrome.
                 try: b = _addon_mod("perf_load").rewrite(b)

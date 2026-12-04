@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en" data-theme="dark" data-bn-nomenu data-bn-standalone class="im2-html"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="robots" content="noindex, nofollow">
+<title>Messages | BLACKOUT.NETWORK</title>
+<meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+{{THEME}}
+<link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-v3.css">
+<link rel="icon" href="/favicon.ico?v=b2" sizes="any">
+<style>/*{{CSS}}*/</style>
+<script src="/sitenav.js" defer></script><script src="/bn-v3.js" defer></script>
+</head><body class="im2-body">
+{{DRAWER}}
+<div class="im2-app" id="im2" data-pane="list">
+  <section class="im2-list" id="im2_list" aria-label="Messages">
+    <div class="im2-lscroll" id="im2_lscroll">
+      <div class="im2-linner">
+        <div class="im2-filterchip" id="im2_fchip" hidden></div>
+        <div class="im2-pins" id="im2_pins"></div>
+        <ul class="im2-rows" id="im2_rows" role="list"></ul>
+        <div class="im2-lempty" id="im2_lempty" hidden></div>
+      </div>
+    </div>
+    <header class="im2-lhead" id="im2_lhead">
+      <div class="im2-edge im2-edge-top" aria-hidden="true"></div>
+      <div class="im2-lhl"><button class="im2-gpill" id="im2_edit" type="button">Edit</button></div>
+      <h1 class="im2-ltitle" id="im2_ltitle">Messages</h1>
+      <div class="im2-lhr">
+        <button class="im2-gcirc" id="im2_filter" type="button" aria-label="Filter Messages" title="Filter"></button>
+        <a class="im2-gcirc im2-sitemenu" id="im2_menu_l" href="#bn-menu" role="button" aria-label="Open menu" aria-controls="bn-menu" title="Menu"></a>
+      </div>
+    </header>
+    <div class="im2-lbar" id="im2_lbar">
+      <div class="im2-edge im2-edge-bot" aria-hidden="true"></div>
+      <label class="im2-search" id="im2_searchw"><span class="im2-sic" id="im2_sic"></span>
+        <input id="im2_q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <button class="im2-qx" id="im2_qx" type="button" aria-label="Clear Search" hidden></button></label>
+      <button class="im2-gcirc im2-compose" id="im2_compose" type="button" aria-label="New Message" title="New Message"></button>
+    </div>
+    <div class="im2-selbar" id="im2_selbar" hidden>
+      <button class="im2-gpill" id="im2_sel_read" type="button">Read All</button>
+      <button class="im2-gpill im2-danger" id="im2_sel_del" type="button" disabled>Delete</button>
+    </div>
+  </section>
+  <section class="im2-chat" id="im2_chat" aria-label="Conversation">
+    <div class="im2-bg" id="im2_bg" data-bg="none" aria-hidden="true"></div>
+    <div class="im2-thread-scroll" id="im2_scroll">
+      <div class="im2-thread-inner" id="im2_inner"></div>
+    </div>
+    <div class="im2-noconv" id="im2_noconv"><div><b>No Conversation Selected</b><span>Pick a conversation or start a new one.</span></div></div>
+    <header class="im2-chead" id="im2_chead">
+      <div class="im2-edge im2-edge-top" aria-hidden="true"></div>
+      <button class="im2-gcirc im2-back" id="im2_back" type="button" aria-label="Messages" title="Messages"><span class="im2-bkn" id="im2_bkn" hidden></span></button>
+      <button class="im2-who" id="im2_who" type="button" aria-label="Contact Info">
+        <span class="im2-av im2-av-hd" id="im2_hav" aria-hidden="true"></span>
+        <span class="im2-namepill"><b id="im2_hname"></b><i class="im2-chev" id="im2_hchev"></i></span>
+      </button>
+      <a class="im2-gcirc im2-sitemenu" id="im2_menu_c" href="#bn-menu" role="button" aria-label="Open menu" aria-controls="bn-menu" title="Menu"></a>
+    </header>
+    <div class="im2-searchbar" id="im2_tsearch" hidden>
+      <label class="im2-search im2-search-sm"><span class="im2-sic"></span><input id="im2_tq" type="search" placeholder="Search in Conversation" autocomplete="off" aria-label="Search in Conversation"></label>
+      <span class="im2-tqn" id="im2_tqn"></span>
+      <button class="im2-gcirc im2-sm" id="im2_tq_up" type="button" aria-label="Previous Match"></button>
+      <button class="im2-gcirc im2-sm" id="im2_tq_dn" type="button" aria-label="Next Match"></button>
+      <button class="im2-gpill im2-sm" id="im2_tq_done" type="button">Done</button>
+    </div>
+    <button class="im2-gcirc im2-down" id="im2_down" type="button" aria-label="Scroll to Latest" hidden></button>
+    <div class="im2-composer" id="im2_composer">
+      <div class="im2-edge im2-edge-bot" aria-hidden="true"></div>
+      <div class="im2-ctx" id="im2_ctx" hidden><span class="im2-ctxt" id="im2_ctxt"></span><button class="im2-gcirc im2-xs" id="im2_ctx_x" type="button" aria-label="Cancel"></button></div>
+      <div class="im2-crow">
+        <button class="im2-gcirc im2-plus" id="im2_plus" type="button" aria-label="More" title="More"></button>
+        <div class="im2-field" id="im2_field">
+          <textarea id="im2_ta" rows="1" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
+          <button class="im2-send" id="im2_send" type="button" aria-label="Send"></button>
+          <button class="im2-mic" id="im2_mic" type="button" aria-label="Record Audio"></button>
+        </div>
+      </div>
+      <div class="im2-blocked" id="im2_blocked" hidden>You blocked this contact. <button class="im2-gpill im2-sm" id="im2_unblock" type="button">Unblock</button></div>
+    </div>
+  </section>
+</div>
+<div class="im2-toast im2-ov" id="im2_toast" role="status" aria-live="polite" hidden></div>
+<input type="file" id="im2_file" accept="image/*" hidden>
+<script>/*{{JS}}*/</script>
+</body></html>
