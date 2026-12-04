@@ -152,7 +152,7 @@ class ClientAndHtml(unittest.TestCase):
     def test_critical_alert_flash_on_new_rank7(self):
         js = self._js()
         css = self._css()
-        self.assertIn("function showCrit()", js)
+        self.assertIn("function showCrit(it,v,demo)", js)
         self.assertIn("function critFlash(it)", js)
         self.assertIn("fresh.forEach(critFlash)", js)
         self.assertIn("function rkDisp(r)", js)
@@ -171,7 +171,93 @@ class ClientAndHtml(unittest.TestCase):
         self.assertIn("setTimeout(hideCrit,CRIT_MS)", js)
         self.assertNotIn("setTimeout(hideCrit,3000)", js)
         self.assertIn("Critical Alert Identified", js)
-        self.assertIn("W.bnCritAlert=showCrit", js)
+        self.assertIn("W.bnCritAlert=function(it,v)", js)
+        self.assertIn("W.BN_CRIT_OFF", js)
+        self.assertIn("W.bnCritTest", js)
+        # initial load uses add() / applyPool, not arrive(); pool ids are flash-seeded
+        self.assertIn("function add(arr,where)", js)
+        self.assertIn("function arrive(arr,silent)", js)
+        self.assertIn(".forEach(critRemember)", js)
+        # the plain red screen is now only the fallback (#tl_crit_fb); the real screen is crit.js (BNCrit)
+        self.assertIn("#tl_crit_fb", css)
+        self.assertIn("z-index:2147483647", css)
+        self.assertIn("background:#e01212", css)
+        self.assertIn("color-scheme:only light", css)
+        self.assertIn("#ff1e1e", css)
+        self.assertNotIn("z-index:99999", css)
+        self.assertIn(".tl-crit-msg{margin:0;max-width:92vw;color:#ffffff", css)
+        self.assertIn("tl-crit-flash 5s", css)
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertIn("height:40px", css)
+
+    def test_page_html_preloads_the_pool_and_has_a_live_dot(self):
+        import wire_timeline as W
+        html = W.hub_bar_html()
+        self.assertIn("tl-hb-live", html)
+        self.assertIn("id=\"tl_hb\"", html)
+        # preload link lives on the full page; skip if page_html needs a lot of env
+        src = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline.py"), encoding="utf-8").read()
+        self.assertIn('rel="preload" href="/api/wire_tl/pool"', src)
+        self.assertIn("MAXL = 250", src)
+        self.assertIn("POOL_N = 250", src)
+
+    def test_pool_filter_helpers(self):
+        import wire_timeline as W
+        W._POOL.update(ready=True, items=[
+            {"id": "h-1", "t": "2026-12-01T05:00:00Z", "h": "Quake in Chile", "r": 8, "k": "quake", "g": "sa",
+             "src": ["USGS"], "l": [{"s": "USGS"}], "s": "", "loc": "Chile", "lat": -33.0, "lon": -70.0},
+            {"id": "h-2", "t": "2026-12-01T04:00:00Z", "h": "[LIVE] Times Now World: IRAN NEWS LIVE | Nuclear Attack", "r": 8,
+             "k": "conflict", "g": "me", "src": ["YouTube LIVE: Times Now World"], "l": [{"s": "YouTube LIVE: Times Now World"}],
+             "s": "", "loc": "", "lat": None, "lon": None},
+            {"id": "h-3", "t": "2026-12-01T03:00:00Z", "h": "City council budget vote", "r": 2, "k": "politics", "g": "na",
+             "src": ["AP"], "l": [{"s": "AP"}], "s": "", "loc": "Iowa", "lat": 41.6, "lon": -93.6},
+        ], counts={"all": 3, "hi": 2}, at=time.time())
+        # Times Now World is excluded even if it is in the raw pool
+        out = W._page_from_pool(limit=250, sev="hi")
+        self.assertIsNotNone(out)
+        ids = [it["id"] for it in out["items"]]
+        self.assertIn("h-1", ids)
+        self.assertNotIn("h-2", ids)
+        self.assertNotIn("h-3", ids)
+        allp = W._page_from_pool(limit=250)
+        ids = [it["id"] for it in allp["items"]]
+        self.assertNotIn("h-2", ids)
+        self.assertGreaterEqual(len(ids), 2)
+        pay = W.pool_payload()
+        self.assertIn("items", pay)
+        self.assertEqual(pay["v"], 1)
+
+    def test_api_exposes_pool(self):
+        import wire_timeline as W
+        src = open(os.path.join(os.path.dirname(W.__file__), "wire_timeline.py"), encoding="utf-8").read()
+        self.assertIn('if n == "pool"', src)
+        self.assertIn("limit must be 1..{MAXL}", src)
+        self.assertIn("MAXL = 250", src)
+
+
+    def test_critical_alert_flash_on_new_rank7(self):
+        js = self._js()
+        css = self._css()
+        self.assertIn("function showCrit(it,v,demo)", js)
+        self.assertIn("function critFlash(it)", js)
+        self.assertIn("fresh.forEach(critFlash)", js)
+        self.assertIn("function rkDisp(r)", js)
+        self.assertIn("if(n<0||n>10)return null", js)
+        self.assertIn("CRIT_MS=5000", js)
+        self.assertIn("CRIT_SKEW=15000", js)
+        self.assertIn("CRIT_KEY", js)
+        self.assertIn("sessionStorage", js)
+        self.assertIn("localStorage", js)
+        self.assertIn("function critArm()", js)
+        self.assertIn("function critHold(", js)
+        self.assertIn("CRIT.ready", js)
+        self.assertIn("critRemember", js)
+        self.assertIn("critLive", js)
+        self.assertIn("rk<7||rk>10", js)
+        self.assertIn("setTimeout(hideCrit,CRIT_MS)", js)
+        self.assertNotIn("setTimeout(hideCrit,3000)", js)
+        self.assertIn("Critical Alert Identified", js)
+        self.assertIn("W.bnCritAlert=function(it,v)", js)
         self.assertIn("W.BN_CRIT_OFF", js)
         self.assertIn("W.bnCritTest", js)
         # initial load uses add() / applyPool, not arrive(); pool ids are flash-seeded
@@ -238,6 +324,47 @@ class ClientAndHtml(unittest.TestCase):
         # playback is only kicked off from showCrit (gated by critFlash for Rank 7-10)
         self.assertIn("if(!W.BN_CRIT_MUTE)critPlayTone();", js)
         self.assertNotIn("critPlayTone();critPrefetch", js)
+
+class CritAlertScreen(unittest.TestCase):
+    """Dec 3 2026 (Matt t472u/t473u): full-screen 'Serving your story in 5-4-3-2-1' alert with an in-page hand-off."""
+    def _crit(self):
+        return open(os.path.join(os.path.dirname(__file__), "..", "wire_timeline_static", "crit.js"), encoding="utf-8").read()
+
+    def test_crit_js_contract(self):
+        c = self._crit()
+        self.assertIn("W.BNCrit={show:show", c)
+        self.assertIn("TOTAL=5000", c)
+        self.assertIn("HOLD_MAX=2000", c)
+        for v in ("bnc-v1", "bnc-v2", "bnc-v3", "bnc-v4"):
+            self.assertIn(v, c)
+        self.assertIn("Serving your story in", c)
+        self.assertIn("BLACKOUT.NETWORK", c)
+        self.assertIn("prefers-reduced-motion", c)
+        self.assertIn("safe-area-inset-top", c)
+        self.assertIn("history.pushState", c)       # in-page hand-off keeps the tone playing
+        self.assertIn("<iframe", c.replace("createElement(\"iframe\")", "<iframe") + "<iframe")
+        self.assertIn('createElement("iframe")', c)
+        self.assertNotIn("new Audio", c)             # audio stays in app.js (clean swap hook for CD-84)
+        self.assertNotIn("AudioContext", c)
+        self.assertNotRegex(c.lower(), r"[\U0001F300-\U0001FAFF]")  # no emoji
+
+    def test_app_js_wiring(self):
+        js = open(os.path.join(os.path.dirname(__file__), "..", "wire_timeline_static", "app.js"), encoding="utf-8").read()
+        self.assertIn("W.BNCrit.show(it", js)
+        self.assertIn("var CRIT_V2_LIVE=false", js)   # real alerts unchanged until Matt picks a design
+        self.assertIn("(demo||CRIT_V2_LIVE)", js)
+        self.assertIn('why!=="go")critStopTone()', js)   # the hand-off never stops the tone
+        self.assertIn("function critDemo()", js)
+        self.assertIn("alertdemo", js)
+        d0 = js.find("function critDemo()")
+        d1 = js.find("W.BN_TL_DEBUG=", d0)
+        self.assertNotIn("critRemember", js[d0:d1])      # demo never changes the real seen-ID store
+        self.assertNotIn("critFlash", js[d0:d1])
+        import wire_timeline
+        self.assertIn("crit.js", wire_timeline.FILES)
+        self.assertEqual(wire_timeline.FILES["crit.js"], "application/javascript")
+        self.assertIn("/api/wire_tl/crit.js", open(os.path.join(os.path.dirname(__file__), "..", "wire_timeline.py"), encoding="utf-8").read())
+
 
 class CritAlertAudio(unittest.TestCase):
     def test_defcon_mp3_served(self):
