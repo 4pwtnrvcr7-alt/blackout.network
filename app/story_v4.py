@@ -208,15 +208,15 @@ def _desk_prose(note, summ="", what="", dek=""):
 
 
 def _lead_dek(prose, dek, why=""):
-    """Dek under the headline is the lead (who, what, when, where). Drop why-it-matters and the generic risk filler."""
+    """Dek under the headline is always this story's lead (who, what, when, where).
+    A near-duplicate's dek / why_it_matters must not appear under the headline."""
     lead = (prose[0] if prose else "") or ""
-    dek = _clean(dek or "")
-    why = _clean(why or "")
-    if lead and (not dek or _is_generic_dek(dek) or (why and _norm_txt(dek) == _norm_txt(why))):
+    if lead:
         return lead
+    dek = _clean(dek or "")
     if dek and not _is_generic_dek(dek):
         return dek
-    return lead
+    return ""
 
 
 def _place(title, loc):
