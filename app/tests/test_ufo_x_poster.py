@@ -7,9 +7,10 @@ import base64, io, json, os, re, sys, tempfile, time, unittest
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 import ufo_x_poster as U
+import x_attrib as AT
 
 NOW = 1795000000.0
-SIGN = "Tracking this and more on Blackout Network."
+SIGN = "Live updates at blackout.network"
 BASE = "#UFO #UAP #Alien #Extraterrestrial #ET"
 SRC = {"id": "ufo_test", "name": "Test Outlet", "pure": True, "url": ""}
 SRC2 = {"id": "ufo_other", "name": "Other Outlet", "pure": True, "url": ""}
@@ -90,7 +91,7 @@ class Text(unittest.TestCase):
         for h in ("Read more at https://evil.com/x now", "www.evil.com ufo", "UFO over St.Helena", "from foo.com: lights", "U.S. Navy video of UAP", "blackout.network says"):
             t = U.build_text(h, "Lancaster, PA, USA")
             self.assertTrue(U.text_ok(t), t); self.assertNotIn("http", t); self.assertNotIn("www.", t)
-            self.assertNotRegex(t, r"[A-Za-z]\.[A-Za-z]")
+            self.assertNotRegex(AT.without_signoff(t), r"[A-Za-z]\.[A-Za-z]")
 
     def test_headline_cleanup(self):
         h = U.clean_headline("UFO Sightings Daily: Metallic UFO Over Lancaster, Pennsylvania, UAP Sighting News. VIDEO!!!")

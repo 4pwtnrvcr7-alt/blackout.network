@@ -351,7 +351,7 @@ def location_tags(label="", text="", region_key=""):
     """City, full state/province, country, then any other places the story names (Matt t340u-t342u).
 
     Always scans the location label AND the title/body together, so a warning-zone label like
-    "Northern El Paso County/... Below 7500 Ft, USA" still yields #Pueblo #Colorado #USA from the copy.
+    "Northern El Paso County/... Below 7500 Ft, USA" still yields #Colorado #USA from the warned zone; the NWS office city is not tagged.
     Falls back to a region tag, then to #Global. Never #Listed. Capped at 5 so subject + SEO still fit.
     """
     try:

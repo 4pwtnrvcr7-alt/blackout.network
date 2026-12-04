@@ -28,21 +28,26 @@ class PuebloColoradoRegression(unittest.TestCase):
 
     def test_extract_from_copy_alone(self):
         tags = LT.extract("", PUEBLO_TEXT, "")
-        for want in ("Pueblo", "Colorado", "USA"):
+        # Office city (Pueblo) is not the warned area; the office state still supplies #Colorado.
+        for want in ("Colorado", "USA"):
             self.assertIn(want, tags, tags)
+        self.assertNotIn("Pueblo", tags)
         self.assertNotIn("CO", tags)
         self.assertIn("ElPasoCounty", tags)
         self.assertTrue("MonumentRidge" in tags or "Monument" in tags, tags)
 
     def test_extract_from_zone_label_plus_copy(self):
         tags = LT.extract(PUEBLO_ZONE, PUEBLO_TEXT, "")
-        self.assertEqual(tags[:3], ["Pueblo", "Colorado", "USA"], tags)
+        self.assertIn("Colorado", tags, tags)
+        self.assertIn("USA", tags, tags)
+        self.assertNotIn("Pueblo", tags)
         self.assertIn("ElPasoCounty", tags)
         self.assertIn("MonumentRidge", tags)
 
     def test_wire_build_with_zone_label_still_has_colorado(self):
         tg = W.build(PUEBLO_TEXT, "", "weather", PUEBLO_ZONE, "na")
-        self.assertIn("#Pueblo", tg); self.assertIn("#Colorado", tg); self.assertIn("#USA", tg)
+        self.assertIn("#Colorado", tg); self.assertIn("#USA", tg)
+        self.assertNotIn("#Pueblo", tg)
         self.assertGreaterEqual(len(tg), 5); self.assertLessEqual(len(tg), 7)
         self.assertNotIn("#Latest", tg); self.assertNotIn("#Listed", tg)
         self.assertNotIn("#CO", tg)
@@ -51,7 +56,9 @@ class PuebloColoradoRegression(unittest.TestCase):
         it = {"h": PUEBLO_TEXT, "s": PUEBLO_TEXT, "d": "", "k": "weather", "loc": PUEBLO_ZONE, "g": "na",
               "tg": ["#Pueblo", "#Monument", "#USA", "#SevereWeather", "#NWS", "#WeatherAlert"]}
         tg = WX.hashtags(it)
-        self.assertEqual(tg[:3], ["#Pueblo", "#Colorado", "#USA"], tg)
+        self.assertIn("#Colorado", tg, tg)
+        self.assertIn("#USA", tg, tg)
+        self.assertNotIn("#Pueblo", tg)
         self.assertIn("#ElPasoCounty", tg)
         self.assertTrue(5 <= len(tg) <= 7, tg)
         for t in tg:
@@ -200,8 +207,9 @@ class WireAndPosters(unittest.TestCase):
               "tg": ["#WesternUSArcticOffshore", "#SevereWeather", "#NWS", "#WeatherAlert",
                      "#Weather", "#NationalWeatherService", "#StormWatch"]}
         tg = WX.hashtags(it)
-        for want in ("#Alaska", "#Fairbanks", "#Arctic"):
+        for want in ("#Alaska", "#Arctic"):
             self.assertIn(want, tg, tg)
+        self.assertNotIn("#Fairbanks", tg)
         self.assertNotIn("#WesternUSArcticOffshore", tg)
         self.assertNotIn("#NationalWeatherService", tg)
         self.assertIn("#USA", tg)
@@ -228,6 +236,78 @@ class WireAndPosters(unittest.TestCase):
         t = E.build_text(ev)
         self.assertIn("#Nanwalek", t); self.assertIn("#Alaska", t); self.assertIn("#USA", t)
         self.assertIn("#Earthquake", t)
+
+
+
+class NwsOfficeAndCoverage(unittest.TestCase):
+    """Matt t458u: tag only the warned cities/counties, never the NWS forecast office."""
+    TITLE = "Severe Thunderstorm Warning issued 8:11 PM CST until 9:00 PM CST by NWS Lake Charles LA"
+    TITLE_COMMA = "Severe Thunderstorm Warning issued 8:11 PM CST until 9:00 PM CST by NWS Lake Charles, LA"
+    LOC = "Jasper, TX; Tyler, TX"
+    BODY = ("A severe thunderstorm warning is active for Jasper and Tyler in Texas until 9:00 PM CST. "
+            "The alert was issued at 8:11 PM CST and covers both cities through the next hour.")
+
+    def test_semicolon_loc_tags_both_cities_not_the_office(self):
+        tags = LT.extract(self.LOC, self.TITLE, self.BODY)
+        for want in ("Jasper", "Tyler", "Texas", "USA"):
+            self.assertIn(want, tags, tags)
+        self.assertNotIn("LakeCharles", tags)
+        self.assertNotIn("Louisiana", tags)
+        self.assertNotIn("Lake", tags)
+        self.assertNotIn("Charles", tags)
+
+    def test_office_with_comma_also_dropped(self):
+        tags = LT.extract(self.LOC, self.TITLE_COMMA, "")
+        self.assertIn("Tyler", tags, tags)
+        self.assertNotIn("LakeCharles", tags)
+
+    def test_word_boundaries_do_not_invent_office_or_split_cities(self):
+        # "Lake Charles" must not become #Lake or #Charles; "Kansas" is covered elsewhere.
+        tags = LT.extract(self.LOC, self.TITLE, self.BODY)
+        self.assertTrue(all(t.lower() not in {"lake", "charles"} for t in tags), tags)
+
+    def test_and_cities_in_state_from_copy_when_loc_missing(self):
+        tags = LT.extract("", "", "A severe thunderstorm warning is active for Jasper and Tyler in Texas until 9:00 PM CST.")
+        self.assertIn("Jasper", tags, tags)
+        self.assertIn("Tyler", tags, tags)
+        self.assertIn("Texas", tags, tags)
+        self.assertIn("USA", tags, tags)
+
+    def test_wire_x_hashtags_keep_tyler_drop_lake_charles(self):
+        it = {"h": self.TITLE, "s": self.BODY, "d": "", "k": "hazard", "loc": self.LOC, "g": "na",
+              "tg": ["#Jasper", "#Texas", "#USA", "#LakeCharles", "#SevereWeather", "#NWS", "#WeatherAlert"]}
+        tg = WX.hashtags(it)
+        for want in ("#Jasper", "#Tyler", "#Texas", "#USA"):
+            self.assertIn(want, tg, tg)
+        self.assertNotIn("#LakeCharles", tg)
+        self.assertTrue(5 <= len(tg) <= 7, tg)
+
+
+    def test_trailing_usa_office_state_is_not_tagged(self):
+        # Live Wire title: office state AL after USA, coverage is Mississippi.
+        title = "Tornado Warning for 3 counties in Southeast Mississippi, USA, AL until 10:00PM CST"
+        tags = LT.extract("3 counties in Southeast Mississippi, USA", title, "")
+        self.assertIn("Mississippi", tags, tags)
+        self.assertIn("USA", tags, tags)
+        self.assertNotIn("Alabama", tags, tags)
+        self.assertNotIn("Mobile", tags, tags)
+        # Stale stored tags from the office must be dropped too.
+        tg = WX.hashtags({"h": title, "s": "", "d": "", "k": "weather",
+                          "loc": "3 counties in Southeast Mississippi, USA",
+                          "tg": ["#Mobile", "#Alabama", "#USA", "#SevereWeather", "#Tornado", "#NWS", "#WeatherAlert"]})
+        self.assertIn("#Mississippi", tg, tg)
+        self.assertNotIn("#Alabama", tg, tg)
+        self.assertNotIn("#Mobile", tg, tg)
+        # When the trailing code is the coverage state, keep it (Alaska).
+        ak = LT.extract("Haines Borough and Klukwan, USA",
+                        "Winter Storm Watch for Haines Borough and Klukwan, USA, AK through Dec 6", "")
+        self.assertIn("Alaska", ak, ak)
+        self.assertIn("USA", ak, ak)
+
+    def test_coverage_label_pueblo_is_kept_when_the_city_is_the_place(self):
+        # When the loc itself is Pueblo, CO, the city is the story place, not only the office.
+        tags = LT.extract("Pueblo, CO", "Winter storm hits Pueblo, CO", "")
+        self.assertEqual(tags[:3], ["Pueblo", "Colorado", "USA"], tags)
 
 
 if __name__ == "__main__":
