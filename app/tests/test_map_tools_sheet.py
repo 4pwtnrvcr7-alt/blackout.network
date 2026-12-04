@@ -40,3 +40,25 @@ class ToolsAssets(unittest.TestCase):
 
 
 if __name__ == "__main__": unittest.main()
+
+
+class HeadlineAndLegend(unittest.TestCase):
+    def test_display_headline_drops_usa_and_state_code(self):
+        f = heat3.display_headline
+        self.assertEqual(f("Severe Thunderstorm Warning for 3 counties in Southwest Louisiana, USA, LA until 3:00AM CST"), "Severe Thunderstorm Warning for 3 counties in Southwest Louisiana until 3:00AM CST")
+        self.assertEqual(f("Flood Warning for 6 counties in Northeast Louisiana, USA, MS until 9:15PM CST"), "Flood Warning for 6 counties in Northeast Louisiana until 9:15PM CST")
+        self.assertEqual(f("ATM theft in Mandeville, LA, USA"), "ATM theft in Mandeville, LA")
+        self.assertEqual(f("Flood in Paris, France"), "Flood in Paris, France")
+        self.assertEqual(f("M 2.8 - 27 km NW of Ocotillo, CA"), "M 2.8 - 27 km NW of Ocotillo, CA")
+        self.assertEqual(f(""), "")
+
+    def test_scrub_applies_it_to_the_served_rows(self):
+        body = {"cols": heat3.COLS, "rows": [["i1", 1, 2, 5, "weather", "na", "t", "Warning in Southwest Louisiana, USA, LA until 3AM", "Southwest Louisiana, USA", "NWS", "", "city", "t", ""]]}
+        out = heat3._hq_scrub(body)
+        self.assertEqual(out["rows"][0][7], "Warning in Southwest Louisiana until 3AM"); self.assertEqual(out["rows"][0][8], "Southwest Louisiana, USA")
+        self.assertIn("Louisiana, USA, LA", body["rows"][0][7])      # the input is not mutated
+
+    def test_sun_legend_goes_into_the_key_panel_and_card_has_room(self):
+        self.assertIn("m3_sunkey", JS); self.assertIn("m3_key", JS)
+        self.assertIn("body>.m3-sunkey{display:none!important}", CSS)
+        self.assertIn("var(--m3-bw) + 28px", CSS); self.assertIn("var(--m3-top) + 14px", CSS)

@@ -54,22 +54,31 @@
 
   /* X deep link (Dec 4 2026, t459u; marker bnStoryDeepLink, checked live by x7_poster before it posts a link):
      /map?story=<id>&s=x flies to the story's pin and opens its card. The pin is read by id when the loaded rows do not have it;
-     a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin). */
+     a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin).
+     storyHold is set the moment the URL is read, so the loader's jump-to-latest and Live Follow cannot move the camera off this story. */
+  var storyHold = false;
+  try {
+    var _sid = new URLSearchParams(W.location.search).get("story");
+    if (_sid && /^[0-9a-zA-Z_-]{4,60}$/.test(_sid)) { storyHold = true; st.userMoved = true; }
+  } catch (e) {}
   function storyDeepLink() {
     var q; try { q = new URLSearchParams(W.location.search); } catch (e) { return; }
     var id = q.get("story"); if (!id || !/^[0-9a-zA-Z_-]{4,60}$/.test(id)) return;
     var done = false;
+    storyHold = true; st.userMoved = true;
     function fly() {
       var o = byId[id]; if (!o || !map || done) return; done = true;
       lastInt = Date.now(); try { hideTip(); } catch (e) {}
+      try { ++followTok; MA.stopGlide(); } catch (e) {}
       var z = o.approx ? 4.5 : (small() ? 7.5 : 8.5), opened = false;
       function open() { if (opened) return; opened = true; try { ripple(o); } catch (e) {} openCard([o], 0); }
       if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z) }); open(); return; }
       map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z), pitch: 0, bearing: 0, duration: 2600, essential: true });
       map.once("moveend", open); setTimeout(open, 3800);
+      setTimeout(function () { storyHold = false; }, 20000);
     }
     (function wait(n) {
-      if (ready && map && loadedOnce) {
+      if (ready && map && loadedOnce && LD.done) {
         if (byId[id]) { setTimeout(fly, 300); return; }
         fetch("/api/signal/map3?ids=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
           if (j && j.rows) fromCols(j.cols, j.rows).forEach(function (x) { add(x, false); });
@@ -387,8 +396,12 @@
     if (LD.done) return; var wait = Math.max(0, LD_MIN - (Date.now() - LD.t0));
     if (!forced && wait) { setTimeout(function () { ldFinish(false); }, wait); return; }
     var n = shown.length, lt = n ? latestRow() : null;
-    /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe */
-    if (lt && map && ready && !st.userMoved) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
+    /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe.
+       t483u follow-up: a critical alert (and /map?alertdemo) owns the camera the same way ?story= does. Without this, a late
+       veil-lift — common on a wide desktop while the photoreal globe is still loading — jumps to the latest pin and leaves the
+       alert card open over the wrong place (Harris TX card, camera over Israel/Gaza at 1440). */
+    var critOwns = (typeof critBusyUntil === "number" && Date.now() < critBusyUntil) || (W.BNCrit && W.BNCrit.active && W.BNCrit.active());
+    if (lt && map && ready && !st.userMoved && !storyHold && !critOwns) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
     ldSet(1, "Live");
     LD.pct = 1; LD.done = true; LD.peak = performance.now();
     var cut = forced && !n ? 0 : 280;
@@ -534,10 +547,9 @@
       map.setPaintProperty(t[0], t[1], t[3]); } catch (e) {} });
   }
   var sunTimer = 0;
-  function sunNote() { var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, k = $("m3_sunkey");
-    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); ($("m3_keyrow") || d.body).appendChild(k); }
-    k.innerHTML = '<span class="m3-sk"><i class="m3-skd"></i>Day</span><span class="m3-sk"><i class="m3-skn"></i>Night</span><em>Sun over ' + Math.abs(la).toFixed(0) + "°" + (la < 0 ? "S " : "N ") + Math.abs(s.lon).toFixed(0) + "°" + (s.lon < 0 ? "W" : "E") + "</em>";
-    k.hidden = !st.sun; }
+  /* Dec 4 2026 (Matt, iPad 3:19 AM): the old "Day / Night - Sun over ..." strip was appended to <body> once #m3_keyrow left the page and floated across the middle of the map.
+     It is gone: Day/Night is a toggle in the Tools sheet (globe3.js, id g3-sun) and the Sun position is that button's tooltip. Any stale strip is removed here. */
+  function sunNote() { var k = $("m3_sunkey"); if (k && k.parentNode) k.parentNode.removeChild(k); }
   function sunVis() {
     if (!ready) return;
     /* t489u: with the photoreal globe (globe3.js) on, Day/Night drives its real-Sun night side (city lights, twilight, glint) instead of this tint */
@@ -667,14 +679,16 @@
     var cut = timeCut();
     var tgt = null;
     if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
-    if (tgt) followTo(tgt);
+    if (tgt && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
     added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
-    added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa }); });
+    added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa, h: o.h, loc: o.loc }); });
     setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
   }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
   function followTo(o) {
-    if (!ready || !map || !st.follow) return;
+    if (!ready || !map || !st.follow || storyHold) return;
+    if (typeof critBusyUntil !== "undefined" && Date.now() < critBusyUntil) return;   /* the critical alert owns the camera until it has flown to its pin */
+    if (W.BNCrit && W.BNCrit.active && W.BNCrit.active()) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
     if (W.bnGlobe) { try { W.bnGlobe.prefetch(o.lon, o.lat, z, small() ? 1 : 2); } catch (e) {} }   /* t489u: tiles at the landing spot start loading before the camera leaves */
@@ -689,7 +703,7 @@
       if (tok !== followTok || !map) return;
       followLog.push({ id: o.id, flyAt: Math.round(performance.now()), dur: FLY_MS });
       map.flyTo({ center: [o.lon, o.lat], zoom: z, pitch: st.northLock ? 0 : map.getPitch(), bearing: 0, duration: FLY_MS, essential: true });
-      map.once("moveend", function () { followLog.push({ id: o.id, endAt: Math.round(performance.now()) }); MA.stopGlide(); openFollowed(); });
+      map.once("moveend", function () { if (tok !== followTok) return; followLog.push({ id: o.id, endAt: Math.round(performance.now()) }); MA.stopGlide(); openFollowed(); });
     }, LEAD_MS);
   }
   var followTok = 0, followLog = [], LEAD_MS = 420, FLY_MS = 2600;
@@ -1348,7 +1362,7 @@
       function ok(b) { if (b && AU.ac === c) { AU.buf[k] = b; AU.src[k] = "mp3"; } }
       try { var p = c.decodeAudioData(AU.ab[k].slice(0), ok, function () {}); if (p && p.then) p.then(ok).catch(function () {}); } catch (e) {} }
     function prefetch() { Object.keys(STEMS).forEach(function (k) { if (AU.ab[k] || AU.loading[k]) return; AU.loading[k] = 1;
-      try { fetch("/audio/" + STEMS[k] + ".mp3?v=1").then(function (r) { if (!r || !r.ok) throw 0; return r.arrayBuffer(); }).then(function (ab) { AU.ab[k] = ab; AU.loading[k] = 0; decode(k); }).catch(function () { AU.loading[k] = 0; }); } catch (e) { AU.loading[k] = 0; } }); }
+      try { fetch("/audio/" + STEMS[k] + ".mp3?v=3").then(function (r) { if (!r || !r.ok) throw 0; return r.arrayBuffer(); }).then(function (ab) { AU.ab[k] = ab; AU.loading[k] = 0; decode(k); }).catch(function () { AU.loading[k] = 0; }); } catch (e) { AU.loading[k] = 0; } }); }
     function session() { try { var S = navigator.audioSession; if (S && !muted() && S.type !== "playback") S.type = "playback"; } catch (e) {} }
     function ctx() { try { if (AU.ac && AU.ac.state !== "closed") return AU.ac; var AC = W.AudioContext || W.webkitAudioContext; if (!AC) return null;
         session(); var c = AU.ac = new AC(); AU.buf = {}; AU.src = {}; AU.voices = []; synthAll(c); Object.keys(STEMS).forEach(decode);
@@ -1494,7 +1508,9 @@
   }
   if (d.readyState === "loading") d.addEventListener("DOMContentLoaded", start); else start();
 
-  /* Critical Alert (same as /wire): full-red #e01212 for 5s + War Room DEFCON Pulse #14.
+  /* Critical Alert (same Breaking Red screen as /wire, Matt t483u): the full-screen "Locating your story in 5-4-3-2-1" countdown (crit.js, BNCrit, mode "map")
+     + War Room DEFCON Pulse #14. At 0 the map stays put: the alert fades away while the camera flies to the story's pin and opens its card.
+     If crit.js did not load, the old plain red screen (#tl_crit_fb) is the fallback.
      Unlock AudioContext with a silent 1-sample buffer on first touch (never attach the MP3
      during unlock — that leaked the tone on Refresh). Kill switches: BN_CRIT_OFF, BN_CRIT_MUTE. */
   var CRIT_KEY="bn.wire.crit.v1",CRIT_SKEW=15000,CRIT_MS=5000,CRIT_BOOT=Date.now();
@@ -1707,14 +1723,51 @@
   function hideCrit(){
     clearTimeout(CRIT.t);CRIT.t=0;
     if(CRIT_AUD.raf){W.cancelAnimationFrame(CRIT_AUD.raf);CRIT_AUD.raf=0}
-    var el=$("tl_crit");if(el)el.remove();
+    var el=$("tl_crit_fb");if(el)el.remove();
+    var c=W.BNCrit&&W.BNCrit.active&&W.BNCrit.active();if(c)c.close("hide");
     critStopTone();
   }
-  function showCrit(){
+  var critBusyUntil=0;
+  /* would critFlash raise the alert for this item right now? (same gate, no side effects) */
+  function critWill(it){
+    var rk=rkDisp(it&&it.r);
+    if(!it||rk==null||rk<7||rk>10||critKnown(it)||!critLive(it)||W.BN_CRIT_OFF)return false;
+    if(!CRIT.ready||CRIT.hold)return false;
+    return !!(W.BNCrit&&W.BNCrit.show);
+  }
+  /* the pin for an alert: known already (the usual case, it just landed), or read by id; resolves false when the story has no pin */
+  function critMapPin(it){
+    function ok(){var o=byId[it.id];return !!(o&&okLL(o.lat,o.lon))}
+    function whenReady(){return new Promise(function(res){var n=0;(function w(){if(ready&&map)return res(true);if(++n>60)return res(false);setTimeout(w,150)})()})}
+    if(ok())return whenReady();
+    if(!it.id||!/^[0-9a-zA-Z_-]{4,60}$/.test(String(it.id)))return Promise.resolve(false);
+    return fetch("/api/signal/map3?ids="+encodeURIComponent(it.id),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(j){
+      if(j&&j.rows)fromCols(j.cols,j.rows).forEach(function(x){add(x,false)});
+      if(!ok())return false;apply();return whenReady();
+    }).catch(function(){return false});
+  }
+  /* at 0: stay on the map, fly to the story's pin and open its card */
+  function critFlyToPin(it){
+    var o=byId[it.id];if(!o||!map||!ready)return;
+    st.userMoved=true;   /* stop the loader's jump-to-latest from undoing this flight when the veil lifts */
+    lastInt=Date.now();hideTip();++followTok;try{MA.stopGlide()}catch(e){}   /* a follow flight in progress must not open its own card over ours */
+    var z=o.approx?4.5:(small()?7.5:8.5),opened=false;
+    function open(){if(opened)return;opened=true;try{if(pass(o,null,timeCut()))ripple(o)}catch(e){}openCard([o],0)}
+    if(reduce){map.jumpTo({center:[o.lon,o.lat],zoom:Math.max(map.getZoom(),z)});open();return}
+    map.flyTo({center:[o.lon,o.lat],zoom:Math.max(map.getZoom(),z),pitch:st.northLock?0:map.getPitch(),bearing:0,duration:2400,essential:true});
+    map.once("moveend",open);
+    setTimeout(open,3600);
+  }
+  function showCrit(it,demo){
     if(W.BN_CRIT_OFF)return;
+    if(W.BNCrit&&W.BNCrit.show&&it&&it.id){
+      if(W.BNCrit.active&&W.BNCrit.active())return;
+      var c=W.BNCrit.show(it,{mode:"map",prepare:critMapPin,onGo:critFlyToPin,onClose:function(why){critBusyUntil=why==="go"?Date.now()+4500:0;if(why!=="go")critStopTone()}});
+      if(c){st.userMoved=true;critBusyUntil=Date.now()+11500;if(!W.BN_CRIT_MUTE)critPlayTone();return}
+    }
     hideCrit();
     var el=d.createElement("div");
-    el.id="tl_crit";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
+    el.id="tl_crit_fb";el.setAttribute("role","alert");el.setAttribute("aria-live","assertive");
     el.innerHTML='<p class="tl-crit-msg">Critical Alert Identified</p>';
     critStyleOverlay(el);
     (d.body||d.documentElement).appendChild(el);
@@ -1727,9 +1780,27 @@
     if(!it||rk==null||rk<7||rk>10||critKnown(it)||!critLive(it))return;
     if((!CRIT.ready||CRIT.hold)&&!it._qa){critRemember(it);return}
     critRemember(it);
-    showCrit();
+    showCrit(it);
   }
-  W.bnCritAlert=showCrit;
+  /* Preview trigger (t483u): /map?alertdemo=<story id> runs the same alert on that real story once the map has its first rows. It calls
+     showCrit directly, so it never touches the seen-ID store and cannot change which real alerts flash. Optional &r=9 changes the rank badge. */
+  function critDemoMap(){
+    var q;try{q=new URLSearchParams(W.location.search)}catch(e){return}
+    var id=q.get("alertdemo");if(!id||!/^[0-9a-zA-Z_-]{4,60}$/.test(id))return;
+    st.userMoved=true;   /* same as ?story=: claim the camera before the loader can jump to the latest pin */
+    var rr=q.get("r"),tries=0;
+    function go(){
+      var o=byId[id],it;
+      if(o)it={id:id,h:o.h,loc:o.loc,r:o.r};
+      else if(tries<2){tries++;return critMapPin({id:id}).then(function(){setTimeout(go,50)})}
+      else it={id:id,h:"Critical alert",loc:"",r:9};
+      if(rr!=null&&rr!==""&&isFinite(+rr))it.r=Math.max(0,Math.min(10,Math.round(+rr)));
+      showCrit(JSON.parse(JSON.stringify(it)),true);
+    }
+    (function wait(n){if(loadedOnce&&ready&&map)return setTimeout(go,400);if(n>200)return go();setTimeout(function(){wait(n+1)},150)})(0);
+  }
+  setTimeout(critDemoMap,600);
+  W.bnCritAlert=function(it){return showCrit(it||{id:"crit-demo-"+Date.now(),h:"Critical alert",r:9},!!it)};
   W.bnCritHide=hideCrit;
   W.bnCritPlay=critPlayTone;
   W.bnCritAudioState=function(){var el=CRIT_AUD.el,src=CRIT_AUD.src;return{unlocked:!!CRIT_AUD.unlocked,hasBuf:!!CRIT_AUD.buf,hasEl:!!el,playing:!!(src||(el&&!el.paused&&!el.ended)),t:el?el.currentTime:0,muted:critMuted(),url:CRIT_AUDIO_URL,ac:!!CRIT_AUD.ac}};

@@ -840,18 +840,18 @@ function hideCrit(){
   var c=W.BNCrit&&W.BNCrit.active&&W.BNCrit.active();if(c)c.close("hide");
   critStopTone();
 }
-/* Dec 3 2026 (Matt t472u/t473u): the alert is now the full-screen "Serving your story in 5-4-3-2-1" screen (crit.js, BNCrit).
+/* Dec 4 2026 (Matt t483u): the alert is the full-screen Breaking Red "Serving your story in 5-4-3-2-1" screen (crit.js, BNCrit).
    It preloads the story and crossfades into it INSIDE this page, so the tone keeps playing. If crit.js did not load, the
    old plain red screen (#tl_crit_fb) is the fallback. The tone starts with the alert and is never stopped by the hand-off;
-   only a dismiss stops it. Swap the file at CRIT_AUDIO_URL (CD-84) to change the sound. */
-/* Real alerts keep the old plain red screen until Matt picks one of the 4 designs (/wire?alertdemo=<id>&v=1..4); then flip this to true.
-   The demo trigger always uses the new screen, so a preview deploy cannot change what a real alert looks like. */
-var CRIT_V2_LIVE=false;
+   only a dismiss stops it. Swap the file at CRIT_AUDIO_URL (CD-84) to change the sound. Kill switches: BN_CRIT_OFF, BN_CRIT_MUTE. */
+/* Matt picked Breaking Red (t483u): real rank 7+ alerts use it. The CD-17 gating in critFlash (rank 7-10 only, seen-ID store,
+   live-only, boot/refresh hold) is unchanged. /wire?alertdemo=<id> still previews it on any story without touching the store. */
+var CRIT_V2_LIVE=true;
 function showCrit(it,v,demo){
   if(W.BN_CRIT_OFF)return;
   if(W.BNCrit&&W.BNCrit.show&&it&&it.id&&(demo||CRIT_V2_LIVE)){
     if(W.BNCrit.active&&W.BNCrit.active())return;
-    var c=W.BNCrit.show(it,{v:v||0,onClose:function(why){if(why!=="go")critStopTone()}});
+    var c=W.BNCrit.show(it,{mode:"wire",onClose:function(why){if(why!=="go")critStopTone()}});
     if(c){if(!W.BN_CRIT_MUTE)critPlayTone();return}
   }
   hideCrit();
@@ -1271,7 +1271,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 (function(){
   if(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")return;
   var main=$("tl_main");if(!main||!bar||!d.body)return;
-  var PTR_AUDIO_V=1; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
+  var PTR_AUDIO_V=3; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
   var HB=460,OVER=2,RUBBER=340,SLOPE=.8,MIN_BUSY=1100,MAX_BUSY=7000,DONE_MS=+W.BN_PTR_DONE_MS||500; /* BN_PTR_DONE_MS: QA hook to hold the completion state */
   var box=d.createElement("div");
   box.id="tl_ptr";box.className="tl-ptr";box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle");
@@ -1299,7 +1299,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
      womp-down is heard when it ends, and navigator.audioSession is set to "playback" for the length of a pull so the iPhone ringer switch
      does not mute Web Audio. Nothing blocks a new pull: pulling again while the banner is open starts a fresh 1-2-3 + down. */
   var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
-  var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]}; /* from Hz, to Hz, seconds, peak */
+  var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,490,.34,.85]}; /* from Hz, to Hz, seconds, peak */
   var STEP_AT=[.30,.65,1],STEP_BACK=.15,STAGGER=.095,MAX_VOICES=24,FRESH_RISE=6000,FRESH_DN=15000;
   var AU={ac:null,buf:{},src:{},ab:{},loading:{},voices:[],lastRise:0,stuck:0,lastTry:0,lastRec:0,recreated:0,q:[],keep:null,keepT:0,resuming:0,sessT:0,plays:0,missed:0};
   var fired=[0,0,0];
@@ -1674,7 +1674,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
   }
   if(!W.BNWireSound){
     var STEMS={w1:"ptr-womp-1",w2:"ptr-womp-2",w3:"ptr-womp-3",dn:"ptr-womp-down"};
-    var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,135,.34,.85]};
+    var SYN={w1:[125,185,.20,.73],w2:[160,235,.20,.79],w3:[205,305,.21,.86],dn:[275,490,.34,.85]};
     var AU={ac:null,buf:{},src:{},voices:[],q:[],idle:0,plays:0,chimeAt:0};
     function muted(){return keysMuted()}
     function synth(c,k){
@@ -1751,14 +1751,14 @@ function boot(){syncBar();lastW=list.clientWidth;cw=lastW;measureTop();feedHealt
   setTimeout(function(){if(CRIT._page||items.length)critArm();else{CRIT._page=1;if(CRIT._pool)critArm()}},2500);
   critDemo();
 }
-/* Preview trigger (Matt t472u/t473u): /wire?alertdemo=<story id>&v=1..4 runs the critical alert screen on that real story without
+/* Preview trigger (Matt t472u/t473u/t483u): /wire?alertdemo=<story id> runs the critical alert screen on that real story without
    a real alert. Optional &r=9 shows another rank badge. It calls showCrit directly, so it never touches the seen-ID store
    (critRemember) and cannot change which real alerts flash. */
 function critDemo(){
   var q;try{q=new URLSearchParams(W.location.search)}catch(e){return}
   var id=q.get("alertdemo");if(!id||!/^[0-9a-zA-Z_-]{4,60}$/.test(id))return;
-  var v=parseInt(q.get("v"),10)||0,rr=q.get("r");
-  function run(it){if(rr!=null&&rr!==""&&isFinite(+rr))it.r=Math.max(0,Math.min(10,Math.round(+rr)));showCrit(it,v,true)}
+  var rr=q.get("r");
+  function run(it){if(rr!=null&&rr!==""&&isFinite(+rr))it.r=Math.max(0,Math.min(10,Math.round(+rr)));showCrit(it,0,true)}
   setTimeout(function(){
     var mem=null,k0;for(k0=0;k0<items.length;k0++)if(items[k0].id===id){mem=items[k0];break}
     (mem?Promise.resolve({items:[mem]}):fetch("/api/wire_tl?limit=250&ranks=7,8,9,10",{credentials:"same-origin"}).then(function(r){return r.ok?r.json():null})).then(function(j){

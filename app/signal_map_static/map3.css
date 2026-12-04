@@ -32,7 +32,7 @@ html.bn-menu-on .m3-head{z-index:2700}
 /* glass pills */
 .m3-pill,.m3-b,.m3-jump button,.m3-toast{-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);background:rgba(8,10,18,.62);border:1px solid rgba(240,240,250,.12);color:#F0F0FA}
 .m3-bar{position:fixed;z-index:20;top:var(--m3-top);left:calc(14px + env(safe-area-inset-left));display:flex;gap:8px;align-items:center;max-width:calc(100vw - 90px)}
-.m3-pill{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 15px;border-radius:99px;background:rgba(8,10,18,.62);border:1px solid rgba(240,240,250,.12);
+.m3-pill{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 15px;border-radius:9999px;background:rgba(8,10,18,.62);border:1px solid rgba(240,240,250,.12);
  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font:600 12.5px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.04em;white-space:nowrap;min-width:0}
 .m3-fbtn{cursor:pointer;transition:border-color .2s,background .2s}.m3-fbtn:hover{border-color:rgba(240,240,250,.4)}
 .m3-fbtn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
@@ -47,7 +47,7 @@ html.bn-menu-on .m3-head{z-index:2700}
 .m3-toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}.m3-toast b{font-weight:700}.m3-toast em{font-style:normal;color:rgba(240,240,250,.6);max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* map controls */
 .m3-ctl{position:fixed;z-index:20;right:calc(14px + env(safe-area-inset-right));top:calc(var(--m3-top) + 2px);display:flex;flex-direction:column;gap:8px}
-.m3-b{all:unset;box-sizing:border-box;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;cursor:pointer;background:rgba(8,10,18,.62);border:1px solid rgba(240,240,250,.12);
+.m3-b{all:unset;box-sizing:border-box;width:42px;height:42px;border-radius:9999px;display:grid;place-items:center;cursor:pointer;background:rgba(8,10,18,.62);border:1px solid rgba(240,240,250,.12);
  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transition:border-color .2s,background .2s}
 .m3-b:hover{border-color:rgba(240,240,250,.42)}
 .m3-b svg{width:18px;height:18px;fill:none;stroke:#F0F0FA;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -55,10 +55,10 @@ html.bn-menu-on .m3-head{z-index:2700}
 .m3-proj span{font:800 12px/1 var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.06em}
 .m3-b:focus-visible,.m3-pill:focus-visible,.m3-jump button:focus-visible,.m3-c:focus-visible,.m3-seg button:focus-visible{outline:2px solid #F0F0FA;outline-offset:2px}
 /* quick region jump */
-.m3-jump{position:fixed;z-index:19;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:6px;padding:5px;border-radius:99px;background:rgba(8,10,18,.5);
+.m3-jump{position:fixed;z-index:19;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));display:flex;gap:6px;padding:5px;border-radius:9999px;background:rgba(8,10,18,.5);
  border:1px solid rgba(240,240,250,.08);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);max-width:calc(100vw - 28px);overflow-x:auto;scrollbar-width:none}
 .m3-jump::-webkit-scrollbar{display:none}
-.m3-jump button{all:unset;flex:none;cursor:pointer;height:32px;padding:0 13px;border-radius:99px;font:600 11.5px/32px var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.04em;color:rgba(240,240,250,.82);background:transparent;border:0;
+.m3-jump button{all:unset;flex:none;cursor:pointer;height:32px;padding:0 13px;border-radius:9999px;font:600 11.5px/32px var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.04em;color:rgba(240,240,250,.82);background:transparent;border:0;
  -webkit-backdrop-filter:none;backdrop-filter:none;transition:background .2s,color .2s}
 .m3-jump button:hover{background:rgba(240,240,250,.1);color:#fff}
 body.m3-pon .m3-jump{opacity:0;pointer-events:none}
@@ -98,8 +98,8 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
 .m3-loc input:focus{border-color:rgba(240,240,250,.45)}
 .m3-set{all:unset;cursor:pointer;height:44px;padding:0 18px;border-radius:12px;border:1px solid rgba(240,240,250,.55);font:700 12px/44px var(--bnt-hd,Montserrat,sans-serif);letter-spacing:.14em;box-sizing:border-box}
 .m3-set:hover{background:#F0F0FA;color:#05060a}
-.m3-seg{display:flex;gap:4px;padding:4px;border-radius:12px;background:rgba(240,240,250,.05);border:1px solid rgba(240,240,250,.08);margin-top:8px}
-.m3-seg button{all:unset;flex:1;text-align:center;cursor:pointer;height:34px;border-radius:9px;font:500 12.5px/34px var(--bnt-tx,Inter,sans-serif);color:rgba(240,240,250,.75);white-space:nowrap;padding:0 4px}
+.m3-seg{display:flex;gap:4px;padding:4px;border-radius:9999px;background:rgba(240,240,250,.05);border:1px solid rgba(240,240,250,.08);margin-top:8px}
+.m3-seg button{all:unset;flex:1;text-align:center;cursor:pointer;height:34px;border-radius:9999px;font:500 12.5px/34px var(--bnt-tx,Inter,sans-serif);color:rgba(240,240,250,.75);white-space:nowrap;padding:0 4px}
 .m3-seg button:hover{color:#fff}
 .m3-seg button[aria-pressed=true]{background:rgba(240,240,250,.92);color:#05060a;font-weight:600}
 .m3-msg{margin:8px 0 0;font-size:12.5px;color:rgba(240,240,250,.7)}
@@ -165,7 +165,7 @@ body.m3-pon .m3-jump{opacity:0;pointer-events:none}
  .m3-pill{height:38px;padding:0 13px;font-size:12px}
  .m3-stat{flex:1}
  .m3-ctl{right:10px;gap:7px}
- .m3-b{width:40px;height:40px;border-radius:12px}
+ .m3-b{width:40px;height:40px;border-radius:9999px}
  .m3-jump{bottom:calc(12px + env(safe-area-inset-bottom));left:10px;right:10px;transform:none;max-width:none}
  .m3-jump button{padding:0 11px;font-size:11px}
  .maplibregl-ctrl-bottom-right{bottom:calc(56px + env(safe-area-inset-bottom))!important}
@@ -411,7 +411,7 @@ body.m3-lbl .m3-rlbl{opacity:1}
 .m3-c.m3-zero:not([aria-pressed=true]),.m3-allon .m3-c.m3-zero:not([aria-pressed=true]){opacity:.72}
 
 /* Santa (Easter egg) */
-.m3-santa{all:unset;box-sizing:border-box;flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;cursor:pointer;border:1px solid rgba(240,240,250,.14);background:rgba(240,240,250,.04)}
+.m3-santa{all:unset;box-sizing:border-box;flex:none;width:38px;height:38px;border-radius:9999px;display:grid;place-items:center;cursor:pointer;border:1px solid rgba(240,240,250,.14);background:rgba(240,240,250,.04)}
 .m3-santa svg{width:17px;height:17px;fill:none;stroke:rgba(240,240,250,.55);stroke-width:1.7;stroke-linecap:round}
 .m3-santa.m3-dec{border-color:rgba(159,196,255,.55)}.m3-santa.m3-dec svg{stroke:#cfe2ff}
 .m3-santa[aria-pressed=true]{background:#cfe2ff;border-color:#cfe2ff}.m3-santa[aria-pressed=true] svg{stroke:#05060a}
@@ -442,7 +442,7 @@ body.m3 button,body.m3 [role=button],body.m3 [role=switch],body.m3 summary,body.
 body.m3 .m3-zoomto,body.m3 .m3-sb,body.m3 .m3-keybtn,body.m3 .bn-ref,body.m3 #bnm_ref,body.m3 .bn-ib,body.m3 .m3-c,body.m3 .m3-seg button,
 body.m3 .m3-jump button,body.m3 .m3-x,body.m3 .m3-hideall,body.m3 .m3-showall{border-radius:9999px!important}
 body.m3 .m3-seg{border-radius:9999px}
-body.m3 .m3-seg.m3-time,body.m3 #m3_lyr{border-radius:24px}
+body.m3 .m3-seg.m3-time,body.m3 #m3_lyr{border-radius:9999px}
 
 /* story card actions: dark pills, no bright-white fill. Read full story = elevated dark pill; Zoom here and Post on X = matching outlines */
 .m3-act{align-items:stretch}

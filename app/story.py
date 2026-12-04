@@ -537,6 +537,16 @@ def brief_page(cid):
     return 200, S.page(title, what or title, body, f"/wire/{cid}", "threat", rank=rank, category=r.get("category"))
 
 
+def _story_v4_live(cid, qs, headers):
+    """story_v4.live: None = kill switch (BN_STORY_V4_LIVE=0), ?layout=classic, unknown id or any error -> the previous page renders."""
+    try:
+        import story_v4
+        return story_v4.live(cid, qs, headers)
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
 def handle_get(path, qs, headers=None):
     # Nov 18: the Wire timeline is /wire going forward. Hide the previous listing at /wire-classic (noindex).
     # BN_WIRE_TIMELINE=0 restores the previous listing at /wire. /wire/<cluster_id> is unchanged.
@@ -556,6 +566,16 @@ def handle_get(path, qs, headers=None):
                 return 200, wire_timeline.page_html(), "text/html"
         except Exception:
             import traceback; traceback.print_exc()
+    m4 = PATH_RE.match(path); social = False
+    if m4:   # Dec 4 2026 (Matt pt497u "All over"): /wire/<id> is the story_v4 layout. Social-card bots keep the OG-complete light page below.
+        try:
+            import wire_v2 as _w2
+            social = _w2.is_social_crawler(_w2._ua(headers))
+        except Exception:
+            social = False
+        if not social:
+            r4 = _story_v4_live(m4.group(1), qs, headers)
+            if r4: return r4
     try:   # Push F: Wire v2 (wire_v2.py) on /wire (flag off), /wire/<id>, /wire2/static/*; BN_WIRE_V2=0 = the pages below
         import wire_v2
         if path.startswith(wire_v2.ST + "/"):
@@ -569,6 +589,9 @@ def handle_get(path, qs, headers=None):
         return wire_page.page()
     m = PATH_RE.match(path)
     if not m: return 404, {"error": "not found"}
+    if m4 and social:   # a social bot whose light page could not be built: still the new layout (its OG tags come from the same og.tags call)
+        r4 = _story_v4_live(m.group(1), qs, headers)
+        if r4: return r4
     since = (qs.get("since") or [""])[0][:25]
     key = (m.group(1), since)
     try: mt = os.path.getmtime(DB)
