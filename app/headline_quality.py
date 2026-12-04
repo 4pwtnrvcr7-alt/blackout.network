@@ -160,7 +160,8 @@ _MARKET = re.compile(
 )
 _PRICE_MOVE = re.compile(
     r"\b(?:fell|fell\s+by|fell\s+\d|rose|rose\s+by|gained|lost|tumbled|slid|"
-    r"rallied|rebounded|closed|traded|down\s+\d|up\s+\d|%\s+to)\b",
+    r"rallied|rebounded|closed|traded|down\s+\d|up\s+\d|%\s+to|"
+    r"cayó|cayo|caen|cae|subió|subio|sube|baja|bajó|bajo)\b",
     re.I,
 )
 _KINETIC = re.compile(
