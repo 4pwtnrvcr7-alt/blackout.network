@@ -733,7 +733,11 @@ def _from_text(text, label_cc=None):
                     continue   # "Birmingham, AL, USA" must not become #England, "Rome, GA" must not become #Italy, "Melbourne, FL" must not become #Australia
                 _add(hits, nm, "city")
                 if st:
-                    _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
+                    already = {t for t, r in hits if r in ("state", "province")}
+                    # "Kansas City, KS" already has #Kansas from the admin slot; do not also invent the
+                    # gazetteer's default #Missouri for the larger Kansas City, Missouri.
+                    if not (already and st not in already):
+                        _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
                 if cc:
                     _add(hits, cc, "country")
     except Exception:
@@ -744,6 +748,10 @@ def _from_text(text, label_cc=None):
     if rx:
         for m in rx.finditer(text):
             if _is_said_name(text, m.start(), m.end()):
+                continue
+            # "Kansas City" / "Michigan City" / "Nevada City": the state name is only the first
+            # word of a compound city, not a mention of the state itself (Matt t456u).
+            if re.match(r"\s+City\b", text[m.end():], re.I):
                 continue
             st = expand_admin(m.group(1), allow_ambiguous=True)
             if st:

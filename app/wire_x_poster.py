@@ -281,7 +281,7 @@ _CASH_ANY = re.compile(r"(?<![\w$])\$([A-Za-z]{1,6})(?:[._][A-Za-z]{1,2})?(?![\w
 
 def text_ok(t, max_chars):
     """No link, fits, signed off; 5-8 tags in total (5-7 hashtags, or 4-7 plus the ONE $CASHTAG X's self-serve API allows)."""
-    if not t or has_link(t) or x_len(t) > max_chars or AT.has_attribution(t): return False
+    if not t or has_link(t) or x_len(t) > max_chars or AT.has_attribution(t) or AT.has_image_filler(t): return False
     if not t.rstrip().endswith(SIGNOFF): return False
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
     raw = {m.group(0) for m in _CASH_ANY.finditer(t)}
@@ -299,7 +299,7 @@ _POST_JUNK = [re.compile(r"\s*The post .*$", re.S), re.compile(r"\s*appeared fir
 def clean(t):
     t = sanitize(t)
     for rx in _POST_JUNK: t = rx.sub("", t)
-    t = AT.strip_attribution(t)
+    t = AT.sanitize_post_text(t)
     return re.sub(r"\s+", " ", t).strip(" \t-\u2013\u2014|:,")
 
 
@@ -516,7 +516,7 @@ _SYS = ("You write viral, scroll-stopping, factual alert posts for BLACKOUT.NETW
         "names), who is involved, the key numbers and casualties, why it matters right now, and what is escalating or could unfold next as "
         "far as the story itself says. Short punchy sentences that read well on a phone. WE ARE THE SOURCE: state facts directly as our own "
         "reporting. NEVER name or hint at any news outlet, wire service, agency feed, website, social platform or account as the source "
-        "(never credit ANY source, outlet, agency, official or person: no 'according to ...', 'per ...', 'citing ...', 'told ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Always name "
+        "(never credit ANY source, outlet, agency, official or person: no 'according to ...', 'per ...', 'citing ...', 'told ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Never mention images, photos, cards, illustrations, screenshots, AI-generated visuals, or write any disclaimer about what is shown (no 'above is an AI image', 'image is illustrative', 'artist's impression', 'authentic photos', 'screenshot added sharpness'). Always name "
         "countries by their name in the copy (write Russia and Ukraine, not only 'Russian'). Plain text only: no "
         "hashtags, no emoji, no @mentions, no URLs, no website or domain names (never write anything like name.com), no headline, no "
         "category label, no sign-off, no $ cashtags in the body (write company or coin names). Location hashtags (city, the full "
@@ -591,7 +591,7 @@ def ai_body(it, budget, c, st, opener=None):
         m = re.search(r"\{.*\}", content or "", re.S)
         j = json.loads(m.group(0)) if m else {}
         body = clean(j.get("body") or "")
-        if AT.has_attribution(body): body = clean(AT.strip_attribution(body))
+        if AT.has_attribution(body) or AT.has_image_filler(body): body = clean(AT.sanitize_post_text(body))
         if not body or len(body) < 40 or not grounded(body, it):
             x["fails"] = x.get("fails", 0) + 1; return None
         srcs = " ".join(str(it.get(k) or "") for k in ("h", "s", "d")).lower()

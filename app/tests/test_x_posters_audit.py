@@ -23,8 +23,9 @@ class UfoAudit(unittest.TestCase):
     def test_hashtags_always_present_and_no_links(self):
         for title, loc in self.CASES:
             t = U.build_text(title, loc); tg = TAG_RX.findall(t)
-            self.assertTrue(5 <= len(tg) <= 7, t)
-            self.assertIn("#UFO", tg); self.assertIn("#UAP", tg)
+            self.assertTrue(5 <= len(tg) <= 8, t)
+            for tag in ("#UFO", "#UAP", "#Alien", "#Extraterrestrial", "#ET"):
+                self.assertIn(tag, tg)
             self.assertNotIn("#latest", {x.lower() for x in tg})
             self.assertTrue(all(x[1:2].isupper() for x in tg), tg)
             self.assertTrue(t.endswith(USIGN)); self.assertTrue(U.text_ok(t), t); self.assertLessEqual(len(t), 280)
