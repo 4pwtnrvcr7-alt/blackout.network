@@ -159,7 +159,16 @@ def _rss_items(b):
         d = {"cat_tags": []}
         for ch in el:
             cn = _strip_ns(ch.tag)
-            if cn == "title": d["title"] = (ch.text or "").strip()
+            if cn == "title":
+                # t482u: never use media:title / itunes:title (those are photo captions).
+                raw_tag = ch.tag if isinstance(ch.tag, str) else ""
+                ns = raw_tag[1:raw_tag.find("}")].lower() if raw_tag.startswith("{") else ""
+                if "search.yahoo.com/mrss" in ns or "itunes" in ns or "googleplay" in ns:
+                    cap = (ch.text or "").strip()
+                    if cap:
+                        d.setdefault("media_title", cap)
+                    continue
+                d.setdefault("title", (ch.text or "").strip())
             elif cn == "link":
                 href = ch.get("href")
                 if href and (ch.get("rel") in (None, "alternate")): d.setdefault("link", href.strip())
@@ -883,6 +892,14 @@ def _ingest_source(src, c, now, recent, res):
         if pub and (age > (FIRST_AGE_S if empty_hub else MAX_AGE_S) or age < -3600):
             _rej("too old"); continue
         title = it["title"].strip()
+        try:
+            import headline_quality as _HQ
+            title2, why = _HQ.apply(title, it.get("summary") or "")
+            if title2 is None:
+                _rej(why or "caption headline"); continue
+            title = title2
+        except Exception:
+            pass
         official = bool(src["official"])
         rank = it["rank"] if it.get("rank") is not None else _news_rank(title)
         if it.get("rank") is None and official and (src.get("cat") or "") == "disease":
@@ -1108,6 +1125,20 @@ def ingest_cycle(now=None, sources=None):
             c.execute("DELETE FROM hub_seen WHERE at < ?", (now - 4 * 86400,))
             c.execute("DELETE FROM hub_recent WHERE at < ?", (now - 24 * 3600,))
             c.execute("DELETE FROM scans WHERE trigger='hub' AND id < (SELECT MAX(id) - 3000 FROM scans)")
+        if now - ST.get("hq_sweep_at", 0) >= 600:
+            try:
+                import headline_quality as _HQ
+                n = _HQ.sweep_clusters(c)
+                ST["hq_sweep_at"] = now
+                ST["hq_swept"] = len(n)
+                if n:
+                    try:
+                        import wire_timeline as _WT
+                        _WT._reset_caches()
+                    except Exception:
+                        pass
+            except Exception as ex:
+                ST["hq_sweep_err"] = ("%s: %s" % (type(ex).__name__, ex))[:140]
     finally:
         c.close()
     if ok:
