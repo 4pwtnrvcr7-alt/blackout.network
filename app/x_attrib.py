@@ -124,8 +124,24 @@ def strip_attribution(text):
     return "\n".join(lines).strip()
 
 
+_URLX = re.compile(r"https?://\S+")
+
+
+def _mask_urls(text):
+    """URLs are ours (one story link per post, checked by the poster); hide them from the wording rules so 'utm_source=' or sentence-casing never touch them."""
+    urls = []
+    def sub(m):
+        urls.append(m.group(0)); return f"0zzurl{len(urls) - 1}zz0"
+    return _URLX.sub(sub, str(text or "")), urls
+
+
+def _unmask(text, urls):
+    for i, u in enumerate(urls): text = re.sub(rf"(?i)0zzurl{i}zz0", lambda m, u=u: u, text)
+    return text
+
+
 def has_attribution(text):
-    t = str(text or "")
+    t = _mask_urls(text)[0]
     body = "\n".join(l for l in t.split("\n") if not l.lstrip().startswith(("#", "$")))
     return strip_attribution(body) != re.sub(r"[ \t]{2,}", " ", body).strip()
 
@@ -239,7 +255,8 @@ def sanitize_post_text(text):
 
 def gate(text):
     """Final gate run on the exact text of every X post right before it is published (all posters)."""
-    return sanitize_post_text(text)
+    t, urls = _mask_urls(text)
+    return _unmask(sanitize_post_text(t), urls)
 
 
 _LEAK = re.compile(r"\b(?:according to|as reported by|reported by|citing|via|obtained by|per)\s+(?:@|[A-Z0-9])|\b(?:sources?|officials?) told\b|\bconfirmed to\s+[A-Z]", re.S | re.I)
@@ -247,5 +264,5 @@ _LEAK = re.compile(r"\b(?:according to|as reported by|reported by|citing|via|obt
 
 def leaks(text):
     """True when credit/attribution wording or image-filler copy is still present in the non-hashtag lines (the poster refuses to publish)."""
-    body = "\n".join(l for l in str(text or "").split("\n") if not l.lstrip().startswith(("#", "$")))
+    body = "\n".join(l for l in _mask_urls(text)[0].split("\n") if not l.lstrip().startswith(("#", "$")))
     return bool(_LEAK.search(body)) or bool(re.search(r"\baccording to\b", body, re.I)) or has_image_filler(text)

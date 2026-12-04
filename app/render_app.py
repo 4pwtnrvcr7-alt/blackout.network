@@ -1221,6 +1221,14 @@ class RH(server.H):
                 import x7_node
                 return self.send(*x7_node.handle(json.loads(raw or b"{}")))
             except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
+        if path == "/internal/x7/image":    # Dec 4 2026 (t519u/t520u): the x7 image (same bytes as the X post) becomes the story page hero + share card; scanner-signed
+            raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 6000000))
+            ok, why = verify_worker(self, "POST", path, hashlib.sha256(raw).hexdigest())
+            if not ok: return self.send(403, {"error": why})
+            try:
+                import x7_node
+                return self.send(*x7_node.handle_image(json.loads(raw or b"{}")))
+            except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
         if path == "/internal/wire/qa":     # Matt 11:18 PM ET: box-signed post-publish QA (holds + read-only card facts)
             raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 400000))
             ok, why = verify(self, "POST", path, hashlib.sha256(raw).hexdigest())
