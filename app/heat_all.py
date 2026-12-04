@@ -176,7 +176,7 @@ def _wire_region(item):
         return "gl"
 
 _EMO = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]")   # same strip as the Wire's headlines (wire_timeline._clean)
-def _title(t): return re.sub(r"\s{2,}", " ", _EMO.sub("", re.sub(r"\s+", " ", t or ""))).strip()[:220]
+def _title(t): return re.sub(r"\s{2,}", " ", _EMO.sub("", re.sub(r"\s+", " ", t or ""))).strip()[:2000]      # Dec 4 2026 (Matt): never cut a headline (was [:220]); 2000 is only a runaway-feed guard
 
 def _ok(lat, lon):
     try: lat, lon = float(lat), float(lon)
