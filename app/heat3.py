@@ -963,6 +963,12 @@ def page(qs):
         top = '<header class="bn-top"><div class="bn-tbar"><a class="bn-logo" href="/"><span class="bnt-wm">blackout.network</span></a></div></header>'
         theme = ""
     import signal_map as SM
+    def _crit_v():
+        try:
+            import wire_timeline as _WTc
+            return _WTc._ver("crit.js")
+        except Exception:
+            return "0"
     v = SM._v
     title = "Heat Map | BLACKOUT.NETWORK"
     desc = "Live 3D globe of Wire stories that name a real place: every new story drops a pin where it happened. Filter by type, region, location, time and severity."
@@ -1100,5 +1106,5 @@ def page(qs):
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t553" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t560" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t553" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t560" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}" defer></script>
 </body></html>'''
