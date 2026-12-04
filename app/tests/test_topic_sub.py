@@ -84,8 +84,14 @@ class Classify(unittest.TestCase):
             for t in titles:
                 self.assertEqual(T.classify("quake", t), sub, t)
         u = {"orb": ["Pilots report glowing orb over Ohio"], "craft": ["Triangular craft filmed hovering over Arizona", "Metallic disc videoed near Phoenix"],
-             "lights": ["Strange lights seen over Lake Michigan", "Formation of lights spotted in Texas sky"], "general": ["Pentagon releases UAP report", "Congress holds UAP hearing",
-             "Lufthansa union strike grounds flights", "Alien Metals shares jump 12%", "Alien: Earth season finale beat expectations"]}
+             "lights": ["Strange lights seen over Lake Michigan", "Formation of lights spotted in Texas sky"],
+             "flir": ["Navy releases FLIR footage of UAP", "Infrared video shows heat signature over the water"],
+             "radar": ["Object tracked on radar for 12 minutes", "NORAD reports unexplained radar contact"],
+             "ocean": ["USO filmed underwater off California", "Submerged object rises from under the sea"],
+             "disclosure": ["Pentagon releases UAP report", "Congress holds UAP hearing"],
+             "desert": ["Ranch family reports UAP over New Mexico desert", "Witnesses at a mesa report a UAP"],
+             "anomaly": ["Lenticular cloud anomaly filmed over Andes", "Sky distortion reported by astronomers"],
+             "general": ["Lufthansa union strike grounds flights", "Alien Metals shares jump 12%", "Alien: Earth season finale beat expectations"]}
         for sub, titles in u.items():
             for t in titles:
                 self.assertEqual(T.classify("uap", t), sub, t)

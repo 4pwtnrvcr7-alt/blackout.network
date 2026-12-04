@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "topic_sub_assets"
-VERSION = "20261204-sub4"
+VERSION = "20261204-sub5"
 SITE = "https://blackout.network"
 URL_PREFIX = "/og/topic/"
 _SLUG = re.compile(r"^[a-z][a-z0-9]{1,23}$")
@@ -86,10 +86,17 @@ QUAKE = (
 _UAPNOISE = _r(r"\b(lufthansa|union|alien metals|stocks?|shares|nasdaq|earnings|investors?|fc|vs\.?|beat|game|movie|film|trailer|"
                r"album|season|series|episode|alien: earth|airlines?|airport|flights?)\b")
 UAP = (
+    ("flir", _r(r"\b(flir|thermal (image|video|cam|footage|still)|infrared|i\.?r\.? (footage|video|cam)|night[- ]vision|heat signature)\b"), _UAPNOISE),
+    ("radar", _r(r"\b(radars?|radar (track|contact|blip|scope|return)|tracked on radar|norad|primary return)\b"), _UAPNOISE),
+    ("ocean", _r(r"\b(usos?|unidentified submerged|underwater (craft|object|lights?|uap|ufo)|submerged (craft|object|uap)|under( the)? sea)\b"), _UAPNOISE),
+    ("disclosure", _r(r"\b(hearings?|congress|pentagon|declassif\w*|whistleblow\w*|testimon\w*|aaro|senate|house committee|foia)\b"), _UAPNOISE),
     ("orb", _r(r"\b(orbs?|spheres?|spherical|fireballs?|balls? of light|glowing balls?)\b"), _UAPNOISE),
     ("craft", _r(r"\b(triang\w+|discs?|disks?|saucers?|cigar|tic[- ]?tac|crafts?|flying objects?|metallic|hover\w*|pyramid)\b"), _UAPNOISE),
     ("lights", _r(r"\b(lights?|formations?|flashing|streaks?|glow\w*|drones?|luminous|bright objects?)\b"), _UAPNOISE),
+    ("desert", _r(r"\b(ranch\w*|deserts?|mesas?|sagebrush)\b"), _UAPNOISE),
+    ("anomaly", _r(r"\b(anomal\w*|lenticular|sky (anomaly|distortion)|hole in the (sky|cloud)|cloud (anomaly|disc|formation)|distortion)\b"), _UAPNOISE),
 )
+
 
 # Hazards that must never share one image. A headline naming two different families gets the neutral "general" set.
 _FAMILY = {"wildfire": "fire", "flood": "water", "tropical": "water", "winter": "cold", "heat": "hot"}
