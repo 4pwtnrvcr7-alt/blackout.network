@@ -72,7 +72,7 @@ class Hashtags(unittest.TestCase):
             self.assertFalse(E.text_ok(good.replace("Occurred", bad + " Occurred")), bad)
 
     def test_live_poll_posts_tags_end_to_end(self):
-        d = tempfile.mkdtemp(); env = {"EQ_X_STATE": os.path.join(d, "s.json"), "EQ_X_IMAGE": os.path.join(d, "c.jpg"), "EQ_X_MIN_MAG": "5.0"}
+        d = tempfile.mkdtemp(); env = {"EQ_X_ENABLED": "1", "EQ_X_STATE": os.path.join(d, "s.json"), "EQ_X_IMAGE": os.path.join(d, "c.jpg"), "EQ_X_MIN_MAG": "5.0"}
         with open(env["EQ_X_IMAGE"], "wb") as f: f.write(b"\xff\xd8\xff" + b"0" * 2000)
         live = dict(env, X_API_KEY="k", X_API_SECRET="s", X_ACCESS_TOKEN="t", X_ACCESS_TOKEN_SECRET="ts")
         x = FakeX(); E.poll_once(x, live, NOW, [])                                            # first boot seeds
@@ -151,7 +151,7 @@ class FeedTimestamps(unittest.TestCase):
         self.assertEqual(E.parse_ga(self.ga("2026-12-02T20:17:36.0Z", "junk")), [])
 
     def test_future_dated_event_is_never_posted(self):
-        d = tempfile.mkdtemp(); env = {"EQ_X_STATE": os.path.join(d, "s.json"), "EQ_X_IMAGE": os.path.join(d, "c.jpg"), "EQ_X_MIN_MAG": "5.0"}
+        d = tempfile.mkdtemp(); env = {"EQ_X_ENABLED": "1", "EQ_X_STATE": os.path.join(d, "s.json"), "EQ_X_IMAGE": os.path.join(d, "c.jpg"), "EQ_X_MIN_MAG": "5.0"}
         with open(env["EQ_X_IMAGE"], "wb") as f: f.write(b"\xff\xd8\xff" + b"0" * 2000)
         live = dict(env, X_API_KEY="k", X_API_SECRET="s", X_ACCESS_TOKEN="t", X_ACCESS_TOKEN_SECRET="ts")
         x = FakeX(); E.poll_once(x, live, NOW, [])

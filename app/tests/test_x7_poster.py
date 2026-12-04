@@ -12,6 +12,7 @@ ITEM = {"id": SID, "t": "2026-12-03T23:17:24Z", "fs": "2026-12-03T23:17:24Z", "h
         "In effect until Dec 3 at 5:45PM CST.", "k": "weather", "r": 7, "loc": "Harris, TX, USA", "src": ["weather.gov"], "a": 0, "lat": 30.032, "lon": -95.584,
         "l": [{"s": "weather.gov", "u": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.x.001.1"}],
         "tg": ["#Harris", "#Texas", "#USA", "#SevereWeather", "#Tornado", "#NWS", "#WeatherAlert"]}
+JPG = b"\xff\xd8\xff" + b"0" * 6000
 NOW = 1796339940.0      # 2026-12-03 23:19 UTC
 
 
@@ -115,8 +116,37 @@ class Eligibility(unittest.TestCase):
 
     def test_rank_and_category(self):
         self.assertFalse(P.eligible(dict(ITEM, r=6), self.c)[0])
-        self.assertFalse(P.eligible(dict(ITEM, k="quake"), self.c)[0])
-        self.assertFalse(P.eligible(dict(ITEM, k="uap"), self.c)[0])
+        self.assertTrue(P.eligible(dict(ITEM, k="quake"), self.c)[0])       # eq_x / ufo_x are retired: a rank 7+ quake is judged like any other story
+        self.assertFalse(P.eligible(dict(ITEM, k="quake", r=5), self.c)[0])
+        with mock.patch.dict(os.environ, {"X7_EXCLUDE_KINDS": "quake,uap"}):
+            self.assertFalse(P.eligible(dict(ITEM, k="quake"), self.c)[0])
+            self.assertFalse(P.eligible(dict(ITEM, k="uap"), self.c)[0])
+
+    def test_floors_cannot_be_lowered_by_env(self):
+        c = P.cfg({"X7_MIN_RANK": "3", "X7_MAX_AGE_MIN": "600"})
+        self.assertEqual(c["min_rank"], 7); self.assertEqual(c["max_age_min"], 120.0)
+
+    def test_hard_gate_is_the_last_word(self):
+        c = P.cfg({}); now = NOW; link = P.map_link(c, SID)
+        good = {"id": SID, "rank": 7, "fs": now - 600, "text": "TORNADO WARNING. Live map: " + link + " #Harris", "image": JPG}
+        self.assertEqual(P.hard_gate(c, good, now), "")
+        self.assertIn("rank", P.hard_gate(c, dict(good, rank=6), now))
+        self.assertEqual(P.hard_gate(c, dict(good, fs=now - 121 * 60), now), "story too old")
+        self.assertEqual(P.hard_gate(c, dict(good, fs=None), now), "no first-seen time")
+        self.assertEqual(P.hard_gate(c, dict(good, image=None), now), "no image")
+        self.assertEqual(P.hard_gate(c, dict(good, image=b"png"), now), "no image")
+        self.assertEqual(P.hard_gate(c, dict(good, text="TORNADO WARNING. #Harris"), now), "map link missing or wrong")
+        self.assertEqual(P.hard_gate(c, dict(good, text=good["text"] + " https://example.com"), now), "map link missing or wrong")
+
+    def test_publish_record_blocks_stale_or_imageless_even_when_approved(self):
+        c = P.cfg({"X7_STATE": "/tmp/none.json"}); st = P.new_state()
+        with mock.patch.object(P, "publish") as pub, mock.patch.object(P, "log_event"), mock.patch.object(P, "save_state"):
+            b = {"id": SID, "rank": 7, "fs": NOW - 3 * 3600, "text": "x " + P.map_link(c, SID), "image": JPG, "approved": True}
+            self.assertIsNone(P._publish_record(c, st, b, NOW))
+            b = dict(b, fs=NOW - 60, image=None)
+            self.assertIsNone(P._publish_record(c, st, b, NOW))
+            pub.assert_not_called()
+            self.assertEqual([p["status"] for p in st["posts"]], ["blocked", "blocked"])
 
     def test_confidence_gate(self):
         self.assertEqual(P.confidence(95, [], None), 85.0)              # no vision: radar composite capped at 85
@@ -151,8 +181,8 @@ class HoldLinks(unittest.TestCase):
 class Polling(unittest.TestCase):
     def _build(self, decision="post", conf=90.0):
         def b(it, c, st, opener=None, now=None):
-            return {"id": it["id"], "rank": 7, "k": "weather", "headline": it["h"], "link": P.map_link(c, it["id"]), "text": "T " + it["id"],
-                    "decision": decision, "reasons": [], "scores": {}, "confidence": conf, "image": b"jpg", "image_meta": {}, "ws": {}, "cluster": "nws|Tornado Warning|TX"}
+            return {"id": it["id"], "rank": 7, "k": "weather", "headline": it["h"], "link": P.map_link(c, it["id"]), "text": "T " + P.map_link(c, it["id"]),
+                    "decision": decision, "reasons": [], "scores": {}, "confidence": conf, "image": JPG, "image_meta": {}, "ws": {}, "cluster": "nws|Tornado Warning|TX"}
         return b
 
     def test_first_boot_seeds_then_dry_run_never_publishes(self):
@@ -161,7 +191,7 @@ class Polling(unittest.TestCase):
             self.assertEqual(P.poll_once(items=[ITEM], now=NOW)["seeded"], 1)
             fresh = mk("h-new1")
             out = P.poll_once(items=[ITEM, fresh], now=NOW + 60)
-            self.assertEqual(out["dry"], ["T h-new1"]); pub.assert_not_called()
+            self.assertEqual(out["dry"], ["T " + P.map_link(P.cfg(), "h-new1")]); pub.assert_not_called()
 
     def test_live_posts_once_and_clusters(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp)), mock.patch.object(P, "log_event"), \

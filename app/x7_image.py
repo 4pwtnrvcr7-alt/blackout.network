@@ -255,7 +255,7 @@ def compose_alert(ring, event, area_line, frame_label, city=None, big_city=None,
     d.line([(bx + bw, by + 20 * S), (tgt[0], tgt[1])], fill=(255, 255, 255, 220), width=2 * S)
     _label(d, (bx + bw, by + 52 * S), area_line.upper(), 14, anchor="ra")
     _wordmark(d, 52 * S, 600 * S)
-    _label(d, (1148 * S, 600 * S), ("NEXRAD RADAR + GOES-EAST · " + frame_label).upper(), 13, fill=(255, 255, 255, 200), anchor="rs")
+    _label(d, (1148 * S, 600 * S), str(frame_label).upper(), 13, fill=(255, 255, 255, 200), anchor="rs")
     img = Image.alpha_composite(img, ov)
     jpg = _finish(img)
     ok_goes, sd, mean = _not_blank(goes)
@@ -284,6 +284,6 @@ def compose_mapcard(lat, lon, tag, place_line, when_label, opener=None):
     d.text((bx + 14 * S, by + 20 * S), tag, font=f, fill=(255, 255, 255, 255), anchor="lm")
     _label(d, (bx + bw, by + 52 * S), place_line.upper(), 14, anchor="ra")
     _wordmark(d, 52 * S, 600 * S)
-    _label(d, (1148 * S, 600 * S), ("NASA BLACK MARBLE · " + when_label).upper(), 13, fill=(255, 255, 255, 200), anchor="rs")
+    _label(d, (1148 * S, 600 * S), str(when_label).upper(), 13, fill=(255, 255, 255, 200), anchor="rs")
     jpg = _finish(Image.alpha_composite(img, ov))
     return jpg, {"kind": "map_card", "mpp": round(mpp), "sources": [{"what": CREDIT_BM[0], "license": CREDIT_BM[1], "url": b_url, "time": "static reference"}], "bytes": len(jpg)}
