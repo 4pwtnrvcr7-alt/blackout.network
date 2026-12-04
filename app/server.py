@@ -1032,6 +1032,10 @@ class H(BaseHTTPRequestHandler):
                 if "headers" in inspect.signature(m.handle_get).parameters:   # netpages: same-origin gate for IODA JSON
                     r = m.handle_get(u.path, qs, headers={k.lower(): v for k, v in self.headers.items()})
                 else: r = m.handle_get(u.path, qs)
+                try:   # Dec 4 2026 (Matt pt481u): story pages leave in English (translated now) or not at all (503 "Translating", never foreign text)
+                    import wire_translate as _wtr
+                    r = _wtr.guard_response(u.path, r)
+                except Exception: pass
                 if not (r and r[0] == 404 and self.not_found_page(u.path)): return self.send(*r)
                 return
             if self.not_found_page(u.path): return
