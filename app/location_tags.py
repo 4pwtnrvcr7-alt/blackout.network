@@ -9,7 +9,7 @@ Country, then any additional places the story names. Generic fillers (#News, #Gl
 #Alert) never crowd out a real city, state, or country. #Latest and #Listed are never emitted.
 """
 from __future__ import annotations
-import re, unicodedata
+import json, os, re, unicodedata
 
 MAX_LEN = 18
 MAX_HASHTAGS = 7
@@ -518,6 +518,156 @@ def implied_country(state_tag):
     return None
 
 
+
+# ------------------------------------------------------------------------------------------------- NWS forecast offices
+# Matt (t458u): never tag the issuing office city (Lake Charles, LA is not in a Jasper / Tyler, TX warning).
+_NWS_OFFICES_CACHE = None
+_BY_NWS_RX = re.compile(
+    r"\b(?:by|from)\s+NWS\s+([A-Za-z./' -]+?)(?:,\s*|\s+)([A-Z]{2})\b", re.I)
+_NWS_IN_RX = re.compile(
+    r"\b(?:(?:the\s+)?National Weather Service(?:\s+office)?|NWS)\s+in\s+([A-Za-z./' -]+?)(?:,\s*|\s+)([A-Z]{2})\b", re.I)
+# Live Wire titles: "Tornado Warning for ... Mississippi, USA, AL until 10:00PM CST"
+# The 2-letter code after USA is the issuing office state when the warned area already named a different state.
+_TRAILING_OFFICE_ST_RX = re.compile(
+    r",\s*USA,\s*([A-Z]{2})(?=\s+(?:until|through|by\s+NWS)\b)", re.I)
+
+
+def nws_office_table():
+    """[(city name, state code or '', CityTag, StateTag or ''), ...] from the bundled NWS office list, longer names first."""
+    global _NWS_OFFICES_CACHE
+    if _NWS_OFFICES_CACHE is not None:
+        return _NWS_OFFICES_CACHE
+    out, seen = [], set()
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "heatmap_data", "nws_zones.json")
+
+    def add(city, st):
+        city = re.sub(r"^NWS\s+", "", (city or "").strip(" ,.-"), flags=re.I).strip()
+        if not city or city.lower() in _GENERIC_WORDS or len(city) < 3:
+            return
+        tag = pascal(city)
+        st_tag = US_STATES.get(st, "") if st else ""
+        if not st_tag and st:
+            st_tag = expand_admin(st, allow_ambiguous=True) or ""
+        if not tag or not _legal(tag):
+            return
+        key = (tag.lower(), (st_tag or "").lower())
+        if key in seen:
+            return
+        seen.add(key)
+        out.append((city, st or "", tag, st_tag or ""))
+
+    try:
+        with open(path, encoding="utf-8") as f:
+            offices = (json.load(f) or {}).get("offices") or {}
+        for label in offices.values():
+            lab = re.sub(r"^NWS\s+", "", str(label).strip(), flags=re.I).strip()
+            m = re.match(r"^(.+?),\s*([A-Z]{2})$", lab)
+            if m:
+                add(m.group(1), m.group(2)); continue
+            m = re.match(r"^(.+?),\s*([A-Za-z .]+)$", lab)
+            if m and expand_admin(m.group(2).strip(), allow_ambiguous=True):
+                st = expand_admin(m.group(2).strip(), allow_ambiguous=True)
+                code = next((c for c, tag in US_STATES.items() if tag == st), "")
+                add(m.group(1), code); continue
+            if "/" in lab and "," not in lab:
+                for part in lab.split("/"):
+                    add(part, "")
+                continue
+    except (OSError, ValueError):
+        out = []
+    out.sort(key=lambda row: -len(row[0]))
+    _NWS_OFFICES_CACHE = out
+    return out
+
+
+def parse_nws_offices(text):
+    """Issuing-office (city_tag, state_tag) mentions in title/body, in encounter order."""
+    text = text or ""
+    found, seen = [], set()
+
+    def add(city_raw, st_raw):
+        city = re.sub(r"^(?:NWS|National Weather Service)\s+", "", (city_raw or "").strip(" ,."), flags=re.I).strip()
+        if not city or city.lower() in _GENERIC_WORDS:
+            return
+        tag = pascal(city)
+        st = expand_admin(st_raw, allow_ambiguous=True) if st_raw else None
+        if not st:
+            for c, code, t, st_tag in nws_office_table():
+                if c.lower() == city.lower() or t.lower() == tag.lower():
+                    st = st_tag
+                    tag = t
+                    break
+        if not tag or not _legal(tag):
+            return
+        key = tag.lower()
+        if key in seen:
+            return
+        seen.add(key)
+        found.append((tag, st))
+
+    for rx in (_BY_NWS_RX, _NWS_IN_RX):
+        for m in rx.finditer(text):
+            add(m.group(1), m.group(2))
+    for city, st, tag, st_tag in nws_office_table():
+        rx = re.compile(r"\b(?:NWS|National Weather Service(?:\s+office)?)\s+" + re.escape(city) + r"\b", re.I)
+        if rx.search(text):
+            if tag.lower() not in seen:
+                seen.add(tag.lower())
+                found.append((tag, st_tag))
+    # Trailing ", USA, ST until/through" office state, only when the copy already named a different state.
+    named_states = set()
+    rx = _admin_rx()
+    if rx:
+        for m in rx.finditer(text):
+            st = expand_admin(m.group(1), allow_ambiguous=True)
+            if st:
+                named_states.add(st)
+    for m in _TRAILING_OFFICE_ST_RX.finditer(text):
+        st = expand_admin(m.group(1), allow_ambiguous=True)
+        if st and named_states and st not in named_states:
+            # no office city in this form; keep a dummy so the state can be excluded
+            key = (st or "").lower()
+            if key and key not in seen:
+                seen.add(key)
+                found.append(("", st))
+            # also remember office cities in that state so stale #Mobile tags drop
+            for city, _code, tag, st_tag in nws_office_table():
+                if st_tag == st and tag.lower() not in seen:
+                    seen.add(tag.lower())
+                    found.append((tag, st))
+    return found
+
+
+def strip_nws_office(text):
+    """Drop 'by NWS Lake Charles LA' / 'National Weather Service in Pueblo, CO' so the office is not a place."""
+    t = text or ""
+    if not t:
+        return ""
+    t = _BY_NWS_RX.sub(" ", t)
+    t = _NWS_IN_RX.sub(" ", t)
+    def _named_states(s):
+        out = set()
+        rx = _admin_rx()
+        if rx:
+            for m in rx.finditer(s):
+                st = expand_admin(m.group(1), allow_ambiguous=True)
+                if st:
+                    out.add(st)
+        return out
+    named = _named_states(_TRAILING_OFFICE_ST_RX.sub(" ", t))
+    def _drop_office_st(m):
+        st = expand_admin(m.group(1), allow_ambiguous=True)
+        if st and named and st not in named:
+            return ", USA"
+        return m.group(0)
+    t = _TRAILING_OFFICE_ST_RX.sub(_drop_office_st, t)
+    for city, st, _tag, _st in nws_office_table():
+        t = re.sub(
+            r"\b(?:NWS|National Weather Service(?:\s+office)?)\s+" + re.escape(city) + r"(?:,?\s+" + re.escape(st) + r")?\b",
+            " ", t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip()
+
+
 # ------------------------------------------------------------------------------------------------- extraction
 def _strip_part(p):
     p = _PLACE_PREFIX.sub("", str(p or "").strip())
@@ -542,7 +692,7 @@ def _split_label(label):
     if lab.lower() in _NOLOC:
         return []
     out = []
-    for chunk in lab.split(","):
+    for chunk in re.split(r"[;,]", lab):
         for bit in re.split(r"[/|]", chunk):
             bit = _strip_part(bit)
             if bit and bit.lower() not in _NOLOC:
@@ -569,6 +719,7 @@ def _from_label(label):
     if re.match(r"^washington,?\s*(?:d\.?c\.?)(?:,?\s*(?:usa|us|united states))?$", lab, re.I):
         return [("WashingtonDC", "city"), ("DC", "state"), ("USA", "country")]
     country = state = None
+    extra_states = []
     rest = []
     for i, p in enumerate(parts):
         uk = _UK_NATIONS.get(_norm_key(p))
@@ -580,7 +731,7 @@ def _from_label(label):
         if c and (i == len(parts) - 1 or c in ("USA", "UK", "Canada") or len(parts) == 1):
             if not country:
                 country = c
-                continue
+            continue
         # 2-letter / full state only when this looks like an admin slot (not the first city slot, unless alone)
         allow_abbr = p.isupper() or expand_admin(p, allow_ambiguous=True) in (US_STATES.get(p.upper()), CA_PROVINCES.get(p.upper())) or expand_admin(p)
         adm = None
@@ -592,41 +743,47 @@ def _from_label(label):
             if not state:
                 state = adm
                 continue
+            if adm == state:
+                continue
+            extra_states.append(adm)
+            continue
         rest.append(p)
     hits = []
-    # rest: first is city (or a zone we still try to parse), later are extra places
+    # rest: every city / county in the coverage label (Jasper and Tyler from "Jasper, TX; Tyler, TX")
     extras_src = []
-    if rest:
-        city_part = rest[0]
-        known = _known_city(city_part)
+
+    def _add_place_part(part, role_if_city="city"):
+        known = _known_city(part)
         if known:
-            _add(hits, known[0], "city")
-            if known[2] and not state and (country is None or not known[1] or country == known[1]):
-                state = known[2]
-            if known[1] and not country and len(rest) == 1:      # "Manchester, Jamaica": a trailing unknown place means the city table's country (England) is not the label's
-                country = known[1]
+            _add(hits, known[0], role_if_city)
+            return
+        county = _COUNTY_RX.search(part)
+        land = _LANDMARK_RX.search(part)
+        if county and not re.search(r"\b(national|weather|service)\b", part, re.I):
+            _add(hits, pascal(county.group(1) + " County"), "extra")
+        elif land and land.group(1).lower() not in _GENERIC_WORDS:
+            _add(hits, pascal(land.group(1) + " " + land.group(2).rstrip("s")), "extra")
         else:
-            # maybe the first rest part is itself a county / landmark / several words
-            county = _COUNTY_RX.search(city_part)
-            land = _LANDMARK_RX.search(city_part)
-            if county and not re.search(r"\b(national|weather|service)\b", city_part, re.I):
-                _add(hits, pascal(county.group(1) + " County"), "extra")
-            elif land and land.group(1).lower() not in _GENERIC_WORDS:
-                _add(hits, pascal(land.group(1) + " " + land.group(2).rstrip("s")), "extra")
-            else:
-                city = pascal(city_part)
-                if city and city.lower() not in {x.lower() for x in (state, country) if x} and _legal(city):
-                    # drop smashed 3+ word zone slugs that aren't a county
-                    if len(camel_words(city)) <= 2:
-                        _add(hits, city, "city")
+            city = pascal(part)
+            if city and city.lower() not in {x.lower() for x in (state, country) if x} and _legal(city):
+                if len(camel_words(city)) <= 2:
+                    _add(hits, city, role_if_city)
+
+    if rest:
+        _add_place_part(rest[0], "city")
         extras_src = rest[1:]
     if state and not country:
         country = implied_country(state)
     if state:
         _add(hits, state, "state" if _kind_of_admin(state) != "province" else "province")
+    for st in extra_states:
+        _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
+        if not country:
+            country = implied_country(st)
     if country:
         _add(hits, country, "country")
     for p in extras_src:
+        _add_place_part(p, "city")
         _collect_places(p, hits, from_label=True)
     # also pull counties / landmarks out of every original part (zone names)
     for p in parts:
@@ -719,6 +876,24 @@ def _from_text(text, label_cc=None):
             _add(hits, (known[0] if known else pascal(city)), "city")
             if known and known[2]:
                 _add(hits, known[2], "state" if _kind_of_admin(known[2]) != "province" else "province")
+            _add(hits, cc, "country")
+    # "Jasper and Tyler in Texas" (coverage named in the copy, no comma)
+    for m in re.finditer(
+        r"\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\s+and\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\s+in\s+([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})?)\b",
+        text):
+        a, b, region = m.group(1), m.group(2), m.group(3)
+        if a.lower() in _GENERIC_WORDS or b.lower() in _GENERIC_WORDS:
+            continue
+        st = expand_admin(region, allow_ambiguous=True)
+        if not st:
+            continue
+        for city in (a, b):
+            known = _known_city(city)
+            _add(hits, (known[0] if known else pascal(city)), "city")
+        role = "province" if _kind_of_admin(st) == "province" else "state"
+        _add(hits, st, role)
+        cc = implied_country(st)
+        if cc:
             _add(hits, cc, "country")
     # known cities mentioned by name
     try:
@@ -840,14 +1015,82 @@ _GENERIC_FILLER = {
 
 
 def core_and_extras(label="", title="", body=""):
-    """((city, state/province, country) core tags, extra discussed-place tags). Missing slots omitted."""
-    text = " ".join(x for x in (title or "", body or "") if x)
+    """((city, state/province, country) core tags, extra discussed-place tags). Missing slots omitted.
+
+    NWS forecast-office cities (Lake Charles, Pueblo, Fairbanks, Melbourne, ...) are never tagged
+    unless the coverage label itself names that city. The office state is used only when the
+    warned area does not already name a state (so a Texas warning issued by NWS Lake Charles, LA
+    stays #Texas, never #Louisiana; a Colorado zone issued by NWS Pueblo still gets #Colorado).
+    """
+    offices = parse_nws_offices(" ".join(x for x in (title or "", body or "") if x))
+    text = " ".join(x for x in (strip_nws_office(title or ""), strip_nws_office(body or "")) if x)
     hits = []
     lab = _from_label(label)
     hits.extend(lab)
     label_cc = next((t for t, r in lab if r == "country"), "?" if lab else None)   # "?": the label names a place but no country, so a city table must not invent one
     hits.extend(_from_text(text, label_cc))
-    return _dedupe(hits)
+    # "Haines Borough and Klukwan, USA, AK through Dec 6": the code after USA is the
+    # coverage state when the copy has not already named a different state.
+    have_state = any(r in ("state", "province") for _t, r in hits)
+    if not have_state:
+        raw = " ".join(x for x in (title or "", body or "") if x)
+        for m in _TRAILING_OFFICE_ST_RX.finditer(raw):
+            st = expand_admin(m.group(1), allow_ambiguous=True)
+            if st:
+                _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
+                cc = implied_country(st)
+                if cc:
+                    _add(hits, cc, "country")
+                break
+    have_state = any(r in ("state", "province") for _t, r in hits)
+    if not have_state:
+        for _city, st in offices:
+            if st:
+                _add(hits, st, "state" if _kind_of_admin(st) != "province" else "province")
+                cc = implied_country(st)
+                if cc:
+                    _add(hits, cc, "country")
+                break
+    core, extras = _dedupe(hits)
+    office_cities = {t.lower() for t, _st in offices if t}
+    office_states = {st.lower() for _t, st in offices if st}
+    if offices:
+        office_cities |= {tag.lower() for _c, _code, tag, _stg in nws_office_table() if tag}
+    coverage = {t.lower() for t, _r in lab}
+    coverage_states = {t.lower() for t, r in lab if r in ("state", "province")}
+    def _keep(tag):
+        tl = tag.lower()
+        if tl in coverage:
+            return True
+        if tl in office_cities:
+            return False
+        # Drop the office state only when the warned area already named a different state.
+        # When the zone label has no state, the office state is the fallback (#Colorado for NWS Pueblo).
+        if tl in office_states and coverage_states and tl not in coverage_states:
+            return False
+        return True
+    core = [t for t in core if _keep(t)]
+    extras = [t for t in extras if _keep(t)]
+    # Coverage-label cities and counties stay in core so #WeatherAlert cannot crowd out #Tyler.
+    # Order: cities first (Jasper, Tyler), then state and country.
+    promoted, leftover = [], []
+    for t in extras:
+        (promoted if t.lower() in coverage else leftover).append(t)
+    if not promoted:
+        return core, leftover
+    def is_admin(tag):
+        if tag.lower() in US_STATE_TAGS or tag.lower() in {v.lower() for v in CA_PROVINCES.values()}:
+            return True
+        if expand_admin(tag, allow_ambiguous=True):
+            return True
+        return bool(_country_of(tag, running_text=False))
+    insert_at = 0
+    for i, tag in enumerate(core):
+        if is_admin(tag):
+            insert_at = i
+            break
+        insert_at = i + 1
+    return core[:insert_at] + promoted + core[insert_at:], leftover
 
 
 def ensure_location_tags(tags, label="", title="", body="", keep=0, max_hashtags=MAX_HASHTAGS):
@@ -868,6 +1111,38 @@ def ensure_location_tags(tags, label="", title="", body="", keep=0, max_hashtags
 
     incoming = [hashed(t) if not str(t).startswith("$") else t for t in (tags or [])]
     incoming = [t for t in incoming if not (t.startswith("#") and t[1:].lower() in {"latest", "listed", "notlisted"})]
+    # Never keep a stale NWS forecast-office city (#LakeCharles, #Fairbanks, #Pueblo) unless the coverage label names it.
+    offices = parse_nws_offices(" ".join(x for x in (title or "", body or "") if x))
+    office_l = set()
+    for t, st in offices:
+        if t:
+            office_l.add(("#" + t).lower())
+        if st:
+            office_l.add(("#" + st).lower())
+    if offices:
+        for _c, _code, tag, _stg in nws_office_table():
+            if tag:
+                office_l.add(("#" + tag).lower())
+    lab_hits = _from_label(label)
+    coverage_l = {("#" + t).lower() for t, _r in lab_hits}
+    coverage_states = {("#" + t).lower() for t, r in lab_hits if r in ("state", "province")}
+    # Prefer states already in the extracted core (Mississippi from the title) over the
+    # label alone, which may only say "3 counties in Southeast Mississippi, USA".
+    def _is_state_tag(tag):
+        body = tag.lstrip("#")
+        return body.lower() in US_STATE_TAGS or bool(expand_admin(body, allow_ambiguous=True))
+    core_states = {("#" + t).lower() for t in core if _is_state_tag(t)}
+    known_states = coverage_states | core_states
+    if not known_states:
+        for _t, st in offices:
+            if st:
+                office_l.discard(("#" + st).lower())
+    else:
+        for _t, st in offices:
+            if st and ("#" + st).lower() in known_states:
+                office_l.discard(("#" + st).lower())
+    coverage_l |= coverage_states
+    incoming = [t for t in incoming if not t.startswith("#") or t.lower() not in office_l or t.lower() in coverage_l]
     # never keep a raw 2-letter admin code (#CO / #AK); the full name is injected in core
     def _is_raw_admin(t):
         body = t.lstrip("#")

@@ -9,7 +9,7 @@ consecutive posts never use the same card.
 
 Post text (tests/test_ufo_x_poster.py):
   * several concrete factual sentences (never a one-line stub when more facts exist), then  #UFO #UAP #Alien #Extraterrestrial #ET  plus dynamic location hashtags #City #FullState #Country (abbreviations expanded) taken from the
-    story's place (hub_place.locate on the headline and summary, the same locator /wire and /map use), then "Tracking this and more on Blackout Network."
+    story's place (hub_place.locate on the headline and summary, the same locator /wire and /map use), then "Live updates at blackout.network."
   * never #latest / #Latest (Matt pt314u). 5 to 8 crisp CamelCase tags (the five required UFO tags plus city, full state and country when known). First-person blog/forum self-posts and titles that date an old archive year (e.g. "Sept 2014") are skipped.
   * never a canned image/AI disclaimer ("Above is an ai image to suggest what they saw.", "image is illustrative", "authentic photos, above screenshot added sharpness only.").
   * never a URL or a dotted domain; <= 280 characters (the headline is trimmed, never a hashtag); location tags are clean PascalCase, no duplicates.

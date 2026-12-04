@@ -12,7 +12,7 @@ never block the others (all free public structured feeds, same ones /wire uses; 
 
 Rules this module enforces (tests/test_eq_x_poster.py):
   * Post text never contains a URL or a dotted domain (X bills a post with a URL at $0.200, plain text at $0.015) and ends with
-    "Tracking this and more on Blackout Network." (no dot in the name). <= 280 characters. Source label is plain text (USGS, EMSC...).
+    "Live updates at blackout.network". <= 280 characters. The sign-off is the only place a blackout.network URL may appear; the body still has no other URL or domain. Source label is plain text (USGS, EMSC...).
   * Every post carries 5 to 7 hashtags (Dec 2 2026, Matt pt311u "No tags"): location parsed from the place string (#Sumatra #Indonesia, or #Tonopah #Nevada #USA with abbreviations expanded), then
     #Earthquake (+ #Tsunami only when the network flags one) #Seismic #Quake #BreakingNews #EarthquakeAlert; all pass x_tag_guard. Never #Latest. text_ok refuses < 5 or > 7.
   * Times are America/New_York (EST/EDT, printed "ET"). Geoscience Australia stamps the epicentre's LOCAL clock with a "Z"; parse_ga removes
@@ -39,6 +39,8 @@ import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceba
 from concurrent.futures import ThreadPoolExecutor, wait as _fwait
 from datetime import datetime, timedelta, timezone
 
+import x_attrib as AT
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 USGS_FEEDS = {("4.5", "day"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
               ("4.5", "hour"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_hour.geojson",
@@ -48,7 +50,7 @@ USGS_FEEDS = {("4.5", "day"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0
               ("all", "hour"): "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_hour.geojson"}
 API = "https://api.x.com"
 UA = "blackout-scanner-worker/1.0 (eq-x-poster)"
-SIGNOFF = "Tracking this and more on Blackout Network."
+SIGNOFF = AT.SIGNOFF
 LIMIT = 280
 DEDUPE_SEC, DEDUPE_KM = 90, 30.0              # same network: tight, so genuine aftershocks still post
 XDEDUPE_SEC, XDEDUPE_KM = 120, 100.0          # different networks: the same quake as seen by another agency
@@ -297,7 +299,7 @@ _DOMAINISH = re.compile(r"(?<![\w@#])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})\.)+[A-
 
 
 def has_link(t):
-    t = str(t or "")
+    t = AT.without_signoff(t)
     return bool(_URLISH.search(t) or _DOMAINISH.search(t) or "blackout.network" in t.lower())
 
 
