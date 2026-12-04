@@ -116,6 +116,20 @@ def _nl_guard_tick():
     if not os.path.exists(live) and not any(os.path.exists(p) for p in cands): return
     if G.recover_if_wiped(live, cands, log=lambda m: print(m, flush=True)): return
     G.keep_lastgood(live, lastgood, log=lambda m: print(m, flush=True))
+def _nl_mark_restored_if_ready():
+    """Dec 4 2026: a deploy at 6:54 AM ET restored newsletter.db from the persistent disk, skipped the handoff (has_data was
+    already true), and never set SYNC['restored']. The scheduler then waited forever and the 7:00 brief never ran. If the live
+    subscriber DB already has rows, it is ready: mark restored so _nl_tick can call run_due. Never marks an empty DB ready."""
+    if SYNC.get("restored"): return
+    try:
+        import nl_restore_guard as G
+        st = G.stats(os.path.join(BASE, "newsletter.db"))
+        if st.get("rows", 0) > 0:
+            SYNC["restored"] = True
+            print(f"newsletter scheduler: newsletter.db ready ({st.get('active', 0)} active/{st['rows']} rows); marking restored", flush=True)
+    except Exception:
+        traceback.print_exc()
+
 NL_READY = {"at": None}   # Nov 16: first moment this process could run the scheduler (restored + render_scheduler on)
 def _nl_tick():
     import fcntl
@@ -125,6 +139,7 @@ def _nl_tick():
         try:
             if FREEZE["until"] > time.time(): continue                      # handing newsletter.db to a new deploy: it runs the next slot
             if HANDOFF.get("state") != "pending": _nl_guard_tick()          # Dec 2: wipe recovery + last-good copy BEFORE any slot can run
+            _nl_mark_restored_if_ready()
             if not SYNC.get("restored") and SYNC_SECRET: continue          # wait until newsletter.db is restored from the mirror
             import newsletter as NL
             if not NL.cfg().get("render_scheduler"): continue
@@ -1316,6 +1331,10 @@ if __name__ == "__main__":
         import disk_persist
         disk_persist.restore_on_boot()
         disk_persist.start(ready=lambda: has_data() and HANDOFF["state"] != "pending")
+    except Exception:
+        traceback.print_exc()
+    try:
+        _nl_mark_restored_if_ready()
     except Exception:
         traceback.print_exc()
     try:   # Dec 4 2026: data/story_reports.json lives on the ephemeral disk and used to vanish on every deploy; restore the
