@@ -8,9 +8,10 @@ approved 10-card black-and-red set (ufo_x_assets/ufo-x-card-<a..k>.jpg.b64, bund
 consecutive posts never use the same card.
 
 Post text (tests/test_ufo_x_poster.py):
-  * headline, then  #UFO #UAP #Aliens #Disclosure #Sightings  plus dynamic location hashtags #City #FullState #Country (abbreviations expanded) taken from the
+  * several concrete factual sentences (never a one-line stub when more facts exist), then  #UFO #UAP #Alien #Extraterrestrial #ET  plus dynamic location hashtags #City #FullState #Country (abbreviations expanded) taken from the
     story's place (hub_place.locate on the headline and summary, the same locator /wire and /map use), then "Tracking this and more on Blackout Network."
-  * never #latest / #Latest (Matt pt314u). 5 to 7 crisp CamelCase tags. First-person blog/forum self-posts and titles that date an old archive year (e.g. "Sept 2014") are skipped.
+  * never #latest / #Latest (Matt pt314u). 5 to 8 crisp CamelCase tags (the five required UFO tags plus city, full state and country when known). First-person blog/forum self-posts and titles that date an old archive year (e.g. "Sept 2014") are skipped.
+  * never a canned image/AI disclaimer ("Above is an ai image to suggest what they saw.", "image is illustrative", "authentic photos, above screenshot added sharpness only.").
   * never a URL or a dotted domain; <= 280 characters (the headline is trimmed, never a hashtag); location tags are clean PascalCase, no duplicates.
 Dedupe: exact link / guid, same headline from the same outlet, and the same story from another outlet (token overlap, 48 h).
 First boot (no state file): every item every feed lists right now is seeded as already seen and nothing is posted, so a deploy never back-floods
@@ -28,7 +29,7 @@ import eq_x_poster as X      # reuse the proven X client: OAuth1/2 signing, medi
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "ufo_x_assets")
 CARDS = ["a", "b", "c", "d", "f", "g", "h", "i", "j", "k"]          # E (radar chart) and the green cards are not in the rotation
-BASE_TAGS = ["UFO", "UAP", "Aliens", "Disclosure", "Sightings"]
+BASE_TAGS = ["UFO", "UAP", "Alien", "Extraterrestrial", "ET"]   # Matt t456u: required on every UFO/UAP post
 SIGNOFF = X.SIGNOFF
 LIMIT = 280
 LONG_LIMIT = 600                                   # @BlkoutNtw is Premium; a refused long post is retried once at <= LIMIT
@@ -172,11 +173,15 @@ def location_hashtags(label, title=""):
 
 
 _AI_DAY = {"day": None, "n": 0}
-_UFO_SYS = ("You rewrite UFO / UAP news headlines in the sharp, urgent, original breaking-news voice of BLACKOUT.NETWORK, a global "
-            "threat-monitoring wire. One sentence, 60 to 150 characters, punchy, direct, high stakes, clickable. Use ONLY facts in the "
-            "STORY fields: never add names, numbers, dates, places or causes. Never copy the headline word for word. WE ARE THE SOURCE: "
-            "never name any outlet, website, platform or account, never credit any source, outlet, agency or person, no 'according to', 'per', 'via', 'reported by', no hashtags, emoji, URLs or quotes. Answer with ONLY "
-            'a JSON object: {"headline": "<the sentence>"}')
+_UFO_SYS = ("You rewrite UFO / UAP news in the sharp, urgent, original breaking-news voice of BLACKOUT.NETWORK, a global "
+            "threat-monitoring wire. Write a punchy lead sentence (60 to 150 characters) and, when the STORY has enough facts, two or three "
+            "more short concrete factual sentences — never a one-line stub if more facts are present, and never invent what is not in the STORY. "
+            "Use ONLY facts in the STORY fields: never add names, numbers, dates, places or causes. Never copy the headline word for word. WE ARE THE SOURCE: "
+            "never name any outlet, website, platform or account, never credit any source, outlet, agency or person, no 'according to', 'per', 'via', 'reported by'. "
+            "Never mention images, photos, cards, illustrations, screenshots, AI-generated visuals, or write any disclaimer about what is shown "
+            "(no 'above is an AI image', 'image is illustrative', 'artist's impression', 'authentic photos', 'screenshot added sharpness', or similar). "
+            "No hashtags, emoji, URLs or quotes. Answer with ONLY "
+            'a JSON object: {"headline": "<the lead sentence>", "sentences": ["<optional extra factual sentence>", "..."]}')
 
 
 def rewrite_headline(headline, summary=None, opener=None):
@@ -207,9 +212,10 @@ def _rewrite(base, summary, opener):
         msgs = [{"role": "system", "content": _UFO_SYS}, {"role": "user", "content": "STORY: " + json.dumps(story, ensure_ascii=False)}]
         content, _usd = W.call_xai(msgs, (_o.environ.get("WIRE_X_MODEL") or "grok-4.3").strip(), opener=opener)
         m = re.search(r"\{.*\}", content or "", re.S)
-        new = clean_headline(AT.strip_attribution(str((json.loads(m.group(0)) if m else {}).get("headline") or "")))
+        j = json.loads(m.group(0)) if m else {}
+        new = clean_headline(AT.sanitize_post_text(str(j.get("headline") or "")))
         src = base + " " + story["summary"]
-        if not (40 <= len(new) <= 170) or AT.is_verbatim(new, base) or AT.has_attribution(new) or X.has_link(new) or "#" in new or "@" in new: return base
+        if not (40 <= len(new) <= 170) or AT.is_verbatim(new, base) or AT.has_attribution(new) or AT.has_image_filler(new) or X.has_link(new) or "#" in new or "@" in new: return base
         if not set(W._numbers(new)) <= set(W._numbers(src)): return base
         return new
     except Exception:
@@ -217,9 +223,9 @@ def _rewrite(base, summary, opener):
 
 
 def _body_sentences(summary, head):
-    """Up to 3 whole, attribution-free summary sentences that add something beyond the headline."""
+    """Up to 3 whole, attribution-free, image-filler-free summary sentences that add something beyond the headline."""
     import x_attrib as AT
-    s = clean_headline(AT.strip_attribution(clean_headline(summary)))
+    s = clean_headline(AT.sanitize_post_text(clean_headline(summary)))
     parts = [x.strip() for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", s) if x.strip()]
     seen = set(re.findall(r"[a-z0-9]+", head.lower())); out = []
     for x in parts:
@@ -232,23 +238,26 @@ def _body_sentences(summary, head):
 
 
 def build_text(headline, label=None, summary=None, max_chars=None, rewrite=False, opener=None):
-    """Headline (+ up to 3 summary sentences when `summary` and room allow) + 5-7 crisp CamelCase hashtags + sign-off. Only the headline is
-    ever trimmed. No outside outlet is ever named (Matt t384u). Never #latest."""
+    """Headline (+ up to 3 summary sentences when `summary` and room allow) + 5-8 crisp CamelCase hashtags + sign-off. Only the headline is
+    ever trimmed. No outside outlet is ever named (Matt t384u). Never #latest. Never an image/AI disclaimer line."""
     import x_attrib as AT
     max_chars = max_chars or LIMIT
     base = [b for b in BASE_TAGS]
     loc = [t for t in location_hashtags(label, " ".join(x for x in (headline, summary or "") if x)) if t.lower() not in {b.lower() for b in base}]
     tags, seen = [], set()
-    for t in (["UFO", "UAP"] + loc + [b for b in base if b not in ("UFO", "UAP")]):
-        if t and t.lower() not in seen and t.lower() != "latest" and len(tags) < 7:
+    # Required UFO tags first so the 7/8 cap can never drop them, then city / full state / country.
+    for t in (base + loc):
+        if t and t.lower() not in seen and t.lower() != "latest" and (t in base or len(tags) < 8):
             seen.add(t.lower()); tags.append(t)
+            if len(tags) >= 8: break
     tagline = " ".join("#" + t for t in tags)
     head = (rewrite_headline(headline, summary, opener=opener) if rewrite else AT.own_voice(clean_headline(headline))) or "UFO / UAP report"
+    head = AT.sanitize_post_text(head)
     sents = _body_sentences(summary, head) if summary else []
     while True:
         body = " ".join(sents)
         mid = f"{head}\n\n{body}" if body else head
-        out = f"{mid}\n\n{tagline}\n\n{SIGNOFF}"
+        out = AT.sanitize_post_text(f"{mid}\n\n{tagline}\n\n{SIGNOFF}")
         if len(out) <= max_chars: return out
         if sents: sents.pop(); continue
         break
@@ -258,7 +267,7 @@ def build_text(headline, label=None, summary=None, max_chars=None, rewrite=False
         sp = cut.rfind(" ")
         if sp >= 25: cut = cut[:sp]
         head = cut.rstrip(" ,;:-\u2013\u2014") + "\u2026"
-    return f"{head}\n\n{tagline}\n\n{SIGNOFF}"
+    return AT.sanitize_post_text(f"{head}\n\n{tagline}\n\n{SIGNOFF}")
 
 
 _TAG_RX = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*")
@@ -266,12 +275,12 @@ _TAG_RX = re.compile(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*")
 
 def text_ok(t, max_chars=None):
     import x_attrib as AT
-    if len(t) > (max_chars or LIMIT) or AT.has_attribution(t) or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
+    if len(t) > (max_chars or LIMIT) or AT.has_attribution(t) or AT.has_image_filler(t) or _URLISH.search(t) or X.has_link(t) or not t.rstrip().endswith(SIGNOFF): return False
     tags = _TAG_RX.findall(t)
-    if not (5 <= len(tags) <= 7): return False
+    if not (5 <= len(tags) <= 8): return False
     if any(x.lower() == "#latest" for x in tags): return False
     if not all(x[1:2].isupper() for x in tags): return False
-    return "#UFO" in tags and "#UAP" in tags
+    return all(x in tags for x in ("#UFO", "#UAP", "#Alien", "#Extraterrestrial", "#ET"))
 
 
 # ------------------------------------------------------------------ quality (Matt pt314u: no raw first-person blog/forum self-posts, no dated archive years)

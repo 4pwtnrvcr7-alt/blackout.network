@@ -2,7 +2,9 @@
 
 strip_attribution(text): remove every outside outlet / wire / social-platform attribution from post copy and tidy what is left, so no
 dangling comma, "and" or double period survives. has_attribution(text): True when strip_attribution would change the text.
-Pure functions, no I/O, idempotent."""
+strip_image_filler(text) / sanitize_post_text(text): drop canned image/AI/card disclaimer lines ("Above is an ai image to suggest
+what they saw.", "image is illustrative", "100% authentic photos, above screenshot added sharpness only.", etc.) and then strip
+attribution. gate(text) runs sanitize_post_text on every post just before publish. Pure functions, no I/O, idempotent."""
 import re
 
 _KNOWN = [
@@ -87,6 +89,10 @@ _UNCOND = [
     (re.compile(r"\s+[\u2014\u2013|-]\s+(?:@\w+|[A-Z][\w'&]*\s+\d+(?:\s+[A-Z][\w'&]*)?|[A-Z]{3,6}\s+\d+)\s*$"), ""),
     # trailing "(AP)" / "(WESH 2)" / "(@handle)" / "(Reuters)": all-caps / digit / handle / known outlet in parentheses
     (re.compile(rf"\s*\(\s*(?:@\w+|[A-Z]{{3,6}}(?:\s+[A-Z0-9][\w'&-]*){{0,2}}|[A-Z][\w'&-]*\s+\d+|{_O})\s*\)\s*(?=[.!?]?$)"), ""),
+    # ", the South China Morning Post has learned." / ", Reuters has reported."
+    (re.compile(rf"\s*,\s*(?:the\s+)?(?:{_L}|{_GL})\s+has\s+(?:learned|reported|found|confirmed|disclosed)\b", re.I), ""),
+    # leftover sentence that is only a "Via <outlet or agency> ..." credit stump
+    (re.compile(rf"(?:(?<=[.!?])\s+|^)(?i:via)\s+(?:the\s+)?(?:{_L}|[A-Z][A-Za-z0-9.&/-]{{1,30}}(?:\s+[A-Za-z][A-Za-z0-9.&/-]{{0,20}}){{0,5}})\s*[.,;]?\s*$"), ""),
 ]
 
 
@@ -149,16 +155,88 @@ def is_verbatim(new, old):
     return bool(a and b and len(a & b) / max(len(a), len(b)) >= 0.9)
 
 
+# Image / card filler (Matt t456u, Dec 3 2026): never bolt a disclaimer about the attached card or an
+# "AI image to suggest what they saw" / "authentic photos, above screenshot added sharpness only" line onto an X post.
+_FILLER_HINT = re.compile(
+    r"(?i)(?:"
+    r"(?:above|below|here)\s+is\s+(?:an?\s+)?(?:ai[- ]?)?(?:generated\s+)?(?:image|illustration|graphic|rendering|artwork|picture|photo|screenshot)"
+    r"|(?:the|this)\s+(?:image|illustration|graphic|photo|picture|rendering|artwork|screenshot)(?:\s+(?:above|below|here))?\s+is\b"
+    r"|(?:image|illustration|graphic|photo|picture)\s+is\s+(?:illustrative|ai[- ]?generated|an?\s+artist'?s\s+impression)"
+    r"|(?:this\s+is\s+)?(?:an?\s+)?ai[- ]?(?:generated\s+)?(?:image|illustration|graphic|rendering)\b"
+    r"|ai[- ]?(?:generated\s+)?(?:image|illustration|graphic)\s+to\s+suggest"
+    r"|to\s+suggest\s+what\s+they\s+saw"
+    r"|for\s+illustration\s+(?:purposes\s+)?only"
+    r"|artist'?s\s+(?:impression|rendition|rendering)"
+    r"|not\s+a\s+(?:real\s+)?(?:photo|photograph)\s+of"
+    r"|(?:image|photo|illustration)\s+(?:was\s+)?(?:generated|created)\s+(?:by|with|using)\s+ai"
+    r"|100%\s+authentic\s+(?:photos?|images?|screenshots?)"
+    r"|(?:photos?|images?|screenshots?)\s+(?:are|is)\s+(?:100%\s+)?authentic"
+    r"|(?:above\s+)?screenshot(?:s)?\s+added\s+sharpness"
+    r"|added\s+sharpness\s+only"
+    r"|illustrative(?:\s+image|\s+only)?"
+    r")"
+)
+_NEWSY_FILLER_OK = re.compile(
+    r"(?i)\b(?:releases?|released|announc\w+|bans?|banned|guidelines?|policy|law|bill|investigat\w+|unveiled|published\s+a)\b"
+)
+_SIGNOFF_LINE = "Tracking this and more on Blackout Network."
+
+
+def _is_filler_sentence(s):
+    t = (s or "").strip().strip("\"\'“”")
+    if not t or not _FILLER_HINT.search(t):
+        return False
+    low = t.lower()
+    if _NEWSY_FILLER_OK.search(low) and not re.search(r"(?i)(?:above|below)\s+is\b|added\s+sharpness|to\s+suggest\s+what", low):
+        return False
+    return True
+
+
+def _sentences(s):
+    return [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", s) if p.strip()] or ([s.strip()] if s.strip() else [])
+
+
+def strip_image_filler(text):
+    """Drop canned image / AI / screenshot / 'illustrative' disclaimer sentences. Leaves news about AI imagery intact."""
+    t = str(text or "")
+    if not t.strip():
+        return t.strip()
+    lines = []
+    for ln in t.split("\n"):
+        s = ln.strip()
+        if not s:
+            lines.append("")
+            continue
+        if s.startswith(("#", "$")) or s == _SIGNOFF_LINE:
+            lines.append(s)
+            continue
+        keep = [p for p in _sentences(s) if not _is_filler_sentence(p)]
+        lines.append(" ".join(keep) if keep else "")
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def has_image_filler(text):
+    body = "\n".join(l for l in str(text or "").split("\n") if not l.lstrip().startswith(("#", "$")) and l.strip() != _SIGNOFF_LINE)
+    return any(_is_filler_sentence(p) for ln in body.split("\n") for p in _sentences(ln))
+
+
+def sanitize_post_text(text):
+    """Safety net for every X poster: strip image/AI filler lines, then any source attribution."""
+    t = strip_image_filler(str(text or ""))
+    t = strip_attribution(t)
+    t = strip_image_filler(t)
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
+
+
 def gate(text):
     """Final gate run on the exact text of every X post right before it is published (all posters)."""
-    out = strip_attribution(text)
-    return out
+    return sanitize_post_text(text)
 
 
-_LEAK = re.compile(r"\b(?:according to|as reported by|reported by|citing|via|obtained by|per)\s+(?:@|[A-Z0-9])|\b(?:sources?|officials?) told\b|\bconfirmed to\s+[A-Z]", re.S)
+_LEAK = re.compile(r"\b(?:according to|as reported by|reported by|citing|via|obtained by|per)\s+(?:@|[A-Z0-9])|\b(?:sources?|officials?) told\b|\bconfirmed to\s+[A-Z]", re.S | re.I)
 
 
 def leaks(text):
-    """True when credit/attribution wording is still present in the non-hashtag lines (the poster refuses to publish)."""
+    """True when credit/attribution wording or image-filler copy is still present in the non-hashtag lines (the poster refuses to publish)."""
     body = "\n".join(l for l in str(text or "").split("\n") if not l.lstrip().startswith(("#", "$")))
-    return bool(_LEAK.search(body)) or bool(re.search(r"\baccording to\b", body, re.I))
+    return bool(_LEAK.search(body)) or bool(re.search(r"\baccording to\b", body, re.I)) or has_image_filler(text)
