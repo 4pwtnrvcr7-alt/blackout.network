@@ -235,14 +235,34 @@
   function pulse(id) { try { var src = map.getSource(id); if (!src || !src.play) return; src.play(); map.once("render", function () { try { src.pause(); } catch (e) {} }); } catch (e) {} }
   /* 85.05 deg is the mercator clip (no tile exists beyond it). A dark ring forms at that edge; cover it with sector fills painted the colour the imagery and the Sun give just south of the clip. */
   var POLE = { n: [16, 42, 86], s: [232, 238, 244] };
+  /* Dec 4 2026 (Matt "Circle again", satellite): one fixed Arctic blue under the cap did not match the imagery next to it (a lighter or darker disc).
+     The cap now takes the average colour of the imagery's own edge rows all round the pole, read from the lowest-zoom polar tiles. */
+  var POLE_BIN = { n: [], s: [] }, POLE_Z = { n: 99, s: 99 }, poleT = 0;
+  function poleLearn(key, z, x, n, src, w) {
+    if (z > 3 || z > POLE_Z[key]) return;
+    if (z < POLE_Z[key]) { POLE_Z[key] = z; POLE_BIN[key] = []; }
+    var acc = {}, i, px, b;
+    for (px = 0; px < w; px++) {
+      b = Math.min(15, Math.floor(((x + (px + 0.5) / w) / n) * 16)); if (!acc[b]) acc[b] = [0, 0, 0, 0];
+      for (var ry = 0; ry < 4; ry++) { i = (ry * w + px) * 4; acc[b][0] += src[i]; acc[b][1] += src[i + 1]; acc[b][2] += src[i + 2]; acc[b][3]++; }
+    }
+    for (b in acc) POLE_BIN[key][b] = [acc[b][0] / acc[b][3], acc[b][1] / acc[b][3], acc[b][2] / acc[b][3]];
+    clearTimeout(poleT); poleT = setTimeout(function () { polePaint(); }, 250);
+  }
   /* MapLibre globe will not draw a geojson fill past ~85.05° (the mercator clip), and a single 360° ring that crosses the antimeridian is dropped. Cover the 85° clip seam with 16 longitude sectors just south of the limit. Color is set on the layer, not via setData. */
+  /* Dec 4 2026 (Matt 1:23 PM, "Circle again"): the cap is the colour of the composited bottom row, which these sectors set; as one flat opaque band it showed as a disc with a
+     hard edge. Now 8 stacked layers of 16 sectors (outermost first, 1/8, 1/7 ... 1 opaque) so the cap colour fades in over the last 0.8 degree of latitude and meets the imagery with no edge. */
+  var POLE_N = 8, POLE_STEP = 0.1;    /* a thin band (84.25-85.05) over open polar sea and ice sheet only: a wider one laid a flat tint over Greenland's tip and read as rings */
   function poleFC(sign) {
-    var s = sign > 0 ? 1 : -1, nSec = 16, lat0 = s * 84.2, lat1 = s * 85.051, feats = [], i, lon0, lon1, ring;
-    for (i = 0; i < nSec; i++) {
-      lon0 = -180 + (360 * i / nSec);
-      lon1 = (i === nSec - 1) ? 180 : -180 + (360 * (i + 1) / nSec);
-      ring = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]];
-      feats.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } });
+    var s = sign > 0 ? 1 : -1, nSec = 16, lat1 = s * 85.051, feats = [], i, k, lon0, lon1, ring, lat0, al;
+    for (k = 0; k < POLE_N; k++) {
+      lat0 = s * (85.051 - (POLE_N - k) * POLE_STEP); al = 1 / (POLE_N - k);
+      for (i = 0; i < nSec; i++) {
+        lon0 = -180 + (360 * i / nSec);
+        lon1 = (i === nSec - 1) ? 180 : -180 + (360 * (i + 1) / nSec);
+        ring = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]];
+        feats.push({ type: "Feature", properties: { a: al, i: i, c: "rgb(0,0,0)" }, geometry: { type: "Polygon", coordinates: [ring] } });
+      }
     }
     return { type: "FeatureCollection", features: feats };
   }
@@ -254,8 +274,14 @@
   function polePaint(s) {
     try {
       s = s || sunNow();
-      if (map.getLayer("g3-pole-n")) map.setPaintProperty("g3-pole-n", "fill-color", poleCol(POLE.n, 1, s));
-      if (map.getLayer("g3-pole-s")) map.setPaintProperty("g3-pole-s", "fill-color", poleCol(POLE.s, -1, s));
+      [["n", 1], ["s", -1]].forEach(function (q) {
+        var src = map.getSource("g3-pole-" + q[0]); if (!src) return;
+        var fc = poleFC(q[1]);
+        var bins = POLE_BIN[q[0]].filter(Boolean), m = bins.length ? [0, 1, 2].map(function (k) { return bins.reduce(function (a, v) { return a + v[k]; }, 0) / bins.length; }) : POLE[q[0]];
+        var col = poleCol(m, q[1], s);   /* one colour for the whole cap (per-sector colours were stretched into a pinwheel by the globe), the mean of the imagery all round the pole */
+        fc.features.forEach(function (f) { f.properties.c = col; });
+        src.setData(fc);
+      });
     } catch (e) {}
   }
 
@@ -351,6 +377,7 @@
           var top = y === 0, R0 = top ? 0 : h - 4, im = cx.getImageData(0, R0, w, 4), D = im.data, avg = [0, 0, 0], cnt = 0, lat = top ? 85 : -85;
           var src = cx.getImageData(0, top ? 4 : h - 8, w, 4).data; for (var i = 0; i < src.length; i += 4) { avg[0] += src[i]; avg[1] += src[i + 1]; avg[2] += src[i + 2]; cnt++; }
           avg = avg.map(function (v) { return v / cnt; });
+          try { poleLearn(top ? "n" : "s", z, x, n, src, w); } catch (e) {}
           var s = sunNow(), sd = Math.sin(s.dec), cd = Math.cos(s.dec);
           for (var px = 0; px < w; px++) {
             var lon = ((x + (px + 0.5) / w) / n * 360 - 180) * R, zz = Math.sin(lat * R) * sd + Math.cos(lat * R) * cd * Math.cos(lon - s.lon);
@@ -392,8 +419,8 @@
       var pb = before("g3-aur-n") || b1;
       map.addSource("g3-pole-n", { type: "geojson", data: poleFC(1) });
       map.addSource("g3-pole-s", { type: "geojson", data: poleFC(-1) });
-      map.addLayer({ id: "g3-pole-n", type: "fill", source: "g3-pole-n", paint: { "fill-color": "rgb(0,12,33)", "fill-opacity": 1, "fill-antialias": false } }, pb);
-      map.addLayer({ id: "g3-pole-s", type: "fill", source: "g3-pole-s", paint: { "fill-color": "rgb(232,238,244)", "fill-opacity": 1, "fill-antialias": false } }, pb);
+      map.addLayer({ id: "g3-pole-n", type: "fill", source: "g3-pole-n", paint: { "fill-color": ["get", "c"], "fill-opacity": ["get", "a"], "fill-antialias": false } }, pb);
+      map.addLayer({ id: "g3-pole-s", type: "fill", source: "g3-pole-s", paint: { "fill-color": ["get", "c"], "fill-opacity": ["get", "a"], "fill-antialias": false } }, pb);
     }
     polePaint();
     layersOn = true; apply(); L("layers added");
