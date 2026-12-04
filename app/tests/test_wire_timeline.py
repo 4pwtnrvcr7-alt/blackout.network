@@ -859,6 +859,18 @@ class PullToRefresh(unittest.TestCase):
                 code, body, ctype = static_files.handle_get("/audio/ptr-womp-%s.mp3" % n, {})
                 self.assertEqual((code, ctype), (200, "audio/mpeg"))
                 self.assertEqual(body, raw)
+            # Matt t512u: refresh last stem is the original downward womp (275→135 Hz), not option B / the critical-alert rise
+            self.assertIn("var PTR_AUDIO_V=4;", js)
+            self.assertEqual(js.count("dn:[275,135,.34,.85]"), 2)
+            self.assertNotIn("dn:[275,490,.34,.85]", js)
+            import hashlib
+            down = base64.b64decode(open(os.path.join(os.path.dirname(W.__file__), "static", "audio", "ptr-womp-down.mp3.b64"), encoding="ascii").read())
+            self.assertEqual(hashlib.sha256(down).hexdigest(), "055fa2840ed2f711ca1374965b1562fe56eb086de755fd8fb401c652aed4c5ec")
+            # Breaking Red / rank 7+ critical alert keeps its own defcon tone; refresh never fetches it
+            self.assertIn('var CRIT_AUDIO_URL="/audio/crit-alert-defcon.mp3?v=2";', js)
+            ptr_blk = js[js.index("pull-to-refresh (Matt t164u"):js.index("keep the controls under the site bar")]
+            self.assertNotIn("crit-alert-defcon", ptr_blk)
+            self.assertNotIn("critPlayTone", ptr_blk)
             os.environ["BN_WIRE_PTR"] = "0"
             self.assertFalse(W.ptr_on())
             self.assertIn("window.BN_WIRE_PTR=0", W.page_html())
