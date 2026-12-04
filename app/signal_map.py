@@ -745,7 +745,21 @@ def _heat_build():
         _HEAT["t"] = time.time() if _HEAT.get("g", 0) == g0 else 0.0
     return body
 
+SANTA_PATHS = {
+    "/santa", "/santa/",
+    "/santa-tracker", "/santa-tracker/",
+    "/santatracker", "/santatracker/",
+    "/norad-santa", "/norad-santa/",
+    "/noradsanta", "/noradsanta/",
+}
+
+def _santa_redirect():
+    """Matt t518u: aliases 302 to /map and stay out of the index. The tracker itself is on /map when BN_SANTA=1."""
+    return 302, b"", "text/html", {"Location": "/map", "X-Robots-Tag": "noindex, nofollow"}
+
 def handle_get(path, qs):
+    if path in SANTA_PATHS:
+        return _santa_redirect()
     if path in ("/map", "/map/"):
         try:   # Dec 1 2026 (Matt t161u / t179u): Heat Map v3, 3D globe. BN_MAP3=0 or ?v2=1 serves the Nov 17 page below unchanged.
             import heat3
