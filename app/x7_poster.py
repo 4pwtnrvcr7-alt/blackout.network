@@ -772,6 +772,11 @@ def eligible(it, c):
         if QG.entertainment_reason(it.get("h") or ""): return False, "entertainment"
     except Exception:
         pass
+    try:    # Dec 4 2026 (Matt t527u/t528u): wire-service press releases and promo copy are never posted (official recalls / agency releases pass)
+        import wire_block as WB
+        if WB.press_release_reason(it.get("h") or "", " ".join(str(it.get(k) or "") for k in ("d", "s")), it.get("src"), it.get("l")): return False, "press release"
+    except Exception:
+        pass
     return True, ""
 
 

@@ -73,6 +73,16 @@ _REAL = re.compile(
     r"killed|slain|fatal\w*|dies\s+(?:in|after)|died\s+(?:in|after)|injur\w*|earthquake|wildfire|tornado|hurricane|flood\w*|fraud|scam\w*|lawsuit\s+alleg\w*|sex\s+trafficking|stampede|crash\s+(?:kill|injur)\w*)\b", re.I)
 
 
+import functools
+
+
+@functools.lru_cache(maxsize=40000)
+def _pr_reason(head, summary):
+    """press_release.reason on a headline (+ summary start), memoised: the Wire pool filter runs this for every item on every request."""
+    import press_release as _PR
+    return _PR.reason(head, summary)
+
+
 def entertainment_reason(title, summary=""):
     """Reason string when the story is games / music licensing / film / TV / celebrity / sports scores with no real-world threat, else None."""
     if not on():
@@ -80,6 +90,12 @@ def entertainment_reason(title, summary=""):
     head = " ".join(str(title or "").split())
     if not head:
         return None
+    try:   # Dec 4 2026 (Matt t527u/t528u): press releases and promo / advice copy are not threat news (map, x7 and x poster call this)
+        pr = _pr_reason(head, " ".join(str(summary or "").split())[:240])
+        if pr:
+            return "non-threat " + pr
+    except Exception:
+        pass
     t = neutralize_for_gate(head)
     hit = _GAMING.search(head) or _GAMING.search(t) or _KILL_FICTION.search(head)
     kind = "gaming"

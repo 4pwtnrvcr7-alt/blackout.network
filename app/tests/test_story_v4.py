@@ -121,6 +121,13 @@ class T(unittest.TestCase):
         self.assertTrue(S._is_generic_dek(generic))
         self.assertFalse(S._is_generic_dek(lead))
 
+
+    def test_lead_dek_ignores_mismatched_story_dek(self):
+        lead = "The National Weather Service office in Jackson MS issued a Tornado Warning at 7:53 AM ET for Hinds, MS."
+        other = "A radar-confirmed tornado was located near Robertsdale and Silverhill early Thursday, moving northeast at 25 mph."
+        self.assertEqual(S._lead_dek([lead, "More."], other, "A different why."), lead)
+        self.assertEqual(S._lead_dek([lead], other, other), lead)
+
     def test_nws_remainder_keeps_impact_sentences(self):
         already = ["The National Weather Service office in Mobile AL issued a Tornado Warning at 6:42 AM ET for Baldwin, AL."]
         desc = (

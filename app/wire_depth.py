@@ -318,7 +318,7 @@ def _light_reject(title, summary, src, link):
     import wire_hub as WH, wire_timeline as WT
     try:
         import wire_block as WB
-        if WB.source_blocked(src.get("name") or "") or WB.story_blocked(title, [src.get("name") or ""], [{"url": link}]):
+        if WB.source_blocked(src.get("name") or "") or WB.story_blocked(title, [src.get("name") or ""], [{"url": link}], summary or ""):
             return "blocked source"
     except Exception:
         pass

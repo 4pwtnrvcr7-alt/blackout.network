@@ -355,6 +355,23 @@ def _sent(s, n):
     except Exception:
         pass
     s = re.sub(r"\[[^\]]*\]", "", _clean(s)).strip()
+    try:   # Dec 4 2026 (Matt t527u/t528u): no "ROCHESTER, N.Y., Dec. 4, 2026 /PRNewswire/ --" in display text, and never a cut-off sentence
+        import press_release as _PR
+        s = _PR.strip_dateline(s)
+        if _PR.is_cut(s):
+            s = _PR.complete(s) or s
+        if len(s) > n:
+            ss = _PR.sentences(s)
+            if ss and len(ss[0]) >= 40 and len(ss[0]) <= int(n * 2.2) and len(ss[0]) > n:
+                return ss[0]
+            if ss and len(ss[0]) >= 40 and len(ss[0]) <= n:
+                out = ""
+                for x in ss:
+                    if len(out) + len(x) + 1 > n and out: break
+                    out = (out + " " + x).strip()
+                return out
+    except Exception:
+        pass
     if len(s) <= n: return s
     m = re.match(r"^(.{40,%d}?[.!?])(\s|$)" % n, s)
     return m.group(1) if m else s[:n].rsplit(" ", 1)[0].rstrip(",;:-— ") + "…"
@@ -1013,6 +1030,63 @@ def _tidy_title(t):
         x = (y[:k + 1] if k >= 40 else y).strip()
     return x if len(x) >= 12 and not x.startswith("#") else t
 
+_DPL = {}
+_DPQ = []
+_DPQ_LK = threading.Lock()
+_DPQ_T = {"t": None}
+
+def _dp_worker():
+    while True:
+        job = None
+        with _DPQ_LK:
+            if _DPQ:
+                job = _DPQ.pop(0)
+        if job is None:
+            time.sleep(1.0)
+            continue
+        cid, title, body, src = job
+        try:
+            import hub_place as _HP
+            g = _HP.locate(title or "", body, "", src or "")
+        except Exception:
+            g = None
+        if len(_DPL) > 8000:
+            _DPL.clear()
+        _DPL[cid] = g
+        time.sleep(0.01)          # yield to request threads
+
+def _derived_place(cid, title, texts, src, d=None):
+    """Place a story names (headline, dek, dateline, body) when its stored place is empty. Never computed on the request / pool-build path:
+    a cache hit answers, a miss queues the story for one background thread (hub rows are also backfilled in the database at boot)."""
+    k = str(cid)
+    if k in _DPL:
+        return _DPL[k]
+    body = " ".join(str(x) for x in texts if x)[:2400]
+    with _DPQ_LK:
+        if len(_DPQ) < 5000 and not any(j[0] == k for j in _DPQ[-50:]):
+            _DPQ.append((k, title, body, src))
+        if _DPQ_T["t"] is None or not _DPQ_T["t"].is_alive():
+            _DPQ_T["t"] = threading.Thread(target=_dp_worker, name="bn-wire-place", daemon=True)
+            _DPQ_T["t"].start()
+    return None
+
+def _map_href(cid):
+    """Same Heat Map deep link x7 posts: /map?story=<id>&s=x."""
+    return "/map?story=%s&s=x" % urllib.parse.quote(str(cid), safe="-_")
+
+
+def _has_map_loc(d):
+    """Coordinates or a resolved Where (not empty, not 'Not listed')."""
+    place = " ".join(str(d.get("loc") or "").split())
+    if place and place.lower() != "not listed":
+        return True
+    try:
+        la, lo = float(d.get("lat")), float(d.get("lon"))
+    except (TypeError, ValueError):
+        return False
+    return abs(la) <= 90 and abs(lo) <= 180 and not (abs(la) < 0.01 and abs(lo) < 0.01)
+
+
 def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     title = _tidy_title(_clean(r["title"])); h = _display_headline(title, r["id"] if "id" in r.keys() else None)
     alert = _alert_rewrite(title, r["location"] if r["location"] else "")      # Nov 29 2026: NWS/FAA/MeteoAlarm titles become readable, complete headlines
@@ -1027,6 +1101,13 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         import wire_block as WB
         srcs, links = WB.strip_sources(srcs, links)
         srcs = list(dict.fromkeys(srcs))[:4]
+    except Exception:
+        pass
+    raw_src0 = srcs[0] if srcs else ""
+    try:   # Dec 4 2026 (Matt t527u/t528u): a reader sees the outlet, never an internal feed label ("PR Newswire energy (patent filter)")
+        import press_release as _PRo
+        srcs = list(dict.fromkeys(_PRo.clean_outlet(x) for x in srcs))[:4]
+        links = [dict(l, s=_PRo.clean_outlet(l.get("s"))) if isinstance(l, dict) and l.get("s") else l for l in links]
     except Exception:
         pass
     bp = _brief(r["brief"]) if not archive else {}
@@ -1087,6 +1168,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     if archive:
         d["xu"] = ""          # the timeline shows no Post on X for archive rows
         _tag_item(d)           # Dec 2 2026 (Matt t288u): five tags minimum on every story, archive rows included
+        d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
         return d
     e = _VR.get(r["id"]) if apply_verdict else None
     if e is not None:          # validator corrections (category, headline, location) for the public row
@@ -1142,12 +1224,21 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         d["xu"] = ""
     if not d.get("loc") and (_hub_row(r) or d.get("g") == "gl"):
         # Dec 1 2026 (Matt pt94u): an unknown place reads "Not listed", never a fallback "Global" (a worldwide story still reads "Global")
+        # Dec 4 2026 (Matt t527u/t528u): "Not listed" only when the headline, dek, dateline and body really name no place
         try:
             import hub_place as _HP
-            d["loc"] = _HP.display("", title)
+            g_ = _derived_place(r["id"], title, [r["brief"] if "brief" in r.keys() else "", what, dek], raw_src0, d)
+            if g_ and g_.get("label"):
+                d["loc"] = g_["label"]
+                if d.get("lat") is None and g_.get("lat") is not None:
+                    d["lat"], d["lon"] = g_["lat"], g_["lon"]
+                d["g"] = region_key(d["loc"], title, d["lat"], d["lon"])
+            else:
+                d["loc"] = _HP.display("", title)
         except Exception:
             d["loc"] = "Not listed"
     _tag_item(d)               # Dec 2 2026 (Matt t288u): >= 5 tags in order location, subject, people, companies, viral SEO (wire_tags.py)
+    d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
     return d
 
 # Nov 25 2026 (Matt's 390px screenshot): the list was ordered by last activity (a mass-updated column) while the stamps and day
@@ -1805,7 +1896,7 @@ def _pool_item_ok(it, q, sev, cats, regs, time_win, lat, lon, r_mi):
         return False
     try:
         import wire_block as WB
-        if WB.story_blocked(it.get("h"), it.get("src"), it.get("l")):
+        if WB.story_blocked(it.get("h"), it.get("src"), it.get("l"), " ".join(str(it.get(k) or "") for k in ("d", "s"))[:1200]):
             return False
     except Exception:
         pass
