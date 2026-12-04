@@ -22,7 +22,7 @@ def mk(i, **kw):
 
 def env(tmp, **kw):
     e = {"X7_STATE": os.path.join(tmp, "x7_state.json"), "X7_VISION": "0", "X7_NODE": "http://127.0.0.1:9", "X7_REQUIRE_S4": "0",
-         "X7_REQUIRE_DEEPLINK": "0", "BN_WORKER_SECRET": "s" * 40}
+         "X7_REQUIRE_DEEPLINK": "0", "BN_WORKER_SECRET": "s" * 40, "X7_IMAGE_GATE": "0"}
     e.update(kw); return e
 
 
