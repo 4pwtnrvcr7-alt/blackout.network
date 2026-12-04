@@ -1,0 +1,135 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.720d83e514722da0d3290a2f513d8a36a0f58e37.001.1",
+    "type": "Feature",
+    "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [
+                    -89.89,
+                    32.13
+                ],
+                [
+                    -89.94,
+                    32.21
+                ],
+                [
+                    -89.49,
+                    32.51
+                ],
+                [
+                    -89.38,
+                    32.26
+                ],
+                [
+                    -89.89,
+                    32.13
+                ]
+            ]
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.720d83e514722da0d3290a2f513d8a36a0f58e37.001.1",
+        "@type": "wx:Alert",
+        "id": "urn:oid:2.49.0.1.840.0.720d83e514722da0d3290a2f513d8a36a0f58e37.001.1",
+        "areaDesc": "Rankin, MS; Scott, MS; Smith, MS",
+        "geocode": {
+            "SAME": [
+                "028121",
+                "028123",
+                "028129"
+            ],
+            "UGC": [
+                "MSC121",
+                "MSC123",
+                "MSC129"
+            ]
+        },
+        "affectedZones": [
+            "https://api.weather.gov/zones/county/MSC121",
+            "https://api.weather.gov/zones/county/MSC123",
+            "https://api.weather.gov/zones/county/MSC129"
+        ],
+        "references": [],
+        "sent": "2026-12-04T09:59:00-06:00",
+        "effective": "2026-12-04T09:59:00-06:00",
+        "onset": "2026-12-04T09:59:00-06:00",
+        "expires": "2026-12-04T11:00:00-06:00",
+        "ends": "2026-12-04T11:00:00-06:00",
+        "status": "Actual",
+        "messageType": "Alert",
+        "category": "Met",
+        "severity": "Extreme",
+        "certainty": "Observed",
+        "urgency": "Immediate",
+        "event": "Tornado Warning",
+        "sender": "w-nws.webmaster@noaa.gov",
+        "senderName": "NWS Jackson MS",
+        "headline": "Tornado Warning issued December 4 at 9:59AM CST until December 4 at 11:00AM CST by NWS Jackson MS",
+        "description": "TORJAN\n\nThe National Weather Service in Jackson has issued a\n\n* Tornado Warning for...\nSoutheastern Rankin County in central Mississippi...\nNorthwestern Smith County in central Mississippi...\nSouthern Scott County in central Mississippi...\n\n* Until 1100 AM CST.\n\n* At 959 AM CST, a severe thunderstorm capable of producing a tornado\nwas located near Johns, or 11 miles southeast of Brandon, moving\nnortheast at 35 mph.\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed.\nDamage to roofs, windows, and vehicles will occur.  Tree\ndamage is likely.\n\n* This dangerous storm will be near...\nPolkville around 1005 AM CST.\nMorton and Pulaski around 1010 AM CST.\nForest and Homewood around 1025 AM CST.\nHillsboro around 1035 AM CST.\nHarperville around 1045 AM CST.",
+        "instruction": "TAKE COVER NOW! Move to a basement or an interior room on the lowest\nfloor of a sturdy building. Avoid windows. If you are outdoors, in a\nmobile home, or in a vehicle, move to the closest substantial shelter\nand protect yourself from flying debris.",
+        "response": "Shelter",
+        "note": null,
+        "parameters": {
+            "AWIPSidentifier": [
+                "TORJAN"
+            ],
+            "WMOidentifier": [
+                "WFUS54 KJAN 041559"
+            ],
+            "eventMotionDescription": [
+                "2026-12-04T15:59:00-00:00...storm...239DEG...28KT...32.19,-89.84"
+            ],
+            "maxHailSize": [
+                "Up to .75"
+            ],
+            "tornadoDetection": [
+                "RADAR INDICATED"
+            ],
+            "BLOCKCHANNEL": [
+                "EAS",
+                "NWEM"
+            ],
+            "EAS-ORG": [
+                "WXR"
+            ],
+            "VTEC": [
+                "/O.NEW.KJAN.TO.W.0051.261204T1559Z-261204T1700Z/"
+            ],
+            "eventEndingTime": [
+                "2026-12-04T11:00:00-06:00"
+            ],
+            "WEAHandling": [
+                "Imminent Threat"
+            ],
+            "CMAMtext": [
+                "NWS: TORNADO WARNING in this area til 11:00 AM CST. Take shelter now. Check media."
+            ],
+            "CMAMlongtext": [
+                "National Weather Service: TORNADO WARNING in this area until 11:00 AM CST. Take shelter now in a basement or an interior room on the lowest floor of a sturdy building. If you are outdoors, in a mobile home, or in a vehicle, move to the closest substantial shelter and protect yourself from flying debris. Check media."
+            ]
+        },
+        "scope": "Public",
+        "code": "IPAWSv1.0",
+        "language": "en-US",
+        "web": "http://www.weather.gov",
+        "eventCode": {
+            "SAME": [
+                "TOR"
+            ],
+            "NationalWeatherService": [
+                "TOW"
+            ]
+        },
+        "replacedBy": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c0b0fbcbff6cd56b360eb74e8bb33f0c919e2124.002.1",
+        "replacedAt": "2026-12-04T10:14:00-06:00"
+    }
+}

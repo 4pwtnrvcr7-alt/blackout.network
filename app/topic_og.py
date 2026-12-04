@@ -240,6 +240,12 @@ def story_image_url(story_id: str | None, category: str | None = None,
     Unmapped / unknown categories use the 'other' topic card. This never
     returns a /static/og/ page image (wire-02, default-02, etc.).
     """
+    try:   # Dec 4 2026 (t520u): a story the rank 7+ X poster posted shows that exact image as its share card (one source of truth: story_image)
+        import story_image
+        hit = story_image.og_url(story_id)
+        if hit: return hit
+    except Exception:
+        pass
     topic = resolve_topic(category, title)
     if not topic or variant_count(topic) <= 0:
         topic = "other"

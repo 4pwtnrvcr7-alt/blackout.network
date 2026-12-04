@@ -5,8 +5,9 @@ One component, used by /wire (wire_timeline.py) and the Heat Map (/map, heat3.py
   * Quick picks  All · 5+ · 7+   and eleven exact-rank pills 0 … 10, every one a full pill (border-radius 9999px).
   * Colours are the site's one severity scale (the Heat Map pins, glow and Key): steel blue 0-3, amber 4-6,
     orange-red 7-8, crimson 9-10.
-  * Interaction:  All on (nothing picked) + tap 7  -> only 7.   Then tap 8, 9 -> 7, 8, 9.   Tap a lit number -> it goes off.
-                  Turning off the last lit number, tapping All, or lighting all eleven -> back to All (never a blank screen).
+  * Interaction:  All lights every 0-10 chip and shows every rank. Tap a lit chip while All is on: that rank
+                  goes off, the other ten stay on, and All drops. Lighting all eleven (or tapping All, or
+                  turning off the last lit number) returns to All (never a blank screen).
                   5+ / 7+ select that run; tapping the lit preset again returns to All.
   * URL: ?ranks=0,5,10 (also reads the older ?min_rank=5 and ?sev=lo|mid|hi so existing links keep working).
 """
@@ -40,7 +41,7 @@ def html(el_id, label="Rank, 0 to 10"):
     pre = "".join(f'<button type="button" class="bn-rkp" data-p="{p}" aria-pressed="{"true" if p == "all" else "false"}"'
                   f'{"" if p == "all" else f" aria-label=" + chr(34) + "Rank " + p + " and up" + chr(34)}>{t}</button>'
                   for p, t in PRESETS)
-    nums = "".join(f'<button type="button" class="bn-rkn" data-r="{i}" aria-pressed="false" style="--c:{SEVC[i]}" '
+    nums = "".join(f'<button type="button" class="bn-rkn" data-r="{i}" aria-pressed="true" style="--c:{SEVC[i]}" '
                    f'aria-label="Rank {i}, {NAMES[i]}" title="Rank {i} · {NAMES[i]}"><i aria-hidden="true"></i>{i}</button>'
                    for i in range(11))
     return (f'<div class="bn-rkf is-all" id="{_html.escape(el_id)}" role="group" aria-label="{_html.escape(label)}">'
@@ -121,16 +122,25 @@ body .m3-panel .m3-seg{margin-top:0}
 
 JS = r"""(function(W){if(W.BNRankFilter)return;
 var BAND={lo:[0,3],mid:[4,6],hi:[7,10],"0-3":[0,3],"4-6":[4,6],"7-10":[7,10]};
-function norm(a){var o={},r=[];(a||[]).forEach(function(x){x=+x;if(x>=0&&x<=10&&x===Math.floor(x))o[x]=1});for(var i=0;i<=10;i++)if(o[i])r.push(i);return r.length===11?[]:r}
+function allRanks(){var r=[];for(var i=0;i<=10;i++)r.push(i);return r}
+function norm(a){var o={},r=[];(a||[]).forEach(function(x){x=+x;if(x>=0&&x<=10&&x===Math.floor(x))o[x]=1});for(var i=0;i<=10;i++)if(o[i])r.push(i);return r}
 function parse(s){s=String(s==null?"":s).trim().toLowerCase();if(!s)return[];var out=[];
  if(BAND[s]){for(var i=BAND[s][0];i<=BAND[s][1];i++)out.push(i);return norm(out)}
  s.split(",").forEach(function(p){var m=p.trim().match(/^(\d{1,2})(?:(\+)|-(\d{1,2}))?$/);if(!m)return;var a=+m[1],b=m[2]?10:(m[3]!=null?+m[3]:a);if(a>b){var t=a;a=b;b=t}for(var j=a;j<=b;j++)out.push(j)});
  return norm(out)}
-function same(a,b){return a.length===b.length&&a.every(function(x,i){return x===b[i]})}
+function same(a,b){a=norm(a);b=norm(b);return a.length===b.length&&a.every(function(x,i){return x===b[i]})}
 function range(a){var r=[];for(var i=a;i<=10;i++)r.push(i);return r}
+function isAll(a){a=norm(a);return !a.length||a.length===11}
 function runs(a){var o=[],i=0;while(i<a.length){var j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;o.push(j-i>=2?a[i]+"\u2013"+a[j]:(j>i?a[i]+", "+a[j]:String(a[i])));i=j+1}return o.join(", ")}
-function label(a){return a.length?(a.length===1?"Rank ":"Ranks ")+runs(a):"All ranks"}
-function fmt(a){return norm(a).join(",")}
+function label(a){return isAll(a)?"All ranks":((norm(a).length===1?"Rank ":"Ranks ")+runs(norm(a)))}
+function fmt(a){a=norm(a);return (a.length===0||a.length===11)?"":a.join(",")}
+function nextRanks(S,act){S=norm(S);var nx;
+ if(act&&act.type==="all")nx=allRanks();
+ else if(act&&act.type==="preset"){var p=String(act.p);nx=same(S,range(+p))?allRanks():range(+p)}
+ else{var n=+((act&&act.n));if(isAll(S))nx=allRanks().filter(function(x){return x!==n});
+  else if(S.indexOf(n)>=0)nx=S.filter(function(x){return x!==n});else nx=S.concat([n]);
+  if(!nx.length||nx.length===11)nx=allRanks()}
+ return norm(nx)}
 function fromURL(){try{var u=new URLSearchParams(location.search);if(u.get("ranks"))return parse(u.get("ranks"));
  if(u.get("min_rank")){var n=parseInt(u.get("min_rank"),10);if(isFinite(n))return parse(Math.max(0,Math.min(10,n))+"+")}
  if(u.get("sev"))return parse(u.get("sev"))}catch(e){}return[]}
@@ -138,13 +148,13 @@ function toURL(a){try{var u=new URLSearchParams(location.search);u.delete("min_r
  var q=u.toString(),r=fmt(a);if(r)q=(q?q+"&":"")+"ranks="+r;var href=location.pathname+(q?"?"+q:"")+location.hash;
  if(href!==location.pathname+location.search+location.hash)history.replaceState(history.state,"",href)}catch(e){}}
 function mount(el,opt){if(!el)return null;opt=opt||{};var S=norm(opt.value||[]);
- function paint(){var on={};S.forEach(function(x){on[x]=1});
-  el.querySelectorAll(".bn-rkn").forEach(function(b){b.setAttribute("aria-pressed",on[+b.getAttribute("data-r")]?"true":"false")});
-  el.querySelectorAll(".bn-rkp").forEach(function(b){var p=b.getAttribute("data-p");b.setAttribute("aria-pressed",String(p==="all"?!S.length:same(S,range(+p))))});
-  el.classList.toggle("is-all",!S.length);var c=el.querySelector(".bn-rkf-cap");if(c)c.textContent=label(S)}
+ function paint(){var all=isAll(S),on={};S.forEach(function(x){on[x]=1});
+  el.querySelectorAll(".bn-rkn").forEach(function(b){b.setAttribute("aria-pressed",(all||on[+b.getAttribute("data-r")])?"true":"false")});
+  el.querySelectorAll(".bn-rkp").forEach(function(b){var p=b.getAttribute("data-p");b.setAttribute("aria-pressed",String(p==="all"?all:same(S,range(+p))))});
+  el.classList.toggle("is-all",all);var c=el.querySelector(".bn-rkf-cap");if(c)c.textContent=label(S)}
  el.addEventListener("click",function(e){var b=e.target.closest(".bn-rkp,.bn-rkn");if(!b||!el.contains(b))return;var nx;
-  if(b.hasAttribute("data-p")){var p=b.getAttribute("data-p");nx=p==="all"?[]:(same(S,range(+p))?[]:range(+p))}
-  else{var n=+b.getAttribute("data-r");if(!S.length)nx=[n];else if(S.indexOf(n)>=0)nx=S.filter(function(x){return x!==n});else nx=S.concat([n])}
+  if(b.hasAttribute("data-p")){var p=b.getAttribute("data-p");nx=nextRanks(S,p==="all"?{type:"all"}:{type:"preset",p:p})}
+  else nx=nextRanks(S,{type:"chip",n:+b.getAttribute("data-r")});
   nx=norm(nx);if(same(nx,S))return;S=nx;paint();if(opt.url)toURL(S);if(opt.onChange)opt.onChange(S.slice())});
  paint();
  return{get:function(){return S.slice()},set:function(a,quiet){S=norm(a);paint();if(opt.url)toURL(S);if(!quiet&&opt.onChange)opt.onChange(S.slice())},label:function(){return label(S)}}}
@@ -159,7 +169,7 @@ function uwrite(o,defTime){try{var u=new URLSearchParams(location.search);["type
  add("types",(o.types||[]).join(","));add("regions",(o.regions||[]).join(","));add("time",o.time&&o.time!==defTime?o.time:"");add("ranks",fmt(o.ranks||[]));
  var href=location.pathname+(q?"?"+q:"")+location.hash;if(href!==location.pathname+location.search+location.hash)history.replaceState(history.state,"",href)}catch(e){}}
 W.BNFilterURL={read:uread,write:uwrite,times:TIMES};
-W.BNRankFilter={mount:mount,parse:parse,fmt:fmt,label:label,fromURL:fromURL,toURL:toURL,colors:%COLORS%};
+W.BNRankFilter={mount:mount,parse:parse,fmt:fmt,label:label,fromURL:fromURL,toURL:toURL,nextRanks:nextRanks,isAll:isAll,allRanks:allRanks,colors:%COLORS%};
 })(window);"""
 JS = JS.replace("%COLORS%", "[" + ",".join('"%s"' % c for c in SEVC) + "]")
 

@@ -168,7 +168,6 @@ html body.m3 #m3_panel #m3_rad{margin-top:8px}
 html body.m3 #m3_panel .m3-chips{gap:6px}
 html body.m3 #m3_panel .m3-c{height:32px;padding:0 12px;font:500 13px/1 var(--bnt-tx,Inter,system-ui,sans-serif);background:rgba(255,255,255,.08);border:0;color:#F5F5F7;border-radius:9999px}
 html body.m3 #m3_panel .m3-c[aria-pressed=true]{background:#F5F5F7;color:#111318}
-html body.m3 #m3_panel .m3-c.m3-zero:not([aria-pressed=true]){display:none}
 html body.m3 #m3_panel .m3-search{height:40px;border-radius:9999px;background:rgba(118,118,128,.24);border:0;padding:0 14px}
 html body.m3 #m3_panel .m3-loc{margin-top:8px}
 html body.m3 #m3_panel .m3-loc input{height:40px;padding:0 16px;border-radius:9999px;background:rgba(118,118,128,.24)}
@@ -260,7 +259,6 @@ html body.m3 #m3_placesheet .m3-mini[aria-pressed=true]{color:var(--lab)}
 html body.m3 #m3_placesheet .m3-chips{display:flex;flex-wrap:wrap;gap:6px}
 html body.m3 #m3_placesheet .m3-c{height:32px;padding:0 12px;font:500 13px/1 var(--bnt-tx,Inter,system-ui,sans-serif);background:rgba(255,255,255,.08);border:0;color:#F5F5F7;border-radius:9999px}
 html body.m3 #m3_placesheet .m3-c[aria-pressed=true]{background:#F5F5F7;color:#111318}
-html body.m3 #m3_placesheet .m3-c.m3-zero:not([aria-pressed=true]){display:none}
 html body.m3 #m3_placesheet .m3-search{height:40px;border-radius:9999px;background:rgba(118,118,128,.24);border:0;padding:0 14px;display:flex;align-items:center;gap:8px}
 html body.m3 #m3_placesheet .m3-search input{flex:1;min-width:0;height:40px;border:0;background:transparent;color:#F5F5F7;font:500 14px/1 var(--bnt-tx,Inter,system-ui,sans-serif)}
 html body.m3 #m3_placesheet .m3-loc{margin-top:8px;display:flex;gap:8px}
@@ -284,3 +282,14 @@ html body.m3 #m3_bltip,.m3-bltip{position:fixed;z-index:80;left:0;top:0;max-widt
   box-shadow:0 4px 14px rgba(0,0,0,.3)}
 html body.m3 #m3_bltip[hidden],.m3-bltip[hidden]{display:none!important}
 html.m3-ui-off #m3_bltip,body.m3-cardon #m3_bltip{display:none!important}
+
+/* Dec 4 2026 (Matt 1:23 PM): every Type / Region chip is always listed (a type with nothing in this window shows 0, dimmed); a filter set that matches nothing explains itself. */
+.m3-empty{position:fixed;z-index:22;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 88px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(92vw,420px);padding:14px 18px;border-radius:20px;text-align:center;
+ background:rgba(8,10,18,.82);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(240,240,250,.16);color:#F0F0FA;font:500 13px/1.4 Inter,system-ui,sans-serif}
+.m3-empty[hidden]{display:none}
+.m3-empty b{font-weight:600;font-size:14px}
+.m3-empty span{color:rgba(240,240,250,.72);font-size:12.5px}
+.m3-empty button{all:unset;cursor:pointer;margin-top:4px;height:32px;padding:0 14px;border-radius:9999px;background:#F0F0FA;color:#0A0A0B;font:600 12.5px/32px Inter,system-ui,sans-serif;touch-action:manipulation}
+.m3-fhint{margin:8px 2px 0;font:500 12px/1.4 Inter,system-ui,sans-serif;color:rgba(240,240,250,.78)}
+.m3-fhint[hidden]{display:none}
+html body.m3 #m3_panel .m3-done.m3-none{opacity:.78}
