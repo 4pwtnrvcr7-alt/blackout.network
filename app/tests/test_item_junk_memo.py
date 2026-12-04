@@ -1,0 +1,57 @@
+import os, sys, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import wire_timeline as W
+
+
+class ItemJunkMemo(unittest.TestCase):
+    def setUp(self):
+        W._IJ.clear()
+        self.calls = 0
+        self.orig = W._item_junk_raw
+        def counting(d):
+            self.calls += 1
+            return self.orig(d)
+        W._item_junk_raw = counting
+
+    def tearDown(self):
+        W._item_junk_raw = self.orig
+        W._IJ.clear()
+
+    def test_same_item_is_evaluated_once_inside_the_ttl(self):
+        d = {"id": "a1", "h": "Officials report a strike on a port", "s": "Details.", "r": 5, "a": "Reuters", "l": []}
+        first = W._item_junk(d)
+        for _ in range(50):
+            self.assertEqual(W._item_junk(d), first)
+        self.assertEqual(self.calls, 1)
+
+    def test_an_item_the_translator_rewrote_is_not_memoized(self):
+        d = {"id": "a9", "h": "Headline", "s": "x", "r": 5}
+        orig = W._item_junk_raw
+        def mutating(x):
+            self.calls += 1
+            x["h"] = "English headline"
+            return False
+        W._item_junk_raw = mutating
+        W._item_junk(dict(d)); W._item_junk(dict(d))
+        W._item_junk_raw = orig
+        self.assertEqual(self.calls, 2)
+
+    def test_changed_headline_is_a_new_verdict(self):
+        d = {"id": "a2", "h": "One headline", "s": "x", "r": 5}
+        W._item_junk(d)
+        W._item_junk(dict(d, h="Another headline"))
+        self.assertEqual(self.calls, 2)
+
+    def test_ttl_zero_is_the_kill_switch(self):
+        old = W._IJ_TTL
+        W._IJ_TTL = 0
+        try:
+            d = {"id": "a3", "h": "H", "s": "x", "r": 5}
+            W._item_junk(d); W._item_junk(d)
+            self.assertEqual(self.calls, 2)
+        finally:
+            W._IJ_TTL = old
+
+
+if __name__ == "__main__":
+    unittest.main()

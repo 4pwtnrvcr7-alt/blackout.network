@@ -1665,7 +1665,38 @@ def _hq_hide(d):
     except Exception:
         return False
 
+_IJ = {}
+_IJ_TTL = float(os.environ.get("BN_ITEM_JUNK_TTL_S", "8") or 0)
+
 def _item_junk(d):
+    """_item_junk_raw with an 8 s verdict memo (Dec 4 2026, site stability). Every /wire, /api/wire_tl, pool and SSR request ran the full rule set
+    (translation hold, QA gate, clerical rules, json.dumps of the links, _page_junk) over every item of the 2,500-row pool, and the depth mirror does the
+    same over up to 90,000 rows; /wire took 25-50 s on the GIL-bound web node. Same item text and rank inside the TTL = same verdict.
+    BN_ITEM_JUNK_TTL_S=0 restores a fresh evaluation on every call."""
+    if _IJ_TTL <= 0 or not isinstance(d, dict):
+        return _item_junk_raw(d)
+    try:
+        k = (d.get("id"), d.get("h"), d.get("s"), d.get("d"), d.get("r"), d.get("tp"), d.get("a"), len(d.get("l") or ()))
+        now = time.time()
+        hit = _IJ.get(k)
+        if hit is not None and now - hit[0] < _IJ_TTL:
+            return hit[1]
+    except Exception:
+        return _item_junk_raw(d)
+    v = _item_junk_raw(d)
+    try:
+        # is_held() may rewrite the item in place (English swapped in, "tp" dropped): only an item it left untouched is safe to
+        # answer from the memo, otherwise a hit would skip that rewrite and list source-language text.
+        k2 = (d.get("id"), d.get("h"), d.get("s"), d.get("d"), d.get("r"), d.get("tp"), d.get("a"), len(d.get("l") or ()))
+        if k2 == k:
+            if len(_IJ) > 40000:
+                _IJ.clear()
+            _IJ[k] = (now, v)
+    except Exception:
+        pass
+    return v
+
+def _item_junk_raw(d):
     """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
     try:   # Dec 4 2026 (Matt pt481u): a story whose English is not ready is held from every list, never shown in its source language
         import wire_translate as _WTR
