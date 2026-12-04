@@ -233,19 +233,31 @@
     NI.cx.putImageData(NI.im, 0, 0); NI.t = Math.round(performance.now() - t0); pulse("g3-night"); polePaint(s);
   }
   function pulse(id) { try { var src = map.getSource(id); if (!src || !src.play) return; src.play(); map.once("render", function () { try { src.pause(); } catch (e) {} }); } catch (e) {} }
-  /* the two pole caps beyond 85.05 deg (no tile or image exists there): fans painted the colour the imagery and the Sun give at that pole */
+  /* 85.05 deg is the mercator clip (no tile exists beyond it). A dark ring forms at that edge; cover it with sector fills painted the colour the imagery and the Sun give just south of the clip. */
   var POLE = { n: [16, 42, 86], s: [232, 238, 244] };
-  function poleFC(cn, cs) {
-    function cap(sign, col) { var lat0 = sign > 0 ? 85 : -85, pole = sign > 0 ? 90 : -90, ring = [[0, pole]];
-      for (var i = 0; i <= 72; i++) { var lon = -180 + 5 * i; if (i === 72) lon = -180; ring.push([lon, lat0]); } ring.push([0, pole]);
-      return { type: "Feature", properties: { c: col }, geometry: { type: "Polygon", coordinates: [ring] } }; }
-    return { type: "FeatureCollection", features: [cap(1, cn), cap(-1, cs)] };
+  /* MapLibre globe will not draw a geojson fill past ~85.05° (the mercator clip), and a single 360° ring that crosses the antimeridian is dropped. Cover the 85° clip seam with 16 longitude sectors just south of the limit. Color is set on the layer, not via setData. */
+  function poleFC(sign) {
+    var s = sign > 0 ? 1 : -1, nSec = 16, lat0 = s * 84.2, lat1 = s * 85.051, feats = [], i, lon0, lon1, ring;
+    for (i = 0; i < nSec; i++) {
+      lon0 = -180 + (360 * i / nSec);
+      lon1 = (i === nSec - 1) ? 180 : -180 + (360 * (i + 1) / nSec);
+      ring = [[lon0, lat0], [lon1, lat0], [lon1, lat1], [lon0, lat1], [lon0, lat0]];
+      feats.push({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } });
+    }
+    return { type: "FeatureCollection", features: feats };
   }
   function poleCol(base, sign, s) {
-    var z = sign * Math.sin(s.dec) * Math.sin(87.5 * R), nf = sunOn ? 1 - sm(-0.11, 0.045, z) : 0, k = 1 - nf * 0.84;
-    return "rgb(" + base.map(function (c, i) { return Math.round(c * k + [2, 5, 14][i] * nf * 0.84); }).join(",") + ")";
+    var z = sign * Math.sin(s.dec) * Math.sin(87.5 * R), nf = sunOn ? 1 - sm(-0.11, 0.045, z) : 0;
+    var night = [0, 12, 33];   /* matches the night-shaded imagery just south of 85°, so the cap does not leave a dark ring */
+    return "rgb(" + base.map(function (c, i) { return Math.round(c * (1 - nf) + night[i] * nf); }).join(",") + ")";
   }
-  function polePaint(s) { try { var src = map.getSource("g3-pole"); if (src) src.setData(poleFC(poleCol(POLE.n, 1, s || sunNow()), poleCol(POLE.s, -1, s || sunNow()))); } catch (e) {} }
+  function polePaint(s) {
+    try {
+      s = s || sunNow();
+      if (map.getLayer("g3-pole-n")) map.setPaintProperty("g3-pole-n", "fill-color", poleCol(POLE.n, 1, s));
+      if (map.getLayer("g3-pole-s")) map.setPaintProperty("g3-pole-s", "fill-color", poleCol(POLE.s, -1, s));
+    } catch (e) {}
+  }
 
   /* ---------- aurora (NOAA SWPC OVATION nowcast) ---------- */
   var AU = { w: (small || weak) ? 480 : 720, h: (small || weak) ? 100 : 150, lat0: 38, lat1: 82, grid: null, base: null, cv: {}, cx: {}, im: {}, n1: null, n2: null, n3: null, on: false, raf: 0, last: 0, obs: "", t: 0, err: "" };
@@ -349,7 +361,7 @@
       });
     });
   }
-  var PHOTO_HIDE = ["park", "landuse", "waterway", "building"];
+  var PHOTO_HIDE = ["park", "landuse", "waterway", "building", "ice", "road-minor", "road-major", "road-lbl", "admin-state", "admin-country"];
   function before(id) { return map.getLayer(id) ? id : undefined; }
   function addLayers() {
     if (!map || map.getSource("g3-under")) return;
@@ -374,6 +386,14 @@
       ["n", "s"].forEach(function (h) { map.addLayer({ id: "g3-aur-" + h, type: "raster", source: "g3-aur-" + h, maxzoom: 7.5, paint: { "raster-fade-duration": 0, "raster-resampling": "linear",
         "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 5, 0.85, 7.5, 0] } }, b1); });
     }
+    if (!map.getSource("g3-pole-n")) {
+      var pb = before("g3-aur-n") || b1;
+      map.addSource("g3-pole-n", { type: "geojson", data: poleFC(1) });
+      map.addSource("g3-pole-s", { type: "geojson", data: poleFC(-1) });
+      map.addLayer({ id: "g3-pole-n", type: "fill", source: "g3-pole-n", paint: { "fill-color": "rgb(0,12,33)", "fill-opacity": 1, "fill-antialias": false } }, pb);
+      map.addLayer({ id: "g3-pole-s", type: "fill", source: "g3-pole-s", paint: { "fill-color": "rgb(232,238,244)", "fill-opacity": 1, "fill-antialias": false } }, pb);
+    }
+    polePaint();
     layersOn = true; apply(); L("layers added");
   }
   /* the night layer needs the underlay and the city lights; it joins as soon as both are in (it may come after the base imagery) */
@@ -384,6 +404,8 @@
     map.addLayer({ id: "g3-night", type: "raster", source: "g3-night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear",
       "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 0.92, 8.5, 0.6, 11, 0] } }, b1);
     var au = map.getLayer("g3-aur-n") ? "g3-aur-n" : null; if (au) { try { map.moveLayer("g3-night", au); } catch (e) {} }
+    var pbefore = au || before("road-minor") || before("heat");
+    ["g3-pole-n", "g3-pole-s"].forEach(function (id) { if (map.getLayer(id)) { try { map.moveLayer(id, pbefore); } catch (e) {} } });
     apply(); L("night added");
   }
   function vis(id, on) { try { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); } catch (e) {} }
@@ -393,6 +415,7 @@
     PHOTO_HIDE.forEach(function (l) { vis(l, !S.photo); });
     vis("g3-night", S.photo && sunOn);
     ["sun", "polecap"].forEach(function (l) { if (S.photo) vis(l, false); });
+    vis("g3-pole-n", S.photo); vis("g3-pole-s", S.photo);
     vis("g3-aur-n", S.aurora); vis("g3-aur-s", S.aurora); if (S.aurora) auroraKick();
     polePaint();
     sky(); setLight();
