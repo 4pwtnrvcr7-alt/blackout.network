@@ -180,6 +180,23 @@ class RateLimit(unittest.TestCase):
         # non-API paths are unaffected
         self.assertIsNone(_dec("/", country="US", ua=ua, ip="9.9.9.9"))
 
+    def test_own_page_api_calls_use_the_higher_site_bucket(self):
+        # Dec 4 2026: an open /wire tab makes ~80 /api calls a minute; three devices behind one IP must not 429 on the page's own data calls.
+        ua = "Mozilla/5.0 (Macintosh) Chrome/120.0.0.0"
+        ref = {"Referer": "https://blackout.network/wire"}
+        for i in range(300):
+            self.assertIsNone(_dec("/api/wire_tl/pipe", country="US", ua=ua, ip="6.6.6.6", extra=ref), i)
+        # a caller with no Referer from the same IP still gets the plain 120 cap, in its own bucket
+        for i in range(120):
+            self.assertIsNone(_dec("/api/state", country="US", ua=ua, ip="6.6.6.6"), i)
+        self.assertEqual(_dec("/api/state", country="US", ua=ua, ip="6.6.6.6")["status"], 429)
+        # the site bucket still has a ceiling
+        with mock.patch.dict(os.environ, {"BN_API_RATE_SITE_PER_MIN": "5"}):
+            bot_shield.reset_limiter()
+            for i in range(5):
+                self.assertIsNone(_dec("/api/wire_tl/pipe", country="US", ua=ua, ip="5.5.5.5", extra=ref), i)
+            self.assertEqual(_dec("/api/wire_tl/pipe", country="US", ua=ua, ip="5.5.5.5", extra=ref)["status"], 429)
+
     def test_healthz_not_rate_limited(self):
         ua = "Mozilla/5.0"
         for _ in range(130):

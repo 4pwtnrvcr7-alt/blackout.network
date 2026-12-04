@@ -215,11 +215,17 @@ def _key(to, text):
     return hashlib.sha1((to + "\x00" + text).encode("utf-8")).hexdigest()
 
 
+_DB_READY = set()    # Dec 4 2026 (site stability): the journal-mode PRAGMA and both CREATE TABLEs run once per DB file, not on every call
+
+
 def _db():
+    ready = DB in _DB_READY and os.path.exists(DB)
     c = sqlite3.connect(DB, timeout=5)
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("CREATE TABLE IF NOT EXISTS tr (k TEXT PRIMARY KEY, lang TEXT, src_lang TEXT, src TEXT, out TEXT, created REAL)")
-    c.execute("CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL, calls INTEGER)")
+    if not ready:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("CREATE TABLE IF NOT EXISTS tr (k TEXT PRIMARY KEY, lang TEXT, src_lang TEXT, src TEXT, out TEXT, created REAL)")
+        c.execute("CREATE TABLE IF NOT EXISTS spend (day TEXT PRIMARY KEY, usd REAL, calls INTEGER)")
+        _DB_READY.add(DB)
     return c
 
 
@@ -304,16 +310,29 @@ def _et_day():
         return time.strftime("%Y-%m-%d")
 
 
+_SPENT = {"t": 0.0, "day": "", "v": 0.0}
+SPENT_TTL_S = float(os.environ.get("BN_WTR_SPENT_TTL_S", "15"))
+
+
 def xai_spent_today():
+    """Today's xAI spend. Dec 4 2026 (site stability): memoized for SPENT_TTL_S seconds. enqueue_verify() asks this for every English-looking
+    field of every item on every /wire, /api/wire_tl and map request (thousands of calls each, one SQLite connect + 3 statements per call):
+    those calls were the top request-thread stacks in cpu_prof and made /wire answer in 30-70 s. BN_WTR_SPENT_TTL_S=0 restores a read per call."""
+    day = _et_day()
+    now = time.time()
+    if SPENT_TTL_S > 0 and _SPENT["day"] == day and now - _SPENT["t"] < SPENT_TTL_S:
+        return _SPENT["v"]
     try:
         c = _db()
         try:
-            r = c.execute("SELECT usd FROM spend WHERE day=?", (_et_day(),)).fetchone()
+            r = c.execute("SELECT usd FROM spend WHERE day=?", (day,)).fetchone()
         finally:
             c.close()
-        return float(r[0]) if r else 0.0
+        v = float(r[0]) if r else 0.0
     except sqlite3.Error:
-        return 0.0
+        return _SPENT["v"] if _SPENT["day"] == day else 0.0
+    _SPENT.update(t=now, day=day, v=v)
+    return v
 
 
 def _xai_add(usd):
@@ -322,6 +341,7 @@ def _xai_add(usd):
         try:
             c.execute("INSERT INTO spend VALUES(?,?,1) ON CONFLICT(day) DO UPDATE SET usd=usd+excluded.usd, calls=calls+1", (_et_day(), usd))
             c.commit()
+            _SPENT["t"] = 0.0     # next xai_spent_today() re-reads the table
         finally:
             c.close()
     except sqlite3.Error:
@@ -556,6 +576,8 @@ def enqueue_verify(text):
     if os.environ.get("BN_WTR_VERIFY", "1") == "0":
         return False
     _S["verify_q"] += 1
+    if ("en", text) in _S["queued"]:
+        return True        # already waiting for the engine: no budget lookup, no second queue entry (this runs once per field per request)
     if _S["pq"].qsize() >= VERIFY_MAX_Q or verify_over_budget():
         return False       # foreign text keeps the whole budget: translations first, verification only with what is left
     return enqueue("en", text, prio=1)
