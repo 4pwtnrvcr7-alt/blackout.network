@@ -24,11 +24,39 @@ VCOL, PCOL, OCOL = "#E5E5EA", "#8E8E93", "#48484A"   # Nov 17 2026 (Matt): greys
 
 # ------------------------------------------------------------------------------------------------ data access
 _C = {}
+RATES_BUNDLE = os.path.join(STATIC, "crime_rates.sql.gz.b64")   # Dec 3 2026: FBI rates only (zips, counties, states, countries), shipped in the repo
+_FALLBACK = {"path": None}
+def _has_rates(path):
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try: return (c.execute("SELECT count(*) FROM counties").fetchone()[0] or 0) > 0
+        finally: c.close()
+    except Exception: return False
+def _rates_fallback():
+    """The public node loses crime.db on every deploy (free-tier disk) and the box sync does not always refill it, so /crime and the brief's
+    'See the numbers' page had no numbers (Dec 3 2026). Build a read-only DB from the bundled FBI rates once per process; the synced crime.db wins whenever it has rates."""
+    if _FALLBACK["path"] and os.path.exists(_FALLBACK["path"]): return _FALLBACK["path"]
+    try:
+        import base64, gzip, tempfile, hashlib
+        raw = open(RATES_BUNDLE, "rb").read(); tag = hashlib.sha1(raw).hexdigest()[:12]
+        out = os.path.join(tempfile.gettempdir(), f"bn_crime_rates_{tag}.db")
+        if not os.path.exists(out):
+            tmp = out + f".{os.getpid()}.tmp"; db = sqlite3.connect(tmp)
+            try: db.executescript(gzip.decompress(base64.b64decode(raw)).decode("utf-8")); db.commit()
+            finally: db.close()
+            os.replace(tmp, out)
+        _FALLBACK["path"] = out; return out
+    except Exception as ex:
+        print(f"[crime] bundled rates unavailable: {type(ex).__name__}: {ex}"[:200], flush=True); return None
+def _dbpath():
+    if os.path.exists(DB) and _has_rates(DB): return DB
+    return _rates_fallback() or (DB if os.path.exists(DB) else None)
 def _db():
-    if not os.path.exists(DB): return None
-    c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row; return c
+    p = _dbpath()
+    if not p: return None
+    c = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row; return c
 def _mt():
-    try: return os.path.getmtime(DB)
+    try: return os.path.getmtime(_dbpath() or DB)
     except OSError: return 0
 def cached(key, fn):
     mt = _mt(); v = _C.get(key)

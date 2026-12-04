@@ -86,6 +86,22 @@ class CrimeDeepLink(unittest.TestCase):
         self.assertTrue(crime.lookup("Sanford, FL 32771").get("ok"))   # the display label resolves too
         self.assertFalse(D.gone("/crime", b["url"].split("?", 1)[1]))
 
+class CrimeRatesWithoutSyncedDb(unittest.TestCase):
+    """Dec 3 2026: the public node had no crime.db (disk wiped on deploy), so the brief's See-the-numbers page showed no FBI numbers."""
+    def test_bundled_rates_serve_the_page_and_the_brief_when_crime_db_is_missing(self):
+        import crime
+        old = (crime.DB, dict(crime._FALLBACK)); crime.DB = "/nonexistent/crime.db"; crime._FALLBACK["path"] = None; crime._C.clear()
+        def undo(): crime.DB, crime._FALLBACK["path"] = old[0], old[1]["path"]; crime._C.clear()
+        self.addCleanup(undo)
+        d = crime.lookup("Sanford, FL 32771"); self.assertTrue(d["ok"]); self.assertEqual(d["place"]["fips"], "12117")
+        b = crime.brief_for({"loc_label": "Sanford, FL 32771", "loc_kind": "zip", "loc_cc": "US", "loc_lat": 28.8, "loc_lon": -81.3})
+        self.assertEqual(b["url"], "https://blackout.network/crime?place=32771")
+        self.assertEqual([r["name"] for r in b["rates"]], ["Seminole County", "Florida", "United States"])
+        self.assertTrue(all(r["v"] > 0 and r["p"] > 0 for r in b["rates"]))
+        page = crime.render_page("32771"); page = page[0] if isinstance(page, tuple) else page; page = page.decode() if isinstance(page, bytes) else page
+        self.assertIn("In Seminole County, FL", page); self.assertNotIn("no complete recent year", page)
+        for q in ("Florida", "Seminole County, FL", "Canada", "60614"): self.assertTrue(crime.lookup(q)["ok"], q)
+
 class Server(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
