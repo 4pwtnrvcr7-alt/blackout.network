@@ -6,7 +6,7 @@ This node never calls the crime sources itself, so a page view costs one small S
 Privacy and tone: incidents are shown only as ~200 m grid cells and category + hour; no names, case numbers, addresses or victim/suspect
 details exist in crime.db. Neutral, factual wording; no demographic data is collected or shown.
 Never touches scanner.py, scoring, push.py, jets.py, aviation_watch.py or config.json."""
-import os, re, json, html, time, math, sqlite3, urllib.parse
+import os, re, json, html, time, math, sqlite3, threading, urllib.parse
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 import sitenav
@@ -25,29 +25,43 @@ VCOL, PCOL, OCOL = "#E5E5EA", "#8E8E93", "#48484A"   # Nov 17 2026 (Matt): greys
 # ------------------------------------------------------------------------------------------------ data access
 _C = {}
 RATES_BUNDLE = os.path.join(STATIC, "crime_rates.sql.gz.b64")   # Dec 3 2026: FBI rates only (zips, counties, states, countries), shipped in the repo
-_FALLBACK = {"path": None}
+_FALLBACK = {"path": None, "failed_at": 0.0}
+_FB_LOCK = threading.Lock(); _HAS = {}
 def _has_rates(path):
+    try: mt = os.path.getmtime(path)
+    except OSError: return False
+    k = (path, mt)
+    if k in _HAS: return _HAS[k]
+    ok = False
     try:
         c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
-        try: return (c.execute("SELECT count(*) FROM counties").fetchone()[0] or 0) > 0
+        try: ok = (c.execute("SELECT count(*) FROM counties").fetchone()[0] or 0) > 0
         finally: c.close()
-    except Exception: return False
+    except Exception: ok = False
+    _HAS.clear(); _HAS[k] = ok; return ok
 def _rates_fallback():
     """The public node loses crime.db on every deploy (free-tier disk) and the box sync does not always refill it, so /crime and the brief's
-    'See the numbers' page had no numbers (Dec 3 2026). Build a read-only DB from the bundled FBI rates once per process; the synced crime.db wins whenever it has rates."""
-    if _FALLBACK["path"] and os.path.exists(_FALLBACK["path"]): return _FALLBACK["path"]
-    try:
-        import base64, gzip, tempfile, hashlib
-        raw = open(RATES_BUNDLE, "rb").read(); tag = hashlib.sha1(raw).hexdigest()[:12]
-        out = os.path.join(tempfile.gettempdir(), f"bn_crime_rates_{tag}.db")
-        if not os.path.exists(out):
-            tmp = out + f".{os.getpid()}.tmp"; db = sqlite3.connect(tmp)
-            try: db.executescript(gzip.decompress(base64.b64decode(raw)).decode("utf-8")); db.commit()
-            finally: db.close()
-            os.replace(tmp, out)
-        _FALLBACK["path"] = out; return out
-    except Exception as ex:
-        print(f"[crime] bundled rates unavailable: {type(ex).__name__}: {ex}"[:200], flush=True); return None
+    'See the numbers' page had no numbers (Dec 3 2026). Build a read-only DB from the bundled FBI rates once per process (one builder at a time,
+    unique temp name); the synced crime.db wins whenever it has rates. A failed build is retried at most every 60 s and never blocks a request."""
+    p = _FALLBACK["path"]
+    if p and os.path.exists(p): return p
+    with _FB_LOCK:
+        p = _FALLBACK["path"]
+        if p and os.path.exists(p): return p
+        if time.time() - _FALLBACK["failed_at"] < 60: return None
+        try:
+            import base64, gzip, tempfile, hashlib, uuid
+            raw = open(RATES_BUNDLE, "rb").read(); tag = hashlib.sha1(raw).hexdigest()[:12]
+            out = os.path.join(tempfile.gettempdir(), f"bn_crime_rates_{tag}.db")
+            if not (os.path.exists(out) and _has_rates(out)):
+                tmp = out + f".{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"; db = sqlite3.connect(tmp)
+                try: db.executescript(gzip.decompress(base64.b64decode(raw)).decode("utf-8")); db.commit()
+                finally: db.close()
+                os.replace(tmp, out)
+            _FALLBACK["path"] = out; return out
+        except Exception as ex:
+            _FALLBACK["failed_at"] = time.time()
+            print(f"[crime] bundled rates unavailable: {type(ex).__name__}: {ex}"[:200], flush=True); return None
 def _dbpath():
     if os.path.exists(DB) and _has_rates(DB): return DB
     return _rates_fallback() or (DB if os.path.exists(DB) else None)

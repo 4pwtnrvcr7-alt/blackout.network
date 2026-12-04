@@ -1,5 +1,5 @@
 """Deactivated / unlinked legacy pages (deactivated.py + menu v5). Dec 3 2026 t434u: all of them return HTTP 410 Gone with X-Robots-Tag noindex."""
-import os, sys, re, unittest, threading, http.client
+import os, time, sys, re, unittest, threading, http.client
 os.environ["NEWSLETTER_NO_WORKER"] = "1"   # never spawn newsletter_worker.py from a test
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import deactivated as D
@@ -101,6 +101,31 @@ class CrimeRatesWithoutSyncedDb(unittest.TestCase):
         page = crime.render_page("32771"); page = page[0] if isinstance(page, tuple) else page; page = page.decode() if isinstance(page, bytes) else page
         self.assertIn("In Seminole County, FL", page); self.assertNotIn("no complete recent year", page)
         for q in ("Florida", "Seminole County, FL", "Canada", "60614"): self.assertTrue(crime.lookup(q)["ok"], q)
+
+    def test_many_first_requests_at_once_build_the_fallback_once_and_all_succeed(self):
+        """Dec 3 2026 live incident: concurrent first requests shared one temp file ('database is locked' / 'table agencies already exists') and hung the page."""
+        import crime, glob, tempfile, threading
+        old = (crime.DB, crime._FALLBACK["path"], crime._FALLBACK["failed_at"])
+        crime.DB = "/nonexistent/crime.db"; crime._FALLBACK["path"] = None; crime._FALLBACK["failed_at"] = 0.0; crime._C.clear()
+        def undo(): crime.DB, crime._FALLBACK["path"], crime._FALLBACK["failed_at"] = old; crime._C.clear()
+        self.addCleanup(undo)
+        for f in glob.glob(os.path.join(tempfile.gettempdir(), "bn_crime_rates_*")): os.remove(f)   # force a real build
+        out, errs = [], []
+        def go():
+            try: out.append(crime.lookup("32771")["ok"])
+            except Exception as ex: errs.append(repr(ex))
+        ts = [threading.Thread(target=go) for _ in range(12)]
+        [t.start() for t in ts]; [t.join(60) for t in ts]
+        self.assertEqual(errs, []); self.assertEqual(out, [True] * 12)
+        self.assertEqual(len(glob.glob(os.path.join(tempfile.gettempdir(), "bn_crime_rates_*.tmp"))), 0)
+    def test_a_failed_build_does_not_stall_requests(self):
+        import crime
+        old = (crime.DB, crime.RATES_BUNDLE, crime._FALLBACK["path"], crime._FALLBACK["failed_at"])
+        crime.DB = "/nonexistent/crime.db"; crime.RATES_BUNDLE = "/nonexistent/bundle"; crime._FALLBACK["path"] = None; crime._FALLBACK["failed_at"] = 0.0; crime._C.clear()
+        def undo(): crime.DB, crime.RATES_BUNDLE, crime._FALLBACK["path"], crime._FALLBACK["failed_at"] = old; crime._C.clear()
+        self.addCleanup(undo)
+        t0 = time.time(); a = crime.lookup("32771"); b = crime.lookup("32771")   # degrades to the old no-numbers page, quickly, without raising
+        self.assertIsNone(a["place"].get("fips")); self.assertIsNone(b["place"].get("fips")); self.assertLess(time.time() - t0, 5)
 
 class Server(unittest.TestCase):
     @classmethod
