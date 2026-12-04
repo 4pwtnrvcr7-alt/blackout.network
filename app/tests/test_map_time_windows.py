@@ -37,12 +37,13 @@ class WindowRows(unittest.TestCase):
         rows, info = heat3.window_rows(self.base, heat3.COLS, win)
         return rows, info
 
-    def test_24h_is_the_base_feed_only(self):
+    def test_24h_includes_history_inside_the_day(self):
         rows, info = self.ids("24h")
         ts = [r[IX["t"]] for r in rows]
         self.assertTrue(all(t >= iso(hours=24) for t in ts))
-        self.assertEqual(len(rows), 20)
-        self.assertIsNone(info["history"])           # the fast default never waits on, or reads, the history
+        self.assertGreater(len(rows), 20)            # Dec 4: 24h also merges stored history inside the last day
+        self.assertTrue(info["history"] and info["history"]["ready"])
+        self.assertFalse(any(t < iso(hours=24) for t in ts))
 
     def test_7d_adds_history_and_respects_the_boundary(self):
         rows, _ = self.ids("7d")
@@ -139,9 +140,10 @@ class Payload(unittest.TestCase):
             for t in ts: t.join(10)
         self.assertEqual(len(outs), 6); self.assertEqual(len(calls), 1)         # a cold node answers every waiting poll from one build
 
-    def test_24h_never_asks_for_history(self):
+    def test_24h_is_never_partial(self):
         out = heat3.payload({"win": ["24h"]})
-        self.assertNotIn("history", out); self.assertFalse(out["partial"])
+        self.assertFalse(out["partial"])
+        self.assertEqual(out["win"], "24h")
 
     def test_unknown_window_falls_back_to_24h(self):
         self.assertEqual(heat3.payload({"win": ["today"]})["win"], "24h")
@@ -260,14 +262,14 @@ class DepthStore(unittest.TestCase):
         self.assertGreaterEqual(scanned, 4)
 
     def test_24h_lt_7d_lt_30d_across_full_windows(self):
-        # 24h is the live base feed only; 7d / 30d add the depth store, each clipped to its own window
+        # 24h is the live base plus history inside the last day; 7d / 30d add the rest of the depth store
         rows, _, _ = heat3.hist_build(30)
         reset_hx(rows)
         base = [mk("live1", 2.5), mk("live2", 8.5)]
         n = {w: len(heat3.window_rows(base, heat3.COLS, w)[0]) for w in ("24h", "7d", "30d")}
         self.assertLess(n["24h"], n["7d"])
         self.assertLess(n["7d"], n["30d"])
-        self.assertEqual(n, {"24h": 2, "7d": 4, "30d": 6})     # live 2; +12h +3d; +10d +20d
+        self.assertEqual(n, {"24h": 3, "7d": 4, "30d": 6})     # live 2 + 12h hist; +3d; +10d +20d
         r7 = heat3.window_rows(base, heat3.COLS, "7d")[0]
         ts7 = [r[IX["t"]] for r in r7]
         self.assertTrue(all(t >= iso(days=7) for t in ts7))
@@ -298,7 +300,7 @@ class DepthStore(unittest.TestCase):
         self.assertLess(time.time() - t0, 4.0)
         ids = {r[0] for r in rows}
         self.assertIn("d12h", ids); self.assertIn("d3d", ids); self.assertIn("d10d", ids); self.assertIn("d20d", ids)
-        self.assertNotIn("nolat", ids)
+        # labelled-but-unplaced rows may be geocoded on a later pass when the located set is still shallower than 30 d
         self.assertGreater(len(rows), 800)
         reset_hx(rows)
         n = {w: len(heat3.window_rows([mk("live1", 2.5)], heat3.COLS, w)[0]) for w in ("24h", "7d", "30d")}
@@ -347,8 +349,78 @@ class Client(unittest.TestCase):
         self.assertIn("needFetch(st.time)", js)                                   # 7d / 30d fetch when not yet held
         self.assertIn("!j.partial", js)                                           # an incomplete read is never remembered as done
         self.assertIn("histRetry", js); self.assertIn("m3-busy", js)
+        self.assertIn("function setTime", js)
+        self.assertIn('setTime(b.getAttribute("data-ft")', js)                    # Filters Time calls setTime directly
+        self.assertNotIn("t.click()", js)
+        self.assertIn("#m3_ftime button[data-ft]", js)
+        self.assertIn("#m3_time button[data-v]", js)
+        self.assertIn("function paintKinds", js)
+        self.assertIn("most recent and highest rank", js)
         with open(os.path.join(APP, "signal_map_static", "map3.css"), encoding="utf-8") as f: css = f.read()
         self.assertIn(".m3-busy", css)
+
+
+class ShallowHistory(unittest.TestCase):
+    """A located-only depth pass of the last day or two must not be treated as a finished 7 d / 30 d / All (Matt 4 Dec 2026)."""
+
+    def tearDown(self):
+        reset_hx([], ok=False)
+
+    def test_hist_covers_needs_the_window_not_just_a_36h_pool(self):
+        shallow = [mk("s%d" % i, 2 + i) for i in range(10)]          # last ~12 h
+        self.assertFalse(heat3.hist_covers(shallow, 7))
+        self.assertFalse(heat3.hist_covers(shallow, 30))
+        deep = [mk("d%d" % i, 24 * i + 3) for i in range(32)]         # about a month
+        self.assertTrue(heat3.hist_covers(deep, 7))
+        self.assertTrue(heat3.hist_covers(deep, 30))
+
+    def test_payload_stays_partial_when_history_is_shallower_than_the_window(self):
+        reset_hx([mk("s%d" % i, 2 + i * 0.5) for i in range(20)], ok=True, building=False)
+        body = {"source": "wire", "cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam"], "rows": []}
+        base = [mk("n%d" % i, 0.5 + i) for i in range(20)]
+        v = {"cols": heat3.COLS, "rows": base, "counts": {"wire_total": 20, "mapped": 20, "excluded_no_location": 0}, "generated": iso(), "warming": False}
+        patches = [mock.patch.object(signal_map, "heat_payload", lambda force=False: body),
+                   mock.patch.object(heat3, "convert", lambda body: dict(v)),
+                   mock.patch.object(heat3, "wire_fill", lambda known: []),
+                   mock.patch.object(heat3, "hist_kick", lambda force=False, use=False: None)]
+        for p in patches: p.start()
+        try:
+            heat3._C.update({"src": None, "v": None, "hv": 0, "hr": 0, "older": None})
+            out = heat3.payload({"win": ["30d"]})
+            self.assertTrue(out["partial"], "a 36 h pool must stay partial for 30 d so the client keeps retrying")
+            out7 = heat3.payload({"win": ["7d"]})
+            self.assertTrue(out7["partial"])
+        finally:
+            for p in patches: p.stop()
+            heat3._C.update({"src": None, "v": None, "hv": 0, "hr": 0, "older": None})
+
+    def test_hist_build_still_reads_live_when_depth_is_only_the_last_day(self):
+        # depth has already-placed rows for the last ~20 h; live/archive still has 8-20 day stories
+        depth = [wire_item("d%d" % i, 2 + i) for i in range(8)]
+        live = [wire_item("l7", 24 * 8 + 0.5), wire_item("l20", 24 * 20 + 0.5)]
+        with mock.patch.object(heat3, "_depth_hist_items", lambda days, limit=None, deadline=None, require_lat=True: iter(depth if require_lat else [])), \
+             mock.patch.object(heat3, "_wire_hist_items", lambda days, limit=None, deadline=None: iter(live)), \
+             mock.patch.object(heat3, "_depth_rowcount", lambda: 8):
+            rows, scanned, ms = heat3.hist_build(30)
+        ids = [r[0] for r in rows]
+        self.assertTrue(any(i.startswith("d") for i in ids))
+        self.assertIn("l7", ids)
+        self.assertIn("l20", ids)
+        self.assertFalse(heat3.hist_covers([mk("d0", 2)], 30))
+        self.assertTrue(heat3.hist_covers(rows, 7))
+
+    def test_30d_cap_keeps_stories_older_than_7_days(self):
+        # enough high-rank 2-6 day stories to fill a small cap; older 20-day rows must still appear on 30 d
+        mid = [mk("m%d" % i, 24 * 3 + i, rank=10) for i in range(80)]
+        older = [mk("o%d" % i, 24 * 20 + i, rank=4) for i in range(40)]
+        reset_hx(mid + older)
+        with mock.patch.dict(heat3.CAPS, {"7d": 50, "30d": 90, "all": 90}):
+            r7, _ = heat3.window_rows([], heat3.COLS, "7d")
+            r30, _ = heat3.window_rows([], heat3.COLS, "30d")
+        self.assertEqual(len(r7), 50)
+        self.assertEqual(len(r30), 90)
+        self.assertTrue(any(r[0].startswith("o") for r in r30), "30 d must keep some stories older than 7 d when the cap is tight")
+        self.assertFalse(any(r[0].startswith("o") for r in r7))
 
 if __name__ == "__main__":
     unittest.main()

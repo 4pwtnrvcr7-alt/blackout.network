@@ -82,6 +82,9 @@ class Seed(unittest.TestCase):
     def test_payload_serves_the_seed_while_the_local_wire_is_empty(self):
         import heat3, signal_map
         heat3._C.update(src=None, v=None, bt=0.0)      # a cold node: nothing stale to serve
+        with heat3._HX_LK:
+            heat3._HX.update(rows=[], t=0.0, ok=False, building=False, oldest="", newest="", ver=heat3._HX["ver"] + 1)
+        heat3._WC.clear(); heat3._WLAST.clear()
         cols = heat3.COLS; now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         mk = lambda i: [("s%d" % i), 10.0, 20.0, 5, "conflict", "x", "gl", now, "Kyiv, Ukraine", "src", "http://u", "city", now, ""]
         C.seed_set(cols, [mk(i) for i in range(1500)])
@@ -293,7 +296,7 @@ class T213(unittest.TestCase):
         # Dec 2 2026 (Matt pt328u): the shared colour-coded 0-10 rank filter replaced the Any/0-3/4-6/7-10 segment.
         m = re.search(r'id="m3_rkf".*?</div></div>', self.html).group(0)
         for v in ('data-p="all" aria-pressed="true"', 'data-p="5"', 'data-p="7"'): self.assertIn(v, m)
-        pills = re.findall(r'class="bn-rkn" data-r="(\d+)" aria-pressed="false" style="--c:(#[0-9A-F]{6})"', self.html)
+        pills = re.findall(r'class="bn-rkn" data-r="(\d+)" aria-pressed="true" style="--c:(#[0-9A-F]{6})"', self.html)
         self.assertEqual([int(p[0]) for p in pills], list(range(11)))
         cols = [p[1] for p in pills]
         self.assertEqual(set(cols[:4]), {"#4FA8D8"}); self.assertEqual(set(cols[4:7]), {"#F2A93B"}); self.assertEqual(set(cols[7:9]), {"#FF5A2C"}); self.assertEqual(set(cols[9:]), {"#FF1F4D"})
