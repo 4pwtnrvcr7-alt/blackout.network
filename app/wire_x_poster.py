@@ -169,6 +169,32 @@ def card_path(key, image_dir=None, idx=0, assets=None):
     raise OSError("cannot materialise the card image")
 
 
+def sub_card_path(it, image_dir=None):
+    """Dec 4 2026 (Matt pt424u): the story's SUBCATEGORY image (topic_sub.py: a flood gets flood art, never the wildfire card), written
+    to local disk, or None so the caller keeps the legacy topic card. 1200x630 JPEG, no baked-in text, no logo. Kill switch BN_OG_SUB=0."""
+    try:
+        import topic_sub
+        k = str(it.get("k") or "")
+        hit = topic_sub.pick(str(it.get("id") or ""), k, str(it.get("h") or ""))
+        if not hit:
+            return None
+        body = topic_sub.jpeg(k, hit[0], hit[1])
+        if not body:
+            return None
+    except Exception:
+        return None
+    for d in (image_dir or ASSETS, os.path.join(tempfile.gettempdir(), "wire_x_cards")):
+        try:
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, f"wire-x-sub-{k}-{hit[0]}-{hit[1]:02d}.jpg")
+            if not (os.path.exists(p) and os.path.getsize(p) == len(body)):
+                with open(p, "wb") as f: f.write(body)
+            return p
+        except OSError:
+            continue
+    return None
+
+
 def check_cards(image_dir=None, assets=None):
     """{key: (w, h, bytes, n_cards)} when EVERY card of the category decodes to a 4096x4096 JPEG under 5 MB (bytes = largest);
     problems listed separately. Checked in memory: nothing is written to disk at startup (a card materialises when it posts)."""
@@ -1010,7 +1036,7 @@ def poll_once(requests=None, env=None, now=None, items=None, opener=None):
             save_state(c["state"], st)                             # write-ahead: a crash after this point can never re-post
             try:
                 ci, cn = pick_card(st, it["k"])
-                mid = X.upload_image(requests, kind, cr, card_path(it["k"], c["image_dir"], ci))
+                mid = X.upload_image(requests, kind, cr, sub_card_path(it, c["image_dir"]) or card_path(it["k"], c["image_dir"], ci))
                 try:
                     pid = X.create_post(requests, kind, cr, text, mid)
                 except X.Failed as ex:

@@ -243,6 +243,13 @@ def story_image_url(story_id: str | None, category: str | None = None,
     topic = resolve_topic(category, title)
     if not topic or variant_count(topic) <= 0:
         topic = "other"
+    try:   # Dec 4 2026 (Matt pt424u): subcategory art first (flood never gets the wildfire card); legacy topic card otherwise
+        import topic_sub
+        hit = topic_sub.pick(story_id, topic, _classify_title(title))
+        if hit:
+            return topic_sub.image_url(topic, hit[0], hit[1])
+    except Exception:
+        pass
     return image_url(topic, pick_variant(story_id, topic))
 
 
@@ -353,8 +360,21 @@ def render_bytes(topic: str, variant: int) -> bytes | None:
     return body
 
 
+_SUB_PATH_RE = re.compile(r"^/og/topic/([a-z]{2,20})/([a-z][a-z0-9]{1,23})/(\d{2})\.jpg$", re.I)
+
+
 def handle_get(path, qs=None):
     p = (path or "").split("?", 1)[0]
+    ms = _SUB_PATH_RE.fullmatch(p)
+    if ms:   # /og/topic/<topic>/<sub>/<NN>.jpg: pre-framed 1200x630 subcategory art (topic_sub.py)
+        try:
+            import topic_sub
+            body = topic_sub.jpeg(ms.group(1).lower(), ms.group(2).lower(), int(ms.group(3)))
+        except Exception:
+            body = None
+        if not body:
+            return 404, {"error": "not found"}, None
+        return 200, body, "image/jpeg"
     m = _PATH_RE.fullmatch(p)
     if not m:
         return 404, {"error": "not found"}, None
