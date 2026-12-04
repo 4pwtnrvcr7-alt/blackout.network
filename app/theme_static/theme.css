@@ -313,3 +313,95 @@ html:not(#bn_pill) body :where(.nx-b,.nx-x,.wx-b,.wx-x,.bnm-b,.wx-play){box-sizi
   html body .nx-top .bn-ref svg{display:none!important}
   html body .nx-top .bn-ref.busy,html body .nx-top .bn-ref.is-filling,html body .nx-top .bn-ref.is-result{min-width:5.3rem!important}
 }
+/* BN-BUTTON-SYSTEM v3 begin (canonical copy: app/button_system.css; tools/sync_button_system.py stamps it into sitenav.css, theme_static/theme.css and wire_v2_static/wire2.css)
+   Dec 4 2026, Matt t567u: "Buttons need some work. Cohesive design through everything."
+   ONE button. Every button, link-button and disclosure pill on the site is a 40px, fully round (9999px), 1px-outlined control set in
+   11px / 600 Inter capitals with .14em tracking. UPPERCASE is the one casing; labels stay sentence case in the markup and CSS caps them.
+   Roles:
+     secondary  (default)  dark scrim fill + 1px light outline. Hover and press invert it (light fill, dark ink). The scrim keeps the label
+                           readable over photos and video (the Home hero pill was a see-through fill and washed out).
+     primary               solid light fill, dark ink. Use for the ONE main action of a block (Post on X, Install app, Unlock).
+     ghost / icon          no outline, no fill until hover. Header menu and close controls, 40x40 circles.
+     danger                red ink, red outline, red wash. Destructive actions only (class .bn-btn--danger).
+   States (every role): hover (only on devices that really hover, so iPhone taps never leave a stuck fill), :active press, :focus-visible 2px ring,
+   disabled (.45 opacity, not clickable). Fill and ink are always set together, so a label can never end up the same colour as its pill.
+   Icons are 16px with an 8px gap. Wrapping labels (long sentences such as "See what else is happening in this area") grow past 40px instead of spilling out.
+   New markup: <a class="bn-btn">, add bn-btn--pri / bn-btn--ghost / bn-btn--icon / bn-btn--danger. Legacy class names below map onto the same roles. */
+:root{
+  --bn-pill-bd:rgba(255,255,255,.7);
+  --bn-btn-ink:#F2F2F4;--bn-btn-ink-inv:#05060A;
+  --bn-btn-line:var(--bn-pill-bd);--bn-btn-line-hi:#F2F2F4;
+  --bn-btn-fill:rgba(5,6,10,.66);--bn-btn-fill-hi:#F2F2F4;
+  --bn-btn-pri-fill:#F2F2F4;--bn-btn-pri-fill-hi:#FFFFFF;
+  --bn-btn-red:#FF7A7E;--bn-btn-red-line:rgba(229,72,77,.85);--bn-btn-red-fill:rgba(229,72,77,.18);
+  --bn-chip-h:34px;--bn-chip-px:12px;--bn-btn-gap:8px;--bn-btn-ico:16px;--bn-btn-dis:.45;--bn-btn-t:.18s;
+}
+/* 1. shape and type: the Nov 28 list plus the classes it missed (home hero, story page, setup, comms, wire cards, disclosure pills) */
+html:not(#bn_pill) body :where(
+  .bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,.tl-top,.tl-newp,.tl-retry,#comms_go,.m3-read,.m3-zoomto,.m3-post,.s4-pill:not(.s4-pill-xs),details.bnt-more>summary
+):not([hidden]){
+  box-sizing:border-box!important;height:var(--bn-pill-h)!important;min-height:var(--bn-pill-h)!important;max-height:var(--bn-pill-h)!important;
+  padding:0 var(--bn-pill-px)!important;gap:var(--bn-btn-gap)!important;
+  font-family:Inter,system-ui,-apple-system,sans-serif!important;font-size:var(--bn-pill-fs)!important;font-weight:600!important;
+  letter-spacing:var(--bn-pill-ls)!important;line-height:1!important;text-transform:uppercase!important;text-decoration:none!important;
+  border-width:1px!important;border-style:solid!important;border-radius:9999px!important;white-space:nowrap!important;
+  display:inline-flex;align-items:center;justify-content:center;margin-block:0;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  transition:background-color var(--bn-btn-t),color var(--bn-btn-t),border-color var(--bn-btn-t),transform var(--bn-btn-t);
+}
+html:not(#bn_pill) body :where(.bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,#comms_go,.m3-read,.m3-zoomto,.m3-post,.s4-pill,details.bnt-more>summary,.bnt-btn,.bng-btn,.w2-btn) :where(svg,.ic,.s4-i){width:var(--bn-btn-ico);height:var(--bn-btn-ico);flex:none}
+html:not(#bn_pill) body .bnt-btn svg{width:var(--bn-btn-ico);height:var(--bn-btn-ico)}
+/* 1b. small size: filter chips, toggles and the rank numbers inside sheets. Same pill, same type, 34px tall (one extra size, nothing in between) */
+html:not(#bn_pill) body :where(.bn-btn--sm,.tl-chip,.tl-mini,.tl-clear,.tl-jb,.bn-rkp,.bn-rkn,.m3-c,.m3-mini,.m3-panel .m3-seg button):not([hidden]){
+  box-sizing:border-box!important;height:var(--bn-chip-h)!important;min-height:var(--bn-chip-h)!important;max-height:var(--bn-chip-h)!important;
+  padding:0 var(--bn-chip-px)!important;font-family:Inter,system-ui,-apple-system,sans-serif!important;font-size:var(--bn-pill-fs)!important;font-weight:600!important;
+  letter-spacing:var(--bn-pill-ls)!important;line-height:1!important;text-transform:uppercase!important;
+  border-width:1px!important;border-style:solid!important;border-radius:9999px!important;white-space:nowrap!important;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+html:not(#bn_pill) body :where(.bn-rkn){padding:0 4px!important;letter-spacing:0!important}
+html:not(#bn_pill) body :where(.bn-btn--sm,.tl-chip,.tl-mini,.tl-clear,.tl-jb,.bn-rkp,.bn-rkn,.m3-c,.m3-mini):focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* map status chip ("Live · +28 new signals"): same outline and type as the buttons, and an opaque scrim so the map labels behind it never show through the text */
+html:not(#bn_pill) body .m3-toast{background:rgba(5,6,10,.92)!important;border:1px solid var(--bn-pill-bd)!important;height:var(--bn-chip-h);padding:0 var(--bn-pill-px);font:600 11px/1 Inter,system-ui,-apple-system,sans-serif;letter-spacing:var(--bn-pill-ls);text-transform:uppercase;z-index:30}
+html:not(#bn_pill) body .m3-toast em{letter-spacing:var(--bn-pill-ls);color:rgba(242,242,244,.72)}
+/* wrapping labels */
+html:not(#bn_pill) body .s4-pill:not(.s4-pill-xs){height:auto!important;max-height:none!important;min-height:var(--bn-pill-h)!important;padding-block:10px!important;white-space:normal!important;line-height:1.25!important;text-align:center}
+/* 2. secondary: scrim fill, light outline, readable ink */
+html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.tl-go,#comms_go,.s4-pill,.w2-btn,.m3-zoomto,.m3-post):not(.bn-btn--pri,.bn-btn--ghost,.bn-btn--danger,.s4-pill-solid,.su-btn.p,#comms_go):not([hidden]){
+  color:var(--bn-btn-ink);background-color:var(--bn-btn-fill);border-color:var(--bn-btn-line)}
+/* 3. primary */
+html:not(#bn_pill) body :is(.bn-btn--pri,.s4-pill-solid,.su-btn.p,#comms_go,.m3-read){color:var(--bn-btn-ink-inv)!important;background-color:var(--bn-btn-pri-fill);border-color:var(--bn-btn-pri-fill)}
+html:not(#bn_pill) body .m3-card .m3-read{box-shadow:none}
+/* 4. ghost / icon */
+html:not(#bn_pill) body .bn-btn--ghost{color:var(--bn-btn-ink);background-color:transparent;border-color:transparent}
+html:not(#bn_pill) body .bn-btn--icon{width:var(--bn-pill-h);min-width:var(--bn-pill-h);padding:0!important}
+/* 5. danger */
+html:not(#bn_pill) body .bn-btn--danger{color:var(--bn-btn-red);background-color:var(--bn-btn-red-fill);border-color:var(--bn-btn-red-line)}
+/* 6. states. Hover only where the device hovers; press and keyboard focus everywhere. Each state sets fill AND ink. */
+@media (hover:hover) and (pointer:fine){
+  html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.tl-go,.s4-pill,.w2-btn,.m3-zoomto,.m3-post):not(.bn-btn--pri,.bn-btn--ghost,.bn-btn--danger,.s4-pill-solid,.su-btn.p,.m3-read):not([hidden],[disabled],[aria-disabled=true]):hover{
+    color:var(--bn-btn-ink-inv);background-color:var(--bn-btn-fill-hi);border-color:var(--bn-btn-fill-hi)}
+  html:not(#bn_pill) body :is(.bn-btn--pri,.s4-pill-solid,.su-btn.p,#comms_go,.m3-read):not([disabled],[aria-disabled=true]):hover{color:var(--bn-btn-ink-inv)!important;background-color:var(--bn-btn-pri-fill-hi);border-color:var(--bn-btn-pri-fill-hi)}
+  html:not(#bn_pill) body .bn-btn--ghost:not([disabled]):hover{background-color:rgba(255,255,255,.12)}
+  html:not(#bn_pill) body .bn-btn--danger:not([disabled]):hover{color:var(--bn-btn-ink-inv);background-color:var(--bn-btn-red);border-color:var(--bn-btn-red)}
+}
+html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.tl-go,.s4-pill,.w2-btn,.m3-zoomto,.m3-post):not(.bn-btn--pri,.bn-btn--ghost,.bn-btn--danger,.s4-pill-solid,.su-btn.p,.m3-read):not([hidden],[disabled],[aria-disabled=true]):active{
+  color:var(--bn-btn-ink-inv);background-color:var(--bn-btn-fill-hi);border-color:var(--bn-btn-fill-hi);transform:scale(.97)}
+html:not(#bn_pill) body :is(.bn-btn--pri,.s4-pill-solid,.su-btn.p,#comms_go,.m3-read):not([disabled],[aria-disabled=true]):active{color:var(--bn-btn-ink-inv)!important;background-color:#D9DBE0;border-color:#D9DBE0;transform:scale(.97)}
+/* theme.js tags every short-labelled <button> .bnt-mbtn, whose fills are !important and un-gated: a tap left the pill solid white (map "Zoom here"). Same role and states as the rest. */
+html:not(#bn_pill) body .bnt-mbtn:not([aria-pressed=true],.on,.active,[hidden]){background-color:var(--bn-btn-fill)!important;border-color:var(--bn-btn-line)!important;color:var(--bn-btn-ink)!important}
+@media (hover:hover) and (pointer:fine){
+  html:not(#bn_pill) body .bnt-mbtn:not([aria-pressed=true],.on,.active,[hidden],[disabled]):hover{background-color:var(--bn-btn-fill-hi)!important;border-color:var(--bn-btn-fill-hi)!important;color:var(--bn-btn-ink-inv)!important}
+}
+html:not(#bn_pill) body .bnt-mbtn:not([aria-pressed=true],.on,.active,[hidden],[disabled]):active{background-color:var(--bn-btn-fill-hi)!important;border-color:var(--bn-btn-fill-hi)!important;color:var(--bn-btn-ink-inv)!important}
+/* touch devices: neutralise older un-gated :hover fills so a tap never leaves a stuck fill */
+@media (hover:none),(pointer:coarse){
+  html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.tl-go,.s4-pill,.w2-btn,.m3-zoomto,.m3-post):not(.bn-btn--pri,.bn-btn--ghost,.bn-btn--danger,.s4-pill-solid,.su-btn.p,.m3-read):not(:active,:focus-visible,[hidden]):hover{
+    color:var(--bn-btn-ink);background-color:var(--bn-btn-fill);border-color:var(--bn-btn-line)}
+}
+html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,#comms_go,.m3-read,.m3-zoomto,.m3-post,.s4-pill,.w2-btn,.bng-btn,.bnt-btn,.bnt-foldb,details.bnt-more>summary):focus-visible{outline:2px solid #fff;outline-offset:3px}
+html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,#comms_go,.s4-pill,.w2-btn,.m3-read,.m3-zoomto,.m3-post)[disabled],
+html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,#comms_go,.s4-pill,.w2-btn,.m3-read,.m3-zoomto,.m3-post)[aria-disabled=true]{opacity:var(--bn-btn-dis);cursor:not-allowed;pointer-events:none}
+@media (prefers-reduced-motion:reduce){html:not(#bn_pill) body :where(.bn-btn,.sx-btn,.su-btn,.su-tab,.tl-go,.tl-snd,#comms_go,.s4-pill){transition:none!important}html:not(#bn_pill) body :is(.bn-btn,.sx-btn,.su-btn,.tl-go,.s4-pill,.w2-btn,.m3-zoomto,.m3-post):active{transform:none!important}}
+/* one disabled look for every real <button> (Refresh keeps its own busy fill) */
+html:not(#bn_pill) body button:disabled:not(.bn-ref){opacity:var(--bn-btn-dis);cursor:not-allowed}
+/* BN-BUTTON-SYSTEM v3 end */

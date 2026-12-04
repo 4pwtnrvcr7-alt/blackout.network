@@ -344,3 +344,45 @@ def display_headline(title, location=None, sources=None):
             cleaned_sources.append(s)
         t = complete_title(t, cleaned_sources)
     return keep_acronyms(t)
+
+
+# ---- source-name guard (Dec 4 2026, Matt t576u: the map sheet headline read just "EMSC" for a Mindanao quake) ----
+# A headline is never a bare source or feed name. Quakes and volcanoes always say what happened.
+SOURCE_NAMES = {s.lower() for s in _SOURCE_FEEDS} | {
+    "emsc", "usgs", "seismicportal.eu", "earthquake.usgs.gov", "geonet nz", "geonet", "gdacs", "noaa", "nws", "weather.gov",
+    "smithsonian", "gvp", "volcano discovery", "volcanodiscovery", "european-mediterranean seismological centre",
+}
+_MAG = re.compile(r"(?:\bM\s?|magnitude\s+)(\d+(?:\.\d+)?)", re.I)
+
+
+def _norm_src(s):
+    return re.sub(r"[\s:;,.\-–]+", " ", str(s or "").lower()).strip()
+
+
+def is_source_name(text, src=""):
+    """True when the headline is empty or only a feed / outlet name (EMSC, USGS:, the row's own source)."""
+    n = _norm_src(text)
+    if not n:
+        return True
+    if n in SOURCE_NAMES:
+        return True
+    return bool(src and n == _norm_src(src))
+
+
+def descriptive_headline(title, kind="", loc="", src="", summary=""):
+    """display_headline(), but never a bare source name: a quake or volcano with a name-only title becomes
+    "M4.5 earthquake near Davao, Mindanao" / "Volcanic activity near X". Any other kind with a name-only title returns ''
+    so the caller can hide the row. Idempotent."""
+    h = display_headline(title, location=loc or None)
+    if not is_source_name(h, src):
+        return h
+    place = tidy_text(loc or "").split(";")[0].strip(" ,")
+    k = str(kind or "").lower()
+    blob = f"{title} {summary}"
+    if k in ("quake", "earthquake") or re.search(r"earthquake|quake|seismic", blob, re.I):
+        m = _MAG.search(blob)
+        lead = f"M{m.group(1)} earthquake" if m else "Earthquake"
+        return f"{lead} near {place}" if place else lead
+    if k in ("volcano", "volcanic") or re.search(r"volcan|eruption", blob, re.I):
+        return f"Volcanic activity near {place}" if place else "Volcanic activity"
+    return ""

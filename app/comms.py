@@ -53,7 +53,7 @@ html body.comms-page>main#main.comms-main{
 
 .comms-inv{margin:clamp(28px,4vw,48px) auto 0;display:flex;gap:10px;justify-content:center;align-items:center;
   width:100%;max-width:440px;padding:0 20px;box-sizing:border-box}
-.comms-inv input{flex:1 1 auto;min-width:0;height:48px;box-sizing:border-box;border-radius:9999px;border:1px solid rgba(255,255,255,.28);
+.comms-inv input{flex:1 1 auto;min-width:0;height:40px;box-sizing:border-box;border-radius:9999px;border:1px solid rgba(255,255,255,.28);
   background:#0a0a0a;color:#fff;padding:0 20px;font:500 16px/1 var(--bn-font-ui,Inter,system-ui,sans-serif);outline:none;text-align:center;
   -webkit-appearance:none;appearance:none}
 .comms-inv input::placeholder{color:rgba(255,255,255,.45)}

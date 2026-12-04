@@ -48,7 +48,7 @@ a.sx-r:hover,a.sx-r:focus-visible{color:#fff}
 .sx-r .c.up{color:#fff}
 .sx-src{margin:9px 0 0;font:500 9.5px/1.3 var(--sx);letter-spacing:.16em;text-transform:uppercase;color:var(--ink4)}
 /* hairline pill button (spacex.com) */
-.sx-btn{display:inline-flex;align-items:center;gap:14px;height:50px;padding:0 26px 0 30px;border:1px solid rgba(240,240,250,.85);border-radius:999px;color:#fff;font:500 12px/1 var(--sx);letter-spacing:.24em;text-transform:uppercase;text-decoration:none;background:rgba(0,0,0,.08);-webkit-tap-highlight-color:transparent;transition:background .35s ease,color .35s ease,border-color .35s ease}
+.sx-btn{display:inline-flex;align-items:center;gap:14px;height:40px;padding:0 26px 0 30px;border:1px solid rgba(255,255,255,.7);border-radius:999px;color:#fff;font:600 11px/1 var(--sx);letter-spacing:.14em;text-transform:uppercase;text-decoration:none;background:rgba(5,6,10,.66);-webkit-tap-highlight-color:transparent;transition:background .35s ease,color .35s ease,border-color .35s ease}
 .sx-btn svg{width:16px;height:16px;transition:transform .35s ease}
 .sx-btn:hover,.sx-btn:focus-visible{background:#F0F0FA;color:#000;border-color:#F0F0FA}
 .sx-btn:hover svg{transform:translateX(3px)}
@@ -84,7 +84,6 @@ body.bnt-home a.sx-btn{color:#fff}body.bnt-home a.sx-btn:hover,body.bnt-home a.s
  .sx-r .tm{display:none}
  .sx-kv>div{padding:10px 10px 10px 0}.sx-kv>div+div{padding-left:10px}
  .sx-kv b{font-size:24px}.sx-kv span{font-size:9px;letter-spacing:.14em}
- .sx-btn{height:48px}
  .sx::after{background:linear-gradient(0deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.62) 42%,rgba(0,0,0,.08) 72%),linear-gradient(180deg,rgba(0,0,0,.5) 0%,rgba(0,0,0,0) 18%)}
 }
 @media (max-height:640px){.sx-d .sx-r:nth-of-type(n+3){display:none}.sx-l{display:none}}

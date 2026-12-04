@@ -752,7 +752,7 @@
   var toastT = 0, toastN = 0, toastLast = null;
   function toast(o) {
     toastN++; toastLast = o; var el = $("m3_toast");
-    el.innerHTML = '<i class="m3-live on"></i><span><b>Live</b> · +' + toastN + " new signal" + (toastN === 1 ? "" : "s") + '</span><em>' + esc((o.loc || "").split(",")[0]) + "</em>";
+    el.innerHTML = '<i class="m3-live on"></i><span><b>Live</b> · +' + toastN + " new signal" + (toastN === 1 ? "" : "s") + '</span>' + (toastN === 1 ? '<em>' + esc((o.loc || "").split(",")[0]) + "</em>" : "");   /* t576u: a place only when ONE signal landed; "+28 new signals Turkey" named the last pin for all 28 */
     el.hidden = false; requestAnimationFrame(function () { el.classList.add("on"); });
     clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; toastN = 0; }, 400); }, 5200);
   }
