@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "topic_sub_assets"
-VERSION = "20261204-sub1"
+VERSION = "20261204-sub2"
 SITE = "https://blackout.network"
 URL_PREFIX = "/og/topic/"
 _SLUG = re.compile(r"^[a-z][a-z0-9]{1,23}$")
@@ -44,8 +44,9 @@ WEATHER = (
                     r"fire weather|fire danger|acres|containment|fires?|blazes?)\b"), None),
     ("winter", _r(r"\b(snow\w*|blizzards?|ice storms?|freez\w+|frost\w*|sleet|wind chill|winter (storm|weather)|cold (wave|snap)|"
                   r"extreme cold|polar vortex|avalanche\w*|whiteout)\b"), None),
-    ("storm", _r(r"\b(thunderstorms?|lightning|hail\w*|severe (storm|weather)|damaging winds?|high winds?|wind (advisory|warning)|"
-                 r"gales?|derecho|squall\w*|storms?)\b"), _SPORT),
+    ("wind", _r(r"\b(gales?|high winds?|wind (advisory|warning|watch)|damaging winds?|windstorms?|storm[- ]force|hurricane[- ]force wind|"
+                r"derecho|storm (warning|watch)|gusts?)\b"), _SPORT),
+    ("storm", _r(r"\b(thunderstorms?|lightning|hail\w*|severe (storm|weather)|squall\w*|storms?)\b"), _SPORT),
     ("heat", _r(r"\b(heat ?waves?|excessive heat|extreme heat|heat (advisory|warning|dome|index|stress)|record (high|heat|temperatures?)|"
                 r"droughts?|scorching|dry spell)\b"), _SPORT),
     ("landslide", _r(r"\b(landslides?|mudslides?|mud ?flows?|rock ?falls?|rockslides?|debris flows?|slope collapse)\b"), _POLL),

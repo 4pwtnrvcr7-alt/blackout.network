@@ -46,6 +46,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(T.classify("weather", "Excessive Heat Warning for Phoenix"), "heat")
         self.assertEqual(T.classify("weather", "Ayancik landslide prompts evacuation"), "landslide")
         self.assertEqual(T.classify("weather", "Dense Fog Advisory"), "dustfog")
+        self.assertEqual(T.classify("weather", "Gale Watch for coastal waters off Maine, USA, ME through Dec 6"), "wind")
+        self.assertEqual(T.classify("weather", "High Wind Warning issued November 29 by NWS Morristown TN"), "wind")
+        self.assertEqual(T.classify("weather", "Storm Warning issued November 29 by NWS Medford OR"), "wind")
+        self.assertEqual(T.classify("weather", "Winter Storm Warning issued December 3 by NWS Juneau AK"), "winter")
+        self.assertEqual(T.classify("weather", "Tropical Storm Warning for the Florida Keys"), "tropical")
 
     def test_sport_and_politics_never_get_hazard_art(self):
         for t in ["Hurricanes Coach Outlines Development Goals for Defenseman", "Golden Hurricane snaps losing streak with win over IU Indy",
