@@ -32,6 +32,7 @@ ROUTES = {
     "/api/heatmap": "heatmap",
     "/api/rt": "realtime",           # Nov 21 2026 (pt1688u): live Wire + map stream: /api/rt/stream (SSE), /since, /status, /client.js
     "/og/share": "share_card",       # Nov 25 2026: unique 1200x675 cards for the Post on X buttons (ahead of /og; falls back to share_cards.card_png)
+    "/og/story": "story_image",     # Dec 4 2026 (t519u/t520u): the rank 7+ story's own x7 image (same bytes as the X post) as share card + page hero; ahead of /og
     "/og/topic": "topic_og",        # Dec 2 2026 (Matt t360u-t363u): 1200x630 approved topic catalog JPEGs for /wire story share cards (ahead of /og)
     "/share": "share_cards",         # Nov 25 2026: per-item Post on X landing pages (og:image + twitter:card) /share/<kind>/<id>
     "/api/share": "share_cards",     # bnshare.js + /api/share/tags (hashtags from x_share.py)

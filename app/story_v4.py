@@ -479,6 +479,12 @@ def build(cid):
                          "label": c.get("label") or c.get("caption") or "", "link": c.get("link") or ""}
         except Exception:
             photo = None
+    x7img = None
+    try:   # t520u: the image x7 posted to X for this story is the hero and the share card (story_image is the one source of truth)
+        import story_image as SIM
+        x7img = SIM.hero(cid)
+    except Exception:
+        x7img = None
     xu = ""
     try:   # the previous page's Post on X intent: baked-in ready.tags, hub tag builder (5+ ordered legal tags), x_share body
         xu = story._story_intent(cid, title, r.get("location") or "", r.get("category") or "", brief, rank, watch, r.get("hidden") or 0, al, what) or ""
@@ -497,7 +503,7 @@ def build(cid):
     since_n = 0
     return dict(cid=cid, r=r, pr=pr, note=note, title=title, rank=rank, watch=watch, cat=cat, place=place, loc=loc, lat=lat, lon=lon, prec=prec,
                 nws=nws, dek=dek, what=what, summ=summ, first=first, seen=seen, upd=upd, srcs=srcs, n_out=n_out, photo=photo, al=al,
-                tags=tags[:8], xu=xu)
+                tags=tags[:8], xu=xu, x7img=x7img)
 
 
 def _tile(label, value, sub=""):
@@ -695,13 +701,22 @@ def render(cid, live=False, since=""):
     impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
     # ---------------- hero media
     hero_kind, hero_media, hero_cap, geo_json = "earth", "", "", None
+    radar_stamp = ""
     if nws and nws.get("geometry"):
+        _t = nws.get("sent") or nws.get("onset") or d["first"]
+        if _t:
+            _tu = _t.astimezone(timezone.utc); _tu = _tu - timedelta(minutes=_tu.minute % 5, seconds=_tu.second, microseconds=_tu.microsecond)
+            radar_stamp = _tu.strftime("%Y%m%d%H%M")
+    if d.get("x7img"):
+        hx = d["x7img"]; hero_kind = "x7"
+        geo_json = nws["geometry"] if (nws and nws.get("geometry")) else None      # the live radar map moves down to "Where" (below)
+        hero_media = (f'<img class="s4-himg" src="{E(hx["src"])}" width="{int(hx["w"])}" height="{int(hx["h"])}" alt="{E(hx["alt"] or d["title"])}" '
+                      f'fetchpriority="high" decoding="async">')
+        hero_cap = hx.get("credit_line") or ""
+    elif nws and nws.get("geometry"):
         hero_kind = "radar"; geo_json = nws["geometry"]
         t = nws.get("sent") or nws.get("onset") or d["first"]
-        stamp = ""
-        if t:
-            tu = t.astimezone(timezone.utc); tu = tu - timedelta(minutes=tu.minute % 5, seconds=tu.second, microseconds=tu.microsecond)
-            stamp = tu.strftime("%Y%m%d%H%M")
+        stamp = radar_stamp
         hero_media = (f'<div class="s4-map s4-map-hero" id="s4_hero_map" data-lat="{E(d["lat"] or "")}" data-lon="{E(d["lon"] or "")}" '
                       f'data-radar="{E(stamp)}" data-hot="{1 if hot else 0}" aria-label="Radar at the time of the warning"></div>')
         hero_cap = f'Radar at {et_time(t)} ET · warned area outlined' if t else "Radar · warned area outlined"
@@ -838,8 +853,9 @@ def render(cid, live=False, since=""):
                      '<p class="s4-note">Ranks follow our published scoring rules. A high rank is not the same as a high risk to you. <a href="/scoring">How we score</a></p>', "s4-wrap s4-mid"))
     if hero_kind != "radar" and d["lat"] is not None:
         cap = d["place"] + (" · approximate area" if d["prec"] == "state" else "")
+        _rx = (f' data-radar="{E(radar_stamp)}" data-fit="1"' if (hero_kind == "x7" and geo_json and radar_stamp) else "")
         body.append(f'<section class="s4-sec s4-where"><div class="s4-wrap">{_hd("Where", d["place"] or "On the map")}</div>'
-                    f'<div class="s4-mapbleed s4-rv"><div class="s4-map" id="s4_map" data-lat="{E(d["lat"])}" data-lon="{E(d["lon"])}" data-prec="{E(d["prec"])}" data-hot="{1 if hot else 0}"></div>'
+                    f'<div class="s4-mapbleed s4-rv"><div class="s4-map" id="s4_map" data-lat="{E(d["lat"])}" data-lon="{E(d["lon"])}" data-prec="{E(d["prec"])}" data-hot="{1 if hot else 0}"{_rx}></div>'
                     f'<div class="s4-mapbar"><span>{ic("pin")}{E(cap)}</span><a class="s4-pill s4-pill-solid" href="{map_href}">{ic("map")}<span>View on map</span></a></div></div></section>')
     todo = (nws or {}).get("instruction") or note.get("what_to_do") or ""
     wea = (nws or {}).get("wea") or ""
@@ -907,7 +923,8 @@ def render(cid, live=False, since=""):
                 f'<button type="button" class="s4-pill" data-share hidden>{ic("share")}<span>Share</span></button></div></div></div></section>')
     body.append("".join(more))
     cred = []
-    if hero_kind == "radar" or album: cred.append("Radar: NOAA NEXRAD via Iowa Environmental Mesonet")
+    if hero_kind == "radar" or album or (hero_kind == "x7" and geo_json): cred.append("Radar: NOAA NEXRAD via Iowa Environmental Mesonet")
+    if hero_kind == "x7" and hero_cap: cred.append(hero_cap.rstrip("."))
     if nws: cred.append("Alert text: National Weather Service")
     if hero_kind == "photo" and d["photo"].get("credit"): cred.append("Photo: " + d["photo"]["credit"] + (f' ({d["photo"]["license"]})' if d["photo"].get("license") else ""))
     if hero_kind == "earth": cred.append("Image: NASA, Earth from orbit (not this event)")
@@ -953,7 +970,8 @@ def render(cid, live=False, since=""):
         out = W.shell(f"{d['title']} | BLACKOUT.NETWORK", d["dek"] or d["title"], page_body, f"/preview/story/{cid}", rank=rank, noindex=True)
     out = out.replace('<body class="w2">', '<body class="w2 s4b">', 1)
     out = out.replace("</head>", '<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>'
-                      + ('<link rel="preconnect" href="https://mesonet.agron.iastate.edu" crossorigin>' if (hero_kind == "radar" or album) else "")
+                      + ('<link rel="preconnect" href="https://mesonet.agron.iastate.edu" crossorigin>' if (hero_kind == "radar" or album or (hero_kind == "x7" and geo_json)) else "")
+                      + (f'<link rel="preload" as="image" href="{E(d["x7img"]["src"])}">' if hero_kind == "x7" else "")
                       + ('<link rel="preload" as="image" href="' + EARTH + '">' if hero_kind == "earth" else "")
                       + ('<link rel="preload" as="script" href="/api/signal/maplibre-gl.js"><link rel="stylesheet" href="/api/signal/maplibre-gl.css">' if (hero_kind == "radar" or d["lat"] is not None) else "")
                       + "</head>", 1)
@@ -1053,6 +1071,13 @@ body.s4b{background:#05060a}
 .s4-hero{position:relative;min-height:min(92svh,940px);display:flex;align-items:flex-end;isolation:isolate}
 .s4-hm{position:absolute;inset:0;z-index:-2;overflow:hidden;background:radial-gradient(120% 80% at 70% 20%,#121826 0%,#05060a 70%)}
 .s4-himg{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.06);animation:s4drift 24s ease-out forwards}
+/* t520u: the x7 image is the hero at its own 16:9 shape (never cropped by the viewport: its tag and place label sit in the middle 80%), credit under it */
+.s4-hero.s4-hero-x7{display:flex;flex-direction:column;align-items:stretch;min-height:0;padding:clamp(76px,9vw,110px) var(--gut) 0;isolation:auto}
+.s4-hero-x7 .s4-hm{order:0;width:100%;position:relative;inset:auto;z-index:0;max-width:1180px;margin:0 auto;aspect-ratio:16/9;border-radius:clamp(14px,2vw,26px);background:#05060a;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.s4-hero-x7 .s4-himg{transform:none;animation:none;object-fit:contain;width:100%;height:100%}
+.s4-hero-x7 .s4-veil,.s4-hero-x7 .s4-scroll{display:none}
+.s4-hero-x7 .s4-hc{order:2;padding:clamp(22px,3vw,40px) 0 clamp(40px,5vw,72px)}
+.s4-hero-x7 .s4-hcap{order:1;position:static;width:100%;max-width:1180px;margin:12px auto 0;text-align:left;text-transform:none;letter-spacing:.02em;font-size:11px;line-height:1.5;color:var(--mu2,rgba(236,238,245,.55))}
 .s4-earth{object-position:50% 100%;transform-origin:50% 100%;filter:saturate(.9) brightness(.92)}
 @keyframes s4drift{to{transform:scale(1)}}
 .s4-map{width:100%;height:100%}
@@ -1247,6 +1272,7 @@ body.s4b{background:#05060a}
 @media (max-width:1024px){.s4-relrow{grid-template-columns:repeat(2,1fr)}.s4-arcwrap,.s4-dwrap{grid-template-columns:1fr}.s4-dsvg,.s4-arc{max-width:520px;margin:0 auto}}
 @media (max-width:700px){
  .s4-hero{min-height:88svh}
+ .s4-hero.s4-hero-x7{min-height:0}
  .s4-hc{padding-top:96px}
  .s4-hcap{top:72px;right:auto;left:var(--gut);max-width:calc(100vw - 2*var(--gut));text-align:left;font-size:9px}
  .s4-scroll{display:none}
@@ -1415,6 +1441,7 @@ function make(el){var lat=parseFloat(el.getAttribute("data-lat")),lon=parseFloat
    m.addLayer({id:"poly-f",type:"fill",source:"poly",paint:{"fill-color":hotm?"#e5484d":"#ffffff","fill-opacity":.12}});
    m.addLayer({id:"poly-l",type:"line",source:"poly",paint:{"line-color":hotm?"#ff6b6f":"#ffffff","line-width":2.2}});
    var b=bbox(gj),H=el.clientHeight,Wd=el.clientWidth,pad=phone?{top:120,bottom:Math.round(H*.58),left:40,right:40}:(Wd<1200?{top:150,bottom:Math.round(H*.5),left:Math.round(Wd*.4),right:60}:{top:160,bottom:Math.round(H*.42),left:Math.round(Wd*.5),right:90});
+   if(el.getAttribute("data-fit")==="1")pad={top:40,bottom:40,left:40,right:40};
    var cam=null;try{cam=m.cameraForBounds([[b[0],b[1]],[b[2],b[3]]],{padding:pad,maxZoom:9})}catch(e){}
    if(cam){m.jumpTo({center:cam.center,zoom:RM?cam.zoom:cam.zoom+.6});if(!RM)m.easeTo({center:cam.center,zoom:cam.zoom,duration:3800,easing:function(t){return 1-Math.pow(1-t,3)}})}}
   else if(!isNaN(lat)){var d=D.createElement("div");d.className=(prec==="state"?"s4-area":"s4-pin")+(hotm?" hot":"");new maplibregl.Marker({element:d}).setLngLat([lon,lat]).addTo(m);

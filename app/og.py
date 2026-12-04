@@ -869,7 +869,16 @@ def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og
     else:
         img = _approved_image(image=image, key=key)
     u = (img or "").lower()
-    if "/og/topic/" in u:
+    wd = "1200"
+    if "/og/story/" in u:      # t520u: the story's own x7 image, real size from the store
+        typ, hgt = "image/jpeg", "675"
+        try:
+            import story_image
+            _r = story_image.get(str(story_id)) or {}
+            wd, hgt = str(_r.get("w") or 1200), str(_r.get("h") or 675)
+        except Exception:
+            pass
+    elif "/og/topic/" in u:
         typ, hgt = "image/jpeg", "630"
     elif "/og/share/" in u or "/og/wire/" in u:
         typ, hgt = "image/png", "675"
@@ -886,7 +895,7 @@ def tags(*, title, desc, url, image=None, key=None, story_id=None, rank=None, og
         f'<meta property="og:image" content="{E(img)}">'
         f'<meta property="og:image:secure_url" content="{E(img)}">'
         f'<meta property="og:image:type" content="{typ}">'
-        f'<meta property="og:image:width" content="1200">'
+        f'<meta property="og:image:width" content="{wd}">'
         f'<meta property="og:image:height" content="{hgt}">'
         f'<meta property="og:image:alt" content="{E(t)}">'
         f'<meta name="twitter:card" content="summary_large_image">'
