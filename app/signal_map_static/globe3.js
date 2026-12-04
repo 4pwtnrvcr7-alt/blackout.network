@@ -458,7 +458,8 @@
   function css() {
     var s = d.createElement("style"); s.id = "g3_css";
     s.textContent = ".g3-sky-cv{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;pointer-events:none;background:#010103}" +
-      "html body.g3-sky .m3-map{background:transparent}html body.g3-sky.m3-flat .m3-map{background:#04060b}body.m3-flat .g3-sky-cv{display:none}";
+      "html body.g3-sky .m3-map{background:transparent}html body.g3-sky.m3-flat .m3-map{background:#04060b}body.m3-flat .g3-sky-cv{display:none}" +
+      ".m3-cell[data-tool^=\"g3-\"] .m3-sl{overflow:visible;text-overflow:clip;letter-spacing:-.02em}";
     d.head.appendChild(s);
   }
 
