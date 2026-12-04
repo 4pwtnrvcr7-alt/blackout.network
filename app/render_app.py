@@ -213,6 +213,15 @@ def _disk_status():
     except Exception:
         return {"on": False}
 
+def _pg_status():
+    """Dec 4 2026: Postgres dual-write counts for /healthz (no emails, no URLs)."""
+    try:
+        import pg_durable
+        st = pg_durable.status()
+        return {k: st.get(k) for k in ("on", "url_set", "newsletter_rows", "newsletter_active", "blobs", "last_sync", "last_error")}
+    except Exception:
+        return {"on": False}
+
 def _permalinks_status():
     """CD-29: durable permalink ledger counts for /healthz (rows, hub rows, wanted ids, rescued, last cycle)."""
     try:
@@ -1085,7 +1094,7 @@ class RH(server.H):
                 ps = share_card.photo_status() or {}
             except Exception:
                 ps = {}
-            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(), "permalinks": _permalinks_status(),
+            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(), "pg": _pg_status(), "permalinks": _permalinks_status(),
                                                  "wire": BOOT_WARM["wire"], "og": BOOT_WARM["og"],
                                                  "photo_q": int(ps.get("depth") or 0), "photo_last": ps.get("last") or "",
                                                  "photo_worker": bool(ps.get("worker")),
@@ -1366,6 +1375,12 @@ if __name__ == "__main__":
             with _mlock:
                 MAN[rel] = _sha(os.path.join(BASE, rel))
                 _save_manifest()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 4 2026: dual-write newsletter + durable blobs to Render Postgres when DATABASE_URL is set.
+        import pg_durable
+        pg_durable.restore_on_boot()
+        pg_durable.start()
     except Exception:
         traceback.print_exc()
     t = threading.Thread(target=_render_bg, daemon=True); t.start()
