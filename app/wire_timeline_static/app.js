@@ -1271,7 +1271,7 @@ var rzT=0;W.addEventListener("resize",function(){clearTimeout(rzT);rzT=setTimeou
 (function(){
   if(W.BN_PTR_OFF||W.BN_WIRE_PTR===0||W.BN_WIRE_PTR==="0")return;
   var main=$("tl_main");if(!main||!bar||!d.body)return;
-  var PTR_AUDIO_V=2; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
+  var PTR_AUDIO_V=3; /* bump to swap the stems: replace app/static/audio/ptr-womp-*.mp3.b64 */
   var HB=460,OVER=2,RUBBER=340,SLOPE=.8,MIN_BUSY=1100,MAX_BUSY=7000,DONE_MS=+W.BN_PTR_DONE_MS||500; /* BN_PTR_DONE_MS: QA hook to hold the completion state */
   var box=d.createElement("div");
   box.id="tl_ptr";box.className="tl-ptr";box.setAttribute("aria-hidden","true");box.setAttribute("data-state","idle");

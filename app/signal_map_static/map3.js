@@ -1362,7 +1362,7 @@
       function ok(b) { if (b && AU.ac === c) { AU.buf[k] = b; AU.src[k] = "mp3"; } }
       try { var p = c.decodeAudioData(AU.ab[k].slice(0), ok, function () {}); if (p && p.then) p.then(ok).catch(function () {}); } catch (e) {} }
     function prefetch() { Object.keys(STEMS).forEach(function (k) { if (AU.ab[k] || AU.loading[k]) return; AU.loading[k] = 1;
-      try { fetch("/audio/" + STEMS[k] + ".mp3?v=1").then(function (r) { if (!r || !r.ok) throw 0; return r.arrayBuffer(); }).then(function (ab) { AU.ab[k] = ab; AU.loading[k] = 0; decode(k); }).catch(function () { AU.loading[k] = 0; }); } catch (e) { AU.loading[k] = 0; } }); }
+      try { fetch("/audio/" + STEMS[k] + ".mp3?v=3").then(function (r) { if (!r || !r.ok) throw 0; return r.arrayBuffer(); }).then(function (ab) { AU.ab[k] = ab; AU.loading[k] = 0; decode(k); }).catch(function () { AU.loading[k] = 0; }); } catch (e) { AU.loading[k] = 0; } }); }
     function session() { try { var S = navigator.audioSession; if (S && !muted() && S.type !== "playback") S.type = "playback"; } catch (e) {} }
     function ctx() { try { if (AU.ac && AU.ac.state !== "closed") return AU.ac; var AC = W.AudioContext || W.webkitAudioContext; if (!AC) return null;
         session(); var c = AU.ac = new AC(); AU.buf = {}; AU.src = {}; AU.voices = []; synthAll(c); Object.keys(STEMS).forEach(decode);
