@@ -148,14 +148,25 @@
     if (skip !== "k" && anyOn(st.k) && !st.k[o.k]) return false;
     if (skip !== "g" && anyOn(st.g) && !st.g[o.g]) return false;
     if (cut && o.ts < cut) return false;
-    if (anyOn(st.sevs)) { if (!st.sevs[Math.max(0, Math.min(10, Math.round(o.r)))]) return false; }
-    else if (st.sev === "0-3" && o.r > 3) return false; if (st.sev === "4-6" && (o.r < 4 || o.r > 6)) return false; if (st.sev === "7-10" && o.r < 7) return false;
+    if (!sevPass(o)) return false;
     if (st.loc && miles(st.loc.lat, st.loc.lon, o.lat, o.lon) > st.rad) return false;
     if (st.q) { var ws = st.q.toLowerCase().split(/\s+/).filter(Boolean); for (var i = 0; i < ws.length; i++) if (o.hay.indexOf(ws[i]) < 0) return false; }
     return true;
   }
+  function sevPass(o) {
+    if (anyOn(st.sevs)) return !!st.sevs[Math.max(0, Math.min(10, Math.round(o.r)))];
+    if (st.sev === "0-3" && o.r > 3) return false; if (st.sev === "4-6" && (o.r < 4 || o.r > 6)) return false; if (st.sev === "7-10" && o.r < 7) return false;
+    return true;
+  }
   function anyOn(m) { for (var k in m) if (m[k]) return true; return false; }
-  function nFilter() { return (anyOn(st.k) ? 1 : 0) + (st.time && st.time !== "24h" ? 1 : 0) + (st.sev || anyOn(st.sevs) ? 1 : 0); }
+  /* how many rows would show with some filters swapped out (used by the empty-state hint) */
+  function countWith(over) {
+    var keep = {}, n = 0, cut, k; for (k in over) { keep[k] = st[k]; st[k] = over[k]; }
+    cut = timeCut(); rows.forEach(function (o) { if (pass(o, null, cut)) n++; });
+    for (k in keep) st[k] = keep[k]; return n;
+  }
+  function sevActive() { var n = 0, i; if (st.sev) return true; for (i = 0; i <= 10; i++) if (st.sevs[i] || st.sevs[String(i)]) n++; return n > 0 && n < 11; }
+  function nFilter() { return (anyOn(st.k) ? 1 : 0) + (st.time && st.time !== "24h" ? 1 : 0) + (sevActive() ? 1 : 0); }
   function nPlace() { return (anyOn(st.g) ? 1 : 0) + (st.loc ? 1 : 0) + (st.q ? 1 : 0); }
   function nActive() { return nFilter() + nPlace(); }
   function apply() {
@@ -172,11 +183,12 @@
       if (!haveData) { if (!e.textContent || warming) e.textContent = "…"; return; }
       e.textContent = n ? n.toLocaleString() : (warming ? "…" : "0"); e.parentNode.classList.toggle("m3-zero", !n && !warming); }); }
     put("#m3_types", ck); put("#m3_regs", cg);
-    ["m3_types", "m3_regs"].forEach(function (id, i) { var on = !anyOn(i ? st.g : st.k); $(id).classList.toggle("m3-allon", on); var b = $(i ? "m3_allregs" : "m3_alltypes"); if (b) b.setAttribute("aria-pressed", String(on)); });
+    paintKinds();
     writeURL();
     var nf = nFilter(), np = nPlace(); $("m3_fn").hidden = !nf; $("m3_fn").textContent = nf;
     var pln = $("m3_pln"); if (pln) { pln.hidden = !np; pln.textContent = np; }
     $("m3_dn").textContent = shown.length.toLocaleString();
+    emptyState();
     $("m3_pn").textContent = nf ? nf + " active" : "";
     countLine();
     /* Dec 2 2026 (t333u): apply() runs on every live read (every 15 s, plus twice per released story). Re-sending three GeoJSON sources
@@ -185,13 +197,43 @@
     var sig = rowsRev + "|" + shown.map(function (o) { return o.id; }).join(",");
     if (ready && sig !== dataSig) { dataSig = sig; setPts(); map.getSource("heat").setData(fc(shown)); }
   }
+  /* Dec 4 2026 (Matt 1:23 PM, "SHOW 0 SIGNALS and not a single pin"): a filter set that matches nothing says so, says why, and offers the way out. */
+  var WLAB = { "1h": "the last hour", "6h": "the last 6 hours", today: "today", "24h": "the last 24 hours", "7d": "the last 7 days", "30d": "the last 30 days", all: "all time" };
+  function emptyWhy() {
+    var tw = WLAB[st.time || "24h"] || "this window", kinds = Object.keys(st.k).filter(function (k) { return st.k[k]; }).map(function (k) { return TL[k] || k; });
+    var klab = kinds.length ? (kinds.length > 2 ? kinds.length + " types" : kinds.join(" and ")) : "";
+    var sv = sevActive() ? (RKF ? RKF.label() : "this severity").replace(/^Ranks? /, "rank ") : "";
+    var parts = [], hint = "", n;
+    if (inWin === 0) return { msg: "No mapped signals in " + tw + ".", hint: "Try a longer Time window." };
+    if (sv && klab) {
+      n = countWith({ sevs: {}, sev: "" });
+      if (n) return { msg: "No " + klab + " signals at " + sv + " in " + tw + ".", hint: n.toLocaleString() + " " + klab + (n === 1 ? " signal matches" : " signals match") + " at any severity. Lower Severity or pick another type." };
+      n = countWith({ k: {} });
+      if (n) return { msg: "No " + klab + " signals in " + tw + ".", hint: n.toLocaleString() + " signals at " + sv + " are about other types. Choose All types or a longer window." };
+    }
+    if (sv) { n = countWith({ sevs: {}, sev: "" }); return { msg: "No signals at " + sv + " in " + tw + ".", hint: (n ? n.toLocaleString() + " signals show at any severity. " : "") + "Tap All in Severity or choose a longer window." }; }
+    if (klab) { return { msg: "No " + klab + " signals in " + tw + ".", hint: "Choose All types or a longer Time window." }; }
+    if (anyOn(st.g) || st.loc || st.q) return { msg: "Nothing matches this place or search.", hint: "Clear Place, or widen the radius." };
+    return { msg: "No signals match these filters.", hint: "Tap Clear all to start over." };
+  }
+  function emptyState() {
+    var el = $("m3_empty"), btn = $("m3_done"); if (!el) return;
+    var empty = shown.length === 0 && loadedOnce && !warming && rows.length > 0;   /* audit: also while older stories load (it used to stay blank with no message) */
+    el.hidden = !empty; if (btn) btn.classList.toggle("m3-none", shown.length === 0);
+    var fh = $("m3_fhint");
+    if (!empty) { if (fh) fh.hidden = true; return; }
+    var w = emptyWhy(); if (histOn2) w = { msg: w.msg, hint: "Older stories are still loading, so more may appear. " + w.hint };
+    $("m3_empty_msg").textContent = w.msg; $("m3_empty_hint").textContent = w.hint;
+    if (fh) { fh.hidden = false; fh.textContent = w.msg + " " + w.hint; }
+  }
   function countLine() {
     var n = shown.length, tot = inWin;
     if (!rows.length && (warming || !loadedOnce)) { $("m3_count").textContent = warming ? "Warming up the live Wire…" : "Loading signals…"; $("m3_dot").className = "m3-live poll"; return; }
     var full = n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : "");
     $("m3_stat").setAttribute("aria-label", full);
     var bg = $("m3_dbadge"); if (bg) { bg.textContent = n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (Math.round(n / 100) / 10) + "k" : String(n); }
-    $("m3_count").textContent = n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "");      /* Dec 3 2026: the count lives in the dock, there is room for the whole line */
+    var capNote = (counts && counts.capped && counts.cap) ? " (most recent and highest rank, cap " + Number(counts.cap).toLocaleString() + ")" : "";
+    $("m3_count").textContent = n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "") + capNote;      /* Dec 3 2026: the count lives in the dock, there is room for the whole line */
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
     $("m3_stat").title = counts ? (counts.mapped + " mapped · " + counts.excluded_no_location + " Wire stories have no specific location and are not mapped") : "";
   }
@@ -276,7 +318,7 @@
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
     W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
-    W.__m3 = { map: function () { return map; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, lv: function () { layerVis(); }, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
+    W.__m3 = { map: function () { return map; }, pins: function () { var n = 0, f = [].concat(map.querySourceFeatures("pts"), map.querySourceFeatures("fresh")), seen = {}; f.forEach(function (x) { var p = x.properties || {}; if (p.cluster) { var k = "c" + p.cluster_id; if (!seen[k]) { seen[k] = 1; n += p.point_count || 0; } } else { var j = "p" + p.id; if (!seen[j]) { seen[j] = 1; n++; } } }); return n; }, shownIds: function () { return shown.map(function (o) { return o.id; }); }, allRows: function () { return rows.map(function (o) { return { id: o.id, r: o.r, k: o.k, g: o.g, ts: o.ts, lat: o.lat, lon: o.lon }; }); }, setTime: setTime, empty: function () { var e = $("m3_empty"); return { hidden: !e || e.hidden, msg: e ? $("m3_empty_msg").textContent : "", hint: e ? $("m3_empty_hint").textContent : "" }; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, lv: function () { layerVis(); }, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
     ldSet(0.18, "Loading map");
     map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · City lights <a href="https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS Black Marble)' }), "bottom-right");
     setTimeout(function () { var a = d.querySelector(".maplibregl-ctrl-attrib"); if (a) a.classList.remove("maplibregl-compact-show"); }, 50);
@@ -535,24 +577,46 @@
   /* The globe's two pole caps (beyond +-85.05 deg, where no map tile or image exists) are painted from the ocean colour and never get the sun image.
      With Day/Night ON that showed as a flat blue disc on top of the globe (Matt t196u "big circle"). A polar fill layer, drawn above the sun image,
      paints each cap the colour the image would give at that pole (night side dark, lit side bright), so the sphere reads as one surface. */
-  function poleCol(sign, date) {
-    var sun = sunPos(date || new Date()), z = sign * Math.sin(sun.dec), f = sm(-0.075, 0.035, z), zp = z > 0 ? Math.sqrt(z) : 0;
-    var na = 0.91, da = 0.02 + 0.13 * zp, A = na + (da - na) * f, k = 255 * da * f / (A || 1), base = sign > 0 ? [31, 95, 168] : [228, 237, 246];   /* Arctic: the ocean tone; Antarctica: the ice tone over the ocean */
-    var nr = [0.5 * na, 1.5 * na, 6 * na], out = [];
-    for (var i = 0; i < 3; i++) { var prem = nr[i] * (1 - f) + 255 * da * f; out.push(Math.round(Math.min(255, prem + base[i] * (1 - A)))); }
-    var t = (z + 0.03) / 0.045, tw = 0.62 * Math.exp(-t * t);
-    if (tw > 0.002) { var c2 = [112, 118, 214]; for (var j = 0; j < 3; j++) out[j] = Math.round(Math.min(255, out[j] * (1 - tw) + c2[j] * tw)); }
-    return "rgb(" + out[0] + "," + out[1] + "," + out[2] + ")";
+  /* Dec 4 2026 (Matt 1:23 PM, "Circle again", second pass): the cap is the colour the Day/Night image would give the THEME's own pole colour (Antarctic ice over the
+     theme land, the theme's Arctic water), at that longitude. It used to composite a fixed daylit ice white, which no longer matches since Day/Night stopped
+     repainting the basemap (t513u), so Dark showed a pale disc. Same maths as paintSun, so cap and image meet with no seam. */
+  function poleCol(sign, date, lon, base) {
+    var sun = sunPos(date || new Date()), la = sign * 85.0511 * Math.PI / 180, sl = sun.lon * Math.PI / 180, lo = (lon || 0) * Math.PI / 180;
+    var z = Math.sin(la) * Math.sin(sun.dec) + Math.cos(la) * Math.cos(sun.dec) * Math.cos(lo - sl), f = sm(-0.075, 0.035, z), zp = z > 0 ? Math.sqrt(z) : 0;
+    var na = 0.91, da = 0.02 + 0.13 * zp, nr = [0.5 * na, 1.5 * na, 6 * na], A = na + (da - na) * f, P = [0, 0, 0];
+    for (var i = 0; i < 3; i++) P[i] = nr[i] * (1 - f) + 255 * da * f;
+    var t = (z + 0.03) / 0.045, tw = 0.62 * Math.exp(-t * t), c2 = [112, 118, 214];
+    if (tw > 0.002) { for (var j = 0; j < 3; j++) P[j] += c2[j] * tw * (1 - A); A += tw * (1 - A); }
+    base = base || poleBase(sign);
+    var op = st.theme === "light" ? 0.5 : 1;   /* the sun layer's own raster-opacity for this theme (applyTheme: Standard has a softer night side) */
+    return "rgb(" + [0, 1, 2].map(function (k) { return Math.round(Math.min(255, P[k] * op + base[k] * (1 - A * op))); }).join(",") + ")";
   }
+  /* Dec 4 2026 (Matt 1:23 PM, "Circle again"): the cap used to be one flat fan that did not match the land around it (a pale or dark disc with a hard edge and a pie slice).
+     Now: 16 longitude sectors (a single ring across the antimeridian is dropped by the globe) stacked 8 deep from the Mercator clip toward the equator, each layer a little
+     more opaque (1/8, 1/7 ... 1), so the cap colour fades in over ~6 degrees of latitude and the cap itself covers the clip edge row the globe stretches to the pole.
+     Colour: with Day/Night ON the sun-lit colour the image gives at that pole; with it OFF the theme's own land (Antarctica: ice over background) or ocean (Arctic). */
+  function hex3(h) { h = String(h || "#000").replace("#", ""); if (h.length === 3) h = h.replace(/./g, "$&$&"); return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)]; }
+  function poleBase(sign) {
+    var T = (typeof THEMES !== "undefined" && THEMES[st.theme]) || { bg: "#151a27", water: "#04060b", ice: ["#1a1f2b", 0.55] };
+    if (sign > 0) return hex3(T.water);
+    var bg = hex3(T.bg), ic = hex3(T.ice[0]), a = T.ice[1];
+    return bg.map(function (v, i) { return Math.round(v * (1 - a) + ic[i] * a); });
+  }
+  function poleTheme(sign) { return "rgb(" + poleBase(sign).join(",") + ")"; }
   function poleData(date) {
-    /* Dec 2 2026 (Matt t366u): a 4-corner ±180 rectangle collapses on the globe (the antimeridian edges are the same meridian) and leaves a pie-slice gap at the pole. Fan each cap from the pole around a densely sampled parallel so the disc is a complete 360°. */
-    function cap(sign, col) {
-      var lat0 = sign > 0 ? 85 : -85, pole = sign > 0 ? 90 : -90, n = 72, ring = [[0, pole]], i, lon;
-      for (i = 0; i <= n; i++) { lon = -180 + (360 * i / n); if (i === n) lon = -180; ring.push([lon, lat0]); }
-      ring.push([0, pole]);
-      return { type: "Feature", properties: { c: col }, geometry: { type: "Polygon", coordinates: [ring] } };
-    }
-    return { type: "FeatureCollection", features: [cap(1, poleCol(1, date)), cap(-1, poleCol(-1, date))] };
+    var feats = [], N = 8, NS = 16, CLIP = 85.0511, STEP = 0.75;
+    [1, -1].forEach(function (sign) {
+      var base = poleBase(sign);
+      for (var k = 0; k < N; k++) {
+        var lat0 = sign * (CLIP - (N - k) * STEP), lat1 = sign * CLIP, a = 1 / (N - k);      /* outermost layer first and faintest, innermost last and opaque */
+        for (var i = 0; i < NS; i++) {
+          var lo0 = -180 + 360 * i / NS, lo1 = i === NS - 1 ? 180 : -180 + 360 * (i + 1) / NS;
+          var col = st.sun ? poleCol(sign, date, (lo0 + lo1) / 2, base) : poleTheme(sign);
+          feats.push({ type: "Feature", properties: { c: col, a: a }, geometry: { type: "Polygon", coordinates: [[[lo0, lat0], [lo1, lat0], [lo1, lat1], [lo0, lat1], [lo0, lat0]]] } });
+        }
+      }
+    });
+    return { type: "FeatureCollection", features: feats };
   }
   /* Day/Night ON also lights the basemap itself like the Earth from space (blue ocean, light land, white ice); OFF puts the clean dark globe back exactly. */
   var TONES = [["bg", "background-color", "#151a27", "#8d9a8e"], ["water", "fill-color", "#04060b", "#1f5fa8"], ["water", "fill-opacity", null, 1], ["ice", "fill-color", "#1a1f2b", "#eef4fa"],
@@ -583,11 +647,12 @@
       var before = map.getLayer("lbl-country") ? "lbl-country" : (map.getLayer("heat") ? "heat" : undefined);
       map.addLayer({ id: "sun", type: "raster", source: "sun", paint: { "raster-opacity": 1, "raster-fade-duration": 0, "raster-resampling": "linear" } }, before);
       if (!map.getSource("polecap")) map.addSource("polecap", { type: "geojson", data: poleData() });
-      map.addLayer({ id: "polecap", type: "fill", source: "polecap", paint: { "fill-color": ["get", "c"], "fill-opacity": 1, "fill-antialias": false } }, before);
+      map.addLayer({ id: "polecap", type: "fill", source: "polecap", paint: { "fill-color": ["get", "c"], "fill-opacity": ["get", "a"], "fill-antialias": false } }, before);
       clearInterval(sunTimer);
       sunTimer = setInterval(function () { if (st.sun && map.getSource("sun") && map.getSource("sun").updateImage) { map.getSource("sun").updateImage({ url: paintSun() }); try { map.getSource("polecap").setData(poleData()); } catch (e) {} sunNote(); } }, 60000);
     }
-    ["sun", "polecap"].forEach(function (l) { if (map.getLayer(l)) map.setLayoutProperty(l, "visibility", st.sun ? "visible" : "none"); });
+    if (map.getLayer("sun")) map.setLayoutProperty("sun", "visibility", st.sun ? "visible" : "none");
+    if (map.getLayer("polecap")) { map.setLayoutProperty("polecap", "visibility", "visible"); try { map.getSource("polecap").setData(poleData()); } catch (e) {} }
     dayTone(!!st.sun);
     sunNote();
   }
@@ -771,7 +836,7 @@
     }).catch(function () { preT = setTimeout(preloadAll, 20000); }); }
   /* tap a Type that has nothing in this window: widen to the nearest window that has it, and say so */
   function widenFor(kind) {
-    function has(w) { var c = timeCut(w); return rows.some(function (o) { return o.k === kind && (!c || o.ts >= c); }); }
+    function has(w) { var c = timeCut(w); return rows.some(function (o) { return o.k === kind && (!c || o.ts >= c) && sevPass(o); }); }
     if (has(st.time)) return;
     var order = ["24h", "7d", "30d", "all"], i0 = Math.max(0, order.indexOf(st.time));
     for (var i = i0 + 1; i < order.length; i++) if (has(order[i])) {
@@ -813,8 +878,16 @@
   var TLAB = { "1h": "1H", "6h": "6H", "today": "DAY", "24h": "24H", "7d": "7D", "30d": "30D", "all": "ALL" };
   function paintTime() { var l = $("m3_tlab"), b = $("m3_tbtn"); if (!l || !b) return; var v = st.time || "24h"; l.textContent = TLAB[v] || String(v).toUpperCase();
     d.querySelectorAll("#m3_ftime button[data-ft]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-ft") === v)); });
+    d.querySelectorAll("#m3_time button[data-v]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === v)); });
     var on = d.querySelector('#m3_time button[data-v="' + v + '"]'); b.setAttribute("aria-label", "Time window: " + (on ? on.textContent.trim() : v) + ". Tap to change"); b.title = "Time · " + (on ? on.textContent.trim() : v); }
-  function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
+  function setTime(v, fromPop) {
+    st.time = v || "24h";
+    paintTime();
+    if (fromPop) setPop("t", false);
+    if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
+    if (needFetch(st.time)) load(false); else apply();
+  }
+  function histLoading(on) { histOn2 = !!on; setTimeout(emptyState, 0); var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
   function histSeen(j, win) {
     if (depth(win) < 2 || win !== winOf()) { if (depth(winOf()) < 2) histLoading(false); return; }
@@ -979,9 +1052,32 @@
       st[key] = b.getAttribute("data-v"); if (key === "rad") { st.rad = +st.rad; drawRad(true); }
       apply(); });
   }
+  function kindKeys(id, attr) {
+    return Array.prototype.map.call(d.querySelectorAll("#" + id + " button[" + attr + "]"), function (x) { return x.getAttribute(attr); }).filter(Boolean);
+  }
+  function paintKinds() {
+    [["m3_types", "data-k", "k", "m3_alltypes"], ["m3_regs", "data-g", "g", "m3_allregs"]].forEach(function (row) {
+      var id = row[0], attr = row[1], key = row[2], allId = row[3];
+      var keys = kindKeys(id, attr);
+      var all = !anyOn(st[key]) || (keys.length && keys.every(function (k) { return !!st[key][k]; }));
+      if (all) st[key] = {};
+      if ($(id)) $(id).classList.toggle("m3-allon", all);
+      var b = $(allId); if (b) b.setAttribute("aria-pressed", String(all));
+      d.querySelectorAll("#" + id + " button[" + attr + "]").forEach(function (x) {
+        x.setAttribute("aria-pressed", String(all || !!st[key][x.getAttribute(attr)]));
+      });
+    });
+  }
   function chips(id, attr, key) {
     $(id).addEventListener("click", function (e) { var b = e.target.closest("button[" + attr + "]"); if (!b) return; var v = b.getAttribute(attr);
-      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply();
+      var keys = kindKeys(id, attr), use = keys;
+      if (!anyOn(st[key])) { keys.forEach(function (k) { st[key][k] = k !== v; }); }
+      else {
+        st[key][v] = !st[key][v];
+        var nOn = use.filter(function (k) { return st[key][k]; }).length;
+        if (nOn === 0 || nOn === use.length) st[key] = {};
+      }
+      if (key === "k" && st.k[v]) widenFor(v); apply();
       try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "filter", content_category: key === "k" ? (TL[v] || v || "") : "", content_region: key === "g" ? (RL[v] || v || "") : "" }); } catch (e2) {} });
   }
   function wrapLon(lon) { lon = ((lon + 540) % 360) - 180; return lon === 180 ? -180 : lon; }
@@ -1142,24 +1238,17 @@
     $("m3_tbtn").onclick = function () { setPop("t", !popIs("t")); };
     $("m3_stat").onclick = function () { setPop("s", !popIs("s")); };
     var qt = 0; $("m3_q").addEventListener("input", function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { st.q = v.trim().slice(0, 80); apply(); }, 160); });
-    chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
-    d.querySelectorAll("#m3_types button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.k[x.getAttribute("data-k")])); });
-    d.querySelectorAll("#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.g[x.getAttribute("data-g")])); });
+    chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g"); paintKinds();
     d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); }); paintTime();
-    d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
-      d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
+    d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {}; apply(); }; });
     seg("m3_rad", "rad"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
     $("m3_time").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-v]"); if (!b) return;
-      st.time = b.getAttribute("data-v") || "24h";
-      $("m3_time").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-      paintTime(); setPop("t", false);
-      if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
-      if (needFetch(st.time)) load(false); else apply();
+      setTime(b.getAttribute("data-v") || "24h", true);
     });
-    /* the Time row inside Filters drives the same handler as the Time pop-out, so both always agree */
+    /* Filters Time is single-select and calls setTime directly (never a hidden Time-pop click, which can no-op or leave two pills lit) */
     var ft = $("m3_ftime"); if (ft) ft.addEventListener("click", function (e) { var b = e.target.closest("button[data-ft]"); if (!b) return;
-      var t = $("m3_time").querySelector('button[data-v="' + b.getAttribute("data-ft") + '"]'); if (t) t.click(); });
+      setTime(b.getAttribute("data-ft") || "24h", false); });
     $("m3_locf").addEventListener("submit", function (e) { e.preventDefault(); var q = $("m3_loc").value.trim(), m = $("m3_locmsg");
       if (!q) { st.loc = null; m.hidden = true; drawRad(false); apply(); return; }
       m.hidden = false; m.textContent = "Finding " + q + "…";
@@ -1168,6 +1257,7 @@
         st.loc = { lat: +j.place.lat, lon: +j.place.lon, label: j.place.label || q }; m.textContent = "Within " + st.rad + " mi of " + st.loc.label;
         drawRad(true); apply(); if (small()) setPop("p", false);
       }).catch(function () { m.textContent = "Location lookup failed. Try again."; }); });
+    var er = $("m3_empty_reset"); if (er) er.onclick = function () { st.k = {}; sevSet([]); st.sevs = {}; if (RKF) RKF.set([], true); apply(); };
     $("m3_clear").onclick = function () {
       st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = "24h"; st.sev = ""; st.sevs = {}; if (RKF) RKF.set([], true); $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
       d.querySelectorAll("#m3_types button,#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
@@ -1382,7 +1472,7 @@
     ["dark", "light", "hc", "day"].forEach(function (x) { d.body.classList.toggle("m3-th-" + x, x === t); });
     d.querySelectorAll("#m3_theme button[data-t]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-t") === t)); });
     try { localStorage.setItem("bn_map_theme", t); } catch (e) {}
-    if (ready) { applyTheme(t); if (st.sun) dayTone(true); }
+    if (ready) { applyTheme(t); if (st.sun) dayTone(true); try { if (map.getSource("polecap")) map.getSource("polecap").setData(poleData()); } catch (e) {} }
   }
   function themeBtns() { var g = $("m3_theme"); if (g) g.addEventListener("click", function (e) { var b = e.target.closest("button[data-t]"); if (b) setTheme(b.getAttribute("data-t")); });
     var t = "dark"; try { t = localStorage.getItem("bn_map_theme") || "dark"; } catch (e) {} setTheme(t); }

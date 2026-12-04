@@ -175,7 +175,7 @@ def _wire_row(it, seen, cut):
     return [iid, round(float(lat), 4), round(float(lon), 4), rk, it.get("k") or "other", it.get("g") or "gl", t, title, loc[:120],
             (src[0] if src else "")[:60], ((ls[0] or {}).get("u") or "")[:500] if ls else "", prec, it.get("fs") or t, (it.get("s") or "")[:300]]
 
-def wire_fill(known, days=7, pages=4):
+def wire_fill(known, days=7, pages=4, sev=None, deadline=None):
     """Dec 1 2026 (Matt t204u, then t215u/t216u: "All of the stories between the wire and the heat map should sync in real time").
     Every located story the Wire shows (/wire: id, place, lat, lon or a place label) is added to the map, not only when the map's own
     table is behind. Read-only; ids already mapped are skipped."""
@@ -183,7 +183,8 @@ def wire_fill(known, days=7, pages=4):
     if WT is None: return []
     out, seen, before, cut = [], set(known), None, _iso_ago(days)
     for _ in range(pages):
-        try: pg = WT.page(before, None, 250, "", False, None, None, None, None, None, None, None)
+        if deadline and time.time() > deadline: break
+        try: pg = WT.page(before, None, 250, "", False, None, None, None, sev, None, None, None)
         except Exception as ex:
             print("heat3 wire_fill:", str(ex)[:160], flush=True); break
         items = (pg or {}).get("items") or []
@@ -195,6 +196,13 @@ def wire_fill(known, days=7, pages=4):
         if (last.get("t") or "") < cut: break
         before = (pg or {}).get("next") or ((last.get("t") or "") + "|" + (last.get("id") or ""))
     return out
+
+def wire_fill_hi(known, days=None, pages=6, deadline=None):
+    """Dec 4 2026 (Matt 1:23 PM, "War & conflict 0 at 7+ across ALL"): wire_fill pages the newest 1,000 Wire items, which is only the last
+    ~12 h, and a high-rank story (7+) older than that never reached the map even though the Wire shows it (Kyiv opera strike, Strait of Hormuz,
+    Papua riots all rank 7 and were missing). Rank 7+ is rare and the point of the severity filter, so the Wire's own high-rank pages
+    (sev=hi, same public gate) are read separately, as far back as the history horizon."""
+    return wire_fill(known, days or HIST_DAYS, pages, sev="hi", deadline=deadline)
 
 # The newest Wire stories for the map's live poll (?live=1&after=<iso>): one shared read of the top of the Wire at most every
 # LIVE_S seconds, whatever the number of open maps, so a story the hub just released is on every map within seconds.
@@ -324,6 +332,37 @@ def _rows_since(rows, cols, since):
     ix = {c: i for i, c in enumerate(cols)}.get("t", 6)
     return [r for r in rows if (r[ix] or "") >= since]
 
+def hist_window_days(win):
+    """How far back a map window should reach. All uses the stored-history horizon (HIST_DAYS)."""
+    return {"7d": 7, "30d": 30, "all": HIST_DAYS}.get(win)
+
+def hist_covers(rows, days, cols=None):
+    """True when `rows` reach about `days` days back. Two-day slack for a still-filling store.
+    A 36-hour pool must not be treated as a complete 7 d / 30 d / All answer."""
+    if not rows or not days:
+        return False
+    ix = {c: i for i, c in enumerate(cols or COLS)}.get("t", 6)
+    times = [r[ix] for r in rows if r[ix]]
+    if not times:
+        return False
+    return min(times) <= _iso_ago(max(0, int(days) - 2))
+
+def hist_partial(hx, win, rows=None, cols=None):
+    """Client keeps retrying while history is unready, still building, or shallower than the window."""
+    if win in ("1h", "6h", "24h"):
+        return False
+    if not hx or not hx.get("ready") or (hx.get("building") and not hx.get("disk")):
+        return True
+    days = hist_window_days(win)
+    if not days:
+        return False
+    if rows is not None:
+        return not hist_covers(rows, days, cols)
+    oldest = hx.get("oldest") or ""
+    if not oldest:
+        return True
+    return oldest > _iso_ago(max(0, int(days) - 2))
+
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # 7 days / 30 days / All (Matt t446u: "the time filter on the Maps does not work past one day").
@@ -340,7 +379,8 @@ HX_TTL = float(os.environ.get("BN_M3_HIST_TTL", "900"))
 HX_IDLE_S = 1800                # a stale history is only rebuilt while someone has asked for 7 d / 30 d / All in the last 30 min
 HX_BUDGET_S = float(os.environ.get("BN_M3_HIST_BUDGET", "100"))        # wall-clock cap for one build (newest rows first)
 HX_SCAN = int(os.environ.get("BN_M3_HIST_SCAN", "40000"))               # stored rows read per build, newest first
-CAPS = {"24h": 5000, "7d": int(os.environ.get("BN_M3_CAP_7D", "5000")), "30d": int(os.environ.get("BN_M3_CAP_30D", "5000")), "all": 5000}
+CAPS = {"24h": 5000, "7d": int(os.environ.get("BN_M3_CAP_7D", "8000")), "30d": int(os.environ.get("BN_M3_CAP_30D", "12000")), "all": int(os.environ.get("BN_M3_CAP_ALL", "15000"))}
+HX_GEO = int(os.environ.get("BN_M3_HIST_GEO", "400"))      # label-only depth rows geocoded per history pass (1-core budget)
 _HX = {"rows": [], "t": 0.0, "used": 0.0, "ver": 0, "building": False, "ok": False, "err": None, "ms": 0, "scanned": 0, "oldest": "", "newest": ""}
 _HX_LK = threading.Lock()
 _BLD = threading.Lock()
@@ -390,11 +430,13 @@ def _wire_hist_items(days, limit=None, deadline=None):
     try: WT._TL.fast_xu = False
     except Exception: pass
 
-def _depth_hist_items(days, limit=None, deadline=None):
+def _depth_hist_items(days, limit=None, deadline=None, require_lat=True):
     """Located Wire items from the depth store (wire_depth.db: live + trends-archive mirror + 60/150 days of free feeds).
     This is the store that actually holds 7 d / 30 d history on the public node; blackout.db is pruned to 7 days and
     wire_fill only pages a few hours of hub stories. A generator: one JSON item at a time (never fetchall) and read-only.
-    Missing, disabled (BN_WIRE_DEPTH=0) or not-yet-built store is a no-op."""
+    Missing, disabled (BN_WIRE_DEPTH=0) or not-yet-built store is a no-op.
+    require_lat=True (default) yields rows that already have lat/lon. require_lat=False yields labelled rows that still
+    need a gazetteer fix, so a later pass can deepen a shallow located-only first read."""
     if os.environ.get("BN_WIRE_DEPTH", "") == "0":
         return
     try:
@@ -413,17 +455,22 @@ def _depth_hist_items(days, limit=None, deadline=None):
             c.execute("PRAGMA busy_timeout=500")
         except sqlite3.Error:
             pass
-        # Already-placed rows only (lat/lon present): heat3_geo.resolve of a label is too expensive
+        # Already-placed rows first (lat/lon present): heat3_geo.resolve of a label is too expensive
         # on this 1-core node and was starving the scan (the first pass spent its 100 s budget on the
-        # newest ~2,000 live rows and never reached the 27,000-row archive mirror). Unlocated labels
-        # still arrive through the live path when the depth store is empty.
+        # newest ~2,000 live rows and never reached the 27,000-row archive mirror). When require_lat is
+        # False, labelled-but-unplaced rows are yielded so a later bounded geocode pass can fill 7 d / 30 d.
         py_loc = False
         try:
+            if require_lat:
+                loc_sql = ("AND COALESCE(json_extract(j, '$.loc'), '') <> '' "
+                           "AND json_extract(j, '$.lat') IS NOT NULL "
+                           "AND json_extract(j, '$.lon') IS NOT NULL ")
+            else:
+                loc_sql = ("AND COALESCE(json_extract(j, '$.loc'), '') <> '' "
+                           "AND (json_extract(j, '$.lat') IS NULL OR json_extract(j, '$.lon') IS NULL) ")
             cur = c.execute(
                 "SELECT j FROM items WHERE t >= ? AND j IS NOT NULL "
-                "AND COALESCE(json_extract(j, '$.loc'), '') <> '' "
-                "AND json_extract(j, '$.lat') IS NOT NULL "
-                "AND json_extract(j, '$.lon') IS NOT NULL "
+                + loc_sql +
                 "ORDER BY t DESC LIMIT ?",
                 (cut, limit),
             )
@@ -446,8 +493,14 @@ def _depth_hist_items(days, limit=None, deadline=None):
                     continue
                 if not it or not it.get("id"):
                     continue
-                if py_loc and (not (it.get("loc") or "").strip() or it.get("lat") is None or it.get("lon") is None):
-                    continue
+                if py_loc:
+                    if not (it.get("loc") or "").strip():
+                        continue
+                    placed = it.get("lat") is not None and it.get("lon") is not None
+                    if require_lat and not placed:
+                        continue
+                    if (not require_lat) and placed:
+                        continue
                 yield it
             time.sleep(0.02)                  # the public node has one core: never hog it
             if (deadline and time.time() > deadline) or n >= limit:
@@ -486,22 +539,46 @@ def hist_build(days=None, now=None):
     cut = _iso_ago(days); seen, rows, n = set(), [], 0
     n_depth = 0
     stop = False
-    # depth first so a full 30-day store is not starved by the live cap; live/archive still fill a cold node whose depth file is empty
-    for gen, name in ((_depth_hist_items, "depth"), (_wire_hist_items, "live")):
-        if name == "live" and n_depth > 0:
-            break          # depth already mirrors live + archive; don't spend the rest of the budget on _item()/geo
-        if stop or time.time() > dl:
+    # depth first so a full 30-day store is not starved by the live cap. A located-only depth pass can
+    # return just the last day or two (archive rows often store a place label without lat/lon). In that
+    # case keep going: a bounded geocode of labelled depth rows, then the live/archive path, so 7 d / 30 d / All
+    # actually deepen. Skip those slower paths only when the located depth set already covers `days`.
+    def _take(it, name):
+        nonlocal n, n_depth, stop
+        n += 1
+        if name == "depth":
+            n_depth += 1
+        r = _wire_row(it, seen, cut)
+        if r:
+            rows.append(r)
+        if n >= HX_SCAN or time.time() > dl:
+            stop = True
+            return True
+        return False
+    for it in _depth_hist_items(days, HX_SCAN, dl, True):
+        if _take(it, "depth"):
             break
-        for it in gen(days, HX_SCAN, dl):
+    if (not hist_covers(rows, days)) and (not stop) and time.time() <= dl:
+        geo_n = 0
+        for it in _depth_hist_items(days, HX_SCAN, dl, False):
             n += 1
-            if name == "depth":
-                n_depth += 1
             r = _wire_row(it, seen, cut)
             if r:
                 rows.append(r)
-            if n >= HX_SCAN or time.time() > dl:
+                geo_n += 1
+            if geo_n >= HX_GEO or n >= HX_SCAN or time.time() > dl:
                 stop = True
                 break
+    if (not hist_covers(rows, days)) and (not stop) and time.time() <= dl:
+        for it in _wire_hist_items(days, HX_SCAN, dl):
+            if _take(it, "live"):
+                break
+    try:        # every rank 7+ story inside the horizon, however the pass above ended (the severity filter must never come up empty because the pool was shallow)
+        have = {r[0] for r in rows}
+        for r in wire_fill_hi(have, days, 8, deadline=time.time() + 15):
+            if r[0] not in have: rows.append(r); have.add(r[0])
+    except Exception as ex:
+        print("heat3 hist hi pass:", str(ex)[:160], flush=True)
     ti = COLS.index("t")
     rows.sort(key=lambda r: r[ti] or "", reverse=True)
     # Retry shortly when the depth store was empty, still filling (rowcount grew past what we scanned),
@@ -516,8 +593,8 @@ def _hx_run():
         rows, scanned, ms = hist_build()
         ti = COLS.index("t")
         ready_t = time.time()
-        if getattr(hist_build, "_depth_miss", False):
-            ready_t = ready_t - HX_TTL + 45          # depth was not ready; rebuild in 45 s without waiting the full TTL
+        if getattr(hist_build, "_depth_miss", False) or (not hist_covers(rows, HIST_DAYS)):
+            ready_t = ready_t - HX_TTL + 45          # depth was not ready or the pass is still shallower than HIST_DAYS; retry soon
         n_depth = int(getattr(hist_build, "_n_depth", 0) or 0)
         with _HX_LK:
             have = len(_HX["rows"] or [])
@@ -638,13 +715,24 @@ def hist_state():
         return {"rows": _HX["rows"], "ver": _HX["ver"], "ok": _HX["ok"], "building": _HX["building"], "err": _HX["err"],
                 "oldest": _HX["oldest"], "newest": _HX["newest"], "ms": _HX["ms"], "scanned": _HX["scanned"], "t": _HX["t"], "disk": bool(_HX.get("disk"))}
 
-def _cap_rows(rows, ti, ri, cap):
-    """At most `cap` pins: everything from the last 24 h first (the live view never loses a pin), then the older ones by rank, newest first."""
+def _cap_rows(rows, ti, ri, cap, win=None):
+    """At most `cap` pins: everything from the last 24 h first (the live view never loses a pin), then the older ones by rank, newest first.
+    For 30 d / All, a share of the leftover slots is reserved for stories older than 7 days so a full 7 d pool cannot make 30 d and All look identical."""
     if len(rows) <= cap: return rows
     day = _iso_ago(1)
     new = [r for r in rows if (r[ti] or "") >= day]
-    old = sorted((r for r in rows if (r[ti] or "") < day), key=lambda r: (r[ri], r[ti] or ""), reverse=True)
-    return new + old[:max(0, cap - len(new))]
+    old = [r for r in rows if (r[ti] or "") < day]
+    rest = max(0, cap - len(new))
+    if win in ("30d", "all") and rest:
+        week = _iso_ago(7)
+        mid = [r for r in old if (r[ti] or "") >= week]
+        older = [r for r in old if (r[ti] or "") < week]
+        reserve = min(len(older), rest // 3)
+        mid_s = sorted(mid, key=lambda r: (r[ri], r[ti] or ""), reverse=True)[:rest - reserve]
+        old_s = sorted(older, key=lambda r: (r[ri], r[ti] or ""), reverse=True)[:reserve]
+        return new + mid_s + old_s
+    old_s = sorted(old, key=lambda r: (r[ri], r[ti] or ""), reverse=True)
+    return new + old_s[:rest]
 
 _WC = {}
 _WLAST = {}                 # win -> (key, rows, info): the last good window answer, served while a fresh one is built in the background
@@ -673,7 +761,7 @@ def _window_build(base_rows, cols, win, older, key, hx):
         for r in _rows_since(older, cols, since):
             if r[0] not in seen: rows.append(list(r)); seen.add(r[0])
     rows.sort(key=lambda r: r[ti] or "", reverse=True)
-    rows = _cap_rows(rows, ti, ri, CAPS.get(win, 5000))
+    rows = _cap_rows(rows, ti, ri, CAPS.get(win, 5000), win)
     with _WLK:
         if len(_WC) > 8: _WC.clear()
         _WC[key] = (rows, info)
@@ -838,6 +926,8 @@ def _build_base(body, H, hv, hour, heat3_cache):
     try:
         cut24 = _iso_ago(1); ti = COLS.index("t")
         extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
+        try: extra = extra + wire_fill_hi({r[0] for r in v["rows"]} | {r[0] for r in extra}, deadline=time.time() + 12)      # every rank 7+ story the Wire shows, not only the newest ~12 h
+        except Exception as ex: print("heat3 wire_fill_hi failed:", str(ex)[:160], flush=True)
         if extra:
             v["rows"] = v["rows"] + extra; v["filled"] = len(extra)
             v["counts"] = dict(v.get("counts") or {}, mapped=len(v["rows"]))
@@ -1012,12 +1102,18 @@ def payload(qs=None):
     elif win == "24h": hist_kick()
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
     hx = info.get("history")
-    partial = bool(hx and win not in ("1h", "6h", "24h") and (not hx["ready"] or (hx["building"] and not hx.get("disk"))))  # still reading, or refreshing after the depth store grew: client retries, does not remember a shallow first answer
+    # still reading, refreshing, or shallower than the window (a 36 h pool must not be remembered as a finished 7 d / 30 d / All)
+    partial = hist_partial(hx, win, rows, COLS)
     tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows)) + ":" + str((hx or {}).get("ver", 0)) + ("p" if partial else "")
     if _first(qs, "v") and _first(qs, "v") == tok:
         return {"same": True, "v": tok, "win": win, "partial": partial, "counts": dict(v.get("counts") or {}, mapped=len(rows), warming=bool(v.get("warming")))}
     out = dict(v); out["rows"] = rows; out["v"] = tok; out["win"] = win; out["partial"] = partial
+    cap = CAPS.get(win)
     out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win, warming=bool(v.get("warming")))
+    if cap:
+        out["counts"]["cap"] = cap
+        if len(rows) >= cap:
+            out["counts"]["capped"] = True
     if hx: out["history"] = {k: hx[k] for k in ("ready", "building", "rows", "oldest", "err") if k in hx}; out["history"]["disk"] = bool(hx.get("disk"))
     if win not in ("1h", "6h", "24h"):
         # the tap card reads a story's summary from /api/signal/map3/item, so rows older than a day travel without it (a 5,000-pin read stays small)
@@ -1124,7 +1220,7 @@ def page(qs):
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t595" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3_tools.css?v={v("map3_tools.css")}&b=t595" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><script>window.bnTools=window.bnTools||{{q:[],add:function(o){{this.q.push(o);return null}}}};</script><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t599" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3_tools.css?v={v("map3_tools.css")}&b=t599" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><script>window.bnTools=window.bnTools||{{q:[],add:function(o){{this.q.push(o);return null}}}};</script><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
 <script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
@@ -1232,14 +1328,16 @@ def page(qs):
  {rkf_html}
  <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
  </div>
+ <p class="m3-fhint" id="m3_fhint" hidden></p>
  <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
 {santa_bar}
 <div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
+<div class="m3-empty" id="m3_empty" role="status" aria-live="polite" hidden><b id="m3_empty_msg"></b><span id="m3_empty_hint"></span><button type="button" id="m3_empty_reset">Show all types and severities</button></div>
 <div class="m3-tip" id="m3_tip" hidden></div>
 <aside class="m3-card" id="m3_card" hidden aria-live="polite"></aside>
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t595" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t595" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}&b=t593" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t599" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t599" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}&b=t599" defer></script>
 </body></html>'''
