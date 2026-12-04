@@ -601,6 +601,122 @@ def window_rows(base_rows, cols, win, older=None):
     return _window_build(base_rows, cols, win, older, key, hx)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Dec 4 2026 (Matt): "no visitor ever sees an empty map after a deploy". Every deploy restarts the one instance, and the first 24 h map3 request
+# then built the rows inside the request (14.6 s after #546, 100 s+ after #549, ~8 min after #551: the Wire is still coming back and the core is
+# shared with the boot warm-ups). Now the last good base rows (what _build_base produced) are also kept on the Render persistent disk
+# (BN_MAP3_DISK, default <BN_PERSIST_DIR or /var/data>/map3/last_good.json, only when that disk is a real mount). A new instance installs that
+# copy into _C at boot (disk_prime, called from the boot prewarm) or on the first request, serves it at once, and builds the real rows in one
+# background thread; the first finished build replaces it. A copy older than SWR_MAX_AGE is never served. Kill switch: BN_M3_DISK=0.
+DISK_MIN = 150              # a copy needs at least this many rows (same bar as heat3_cache.MIN_ROWS)
+DISK_EVERY = 120.0          # seconds between disk writes
+KICK_EVERY = 60.0           # a failed/degraded background build is retried at most this often
+_DK = {"tried": False, "saved": 0.0, "kick": 0.0, "n": 0, "wlk": threading.Lock(), "info": {}}
+
+def disk_on():
+    return os.environ.get("BN_M3_DISK", "1") != "0"
+
+def disk_path():
+    p = os.environ.get("BN_MAP3_DISK")
+    if p: return p
+    try:
+        import disk_persist
+        if disk_persist.on(): return os.path.join(disk_persist.DIR, "map3", "last_good.json")
+    except Exception: pass
+    return None
+
+def _disk_save(v):
+    """Write the base rows atomically (temp file + os.replace) off the build thread. Never raises; at most one write per DISK_EVERY seconds."""
+    try:
+        p = disk_path()
+        rows = v.get("rows") or []
+        if not disk_on() or not p or v.get("warming") or len(rows) < DISK_MIN: return
+        now = time.time()
+        if now - _DK["saved"] < DISK_EVERY or _DK["n"] and len(rows) < 0.5 * _DK["n"]: return
+        _DK["saved"] = now
+        def _w():
+            with _DK["wlk"]:
+                tmp = None
+                try:
+                    d = os.path.dirname(p) or "."
+                    os.makedirs(d, exist_ok=True)
+                    import tempfile
+                    fd, tmp = tempfile.mkstemp(prefix=".m3_", suffix=".tmp", dir=d)
+                    with os.fdopen(fd, "w") as f:
+                        json.dump({"saved": now, "cols": COLS, "v": v}, f, separators=(",", ":")); f.flush(); os.fsync(f.fileno())
+                    os.replace(tmp, p); tmp = None
+                    _DK["n"] = len(rows)
+                    print("heat3 disk: saved %d rows to %s" % (len(rows), p), flush=True)
+                except Exception as ex: print("heat3 disk save:", str(ex)[:160], flush=True)
+                finally:
+                    if tmp:
+                        try: os.unlink(tmp)
+                        except OSError: pass
+        threading.Thread(target=_w, name="heat3-disk", daemon=True).start()
+    except Exception as ex: print("heat3 disk save:", str(ex)[:160], flush=True)
+
+def _disk_load():
+    """(v, saved_at) from the persistent disk, or None (no disk, no file, wrong columns, too few rows, older than SWR_MAX_AGE)."""
+    try:
+        p = disk_path()
+        if not disk_on() or not p or not os.path.exists(p): return None
+        with open(p) as f: j = json.load(f)
+        v, at = j.get("v"), float(j.get("saved") or 0)
+        if not isinstance(v, dict) or list(j.get("cols") or []) != list(COLS) or len(v.get("rows") or []) < DISK_MIN: return None
+        if time.time() - at >= SWR_MAX_AGE: return None
+        return v, at
+    except Exception as ex:
+        print("heat3 disk load:", str(ex)[:160], flush=True)
+        return None
+
+def disk_prime():
+    """Install the persistent-disk copy as the served rows if this process has nothing yet. True when installed. Cheap (one file read); never raises."""
+    if not swr_on() or not disk_on(): return False
+    with _LK:
+        if _C["v"] is not None: return False
+    got = _disk_load()
+    if got is None: return False
+    v, at = got
+    v = dict(v); v["disk"] = True
+    with _LK:
+        if _C["v"] is not None: return False
+        _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"], _C["bt"] = None, v, -1, -1, None, at
+    _DK["n"] = len(v["rows"])
+    print("heat3 disk: serving %d rows saved %d s ago until the first build finishes" % (len(v["rows"]), int(time.time() - at)), flush=True)
+    return True
+
+def _kick_build(force=False):
+    """One background build of the real rows (single flight with every other build). A retry of a failed/degraded one waits KICK_EVERY seconds."""
+    now = time.time()
+    if not force and now - _DK["kick"] < KICK_EVERY: return
+    if not _BLD.acquire(blocking=False): return
+    _DK["kick"] = now
+    def _run():
+        try:
+            body, H, hv, hour, hc = _keys()
+            with _LK:
+                ok = _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour
+            if not ok: _build_base(body, H, hv, hour, hc)
+        except Exception as ex: print("heat3 base build failed:", str(ex)[:160], flush=True)
+        finally: _BLD.release()
+    try: threading.Thread(target=_run, name="heat3-base", daemon=True).start()
+    except Exception: _BLD.release()
+
+def _cold_serve(qs):
+    """(v, older) from the persistent-disk copy while this process has not finished its own first build; None otherwise (normal path)."""
+    if not swr_on() or not disk_on() or _first(qs, "seed"): return None
+    with _LK:
+        have, src = _C["v"] is not None, _C["src"]
+    if not have and not _DK["tried"]:
+        _DK["tried"] = True; disk_prime()
+        with _LK: have, src = _C["v"] is not None, _C["src"]
+    if not have or src is not None: return None
+    with _LK:
+        v, older, bt = _C["v"], _C.get("older"), _C.get("bt") or 0
+    if time.time() - bt >= SWR_MAX_AGE: return None
+    _kick_build()
+    return v, older
+
 def _build_base(body, H, hv, hour, heat3_cache):
     """The map's own rows for one 10-minute slot: convert + wire_fill + history merge + seed. The slow step (Wire timeline pages, up to 19-25 s on a
     busy core). Stores the result in _C and returns (v, older)."""
@@ -627,27 +743,16 @@ def _build_base(body, H, hv, hour, heat3_cache):
     tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
     v["v"] = tok
     with _LK:
+        cur = _C["v"] if _C["src"] is None else None      # the persistent-disk copy is still being served: a build over a half-filled Wire must not replace it
+        if cur is not None and (v.get("warming") or len(v["rows"]) < 0.5 * len(cur["rows"])):
+            print("heat3 base build is degraded (%d rows vs %d on disk); still serving the disk copy" % (len(v["rows"]), len(cur["rows"])), flush=True)
+            return cur, None
         _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"], _C["bt"] = body, v, hv, hour, older, time.time()
+    _disk_save(v)
     return v, older
 
-def payload(qs=None):
-    """GET /api/signal/map3
-         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
-         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
-         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
-         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
-    qs = qs or {}
-    if _first(qs, "live"): return live(qs)
-    ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
-    if ids:
-        try:
-            import heat_all, map_pins
-            rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
-            out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
-            out.pop("counts", None); out.pop("rule", None)
-            return out
-        except Exception as ex:
-            return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
+def _keys():
+    """The cache key parts for the map's own rows right now. On a cold process the first signal_map.heat_payload() is the slow build (Wire read, 10 s to minutes)."""
     import signal_map
     body = signal_map.heat_payload()
     H = _hist()
@@ -662,6 +767,12 @@ def payload(qs=None):
     except Exception:
         heat3_cache, sv = None, 0
     hour = hour * 1000 + sv      # a new deploy seed changes the cache key
+    return body, H, hv, hour, heat3_cache
+
+
+def _current(qs):
+    """(rows body, older) for this request: the cached one, a stale one while a background build runs, or (cold node, nothing to serve) a build in the request."""
+    body, H, hv, hour, heat3_cache = _keys()
     with _LK:
         if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
         else: v = None
@@ -694,6 +805,32 @@ def payload(qs=None):
                 with _LK:
                     if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
                 if v is None: v, older = _build_base(body, H, hv, hour, heat3_cache)
+    return v, older
+
+
+def payload(qs=None):
+    """GET /api/signal/map3
+         (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
+         ?hist=1    older rows (backfilled, older than 7 days), no summaries, sent once; "done" is true once the backfill has loaded
+         ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
+         ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
+    qs = qs or {}
+    if _first(qs, "live"): return live(qs)
+    ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
+    if ids:
+        try:
+            import heat_all, map_pins
+            rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
+            out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
+            out.pop("counts", None); out.pop("rule", None)
+            return out
+        except Exception as ex:
+            return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
+    v, older = _cold_serve(qs) or _current(qs)
+    try:
+        import heat3_cache
+    except Exception:
+        heat3_cache = None
     if _first(qs, "seed"):      # asked by a newly deployed instance: answer only when this one is fully built (never seed from a half-empty Wire)
         n = len(v["rows"]) if not v.get("seeded") and not v.get("warming") else 0
         if heat3_cache is None or n < heat3_cache.SEED_MIN: return {"seed": 0, "rows_n": n}
@@ -819,7 +956,7 @@ def page(qs):
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t545" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t553" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
 <script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
@@ -913,8 +1050,8 @@ def page(qs):
  <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom In</span></button>
  <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
  <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
- <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
- <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-20 12 12)"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="9.5"/><path d="M12 3.2L15.2 12 12 20.8 8.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
+ <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M3 8.5C7 16 14 16.5 21 11.5"/><path d="M15.8 11.1L21 11.5L19.7 16.5"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
  <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
 </div>
 <div class="m3-tip" id="m3_tip" hidden></div>
@@ -922,5 +1059,5 @@ def page(qs):
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t545" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t553" defer></script>
 </body></html>'''

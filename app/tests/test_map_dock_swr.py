@@ -33,6 +33,12 @@ class Column(unittest.TestCase):
         self.assertTrue(p0 < h.index('id="m3_jump"') < p1)                    # the countries live inside Filters
         for i in ("m3_types", "m3_regs", "m3_q"): self.assertTrue(p0 < h.index('id="%s"' % i) < p1, i)
 
+    def test_compass_larger_and_spin_is_a_bent_arrow(self):
+        h = self.h
+        a = h.index('id="m3_spin"'); b = h.index("</button>", a)
+        self.assertNotIn("<ellipse", h[a:b]); self.assertIn("M3 8.5C7 16 14 16.5 21 11.5", h[a:b])
+        self.assertIn(".m3-north svg{width:22px;height:22px}", CSS); self.assertIn(".m3-needle{width:20px;height:20px", CSS)
+
     def test_js_state_and_pop_outs(self):
         for k in ('bn_map_dock_f"', "function setPop(", "function closePops(", '"m3_col", "m3_panel"', "m3_dbadge", "paintTime", "m3-cardon"): self.assertIn(k, JS)
         self.assertNotIn("m3_pclose", JS); self.assertNotIn("m3_dtog", JS); self.assertNotIn("m3_dock", JS)
