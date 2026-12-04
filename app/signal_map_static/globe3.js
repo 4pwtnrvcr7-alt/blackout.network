@@ -23,7 +23,7 @@
   var weak = mem <= 3 || cores <= 3 || qs.g3lo === "1";
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var AV = "?v=g3a";
-  var AURORA_LIVE = false;   /* increment 2 turns on the OVATION aurora (needs /api/signal/aurora) */
+  var AURORA_LIVE = true;    /* increment 2 turns on the OVATION aurora (needs /api/signal/aurora) */
   if (!AURORA_LIVE) S.aurora = false;
   var A = {
     under: "/api/signal/" + (small || weak ? "earth1024.webp" : "earth2048.webp") + AV,
