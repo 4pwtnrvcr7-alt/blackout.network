@@ -204,27 +204,48 @@ LIVE_S = float(os.environ.get("BN_M3_LIVE_S", "5"))
 LIVE_N = int(os.environ.get("BN_M3_LIVE_N", "60"))       # newest Wire items per snapshot. MUST stay 60: wire_timeline.page() caches this limit; an odd limit (120) builds on the request path under the live lock and hangs /api/signal/map3?live=1
 LIVE_SLACK_S = 1800                                        # the client re-sends a 30 min older "after": a story released with an older timestamp than the newest one seen is never skipped
 
+_LIVE_BUSY = [False]
+LIVE_COLD_WAIT = float(os.environ.get("BN_M3_LIVE_WAIT", "6"))   # a cold start waits this long for the first snapshot, then answers empty (the client polls again in 15 s)
+
+def _live_refresh():
+    """One snapshot of the newest Wire stories. Runs in its own thread so a slow Wire read can never hold a request open."""
+    try:
+        WT = _wt()
+        rows, n, loc = [], 0, 0
+        if WT is not None:
+            try:
+                pg = WT.page(None, None, LIVE_N, "", False, None, None, None, None, None, None, None)
+                seen = set()
+                for it in (pg or {}).get("items") or []:
+                    n += 1
+                    l = (it.get("loc") or "").strip()
+                    if l and l not in ("Not listed", "Global"): loc += 1
+                    r = _wire_row(it, seen, _iso_ago(2))
+                    if r: rows.append(r)
+            except Exception as ex:
+                print("heat3 live:", str(ex)[:160], flush=True)
+        with _LIVE_LK:
+            _LIVE["rows"], _LIVE["n"], _LIVE["located"], _LIVE["t"] = rows, n, loc, time.time()
+    finally:
+        _LIVE_BUSY[0] = False
+
 def live(qs):
+    """Dec 4 2026 (Matt t566u, "Auto follow isn't working"): this read used to run on the request, under one lock. When the Wire read was slow (28 s to
+    127 s on the live site, a 524 at the edge) every map's 8 s live poll was aborted, no new pin ever reached the client and Auto-Follow had nothing to
+    follow. Now the snapshot is refreshed in a background thread (single flight) and every request answers at once with the latest one; only the very
+    first request after a restart waits (up to LIVE_COLD_WAIT s)."""
     after = (_first(qs, "after") or "")[:20]
     now = time.time()
     with _LIVE_LK:
-        if now - _LIVE["t"] >= LIVE_S:
-            _LIVE["t"] = now
-            WT = _wt()
-            rows, n, loc = [], 0, 0
-            if WT is not None:
-                try:
-                    pg = WT.page(None, None, LIVE_N, "", False, None, None, None, None, None, None, None)
-                    seen = set()
-                    for it in (pg or {}).get("items") or []:
-                        n += 1
-                        l = (it.get("loc") or "").strip()
-                        if l and l not in ("Not listed", "Global"): loc += 1
-                        r = _wire_row(it, seen, _iso_ago(2))
-                        if r: rows.append(r)
-                except Exception as ex:
-                    print("heat3 live:", str(ex)[:160], flush=True)
-            _LIVE["rows"], _LIVE["n"], _LIVE["located"] = rows, n, loc
+        cold = not _LIVE["t"]
+        if now - _LIVE["t"] >= LIVE_S and not _LIVE_BUSY[0]:
+            _LIVE_BUSY[0] = True
+            threading.Thread(target=_live_refresh, name="m3-live", daemon=True).start()
+    if cold:
+        end = time.time() + LIVE_COLD_WAIT
+        while time.time() < end and not _LIVE["t"] and _LIVE_BUSY[0]:
+            time.sleep(0.05)
+    with _LIVE_LK:
         rows, n, loc = _LIVE["rows"], _LIVE["n"], _LIVE["located"]
     fi = COLS.index("fs"); ti = COLS.index("t")
     if after:        # the client dedupes by id, so re-sending the last 30 min costs a few KB and can never lose a late-stamped story
