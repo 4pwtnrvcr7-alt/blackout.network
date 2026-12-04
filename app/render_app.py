@@ -130,6 +130,17 @@ def _nl_mark_restored_if_ready():
     except Exception:
         traceback.print_exc()
 
+_NL_HB = {"at": 0.0}
+def _nl_heartbeat(NL):
+    """Dec 4 2026: one line every 10 min (and on the first tick) saying the scheduler is ticking, what is next, and what is held."""
+    if time.time() - _NL_HB["at"] < 600: return
+    _NL_HB["at"] = time.time()
+    try:
+        nxt = NL.next_slots(n=2)
+        print("newsletter scheduler: ticking; upcoming " + ", ".join(f"{x['key']} ({x['time_et']})" for x in nxt) + f"; held {sorted(NL.HELD) or 'none'}", flush=True)
+    except Exception:
+        traceback.print_exc()
+
 NL_READY = {"at": None}   # Nov 16: first moment this process could run the scheduler (restored + render_scheduler on)
 def _nl_tick():
     import fcntl
@@ -150,6 +161,7 @@ def _nl_tick():
                 try: fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except OSError: continue
                 for key, st in NL.run_due(hold_before=hold): print(f"newsletter slot {key}: {st}", flush=True)
+                _nl_heartbeat(NL)
         except Exception: traceback.print_exc()
 threading.Thread(target=_nl_tick, name="nl-sched", daemon=True).start()
 

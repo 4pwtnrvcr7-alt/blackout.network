@@ -43,6 +43,22 @@ class BootHold(unittest.TestCase):
         NL.run_due(at=self.t(7, 21), hold_before=self.t(7, 15))
         self.assertEqual(self.calls, before)
 
+    def test_skip_list_holds_even_after_clean_handoff(self):
+        # the Dec 4 morning slot is on restart_catchup_skip: never auto-sent, with or without hold_before
+        for hb in (None, self.t(7, 25)):
+            NL.HELD.clear(); self.calls.clear()
+            c = NL.cfg(); c["restart_catchup_skip"] = ["2026-11-16@morning"]
+            orig = NL.cfg; NL.cfg = lambda: c
+            try: NL.run_due(at=self.t(7, 32), hold_before=hb)
+            finally: NL.cfg = orig
+            self.assertNotIn("2026-11-16@morning", self.calls)
+            self.assertIn("2026-11-16@morning", NL.HELD)
+            k = NL.db(); r = k.execute("SELECT * FROM slot_runs WHERE slot_key='2026-11-16@morning'").fetchone(); k.close()
+            self.assertIsNone(r)
+
+    def test_default_skip_lists_dec4_morning(self):
+        self.assertIn("2026-12-04@morning", NL.DEFAULTS["restart_catchup_skip"])
+
     def test_restart_after_60_min_holds(self):
         NL.run_due(at=self.t(8, 10), hold_before=self.t(8, 5))
         self.assertNotIn("2026-11-16@morning", self.calls); self.assertIn("2026-11-16@morning", NL.HELD)

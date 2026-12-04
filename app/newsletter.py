@@ -66,6 +66,7 @@ DEFAULTS = {
     "global_frequency": "per_subscriber",
     "paused": False,
     "catchup_hours": 2,
+    "restart_catchup_skip": ["2026-12-04@morning"],  # slots never auto-run by any restart/handoff catch-up (held for owner send_now); Matt has not approved a catch-up of this one
     "restart_catchup_minutes": 60,  # Dec 4 2026: after a deploy/restart, auto-run a missed slot once if we are still inside this window
     "dedupe_hours": 12,
     "max_window_hours": 24,
@@ -3641,18 +3642,29 @@ def run_due(at=None, hold_before=None):
                 k = db(); r = k.execute("SELECT * FROM slot_runs WHERE slot_key=?", (key,)).fetchone()
                 late = (at - t) > timedelta(hours=float(c["catchup_hours"]))
                 if r is None:
+                    if key in (c.get("restart_catchup_skip") or []) and (at - t) > timedelta(minutes=5):
+                        # Dec 4 2026: owner has not approved a catch-up of this slot. Never auto-send it (restart or clean handoff).
+                        # No row is written, so an owner send_now stays possible; the normal "skipped" record lands after catchup_hours.
+                        if key not in HELD:
+                            HELD[key] = iso(at); log(f"slot {key} ({fmt_et(t)}): held: listed in restart_catchup_skip; catch-up needs owner OK (send_now)", "slot")
+                            print(f"newsletter slot {key} ({fmt_et(t)}): HELD, not sent: in restart_catchup_skip; owner send_now only", flush=True)
+                        k.close(); continue
                     if hold_before is not None and t < hold_before and not late and not c.get("paused") and (at - t) > timedelta(minutes=5):
                         # Dec 4 2026: a deploy at 6:54 AM ET left the 7:00 brief unsent. Auto-run a missed slot once if we are still
                         # inside restart_catchup_minutes (default 60). Idempotent (slot_runs PK, UNIQUE(subscriber, slot), Resend key).
                         # Older than that: still leave it for an owner-approved /internal/newsletter/send_now (no row is written).
                         window = timedelta(minutes=float(c.get("restart_catchup_minutes") or 60))
                         if (at - t) > window:
-                            if key not in HELD: HELD[key] = iso(at); log(f"slot {key} ({fmt_et(t)}): held: missed while this instance was down; more than {int(window.total_seconds()//60)} min late, catch-up needs owner OK (send_now)", "slot")
+                            if key not in HELD:
+                                HELD[key] = iso(at); log(f"slot {key} ({fmt_et(t)}): held: missed while this instance was down; more than {int(window.total_seconds()//60)} min late, catch-up needs owner OK (send_now)", "slot")
+                                print(f"newsletter slot {key} ({fmt_et(t)}): HELD, not sent: more than {int(window.total_seconds()//60)} min late after a restart; owner send_now only", flush=True)
                             k.close(); continue
                     if c.get("paused"): status, note = "paused", "pause-all was on at slot time"
                     elif late and fresh: status, note = "skipped", "before the newsletter was installed"
                     elif late: status, note = "skipped", f"missed (worker or box down at slot time); more than {c['catchup_hours']} h late, so not sent"
-                    else: status, note = "running", ("catch-up send" if (at - t) > timedelta(minutes=5) else "on time")
+                    else:
+                        status, note = "running", ("catch-up send" if (at - t) > timedelta(minutes=5) else "on time")
+                        if note == "catch-up send": print(f"newsletter slot {key} ({fmt_et(t)}): catch-up send starting ({int((at - t).total_seconds()//60)} min late)", flush=True)
                     try: k.execute("INSERT INTO slot_runs(slot_key,slot_time,status,started,note) VALUES(?,?,?,?,?)", (key, iso(t), status, iso(at), note)); k.commit()
                     except sqlite3.IntegrityError: k.close(); continue
                     k.close(); log(f"slot {key} ({fmt_et(t)}): {status}: {note}", "slot")
