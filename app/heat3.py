@@ -346,6 +346,8 @@ def _wire_hist_items(days, limit=None, deadline=None):
                     try:
                         if not WT._public_row(r, arch): continue
                         it = WT._item(r, arch, warm_budget=[0])
+                        import wire_translate as _WTR
+                        if _WTR.is_held(it): continue        # Dec 4 2026 (pt481u): English not ready, no pin text in the source language
                     except Exception:
                         continue
                     if it and WT._hq_hide(it):

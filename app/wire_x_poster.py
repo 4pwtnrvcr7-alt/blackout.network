@@ -298,6 +298,10 @@ def text_ok(t, max_chars):
     """No link, fits, signed off; 5-8 tags in total (5-7 hashtags, or 4-7 plus the ONE $CASHTAG X's self-serve API allows)."""
     if not t or has_link(t) or x_len(t) > max_chars or AT.has_attribution(t) or AT.has_image_filler(t): return False
     if not t.rstrip().endswith(SIGNOFF): return False
+    try:   # Dec 4 2026 (Matt pt481u): every post is English; a story whose English is not ready is never posted in its source language
+        import wire_translate as _WTR
+        if not _WTR.english_ok(t): return False
+    except Exception: pass
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
     raw = {m.group(0) for m in _CASH_ANY.finditer(t)}
     cash = {c.upper() for c in raw}
