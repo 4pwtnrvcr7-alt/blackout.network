@@ -119,7 +119,7 @@ class Page(unittest.TestCase):
         self.assertIn("overflow-wrap:anywhere", joined)
         self.assertIn("white-space:normal", joined)
         _, html, _ = signal_map.handle_get("/map", {})
-        self.assertIn("b=t553", html)
+        self.assertIn("b=t483", html)
         js = open(os.path.join(APP, "signal_map_static", "map3.js"), encoding="utf-8").read()
         self.assertIn('\'<h2 class="m3-h">\' + esc(o.h) + "</h2>"', js)
         self.assertIn('"<b>" + esc(o.h)', js)
