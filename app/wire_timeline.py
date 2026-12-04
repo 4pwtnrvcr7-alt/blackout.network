@@ -1902,7 +1902,9 @@ def _page_from_pool(before=None, after=None, limit=100, q="", bg=False, lat=None
     return {"items": rows, "next": nxt, "end": ended, "dir": "newer" if newer else "older",
             "limit": limit, "pool": True}
 
-_PP = {"k": None, "t": 0.0, "v": None}
+_PP = {"k": None, "t": 0.0, "v": None, "busy": False}
+_PP_LK = threading.Lock()
+_PP_MAX_STALE = float(os.environ.get("BN_WIRE_POOL_STALE_S", "120") or 0)
 _PP_TTL = float(os.environ.get("BN_WIRE_POOL_TTL_S", "5" if os.environ.get("RENDER") else "0") or 0)
 
 
@@ -1911,15 +1913,42 @@ def pool_payload():
     Dec 4 2026 (site stability): the payload is shared by every visitor and only changes when the pool is rebuilt, so it is kept for
     BN_WIRE_POOL_TTL_S (5 s) per pool build instead of re-tagging all ~2,500 items on each request. BN_WIRE_POOL_TTL_S=0 turns it off."""
     start_warm()
-    k = (_POOL.get("at"), len(_POOL.get("items") or ()), bool(_POOL.get("ready")), _POOL.get("err") or "")
-    if _PP_TTL > 0 and _PP["v"] is not None and _PP["k"] == k and time.time() - _PP["t"] < _PP_TTL:
-        return _PP["v"]
+    if _PP_TTL <= 0:
+        return _pool_payload_build()
+    now = time.time()
+    v, at = _PP["v"], _PP["t"]
+    if v is not None and now - at < _PP_TTL:
+        return v
+    if v is not None and now - at < _PP_MAX_STALE:      # stale-while-revalidate: the visitor gets the last copy now, one thread rebuilds
+        with _PP_LK:
+            go = not _PP["busy"]
+            if go:
+                _PP["busy"] = True
+        if go:
+            threading.Thread(target=_pp_refresh, name="bn-wire-poolpay", daemon=True).start()
+        return v
+    with _PP_LK:
+        if _PP["v"] is not None and time.time() - _PP["t"] < _PP_TTL:
+            return _PP["v"]
+        return _pool_payload_build()
+
+
+def _pp_refresh():
+    try:
+        _pool_payload_build()
+    except Exception:
+        pass
+    finally:
+        _PP["busy"] = False
+
+
+def _pool_payload_build():
     items = [_tag_item(it) for it in list(_POOL.get("items") or []) if it and not _item_junk(it)]
     v = {"items": items, "n": len(items), "counts": dict(_POOL.get("counts") or {}),
          "edge_all": _POOL.get("edge_all") or "", "edge_hi": _POOL.get("edge_hi") or "",
          "at": _POOL.get("at") or 0, "ready": bool(_POOL.get("ready") and len(items) >= 20),
          "err": _POOL.get("err") or "", "v": 1}
-    _PP.update(k=k, t=time.time(), v=v)
+    _PP.update(t=time.time(), v=v)
     return v
 
 def _pool_refresh():

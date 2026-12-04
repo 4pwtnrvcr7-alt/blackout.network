@@ -40,10 +40,21 @@ class PageSwr(unittest.TestCase):
         W._PH["at"] = time.time() - W._PH_MAX_STALE - 1
         self.assertEqual(W.page_html(), "<html>2</html>")
 
-    def test_pool_payload_is_reused_for_the_same_pool_build(self):
-        W._PP.update(k=None, t=0.0, v=None)
-        a = W.pool_payload(); b = W.pool_payload()
-        self.assertIs(a, b)
+    def test_pool_payload_stale_copy_is_served_at_once(self):
+        W._PP.update(k=None, t=0.0, v=None, busy=False)
+        a = W.pool_payload()
+        self.assertIs(W.pool_payload(), a)
+        W._PP["t"] = time.time() - W._PP_TTL - 1
+        self.assertIs(W.pool_payload(), a)           # stale: same object, rebuild runs in the background
+        for _ in range(100):
+            if not W._PP["busy"] and W._PP["v"] is not a: break
+            time.sleep(0.02)
+        self.assertIsNot(W._PP["v"], a)
+
+    def test_gil_switch_interval_is_lowered_for_requests(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "render_app.py")).read()
+        self.assertIn("sys.setswitchinterval(", src)
+        self.assertIn('"BN_SWITCH_INTERVAL_S", "0.001"', src)
 
 
 if __name__ == "__main__":
