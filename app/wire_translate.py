@@ -196,8 +196,13 @@ if _S is None:
                               "misses": 0, "errors": 0, "last_error": None, "backoff_until": 0.0, "backoff_s": 0.0,
                               "last_call": 0.0, "det": collections.OrderedDict(), "same": 0,
                               "gtx_until": 0.0, "gtx_pause": 0.0, "gtx_ok": 0, "gtx_err": 0, "xai_calls": 0, "xai_err": 0}
-MEM_MAX = 40000
-DET_MAX = 20000
+# Dec 4 2026 (site stability): the depth mirror walks 30k live + 60k archive rows (3 text fields each) through is_held() on every full pass; caps of
+# 20-40k thrashed every memo below, so each pass (and every request sharing them) re-ran the heuristics and opened SQLite per unknown string.
+# Sized for the full mirror (about 250 MB worst case on the 4 GB web node). BN_WTR_CAP_SCALE=1 restores 20k-40k-sized memos.
+_CAPX = max(1, int(os.environ.get("BN_WTR_CAP_SCALE", "8") or 8))
+MEM_MAX = 40000 * (_CAPX // 2 or 1)
+DET_MAX = 20000 * _CAPX
+KEY_MAX = 30000 * _CAPX      # the "neg" and "first" memos
 for _k, _v in (("pq", None), ("seq", 0), ("first", None), ("neg", None), ("det1", None), ("pool", None), ("held_n", 0),
                ("verified", 0), ("verify_q", 0)):
     if _k not in _S:
@@ -632,7 +637,7 @@ def _known(t):
         return None
     v = cached("en", t)
     if v is None:
-        _lru_put(nm, k, now, 30000)
+        _lru_put(nm, k, now, KEY_MAX)
     return v
 
 
@@ -640,7 +645,7 @@ def _first_age(t):
     m, now = _S["first"], time.time()
     t0 = m.get(t)
     if t0 is None:
-        _lru_put(m, t, now, 30000)
+        _lru_put(m, t, now, KEY_MAX)
         return 0.0
     return now - t0
 
