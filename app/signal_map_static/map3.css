@@ -617,3 +617,7 @@ body.m3-don .m3-card{right:calc(var(--m3-pr) + 344px + 12px);max-width:calc(100v
   body.m3-cardon .m3-rcol,body.m3-cardon .m3-ctl{opacity:0;visibility:hidden;pointer-events:none}
 }
 @media (prefers-reduced-motion:reduce){.m3-pop{transition:none}}
+
+/* Dec 4 2026 (Matt t476u): the compass arrow is slightly larger; Auto-Spin is a right-pointing arrow that bends down in the middle (set in the markup). */
+.m3-north svg{width:22px;height:22px}
+.m3-needle{width:20px;height:20px;clip-path:polygon(50% 0,65% 50%,50% 100%,35% 50%)}
