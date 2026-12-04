@@ -3239,7 +3239,7 @@ def page_html():
 <title>{E(title)}</title><meta name="description" content="{E(desc)}"><link rel="canonical" href="https://blackout.network/wire">
 {ogmeta}<meta name="theme-color" content="#000">
 <!-- w2: own design system; server.pwa_head skips the shared theme layer when it sees /bnt/theme.css here -->
-<link rel="stylesheet" href="{w2}/wire2.css?v=10"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"><link rel="stylesheet" href="/api/translate/app.css">{rkf_head}
+<link rel="stylesheet" href="{w2}/wire2.css?v=11"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/api/wire_tl/app.css?v={v_css}"><link rel="stylesheet" href="/api/translate/app.css">{rkf_head}
 <link rel="preload" href="/api/wire_tl/pool" as="fetch" crossorigin="anonymous"></head>
 <body class="w2 tl bn-has-ref">
 <header class="w2-bar" id="w2_bar"><a class="w2-wm notranslate" translate="no" href="/?intro=1" aria-label="BLACKOUT.NETWORK intro">blackout.network</a>
