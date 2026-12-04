@@ -107,16 +107,19 @@ def _note(cid):
     except Exception:
         return {}
 
-_ABBR = re.compile(r"(?:\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|No|Mr|Mrs|Ms|Dr|St|Gen|Sen|Rep|Lt|Col|Sgt|Capt|Gov|Pres|Mt|vs|Inc|Co|Corp|Ltd)|\bU\.S|\bU\.K|\bU\.N|\ba\.m|\bp\.m)\.$")
+_ABBR = re.compile(r"(?:\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|No|Nos|Mr|Mrs|Ms|Dr|St|Gen|Sen|Rep|Lt|Col|Sgt|Capt|Gov|Pres|Mt|vs|Inc|Co|Corp|Ltd|approx|Approx|ca|cf|al|etc|Jr|Sr|Prof|Rev|Ave|Blvd|Rd|Fig|Vol|pp)|\bU\.S|\bU\.K|\bU\.N|\ba\.m|\bp\.m|\bA\.M|\bP\.M)\.$")
+_GENERIC_DEK = re.compile(r"^A (low|medium|high)-risk story\b", re.I)
 
 def _brief_sents(text):
-    """Sentences of a desk brief for display: like _sentences, but never splits after Dec. / U.S. / Mr. and the like."""
+    """Sentences of a desk brief for display: like _sentences, but never splits after Dec. / U.S. / Mr. / approx. and the like."""
     out = []
     for x in re.split(r"(?<=[.!?])\s+", _clean(text)):
         x = x.strip()
         if not x: continue
-        if out and (_ABBR.search(out[-1]) or len(out[-1]) <= 3): out[-1] += " " + x
-        else: out.append(x)
+        if out and (_ABBR.search(out[-1]) or len(out[-1]) <= 3 or re.match(r"^[\d(\-+]", x) or x[:1].islower()):
+            out[-1] += " " + x
+        else:
+            out.append(x)
     return out
 
 def _brief_beats(text):
@@ -124,6 +127,96 @@ def _brief_beats(text):
     ss = _brief_sents(text)
     if not ss: return []
     return [ss[0]] + [" ".join(ss[i:i + 2]) for i in range(1, len(ss), 2)]
+
+
+def _is_generic_dek(s):
+    """The automatic writer filler ('A low-risk story in X, from the reports we track.') is not a lead."""
+    return bool(_GENERIC_DEK.search(_clean(s) or ""))
+
+
+def _norm_txt(s):
+    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+
+
+def _nws_desc_remainder(desc, already):
+    """Sentences from the official NWS description that are not already in the story body. Nothing is cut mid-sentence."""
+    if not desc: return []
+    # NWS products use KEY...value and wrapped lines. Collapse those into readable sentences.
+    raw = re.sub(r"\n+", " ", desc)
+    raw = re.sub(r"\s*\*\s*", " ", raw)
+    raw = re.sub(r"\b(HAZARD|SOURCE|IMPACT|WHAT|WHERE|WHEN|IMPACTS)\s*\.\.\.+", r"\1: ", raw, flags=re.I)
+    raw = re.sub(r"Locations impacted include\.\.\.+", "Places in the warned area include ", raw, flags=re.I)
+    raw = re.sub(r"\s+", " ", raw).strip()
+    have = _norm_txt(" ".join(already))
+    out = []
+    for s in _brief_sents(raw):
+        n = _norm_txt(s)
+        if len(n) < 20: continue
+        if n in have or (len(n) > 40 and n[:40] in have) or (len(n) > 40 and n[-40:] in have):
+            continue
+        # "HAZARD: Damaging tornado" when the story already said "The main threats: damaging tornado."
+        m = re.match(r"^(hazard|source|impact|what|where|when|impacts) (.+)$", n)
+        if m and _norm_txt(m.group(2)) in have:
+            continue
+        toks = [w for w in n.split() if len(w) > 3]
+        if toks and (sum(1 for w in toks if w in have) / len(toks)) >= 0.72:
+            continue
+        s = re.sub(r"^(HAZARD|SOURCE|IMPACT|WHAT|WHERE|WHEN|IMPACTS):\s*", "", s, flags=re.I)
+        if s and s[0].islower(): s = s[0].upper() + s[1:]
+        out.append(s)
+        have += " " + n
+    return out
+
+
+def _nws_prose(nws, dek=""):
+    """Full NWS story text: issued lead, observations, hazards, remainder of the official description, end time, places."""
+    prose = []
+    snd = re.sub(r"^NWS\s+", "", (nws or {}).get("sender") or "").strip()
+    if snd and nws.get("sent") and nws.get("event"):
+        prose.append(f'The National Weather Service office in {snd} issued a {nws["event"]} at {et_time(nws["sent"])} ET'
+                     + (f' for {nws["area"]}.' if nws.get("area") else "."))
+    if nws.get("obs_what") and nws.get("obs_where") and not (dek or "").startswith("At "):
+        line = f'{nws["obs_what"][0].upper()}{nws["obs_what"][1:]} was located {nws["obs_where"]} at {nws["obs_time"]}'
+        if nws.get("move_dir") and nws.get("move_mph"):
+            line += f', moving {nws["move_dir"]} at {nws["move_mph"]} mph'
+        prose.append(line + ".")
+    if nws.get("hazard"): prose.append(f'The main threats: {nws["hazard"].rstrip(".").lower()}.')
+    if nws.get("ends") and nws.get("sent"):
+        past = nws["ends"] <= datetime.now(timezone.utc)
+        prose.append(f'The {(nws.get("event") or "alert").lower()} {"was set to run" if past else "runs"} until {et_time(nws["ends"])} ET unless the NWS extended or cancelled it.')
+    if nws.get("b_what") and nws["b_what"] not in " ".join(prose): prose.append(nws["b_what"])
+    if nws.get("places"): prose.append(f"Places in the warned area include {nws['places']}.")
+    prose.extend(_nws_desc_remainder(nws.get("description") or "", prose))
+    return [p for p in prose if p]
+
+
+def _desk_prose(note, summ="", what="", dek=""):
+    """The full desk / writer / scanner story text. Never a sentence cap; abbreviation-safe splits only."""
+    note = note or {}
+    st_ = note.get("story") if isinstance(note.get("story"), dict) else {}
+    secs_ = st_.get("sections") if isinstance(st_.get("sections"), dict) else {}
+    wh = (secs_.get("happened") or note.get("what_happened") or "").strip()
+    prose = _brief_beats(wh) if wh else []
+    bg = (secs_.get("background") or "").strip()
+    if bg and _norm_txt(bg) not in _norm_txt(" ".join(prose)):
+        prose.extend(_brief_beats(bg))
+    if not prose and summ and _clean(summ) != _clean(dek) and not _is_generic_dek(summ):
+        prose.extend(_brief_beats(summ))
+    if not prose and what:
+        prose.extend(x for x in _brief_sents(_clean(what)) if _norm_txt(x) not in (_norm_txt(dek), _norm_txt(what[:20])))
+    return [p for p in prose if p]
+
+
+def _lead_dek(prose, dek, why=""):
+    """Dek under the headline is the lead (who, what, when, where). Drop why-it-matters and the generic risk filler."""
+    lead = (prose[0] if prose else "") or ""
+    dek = _clean(dek or "")
+    why = _clean(why or "")
+    if lead and (not dek or _is_generic_dek(dek) or (why and _norm_txt(dek) == _norm_txt(why))):
+        return lead
+    if dek and not _is_generic_dek(dek):
+        return dek
+    return lead
 
 
 def _place(title, loc):
@@ -199,6 +292,7 @@ def nws_parse(doc):
     if not isinstance(doc, dict) or not isinstance(doc.get("properties"), dict): return None
     p = doc["properties"]; desc = p.get("description") or ""
     out = {"event": p.get("event") or "", "sender": p.get("senderName") or "", "area": p.get("areaDesc") or "",
+           "description": desc,
            "severity": p.get("severity") or "", "certainty": p.get("certainty") or "", "urgency": p.get("urgency") or "",
            "sent": _dt(p.get("sent")), "onset": _dt(p.get("onset")), "ends": _dt(p.get("ends") or p.get("expires")),
            "instruction": _clean(p.get("instruction") or ""), "wea": _p1(p, "CMAMlongtext"),
@@ -349,7 +443,8 @@ def build(cid):
         pass
     norm = lambda s: re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
     dek = (note.get("story", {}) or {}).get("dek") if isinstance(note.get("story"), dict) else ""
-    dek = dek or note.get("why_it_matters") or ""
+    if _is_generic_dek(dek): dek = ""
+    # why_it_matters is analysis, not the lead; render() will set the dek from the first story sentence
     if nws and not dek and nws.get("obs_what"):
         dek = f"At {nws['obs_time']}, {nws['obs_what']} was located {nws['obs_where']}, moving {nws.get('move_dir', '')} at {nws['move_mph']} mph."
     if nws and not dek and nws.get("b_what"):
@@ -593,6 +688,11 @@ def render(cid, live=False, since=""):
     hot = rank >= 7
     catl = CAT_LABEL.get(cat.lower(), cat.title() if cat else "Story")
     pool = _pool_items()
+    note = d["note"]
+    # Full story text first, so the dek under the headline can be the lead (who, what, when, where).
+    prose = _nws_prose(nws, d.get("dek") or "") if nws else _desk_prose(note, d.get("summ") or "", d.get("what") or "", d.get("dek") or "")
+    d["dek"] = _lead_dek(prose, d.get("dek") or "", note.get("why_it_matters") or "")
+    impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
     # ---------------- hero media
     hero_kind, hero_media, hero_cap, geo_json = "earth", "", "", None
     if nws and nws.get("geometry"):
@@ -629,7 +729,36 @@ def render(cid, live=False, since=""):
              + f'<div class="s4-pills">{"".join(pills)}</div></div>'
              + (f'<p class="s4-hcap">{E(hero_cap)}</p>' if hero_cap else "")
              + '<a class="s4-scroll" href="#s4_start" aria-label="Scroll to the story"><i></i></a></section>')]
-    note = d["note"]
+    # Desk brief label and Analysis: the same words the previous page printed (story_report.render), which the newsletter brief gate looks for
+    desk_note = bool(note.get("what_happened"))
+    brief_lab = ""
+    if desk_note:
+        upd_ = _dt(d["r"].get("updated"))
+        gen_ = _dt(note.get("generated_at"))
+        try:
+            import story_report as SR_
+            when_ = SR_.et(note.get("generated_at"), True)
+        except Exception:
+            when_ = et_full(gen_)
+        brief_lab = (f'<p class="s4-brief-lab">{E(note.get("edition") or "BLACKOUT.NETWORK brief")}, written {E(when_)} from the sources listed below.'
+                     + (" The story has had new reports since." if upd_ and gen_ and upd_ > gen_ else "") + '</p>')
+    analysis = ""
+    if desk_note:
+        an_ = [x for x in (note.get("analysis"), note.get("pattern")) if x and str(x).strip()]
+        why = (note.get("why_it_matters") or "").strip()
+        if why and not _is_generic_dek(why) and _norm_txt(why) not in _norm_txt(" ".join(an_) + " " + " ".join(prose)):
+            an_.append(why)
+        if an_:
+            analysis = ('<div class="s4-analysis s4-rv"><p class="s4-an-k">Analysis</p>'
+                        + "".join(f'<p class="s4-an-p">{E(_clean(x))}</p>' for x in an_) + '</div>')
+    # The story (full text, uncut) comes immediately after the hero, before essentials / numbers / radar.
+    if prose:
+        body.append(f'<section class="s4-sec s4-story" id="s4_start"><div class="s4-wrap s4-mid">'
+                    + _hd("What happened", "The story") + brief_lab + '<div class="s4-beats">'
+                    + "".join(f'<p class="s4-beat s4-rv">{E(p)}</p>' for p in prose) + '</div>' + analysis + '</div></section>')
+    elif brief_lab or analysis:
+        body.append(f'<section class="s4-sec s4-story" id="s4_start"><div class="s4-wrap s4-mid">'
+                    + _hd("What happened", "The story") + brief_lab + analysis + '</div></section>')
     # ---------------- 1. five Ws (swipe on phones)
     tiles = []
     if nws:
@@ -649,7 +778,7 @@ def render(cid, live=False, since=""):
     else:
         if note.get("who"): tiles.append(("Who", note["who"], ""))
         wh = note.get("what_happened") or ""
-        if wh and _sentences(wh): tiles.append(("What", _sentences(wh)[0], ""))
+        if wh and _brief_sents(wh): tiles.append(("What", _brief_sents(wh)[0], ""))
         if d["place"]: tiles.append(("Where", d["place"], "Approximate area" if d["prec"] == "state" else ""))
         if d["first"]: tiles.append(("When", et_full(d["first"]), "Earliest report"))
         if note.get("why_it_matters") and _sentences(note["why_it_matters"]): tiles.append(("Why", _sentences(note["why_it_matters"])[0], ""))
@@ -658,10 +787,11 @@ def render(cid, live=False, since=""):
             more = d["n_out"] - min(2, len(names))
             tiles.append(("Reported by", " and ".join(names[:2]) if len(names) <= 2 or more <= 0 else f"{', '.join(names[:2])} and {more} more",
                           f"{d['n_out']} outlet{'s' if d['n_out'] != 1 else ''}"))
+    start_attr = "" if (prose or brief_lab or analysis) else ' id="s4_start"'
     if len(tiles) >= 3:
-        body.append(f'<section class="s4-sec s4-five" id="s4_start"><div class="s4-wrap">{_hd("At a glance", "The essentials")}'
+        body.append(f'<section class="s4-sec s4-five"{start_attr}><div class="s4-wrap">{_hd("At a glance", "The essentials")}'
                     f'<div class="s4-ws-row">{"".join(_tile(a, b, c) for a, b, c in tiles)}</div></div></section>')
-    else:
+    elif start_attr:
         body.append('<span id="s4_start"></span>')
     # ---------------- 2. numbers
     stats = []
@@ -693,56 +823,7 @@ def render(cid, live=False, since=""):
                        f'<figcaption><b>{E(a["time"])}</b> {E(a["cap"])}</figcaption></figure>' for i, a in enumerate(album))
         body.append(f'<section class="s4-sec s4-album"><div class="s4-wrap">{_hd("On radar", "The storm, frame by frame", "NOAA NEXRAD radar of the warned area. Swipe, or tap a frame to open it.")}</div>'
                     f'<div class="s4-phrow" id="s4_album">{figs}</div><div class="s4-wrap"><p class="s4-phn"><span id="s4_phc">1</span> / {len(album)}</p></div></section>')
-    # ---------------- 4. story text + what to do + timeline
-    prose = []
-    if nws:
-        snd = re.sub(r"^NWS\s+", "", nws.get("sender") or "").strip()
-        if snd and nws.get("sent") and nws.get("event"):
-            prose.append(f'The National Weather Service office in {snd} issued a {nws["event"]} at {et_time(nws["sent"])} ET'
-                         + (f' for {nws["area"]}.' if nws.get("area") else "."))
-        if nws.get("obs_what") and nws.get("obs_where") and not (d["dek"] or "").startswith("At "):
-            prose.append(f'{nws["obs_what"][0].upper()}{nws["obs_what"][1:]} was located {nws["obs_where"]} at {nws["obs_time"]}.')
-        if nws.get("hazard"): prose.append(f'The main threats: {nws["hazard"].rstrip(".").lower()}.')
-        if nws.get("ends") and nws.get("sent"):
-            past = nws["ends"] <= datetime.now(timezone.utc)
-            prose.append(f'The {(nws.get("event") or "alert").lower()} {"was set to run" if past else "runs"} until {et_time(nws["ends"])} ET unless the NWS extended or cancelled it.')
-        if nws.get("b_what") and nws["b_what"] not in " ".join(prose): prose.append(nws["b_what"])
-        if nws.get("places"): prose.append(f"Places in the warned area include {nws['places']}.")
-    else:
-        st_ = note.get("story") if isinstance(note.get("story"), dict) else {}
-        secs_ = st_.get("sections") if isinstance(st_.get("sections"), dict) else {}
-        wh = secs_.get("happened") or note.get("what_happened") or ""
-        if wh and note.get("what_happened") and not secs_.get("happened"): prose.extend(_brief_beats(wh))   # desk brief / analyst note: all of it
-        elif wh: prose.extend(_sentences(wh)[:6])
-        elif d["summ"] and _clean(d["summ"]) != d["dek"]: prose.append(_clean(d["summ"]))
-        if not prose and d["what"]:
-            nrm = lambda t: re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
-            prose.extend(x for x in _sentences(_clean(d["what"]))[:4] if nrm(x) not in (nrm(d["dek"]), nrm(d["title"])))
-    impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
-    # Desk brief label and Analysis: the same words the previous page printed (story_report.render), which the newsletter brief gate looks for
-    desk_note = bool(note.get("what_happened"))
-    brief_lab = ""
-    if desk_note:
-        upd_ = _dt(d["r"].get("updated"))
-        gen_ = _dt(note.get("generated_at"))
-        try:
-            import story_report as SR_
-            when_ = SR_.et(note.get("generated_at"), True)
-        except Exception:
-            when_ = et_full(gen_)
-        brief_lab = (f'<p class="s4-brief-lab">{E(note.get("edition") or "BLACKOUT.NETWORK brief")}, written {E(when_)} from the sources listed below.'
-                     + (" The story has had new reports since." if upd_ and gen_ and upd_ > gen_ else "") + '</p>')
-    analysis = ""
-    if desk_note:
-        an_ = [x for x in (note.get("analysis"), note.get("pattern")) if x and str(x).strip()]
-        if an_:
-            analysis = ('<div class="s4-analysis s4-rv"><p class="s4-an-k">Analysis</p>'
-                        + "".join(f'<p class="s4-an-p">{E(_clean(x))}</p>' for x in an_) + '</div>')
-    if prose:
-        body.append(_sec("s4-story", _hd("What happened", "The story") + brief_lab + '<div class="s4-beats">'
-                         + "".join(f'<p class="s4-beat s4-rv">{E(p)}</p>' for p in prose) + '</div>' + analysis, "s4-wrap s4-mid"))
-    elif brief_lab or analysis:
-        body.append(_sec("s4-story", _hd("What happened", "The story") + brief_lab + analysis, "s4-wrap s4-mid"))
+    # ---------------- 4. expected impact (story text already rendered after the hero)
     if impacts:
         body.append(_sec("s4-impact", _hd("Expected impact", "What it could do", "In the National Weather Service's words")
                          + '<ol class="s4-imp">' + "".join(f'<li class="s4-rv"><span>{i + 1:02d}</span><p>{E(x)}</p></li>' for i, x in enumerate(impacts)) + '</ol>', "s4-wrap s4-mid"))
@@ -969,8 +1050,8 @@ body.s4b{background:#05060a}
 .s4-subsec{margin-top:clamp(72px,9vw,120px)}
 .s4-note{font-size:13px;color:var(--mu2);margin:28px 0 0}.s4-note a{color:var(--mu)}
 /* hero */
-.s4-hero{position:relative;min-height:min(92svh,940px);display:flex;align-items:flex-end;isolation:isolate;overflow:hidden}
-.s4-hm{position:absolute;inset:0;z-index:-2;background:radial-gradient(120% 80% at 70% 20%,#121826 0%,#05060a 70%)}
+.s4-hero{position:relative;min-height:min(92svh,940px);display:flex;align-items:flex-end;isolation:isolate}
+.s4-hm{position:absolute;inset:0;z-index:-2;overflow:hidden;background:radial-gradient(120% 80% at 70% 20%,#121826 0%,#05060a 70%)}
 .s4-himg{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.06);animation:s4drift 24s ease-out forwards}
 .s4-earth{object-position:50% 100%;transform-origin:50% 100%;filter:saturate(.9) brightness(.92)}
 @keyframes s4drift{to{transform:scale(1)}}
@@ -990,7 +1071,7 @@ body.s4b{background:#05060a}
 @keyframes s4pulse{0%{transform:scale(.4);opacity:.9}100%{transform:scale(1.6);opacity:0}}
 .s4-status.s4-on{border-color:rgba(229,72,77,.65);background:rgba(229,72,77,.16);color:#fff}
 .s4-h1{font:700 clamp(32px,5.8vw,68px)/1.03 "S4M",Montserrat,system-ui,sans-serif;letter-spacing:-.03em;margin:0 0 18px;max-width:17em;text-wrap:balance}
-.s4-dek{font-size:clamp(16px,1.6vw,19px);line-height:1.55;color:#c4c8d0;max-width:38em;margin:6px 0 20px;text-wrap:pretty}
+.s4-dek{font-size:clamp(18px,2vw,24px);line-height:1.5;color:#eceef5;max-width:38em;margin:6px 0 20px;text-wrap:pretty}
 .s4-loc{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;color:var(--mu);font-size:14px;margin:0 0 26px}.s4-live,.s4-locp{display:inline-flex;align-items:center;gap:8px}.s4-live{color:#d7dae2}.s4-dot.hot{background:var(--red)}.s4-dot.hot::after{border-color:var(--red)}
 .s4-scroll{position:absolute;left:50%;bottom:18px;width:26px;height:42px;margin-left:-13px;border-radius:9999px;border:1px solid var(--ln2);display:block}
 .s4-scroll i{position:absolute;left:50%;top:9px;width:2px;height:8px;margin-left:-1px;border-radius:9999px;background:#fff;animation:s4sc 2s ease-in-out infinite}

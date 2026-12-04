@@ -91,6 +91,59 @@ class T(unittest.TestCase):
         finally:
             SR.REPORTS = old; SR._RC.update(mt=None, v={})
 
+
+    def test_brief_sentences_keep_approx_and_nov(self):
+        ss = S._brief_sents(
+            "A preliminary magnitude 6.8 earthquake struck Chiapas, Mexico, on Nov. 30, 2026, at 13:35:59 UTC (8:36 a.m. ET), according to the Pacific Tsunami Warning Center. "
+            "The record places this in Southeast of Easter Island (approx. -35.93, -102.84). The location in the record is Southeast of Easter Island (approx. -35.93, -102.84)."
+        )
+        self.assertEqual(len(ss), 3)
+        self.assertTrue(ss[0].startswith("A preliminary"))
+        self.assertIn("Nov. 30, 2026", ss[0])
+        self.assertIn("8:36 a.m. ET", ss[0])
+        self.assertIn("approx. -35.93", ss[1])
+        self.assertTrue(ss[1].endswith(").") or "approx." in ss[1])
+
+    def test_desk_prose_keeps_every_sentence_of_a_long_brief(self):
+        txt = " ".join(f"Sentence number {i} is here." for i in range(10))
+        note = {"what_happened": "Short lead.", "story": {"sections": {"happened": txt}}}
+        beats = S._desk_prose(note)
+        self.assertEqual(" ".join(beats), txt)
+        self.assertGreater(len(beats), 1)
+        self.assertTrue(beats[-1].endswith("is here."))
+
+    def test_lead_dek_prefers_story_lead(self):
+        lead = "A fire broke out on Thursday evening, Dec. 3, at a production site near Sarov."
+        why = "A fire at a nuclear-weapons research centre raises questions about safety and disclosure."
+        generic = "A low-risk story in Sarov, from the reports we track. Logged Dec 4, 2026 5:33 AM ET."
+        self.assertEqual(S._lead_dek([lead, "More facts follow."], why, why), lead)
+        self.assertEqual(S._lead_dek([lead], generic, why), lead)
+        self.assertTrue(S._is_generic_dek(generic))
+        self.assertFalse(S._is_generic_dek(lead))
+
+    def test_nws_remainder_keeps_impact_sentences(self):
+        already = ["The National Weather Service office in Mobile AL issued a Tornado Warning at 6:42 AM ET for Baldwin, AL."]
+        desc = (
+            "At 542 AM CST, a tornado producing storm was located over Silverhill, or near Robertsdale, moving northeast at 25 mph.\n\n"
+            "HAZARD...Damaging tornado.\n\n"
+            "IMPACT...Flying debris will be dangerous to those caught without shelter. Mobile homes will be damaged or destroyed."
+        )
+        extra = S._nws_desc_remainder(desc, already)
+        joined = " ".join(extra)
+        self.assertIn("Flying debris", joined)
+        self.assertIn("Mobile homes", joined)
+        self.assertTrue(joined.rstrip().endswith((".", "!", "?")))
+
+    def test_render_keeps_brief_label_class_and_full_text(self):
+        src = open(S.__file__, encoding="utf-8").read()
+        self.assertIn('class="s4-brief-lab"', src)
+        self.assertIn('<p class="s4-an-k">Analysis</p>', src)
+        self.assertIn("_desk_prose", src)
+        self.assertIn("_lead_dek", src)
+        # the old sentence caps must not remain on story body text
+        self.assertNotIn("prose.extend(_sentences(wh)[:6])", src)
+        self.assertNotIn("_sentences(_clean(d[\"what\"]))[:4]", src)
+
     def test_no_banned_copy(self):
         src = open(S.__file__, encoding="utf-8").read().lower()
         for w in ("verified", "before the news", "first to report"):
