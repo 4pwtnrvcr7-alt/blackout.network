@@ -35,7 +35,7 @@ X7_MAX_AGE_MIN (90, capped at 120) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X
 X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | X7_DRY_HOLD_MAIL (0: a dry run logs holds, no email) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
 X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
 Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
-import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceback, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 
 import x_attrib as AT
@@ -151,7 +151,7 @@ def text_ok(t, c, sid, pack_text):
     except Exception:
         pass
     tags = re.findall(r"(?<!\w)#[A-Za-z][A-Za-z0-9]*", t)
-    if not (3 <= len(tags) <= 7): why.append(f"{len(tags)} tags")
+    if not (3 <= len(tags) <= MAX_TAGS): why.append(f"{len(tags)} tags")
     return (not why), why
 
 
@@ -381,15 +381,54 @@ def _pascal(s):
     return "".join(w[:1].upper() + w[1:] for w in re.split(r"[^A-Za-z0-9]+", s) if w)
 
 
+_COUNTY_SKIP = re.compile(r"\d|\b(?:zone|zones|waters|coastal|offshore|lake|bay|sound|gulf|area|region|counties|nearshore)\b", re.I)
+NO_COUNTY_STATES = ("AK", "HI", "PR", "GU", "DC")      # areaDesc there is zones / boroughs / one city, not counties
+MAX_COUNTY_TAGS = 5
+MAX_TAGS = 8
+
+
+def county_tags(pk):
+    """Hashtags for the counties (parishes) the alert itself names, for a story with no city. '#HindsCounty', '#OrleansParish'. Source names only:
+    nothing is inferred, zones / marine areas / odd strings are skipped, ASCII only, de-duplicated."""
+    st = pk["states"][0] if pk["states"] else ""
+    if st not in US_ST or st in NO_COUNTY_STATES: return []
+    unit = "Parish" if st == "LA" else "County"
+    out = []
+    for name in pk["counties"]:
+        n = re.sub(r"\s+", " ", unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode()).strip()
+        if not n or len(n) > 30 or _COUNTY_SKIP.search(n): continue
+        base = n if re.search(r"(?:County|Parish|City)$", n) else f"{n} {unit}"
+        t = "#" + _pascal(base)
+        if re.fullmatch(r"#[A-Za-z][A-Za-z0-9]{3,40}", t) and t not in out: out.append(t)
+    return out[:MAX_COUNTY_TAGS]
+
+
 def nws_tags(pk, city, subj):
+    """Full tag list, most important first: the city, else every named county; then the full state name and #USA; then the event tags.
+    A city is never invented: no city in the alert means counties (when the alert names them) plus state and country."""
     st = pk["states"][0] if pk["states"] else ""
     tags = []
     if city: tags.append("#" + _pascal(city["name"]))
+    else: tags += county_tags(pk)
     if st in US_ST: tags.append("#" + US_ST[st])
     tags.append("#USA")
     for t in subj:
         if t not in tags: tags.append(t)
-    return tags[:6]
+    return tags[:MAX_TAGS] if not city else tags[:6]
+
+
+def tag_sets(tags, subj, pk, city):
+    """Fallbacks when 280 is tight: drop event tags from the end first, then extra counties from the end. The place tags (state, #USA, and the
+    city or first county) always stay."""
+    sets = [list(tags)]
+    cur = list(tags)
+    for t in reversed([t for t in subj if t in cur]):
+        if len(cur) <= 3: break
+        cur = [x for x in cur if x != t]; sets.append(list(cur))
+    cts = [t for t in cur if t in county_tags(pk)] if not city else []
+    for t in reversed(cts[1:]):
+        cur = [x for x in cur if x != t]; sets.append(list(cur))
+    return sets
 
 
 def wire_tags_clean(it):
@@ -416,12 +455,13 @@ def assemble(hook, body, action, link, tags):
     return f"{hook}\n\n{mid}\n\n{act}\n\n{' '.join(tags)}" if mid else f"{hook}\n\n{act}\n\n{' '.join(tags)}"
 
 
-def fit(hook_variants, body_variants, action, link, tags):
-    """First combination that fits 280: longest hook/body first, then drop tags down to 3."""
-    for n in range(len(tags), 2, -1):
+def fit(hook_variants, body_variants, action, link, tags, sets=None):
+    """First combination that fits 280: longest hook/body first, then fewer tags. `sets` (compose_nws) is the ordered list of tag fallbacks that always keeps
+    the place tags; without it tags are dropped from the end down to 3 (the old rule, non-NWS callers)."""
+    for ts in (sets or [tags[:n] for n in range(len(tags), 2, -1)]):
         for hv in hook_variants:
             for bv in body_variants:
-                t = assemble(hv, bv, action, link, tags[:n])
+                t = assemble(hv, bv, action, link, ts)
                 if x_len(t) <= LIMIT: return t
     return ""
 
@@ -549,7 +589,7 @@ def compose_nws(it, pk, c, st, link, opener=None):
     elif line and w_src and not ("confirm" in line and "confirm" in w_src): bodies.append(f"{line}. {w_src}")
     if line: bodies.append(line + ".")
     if not bodies and w_src: bodies.append(w_src)
-    text = fit(hooks, bodies or [""], action, link, tags)
+    text = fit(hooks, bodies or [""], action, link, tags, tag_sets(tags, subj or [], pk, city))
     ws = {"who": (city["name"] if city else where), "what": pk["event"], "when": span, "where": where,
           "why": why_ai or w_src or (pk["storm"] if pk["storm"] else "")}
     return text, ws, tags, city, {"spc_url": spc_url, "spc_text": spc_txt[:600]}

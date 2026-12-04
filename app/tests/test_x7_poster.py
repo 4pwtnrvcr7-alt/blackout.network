@@ -254,5 +254,47 @@ class TagsAndNode(unittest.TestCase):
             self.assertEqual(N.handle({"kind": "log", "rec": {"event": "x"}}), (200, {"ok": True}))
 
 
+class CountyTags(unittest.TestCase):
+    """t521u: no city in the alert -> every named county plus the full state and #USA. A city is never invented; the guards stay."""
+    FIX2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "x7_alert_tor_rankin_scott_smith.json")
+    IT = {"id": "h-86f254dcdd251d", "t": "2026-12-04T16:00:56Z", "fs": "2026-12-04T16:00:56Z", "k": "weather", "r": 7, "loc": "3 counties in Central Mississippi, USA",
+          "h": "Tornado Warning for 3 counties in Central Mississippi, USA, MS until 11:00AM CST"}
+
+    def compose(self, pk, it=None):
+        it = it or self.IT; c = P.cfg({"X7_STATE": "/tmp/none.json"})
+        with mock.patch.object(P, "spc_why", lambda opener=None: ("", "")), mock.patch.dict(os.environ, {"XAI_API_KEY": ""}):
+            return P.compose_nws(it, pk, c, P.new_state(), P.map_link(c, it["id"]))
+
+    def test_the_mississippi_post_names_its_counties(self):
+        with open(self.FIX2) as f: pk = P.nws_pack(json.load(f))
+        text, ws, tags, city, _ = self.compose(pk)
+        self.assertIsNone(city)                                                                  # nothing invented: the alert names no town inside the area
+        self.assertEqual(text.split("\n\n")[-1], "#RankinCounty #ScottCounty #SmithCounty #Mississippi #USA #Tornado #SevereWeather")
+        self.assertLessEqual(P.x_len(text), 280)
+        ok, why = P.text_ok(text, P.cfg({}), self.IT["id"], pk["desc"] + " " + pk["headline"] + " " + self.IT["h"]); self.assertTrue(ok, why)
+
+    def test_a_city_in_the_alert_keeps_the_old_tags(self):
+        with open(FIX) as f: pk = P.nws_pack(json.load(f))
+        text, ws, tags, city, _ = self.compose(pk, ITEM)
+        self.assertEqual(text.split("\n\n")[-1], "#Tomball #Texas #USA #Tornado #SevereWeather")
+
+    def test_county_tag_guards(self):
+        base = {"states": ["MS"], "counties": ["Hinds", "Hinds County", "Saint Clair", "Coastal Waters", "Zone 12", "Rankin"]}
+        self.assertEqual(P.county_tags(base), ["#HindsCounty", "#SaintClairCounty", "#RankinCounty"])
+        self.assertEqual(P.county_tags({"states": ["LA"], "counties": ["Orleans", "St. Tammany"]}), ["#OrleansParish", "#StTammanyParish"])
+        self.assertEqual(P.county_tags({"states": ["AK"], "counties": ["Kenai Peninsula"]}), [])
+        self.assertEqual(P.county_tags({"states": [], "counties": ["Hinds"]}), [])
+        self.assertEqual(P.county_tags({"states": ["TX"], "counties": ["Café"]}), ["#CafeCounty"])
+        self.assertEqual(len(P.county_tags({"states": ["TX"], "counties": ["Ada","Bee","Cal","Dee","Eve","Fay","Gus","Hal","Ivy"]})), P.MAX_COUNTY_TAGS)
+
+    def test_tight_posts_drop_event_tags_then_extra_counties_never_state_or_usa(self):
+        pk = {"states": ["MS"], "counties": ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]}
+        tags = P.nws_tags(pk, None, ["#Tornado", "#SevereWeather"])
+        self.assertEqual(tags, ["#AlphaCounty", "#BravoCounty", "#CharlieCounty", "#DeltaCounty", "#EchoCounty", "#Mississippi", "#USA", "#Tornado"]); self.assertIn("#Mississippi", tags); self.assertLessEqual(len(tags), P.MAX_TAGS)
+        sets = P.tag_sets(tags, ["#Tornado", "#SevereWeather"], pk, None)
+        for s_ in sets: self.assertTrue({"#Mississippi", "#USA", "#AlphaCounty"} <= set(s_), s_)
+        self.assertEqual(sets[-1], ["#AlphaCounty", "#Mississippi", "#USA"])
+
+
 if __name__ == "__main__":
     unittest.main()
