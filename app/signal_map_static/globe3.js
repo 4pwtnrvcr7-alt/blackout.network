@@ -273,13 +273,17 @@
   function auroraBase() {
     if (!AU.grid) return; var s = sunNow(), sd = Math.sin(s.dec), cd = Math.cos(s.dec), w = AU.w, h = AU.h, top = ym(AU.lat1), bot = ym(AU.lat0);
     AU.base = { n: new Float32Array(w * h), s: new Float32Array(w * h) };
+    /* OVATION values are percent probability: ~10-20 on a quiet night (Kp 0-3), 40-100 in a storm. A fixed 5..55 ramp left quiet nights at
+       <10% alpha (invisible), so the ramp now scales to the night's own peak: quiet nights still show a faint oval, storms get brighter and wider. */
+    var gmx = 0; for (var gi = 0; gi < AU.grid.length; gi++) if (AU.grid[gi] > gmx) gmx = AU.grid[gi];
+    var hi = Math.max(14, Math.min(55, gmx * 0.8)), lo = 1.5; AU.hi = hi; AU.gmax = gmx;
     for (var y = 0; y < h; y++) {
       var lat = Math.atan(Math.sinh(top + (bot - top) * (y + 0.5) / h)) / R;
       for (var x = 0; x < w; x++) {
         var lon = (x + 0.5) / w * 360 - 180;
         ["n", "s"].forEach(function (hh) { var la = hh === "n" ? lat : -lat, v = gridAt(lon, la);
           var z = Math.sin(la * R) * sd + Math.cos(la * R) * cd * Math.cos(lon * R - s.lon), dark = 1 - sm(-0.06, 0.08, z);
-          AU.base[hh][(hh === "n" ? y : h - 1 - y) * w + x] = sm(5, 55, v) * dark; });
+          AU.base[hh][(hh === "n" ? y : h - 1 - y) * w + x] = sm(lo, hi, v) * dark; });
       }
     }
     AU.t = Date.now(); auroraFrame(true);
@@ -529,7 +533,7 @@
     atmoBlend: atmoBlend,
     set: setOpt,
     state: function () { return { photo: S.photo, stars: S.stars, atmo: S.atmo, aurora: S.aurora, sun: sunOn, weak: weak, ready: isReady, need: need, nStars: SK.nStars, skyFrames: SK.frames, nightMs: NI.t,
-      aurora: { obs: AU.obs, on: AU.on, err: AU.err }, prefetch: { done: PF.n, queued: PF.q.length }, log: log.slice(-30) }; },
+      aurora: { obs: AU.obs, on: AU.on, err: AU.err, gmax: AU.gmax, hi: AU.hi }, prefetch: { done: PF.n, queued: PF.q.length }, log: log.slice(-30) }; },
     sunNow: sunNow, fps: fpsSample,
     _attach: attach
   };
