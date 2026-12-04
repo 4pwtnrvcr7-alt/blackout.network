@@ -534,10 +534,9 @@
       map.setPaintProperty(t[0], t[1], t[3]); } catch (e) {} });
   }
   var sunTimer = 0;
-  function sunNote() { var s = sunPos(new Date()), la = s.dec * 180 / Math.PI, k = $("m3_sunkey");
-    if (!k) { k = d.createElement("div"); k.id = "m3_sunkey"; k.className = "m3-sunkey"; k.setAttribute("role", "note"); ($("m3_keyrow") || d.body).appendChild(k); }
-    k.innerHTML = '<span class="m3-sk"><i class="m3-skd"></i>Day</span><span class="m3-sk"><i class="m3-skn"></i>Night</span><em>Sun over ' + Math.abs(la).toFixed(0) + "°" + (la < 0 ? "S " : "N ") + Math.abs(s.lon).toFixed(0) + "°" + (s.lon < 0 ? "W" : "E") + "</em>";
-    k.hidden = !st.sun; }
+  /* Dec 4 2026 (Matt, iPad 3:19 AM): the old "Day / Night - Sun over ..." strip was appended to <body> once #m3_keyrow left the page and floated across the middle of the map.
+     It is gone: Day/Night is a toggle in the Tools sheet (globe3.js, id g3-sun) and the Sun position is that button's tooltip. Any stale strip is removed here. */
+  function sunNote() { var k = $("m3_sunkey"); if (k && k.parentNode) k.parentNode.removeChild(k); }
   function sunVis() {
     if (!ready) return;
     /* t489u: with the photoreal globe (globe3.js) on, Day/Night drives its real-Sun night side (city lights, twilight, glint) instead of this tint */
