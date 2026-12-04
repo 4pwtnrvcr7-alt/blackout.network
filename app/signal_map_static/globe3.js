@@ -434,6 +434,7 @@
   function setOpt(k, on, quiet) {
     S[k] = !!on; lsSet(LSK[k], S[k]);
     d.querySelectorAll('[data-g="' + k + '"]').forEach(function (b) { b.setAttribute("aria-pressed", String(S[k])); });
+    try { if (W.bnTools && W.bnTools.set) W.bnTools.set("g3-" + k, S[k]); } catch (e) {}
     apply();
     if (k === "photo") { try { if (W.__m3 && W.__m3.lv) W.__m3.lv(); } catch (e) {} }
     if (k === "aurora" && on) auroraKick();
@@ -442,18 +443,17 @@
   function toastNote(txt) { var el = d.getElementById("m3_toast"); if (!el) return; el.innerHTML = '<i class="m3-live poll"></i><span><b>' + txt + "</b></span><em></em>"; el.hidden = false;
     requestAnimationFrame(function () { el.classList.add("on"); }); clearTimeout(toastNote.t); toastNote.t = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; }, 400); }, 2600); }
   function buttons() {
-    var g = d.getElementById("m3_lyr");
-    if (g && !g.querySelector("[data-g]")) ["photo", "stars", "atmo"].concat(AURORA_LIVE ? ["aurora"] : []).forEach(function (k) {
+    var KS = ["stars", "atmo", "photo"].concat(AURORA_LIVE ? ["aurora"] : []);
+    /* the /map Tools sheet (map3_tools.js, #560) takes the toggles; the page defines a queueing stub, so add() is safe before the sheet is ready */
+    if (W.bnTools && typeof W.bnTools.add === "function") {
+      KS.forEach(function (k) { try { W.bnTools.add({ id: "g3-" + k, icon: ICO[k], label: LBL[k], toggle: true, pressed: !!S[k],
+        onChange: function (v) { if (!!v !== !!S[k]) setOpt(k, !!v); } }); } catch (e) {} });
+      return;
+    }
+    var g = d.getElementById("m3_lyr");   /* fallback: the Layers group */
+    if (g && !g.querySelector("[data-g]")) KS.forEach(function (k) {
       var b = d.createElement("button"); b.type = "button"; b.setAttribute("data-g", k); b.setAttribute("aria-pressed", String(S[k])); b.textContent = LBL[k];
       b.addEventListener("click", function () { setOpt(k, !S[k]); }); g.appendChild(b); });
-    var tries = 0;
-    (function tools() {   /* CD-76's frosted tools sheet exposes window.bnTools.add once it is in main */
-      if (W.bnTools && typeof W.bnTools.add === "function") {
-        ["stars", "atmo", "photo"].concat(AURORA_LIVE ? ["aurora"] : []).forEach(function (k) { try { W.bnTools.add({ id: "g3-" + k, icon: '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICO[k] + "</svg>", label: LBL[k], toggle: true,
-          pressed: function () { return S[k]; }, get: function () { return S[k]; }, set: function (v) { setOpt(k, v); }, onToggle: function (v) { setOpt(k, typeof v === "boolean" ? v : !S[k]); return S[k]; } }); } catch (e) {} });
-        return; }
-      if (tries++ < 40) setTimeout(tools, 500);
-    })();
   }
   function css() {
     var s = d.createElement("style"); s.id = "g3_css";
