@@ -18,7 +18,7 @@ Rules (tests/test_x7_poster.py):
     image/AI disclaimers, no #NWS-style source tags, never #latest. <= 280 weighted characters (the link counts 23).
   * Exactly ONE link, and only https://blackout.network/map?story=<id>&s=x (this poster is the one place links are allowed; X bills it at
     $0.20 instead of $0.015). The map must already support ?story= (checked live: map3.js carries the bnStoryDeepLink marker).
-  * Tornado / other WATCHES are never posted (a watch is not a rank 7 event). Quakes and UAP stay with eq_x_poster / ufo_x_poster.
+  * Tornado / other WATCHES are never posted (a watch is not a rank 7 event). Quakes and UAP are judged by the same gates since Dec 4 2026 (eq_x_poster / ufo_x_poster are retired; X7_EXCLUDE_KINDS restores a split).
   * Image: free public-domain imagery only (x7_image): NEXRAD + GOES-East + Black Marble + the NWS polygon for warnings; a NASA Black
     Marble map card for other located stories. Scored 0-100 (place .30, event .25, recency .15, quality .20, license/safety .10) with
     hard vetoes; an optional xAI vision check must agree within 15 points. >= X7_GATE (80) posts on its own. Below it NOTHING posts:
@@ -31,7 +31,7 @@ Rules (tests/test_x7_poster.py):
   * While X7 is live (X7_ENABLED=1 and not dry run) the rank 5+ wire_x_poster stands down (wire_x_poster.eligible checks x7_live()).
 
 Env: X7_ENABLED (0) | X7_DRY_RUN (0) | X7_GATE (80) | X7_MIN_RANK (7) | X7_MAX_PER_DAY (24) | X7_MIN_GAP_S (300) | X7_POLL_S (60) |
-X7_MAX_AGE_MIN (90) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X7_REQUIRE_DEEPLINK (1) | X7_VISION (1) | X7_MODEL (grok-4.3) |
+X7_MAX_AGE_MIN (90, capped at 120) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X7_REQUIRE_DEEPLINK (1) | X7_VISION (1) | X7_MODEL (grok-4.3) |
 X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | X7_DRY_HOLD_MAIL (0: a dry run logs holds, no email) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
 X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
 Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
@@ -46,7 +46,13 @@ NWS_UA = "BLACKOUT.NETWORK x7-poster (hello@blackout.network)"
 XAI_API = "https://api.x.ai/v1"
 LIMIT = 280
 LINK_W = 23
-EXCLUDED = ("quake", "uap")
+def excluded_kinds(env=None):
+    """Wire kinds x7 never posts. Empty by default since Dec 4 2026 (Matt pt513u): eq_x / ufo_x are retired, so a rank 7+ quake or UAP story is
+    judged by the same rank, age, image and link gates as everything else. X7_EXCLUDE_KINDS=quake,uap restores the old split."""
+    e = os.environ if env is None else env
+    return tuple(k.strip().lower() for k in str(e.get("X7_EXCLUDE_KINDS") or "").split(",") if k.strip())
+MAX_AGE_CAP_MIN = 120.0             # a story older than this never posts, whatever X7_MAX_AGE_MIN says
+MIN_RANK_FLOOR = 7                  # the poster never goes below rank 7, whatever X7_MIN_RANK says
 STATUS = {"enabled": None, "mode": None, "gate": None, "polls": 0, "posted": 0, "posted_today": 0, "held": 0, "dry_run_logged": 0, "skipped": 0,
           "clustered": 0, "watch_dropped": 0, "waiting_cd82": 0, "waiting_deeplink": 0, "approved": 0, "hold_skipped": 0, "vision_ok": 0,
           "vision_fail": 0, "errors": 0, "last_poll_utc": None, "last_post_utc": None, "last_post_id": None, "last_error": None, "seeded": None}
@@ -69,8 +75,8 @@ def cfg(env=None):
         except ValueError: return float(d)
     st_dir = os.path.dirname(e["EQ_X_STATE"]) if e.get("EQ_X_STATE") else HERE
     return {"enabled": _truthy(e.get("X7_ENABLED"), "0"), "dry_run": _truthy(e.get("X7_DRY_RUN"), "0"),
-            "gate": f("X7_GATE", "80"), "min_rank": int(f("X7_MIN_RANK", "7")), "max_per_day": int(f("X7_MAX_PER_DAY", "24")),
-            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(30, int(f("X7_POLL_S", "60"))), "max_age_min": f("X7_MAX_AGE_MIN", "90"),
+            "gate": f("X7_GATE", "80"), "min_rank": max(MIN_RANK_FLOOR, int(f("X7_MIN_RANK", "7"))), "max_per_day": int(f("X7_MAX_PER_DAY", "24")),
+            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(30, int(f("X7_POLL_S", "60"))), "max_age_min": min(MAX_AGE_CAP_MIN, f("X7_MAX_AGE_MIN", "90")),
             "cluster_min": f("X7_CLUSTER_MIN", "60"), "require_s4": _truthy(e.get("X7_REQUIRE_S4"), "1"),
             "require_deeplink": _truthy(e.get("X7_REQUIRE_DEEPLINK"), "1"), "vision": _truthy(e.get("X7_VISION"), "1"),
             "model": (e.get("X7_MODEL") or "grok-4.3").strip(), "vision_model": (e.get("X7_VISION_MODEL") or "grok-4.3").strip(),
@@ -759,7 +765,7 @@ def _iso_ts(v):
 def eligible(it, c):
     try: r = int(it.get("r") or 0)
     except (TypeError, ValueError): r = 0
-    if r < c["min_rank"] or it.get("k") in EXCLUDED or it.get("a"): return False, "rank/category"
+    if r < c["min_rank"] or it.get("k") in excluded_kinds() or it.get("a"): return False, "rank/category"
     if is_watch(it): return False, "watch"
     try:
         import wire_qa_gate as QG
@@ -860,7 +866,7 @@ def open_hold(c, st, b, now):
     ap, sk = hold_links(c, hid, exp)
     if b.get("image"): IMG_CACHE[hid] = b["image"]
     st["holds"][hid] = {"id": b["id"], "text": b["text"], "exp": exp, "status": "open", "ts": int(now), "confidence": b["confidence"],
-                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"]}
+                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs")}
     payload = {"kind": "hold", "hold": {"hid": hid, "id": b["id"], "rank": b["rank"], "headline": b["headline"], "text": b["text"],
                                          "confidence": b["confidence"], "reasons": b["reasons"][:8], "scores": b["scores"],
                                          "image_url": f"{c['public']}/x7/img/{hid}.jpg", "approve": ap, "skip": sk,
@@ -898,6 +904,21 @@ def decide(hid, action, exp, sig, now=None, env=None):
 
 
 # ------------------------------------------------------------------ publishing
+def hard_gate(c, b, now):
+    """Last check before anything reaches X (Dec 4 2026, pt513u). '' = clear, else the reason it must not post. Never relaxed by a HOLD approval:
+    rank 7+, fresh, a real JPEG attached, and exactly our one Heat Map link for this story. No text-only fallback exists."""
+    try: r = int(b.get("rank") or 0)
+    except (TypeError, ValueError): r = 0
+    if r < c["min_rank"]: return f"rank {r} below {c['min_rank']}"
+    fs = b.get("fs")
+    if not isinstance(fs, (int, float)): return "no first-seen time"
+    if (now - fs) / 60.0 > min(c["max_age_min"], MAX_AGE_CAP_MIN): return "story too old"
+    jpg = b.get("image")
+    if not (isinstance(jpg, (bytes, bytearray)) and jpg[:2] == b"\xff\xd8" and len(jpg) >= 4000): return "no image"
+    if not links_ok(b.get("text") or "", c, b.get("id")): return "map link missing or wrong"
+    return ""
+
+
 def publish(c, text, jpg, requests=None):
     import eq_x_poster as X
     if requests is None: import requests
@@ -939,7 +960,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             if not jpg: log_event(c, {"event": "approved_but_image_gone", "id": q["id"]}); continue
             if not live:
                 _log(f"DRY RUN approved {q['id']}:\n{q['text']}"); out["dry"].append(q["text"]); continue
-            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True}, now, requests)
+            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True}, now, requests)
             if pid: out["posted"].append(pid)
         # 2) new stories
         for hid, h in list(st["holds"].items()):
@@ -959,7 +980,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 out["skipped"] += 1; continue
             cand.append((-int(it.get("r") or 0), -fs, it))
         cand.sort(key=lambda x: (x[0], x[1]))
-        for _, _, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
+        for _, nfs, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
             if sent_today(st, now) >= c["max_per_day"]: break
             if live and now - last_post_ts(st) < c["min_gap_s"]: break
             gate_notes = []
@@ -972,6 +993,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
                 gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
             b = build(it, c, st, opener, now)
+            b["fs"] = -nfs
             b["reasons"] += gate_notes
             for k in keys_of(it): st["keys"][k] = int(now)
             ck = b.get("cluster") or cluster_key(it)
@@ -1013,6 +1035,12 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
 
 def _publish_record(c, st, b, now, requests=None):
     import eq_x_poster as X
+    bad = hard_gate(c, b, now)
+    if bad:
+        st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
+        log_event(c, {"event": "blocked_by_hard_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
+        _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
+        return None
     rec = {"id": b["id"], "status": "pending", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))}
     st["posts"].append(rec); save_state(c["state"], st)              # write-ahead: never a double post
     try:

@@ -18,7 +18,7 @@ First boot (no state file): every item every feed lists right now is seeded as a
 @BlkoutNtw; a feed that is down at first boot is seeded when it first answers.  Fully isolated: own daemon thread, every call in try/except,
 nothing here touches the scanner, push or any DB.  Missing X credentials -> clean dry run (logs the exact text).  Secrets are never logged.
 
-Env: UFO_X_ENABLED (1) | UFO_X_DRY_RUN (0) | UFO_X_POLL_S (120) | UFO_X_MAX_AGE_MIN (180) | UFO_X_MAX_PER_POLL (2) | UFO_X_MAX_PER_DAY (30) |
+Env: UFO_X_ENABLED (0 since Dec 4 2026: retired, x7_poster is the only X voice) | UFO_X_DRY_RUN (0) | UFO_X_POLL_S (120) | UFO_X_MAX_AGE_MIN (180) | UFO_X_MAX_PER_POLL (2) | UFO_X_MAX_PER_DAY (30) |
 UFO_X_MIN_GAP_S (300, pause between posts) | UFO_X_START_IDX (pin the first card of a brand-new state) | UFO_X_STATE (path; default: next to EQ_X_STATE so it shares the earthquake poster's state dir) | UFO_X_IMAGE_DIR (path)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token X_USER_ACCESS_TOKEN."""
 import base64, email.utils, html, json, os, re, threading, time, traceback
@@ -52,7 +52,7 @@ def cfg(env=None):
     def f(k, d):
         try: return float(e.get(k, d) or d)
         except ValueError: return float(d)
-    return {"enabled": str(e.get("UFO_X_ENABLED", "1")).strip() not in ("0", "false", "no", "off", ""),
+    return {"enabled": str(e.get("UFO_X_ENABLED", "0")).strip() not in ("0", "false", "no", "off", ""),
             "dry_run": str(e.get("UFO_X_DRY_RUN", "0")).strip() in ("1", "true", "yes", "on"),
             "poll_s": max(30, int(f("UFO_X_POLL_S", "120"))), "max_age_min": f("UFO_X_MAX_AGE_MIN", "180"),
             "max_per_poll": int(f("UFO_X_MAX_PER_POLL", "2")), "max_per_day": int(f("UFO_X_MAX_PER_DAY", "30")),
