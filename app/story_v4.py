@@ -1205,12 +1205,8 @@ body.s4b{background:#05060a}
 /* pills */
 .s4-pills{display:flex;flex-wrap:wrap;gap:10px}
 .s4-pills-c{justify-content:center}
-.s4-pill{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:0 22px;border-radius:9999px!important;border:1px solid var(--ln2);background:rgba(5,6,10,.4);
-  color:var(--fg);font:600 13px/1.2 "S4M",Montserrat,sans-serif;letter-spacing:.05em;text-decoration:none;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background .2s,border-color .2s,transform .2s;text-align:center}
-.s4-pill:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.06)}
-.s4-pill:active{transform:scale(.97)}
-.s4 .s4-pill-solid{background:#fff;color:#05060a;border-color:#fff}
-.s4 .s4-pill-solid:hover{background:#e7e9ee;border-color:#e7e9ee}
+.s4-pill{appearance:none;-webkit-appearance:none;text-decoration:none;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);text-align:center}
+/* look, size, casing and hover/press/focus come from the shared button system in wire2.css (BN-BUTTON-SYSTEM v3): secondary = .s4-pill, primary = .s4-pill-solid */
 .s4-pill-xs{min-height:26px;padding:0 12px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);cursor:default;backdrop-filter:none}
 .s4-pill[hidden]{display:none}
 .s4-hcap{position:absolute;right:var(--gut);top:96px;margin:0;font:500 10px/1.3 "S4M",Montserrat,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgba(236,238,245,.7);
@@ -1340,13 +1336,15 @@ body.s4b{background:#05060a}
 .s4-srclist .s4-i{color:var(--mu)}
 /* keep going */
 .s4-more{padding-bottom:24px}
-.s4-next{display:grid;grid-template-columns:1fr auto;grid-template-areas:"l a" "h a" "m a";gap:10px 24px;align-items:center;text-decoration:none;border-radius:9999px;background:#fff;color:#05060a!important;padding:28px clamp(30px,4vw,56px);margin:0 0 22px;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
-.s4-next:hover{transform:translateY(-3px)}
-.s4-nextl{grid-area:l;font:700 11px/1 "S4M",Montserrat,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#4a4f58}
+.s4-next{display:grid;grid-template-columns:1fr auto;grid-template-areas:"l a" "h a" "m a";gap:10px 24px;align-items:center;text-decoration:none;border-radius:9999px;border:1px solid var(--bn-pill-bd,rgba(255,255,255,.7));background:rgba(5,6,10,.66);color:#F2F2F4!important;padding:26px clamp(30px,4vw,56px);margin:0 0 22px;transition:background-color .18s,border-color .18s,transform .18s;-webkit-tap-highlight-color:transparent}
+.s4-next:active{transform:scale(.99);border-color:#F2F2F4}
+@media (hover:hover) and (pointer:fine){.s4-next:hover{border-color:#F2F2F4;background:rgba(255,255,255,.06)}.s4-next:hover .s4-nexta{background:#F2F2F4;color:#05060a;border-color:#F2F2F4}}
+.s4-next:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.s4-nextl{grid-area:l;font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgba(242,242,244,.72)}
 .s4-nexth{grid-area:h;font:700 clamp(18px,2.4vw,28px)/1.2 "S4M",Montserrat,sans-serif;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.s4-nextm{grid-area:m;font-size:13px;color:#4a4f58}
-.s4-nexta{grid-area:a;width:56px;height:56px;border-radius:9999px;background:#05060a;color:#fff;display:flex;align-items:center;justify-content:center}
-.s4-nexta .s4-i{width:20px;height:20px}
+.s4-nextm{grid-area:m;font-size:13px;color:var(--mu)}
+.s4-nexta{grid-area:a;width:40px;height:40px;border-radius:9999px;border:1px solid var(--bn-pill-bd,rgba(255,255,255,.7));background:transparent;color:#F2F2F4;display:flex;align-items:center;justify-content:center;transition:background-color .18s,color .18s,border-color .18s}
+.s4-nexta .s4-i{width:16px;height:16px}
 .s4-acts{margin:0}
 .s4-relrow{display:grid;grid-template-columns:repeat(4,1fr);gap:36px}
 .s4-rel{display:flex;flex-direction:column;gap:16px;text-decoration:none;border-top:1px solid var(--ln2);padding:22px 0 0;transition:border-color .2s}
@@ -1393,7 +1391,6 @@ body.s4b{background:#05060a}
  .s4-pills .s4-pill{flex:1 1 auto}
  .s4-acts .s4-pill,.s4-pills-c .s4-pill{flex:1 1 100%}
  .s4-next{padding:26px 26px 26px 34px;gap:8px 14px}
- .s4-nexta{width:46px;height:46px}
  .s4-mapbar{flex-direction:column;align-items:flex-start}
 }
 @media (prefers-reduced-motion:reduce){.s4-himg{animation:none;transform:none}.s4-js .s4-rv{opacity:1;transform:none;transition:none}.s4-dot::after,.s4-pin::after,.s4-scroll i{animation:none}}

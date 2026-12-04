@@ -953,7 +953,22 @@ def _hq_scrub(v):
                 dropped += 1
                 continue
             if isinstance(h, str) and len(row) > hi:
+                li = cols.index("loc") if "loc" in cols else 8
+                ki = cols.index("k") if "k" in cols else 4
+                ci = cols.index("src") if "src" in cols else 9
                 h2 = display_headline(h)
+                try:
+                    import headline_clean as _HC
+                    src_n = row[ci] if len(row) > ci else ""
+                    h2 = _HC._AGENCY_PREFIX.sub("", h2).strip() or h2     # "EMSC: M4.5 earthquake Mindanao" loses its feed prefix
+                    if _HC.is_source_name(h2, src_n):
+                        # a bare "EMSC" says nothing: quakes become "M4.5 earthquake near Mindanao, Philippines" (Matt t576u)
+                        h2 = _HC.descriptive_headline(h2, kind=row[ki] if len(row) > ki else "", loc=row[li] if len(row) > li else "", src=src_n, summary=s)
+                except Exception:
+                    pass
+                if not h2:            # a bare source name on a non-quake story: nothing to show, so no card
+                    dropped += 1
+                    continue
                 if h2 != h:
                     row = list(row); row[hi] = h2; changed += 1
             rows.append(row)
@@ -973,7 +988,7 @@ def payload(qs=None):
          ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
          ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
     qs = qs or {}
-    if _first(qs, "live"): return live(qs)
+    if _first(qs, "live"): return _hq_scrub(live(qs))
     ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
     if ids:
         try:
@@ -981,7 +996,7 @@ def payload(qs=None):
             rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
             out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
             out.pop("counts", None); out.pop("rule", None)
-            return out
+            return _hq_scrub(out)      # the card's own read (ids=) gets the same headline clean-up as the bulk feed
         except Exception as ex:
             return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
     v, older = _cold_serve(qs) or _current(qs)
