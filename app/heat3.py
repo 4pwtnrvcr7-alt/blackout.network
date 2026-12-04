@@ -812,6 +812,19 @@ def _current(qs):
     return v, older
 
 
+_H_USA_ST = re.compile(r"\s*,\s*(?:USA|U\.S\.A?\.?|United States)\s*,\s*[A-Z]{2}\b")
+_H_USA = re.compile(r"\s*,\s*(?:USA|United States)\b(?=\s+(?:until|through|for|by|in|at)\b|\s*[.;:]?\s*$)")
+
+
+def display_headline(h):
+    """Dec 4 2026 (Matt, iPad): NWS-style headlines carry the area label twice ("...in Southwest Louisiana, USA, LA until 3:00AM CST"). The place, country and
+    state code are already on the location line of the card, so the display headline drops ", USA, LA" / ", USA". The row's location is not touched."""
+    if not h or "," not in h: return h
+    o = _H_USA_ST.sub("", h)
+    o = _H_USA.sub("", o)
+    return o if o.strip() else h
+
+
 def _hq_scrub(v):
     """Drop caption-style headlines from a map3 body, including last-good disk copies (t482u)."""
     if not v or not v.get("rows"):
@@ -823,14 +836,19 @@ def _hq_scrub(v):
         si = cols.index("s") if "s" in cols else None
         rows = []
         dropped = 0
+        changed = 0
         for row in v["rows"]:
             h = row[hi] if len(row) > hi else ""
             s = row[si] if si is not None and len(row) > si else ""
             if _HQ.should_hide(str(h or ""), str(s or "")):
                 dropped += 1
                 continue
+            if isinstance(h, str) and len(row) > hi:
+                h2 = display_headline(h)
+                if h2 != h:
+                    row = list(row); row[hi] = h2; changed += 1
             rows.append(row)
-        if not dropped:
+        if not dropped and not changed:
             return v
         out = dict(v)
         out["rows"] = rows
