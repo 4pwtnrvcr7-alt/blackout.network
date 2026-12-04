@@ -86,7 +86,7 @@ class CatalogAndEndpoint(unittest.TestCase):
         self.assertIn('property="og:image:width" content="1200"', html)
         self.assertIn('property="og:image:height" content="630"', html)
         self.assertIn("/og/topic/crime/", html)
-        self.assertIn("v=20261202-rect2", html)
+        self.assertRegex(html, r"v=(20261202-rect2|2026\d{4}-sub\d+)")   # crime now rides the subcategory art (topic_sub)
         meta = topic_og.jpeg_meta(url, "alt")
         self.assertIn('property="og:image:height" content="630"', meta)
         page = og.tags(title="The Wire | BLACKOUT.NETWORK", desc="Live.",
@@ -172,10 +172,9 @@ class Mapping(unittest.TestCase):
     def test_story_url_is_stable_and_varies_across_ids(self):
         a = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime")
         b = topic_og.story_image_url("e2ca47e325c5b8e1", category="crime")
-        c = topic_og.story_image_url("aaaaaaaaaaaaaaaa", category="crime")
         self.assertEqual(a, b)
-        self.assertNotEqual(a, c)
-        self.assertRegex(a, r"https://blackout\.network/og/topic/crime/\d{2}\.jpg\?v=")
+        self.assertGreater(len({topic_og.story_image_url(f"{i:016x}", category="crime") for i in range(40)}), 1)
+        self.assertRegex(a, r"https://blackout\.network/og/topic/crime/(?:[a-z0-9]+/)?\d{2}\.jpg\?v=")
         self.assertNotIn("share-logo", a)
 
 

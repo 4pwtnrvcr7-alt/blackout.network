@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "topic_sub_assets"
-VERSION = "20261204-sub2"
+VERSION = "20261204-sub5"
 SITE = "https://blackout.network"
 URL_PREFIX = "/og/topic/"
 _SLUG = re.compile(r"^[a-z][a-z0-9]{1,23}$")
@@ -52,11 +52,57 @@ WEATHER = (
     ("landslide", _r(r"\b(landslides?|mudslides?|mud ?flows?|rock ?falls?|rockslides?|debris flows?|slope collapse)\b"), _POLL),
     ("dustfog", _r(r"\b(dust storms?|dust|haboob|sandstorms?|fog\w*|smog|haze|air quality|smoke)\b"), None),
 )
+# Crime (wave 2, Dec 4 2026). Most specific first: a "shooting death" is a homicide, a "robbery shooting" a shooting.
+CRIME = (
+    ("homicide", _r(r"\b(murder\w*|homicid\w*|manslaughter|killed|killing|slain|slaying|stabbed to death|shot dead|shot and killed|"
+                    r"beaten to death|body (was )?found|bodies found|remains found|human remains|found dead|death investigation)\b"), _SPORT),
+    ("shooting", _r(r"\b(shoot\w*|shot|shots fired|gunfire|gunman|gunmen|gun ?shots?|opened fire|mass shooting|drive[- ]by|"
+                    r"firearms?|rifle|handgun|armed (man|suspect))\b"), _SPORT),
+    ("assault", _r(r"\b(assault\w*|stabb\w*|knife attack|attacked|beat(en|ing)|brawl\w*|punch\w*|rape[sd]?|sexual(ly)? abuse\w*|"
+                   r"abuse[sd]?|domestic violence|carjack\w*|hate crime)\b"), _SPORT),
+    ("robbery", _r(r"\b(robb\w*|burglar\w*|heist|break[- ]?ins?|broke into|smash[- ]and[- ]grab|looting|looted|theft|thie(f|ves)|stole|"
+                   r"stolen|shoplift\w*|holdup|hold-up|ram[- ]raid)\b"), _SPORT),
+    ("missing", _r(r"\b(missing|disappear\w*|vanish\w*|abduct\w*|kidnap\w*|amber alert|silver alert|search for|search (and|&) rescue|"
+                   r"last seen|whereabouts)\b"), _SPORT),
+    ("arson", _r(r"\b(arson\w*|set (on )?fire|set alight|firebomb\w*|fire[- ]?bomb\w*|molotov|torch(ed|ing)|petrol bomb|"
+                 r"incendiar\w*|deliberately (lit|set))\b"), None),
+    ("drugs", _r(r"\b(drugs?|narcotic\w*|cocaine|heroin|fentanyl|meth\w*|opioids?|cannabis|marijuana|cartel\w*|trafficking|"
+                 r"smuggl\w*|overdos\w*|seiz\w*|bust)\b"), _SPORT),
+    ("fraud", _r(r"\b(fraud\w*|scam\w*|embezzl\w*|bribe\w*|brib(ery|ing)|launder\w*|ponzi|ripoff|swindl\w*|forg(ed|ery)|"
+                 r"counterfeit\w*|identity theft|phishing|kickbacks?|insider trading|corruption|extort\w*|tax evasion)\b"), None),
+    ("pursuit", _r(r"\b(chase\w*|pursuit|manhunt|standoff|barricaded|fled|flee\w*|on the run|escaped|escapee|fugitive\w*|"
+                   r"swat|hostage\w*|lockdown)\b"), _SPORT),
+)
+
+# Quake topic (wire_timeline cat_key "quake" also carries volcanoes). Default = seismic art; tsunami > volcano > damage.
+QUAKE = (
+    ("tsunami", _r(r"\b(tsunamis?|tidal waves?|seismic sea waves?)\b"), None),
+    ("volcano", _r(r"\b(volcan\w*|eruptions?|erupt\w*|lava|magma|calderas?|ash (plume|cloud|fall)|pyroclastic)\b"), None),
+    ("damage", _r(r"\b(collaps\w*|damag\w*|rubble|death toll|casualt\w*|trapped|rescu\w*|destroyed|"
+                  r"killed|injur\w*)\b"), None),
+)
+
+# UAP topic. Anything that is a company / union / sport / entertainment headline that merely contains "UFO"/"alien" gets the neutral set.
+_UAPNOISE = _r(r"\b(lufthansa|union|alien metals|stocks?|shares|nasdaq|earnings|investors?|fc|vs\.?|beat|game|movie|film|trailer|"
+               r"album|season|series|episode|alien: earth|airlines?|airport|flights?)\b")
+UAP = (
+    ("flir", _r(r"\b(flir|thermal (image|video|cam|footage|still)|infrared|i\.?r\.? (footage|video|cam)|night[- ]vision|heat signature)\b"), _UAPNOISE),
+    ("radar", _r(r"\b(radars?|radar (track|contact|blip|scope|return)|tracked on radar|norad|primary return)\b"), _UAPNOISE),
+    ("ocean", _r(r"\b(usos?|unidentified submerged|underwater (craft|object|lights?|uap|ufo)|submerged (craft|object|uap)|under( the)? sea)\b"), _UAPNOISE),
+    ("disclosure", _r(r"\b(hearings?|congress|pentagon|declassif\w*|whistleblow\w*|testimon\w*|aaro|senate|house committee|foia)\b"), _UAPNOISE),
+    ("orb", _r(r"\b(orbs?|spheres?|spherical|fireballs?|balls? of light|glowing balls?)\b"), _UAPNOISE),
+    ("craft", _r(r"\b(triang\w+|discs?|disks?|saucers?|cigar|tic[- ]?tac|crafts?|flying objects?|metallic|hover\w*|pyramid)\b"), _UAPNOISE),
+    ("lights", _r(r"\b(lights?|formations?|flashing|streaks?|glow\w*|drones?|luminous|bright objects?)\b"), _UAPNOISE),
+    ("desert", _r(r"\b(ranch\w*|deserts?|mesas?|sagebrush)\b"), _UAPNOISE),
+    ("anomaly", _r(r"\b(anomal\w*|lenticular|sky (anomaly|distortion)|hole in the (sky|cloud)|cloud (anomaly|disc|formation)|distortion)\b"), _UAPNOISE),
+)
+
+
 # Hazards that must never share one image. A headline naming two different families gets the neutral "general" set.
 _FAMILY = {"wildfire": "fire", "flood": "water", "tropical": "water", "winter": "cold", "heat": "hot"}
 
-RULES = {"weather": WEATHER}
-GENERIC = {"weather": "general"}
+RULES = {"weather": WEATHER, "crime": CRIME, "quake": QUAKE, "uap": UAP}
+GENERIC = {"weather": "general", "crime": "general", "quake": "quake", "uap": "general"}
 
 _LOCK = threading.Lock()
 _FILES: dict = {}
