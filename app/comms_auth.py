@@ -369,13 +369,21 @@ def delete_account(d, headers=None, ip=None):
     return 200, {"ok": True, "deleted": u}
 
 
+def _invite_on():
+    try:
+        import comms as _c
+        return bool(getattr(_c, "GATE_ENABLED", True))
+    except Exception:
+        return True
+
+
 def status():
     """Public, no secrets: which store is in use and whether the Dec 4 archive exists."""
     _db()
     a = {k: ARCHIVE.get(k) for k in ("state", "files", "created") if ARCHIVE.get(k) is not None}
     if ARCHIVE.get("dir"): a["dir"] = ARCHIVE["dir"]
     return 200, {"ok": True, "store": DB_FILE if not os.environ.get("BN_COMMS_VAULT_DB") else "explicit", "schema": 2,
-                 "backing": backing()["path_kind"], "archive": a, "invite_required": False}
+                 "backing": backing()["path_kind"], "archive": a, "invite_required": _invite_on()}
 
 
 def lookup(qs, headers=None, ip=None):
