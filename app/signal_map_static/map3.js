@@ -155,7 +155,8 @@
     return true;
   }
   function anyOn(m) { for (var k in m) if (m[k]) return true; return false; }
-  function nFilter() { return (anyOn(st.k) ? 1 : 0) + (st.time && st.time !== "24h" ? 1 : 0) + (st.sev || anyOn(st.sevs) ? 1 : 0); }
+  function sevActive() { var n = 0, i; if (st.sev) return true; for (i = 0; i <= 10; i++) if (st.sevs[i] || st.sevs[String(i)]) n++; return n > 0 && n < 11; }
+  function nFilter() { return (anyOn(st.k) ? 1 : 0) + (st.time && st.time !== "24h" ? 1 : 0) + (sevActive() ? 1 : 0); }
   function nPlace() { return (anyOn(st.g) ? 1 : 0) + (st.loc ? 1 : 0) + (st.q ? 1 : 0); }
   function nActive() { return nFilter() + nPlace(); }
   function apply() {
@@ -172,7 +173,7 @@
       if (!haveData) { if (!e.textContent || warming) e.textContent = "…"; return; }
       e.textContent = n ? n.toLocaleString() : (warming ? "…" : "0"); e.parentNode.classList.toggle("m3-zero", !n && !warming); }); }
     put("#m3_types", ck); put("#m3_regs", cg);
-    ["m3_types", "m3_regs"].forEach(function (id, i) { var on = !anyOn(i ? st.g : st.k); $(id).classList.toggle("m3-allon", on); var b = $(i ? "m3_allregs" : "m3_alltypes"); if (b) b.setAttribute("aria-pressed", String(on)); });
+    paintKinds();
     writeURL();
     var nf = nFilter(), np = nPlace(); $("m3_fn").hidden = !nf; $("m3_fn").textContent = nf;
     var pln = $("m3_pln"); if (pln) { pln.hidden = !np; pln.textContent = np; }
@@ -191,7 +192,8 @@
     var full = n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : "");
     $("m3_stat").setAttribute("aria-label", full);
     var bg = $("m3_dbadge"); if (bg) { bg.textContent = n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (Math.round(n / 100) / 10) + "k" : String(n); }
-    $("m3_count").textContent = n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "");      /* Dec 3 2026: the count lives in the dock, there is room for the whole line */
+    var capNote = (counts && counts.capped && counts.cap) ? " (most recent and highest rank, cap " + Number(counts.cap).toLocaleString() + ")" : "";
+    $("m3_count").textContent = n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "") + capNote;      /* Dec 3 2026: the count lives in the dock, there is room for the whole line */
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
     $("m3_stat").title = counts ? (counts.mapped + " mapped · " + counts.excluded_no_location + " Wire stories have no specific location and are not mapped") : "";
   }
@@ -813,7 +815,15 @@
   var TLAB = { "1h": "1H", "6h": "6H", "today": "DAY", "24h": "24H", "7d": "7D", "30d": "30D", "all": "ALL" };
   function paintTime() { var l = $("m3_tlab"), b = $("m3_tbtn"); if (!l || !b) return; var v = st.time || "24h"; l.textContent = TLAB[v] || String(v).toUpperCase();
     d.querySelectorAll("#m3_ftime button[data-ft]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-ft") === v)); });
+    d.querySelectorAll("#m3_time button[data-v]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === v)); });
     var on = d.querySelector('#m3_time button[data-v="' + v + '"]'); b.setAttribute("aria-label", "Time window: " + (on ? on.textContent.trim() : v) + ". Tap to change"); b.title = "Time · " + (on ? on.textContent.trim() : v); }
+  function setTime(v, fromPop) {
+    st.time = v || "24h";
+    paintTime();
+    if (fromPop) setPop("t", false);
+    if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
+    if (needFetch(st.time)) load(false); else apply();
+  }
   function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
   function histSeen(j, win) {
@@ -979,9 +989,37 @@
       st[key] = b.getAttribute("data-v"); if (key === "rad") { st.rad = +st.rad; drawRad(true); }
       apply(); });
   }
+  function kindKeys(id, attr) {
+    return Array.prototype.map.call(d.querySelectorAll("#" + id + " button[" + attr + "]"), function (x) { return x.getAttribute(attr); }).filter(Boolean);
+  }
+  function kindVisibleKeys(id, attr) {
+    return Array.prototype.map.call(d.querySelectorAll("#" + id + " button[" + attr + "]"), function (x) {
+      return (x.classList.contains("m3-zero") ? "" : x.getAttribute(attr));
+    }).filter(Boolean);
+  }
+  function paintKinds() {
+    [["m3_types", "data-k", "k", "m3_alltypes"], ["m3_regs", "data-g", "g", "m3_allregs"]].forEach(function (row) {
+      var id = row[0], attr = row[1], key = row[2], allId = row[3];
+      var keys = kindKeys(id, attr), vis = kindVisibleKeys(id, attr);
+      var all = !anyOn(st[key]) || (vis.length ? vis.every(function (k) { return !!st[key][k]; }) : (keys.length && keys.every(function (k) { return !!st[key][k]; })));
+      if (all) st[key] = {};
+      if ($(id)) $(id).classList.toggle("m3-allon", all);
+      var b = $(allId); if (b) b.setAttribute("aria-pressed", String(all));
+      d.querySelectorAll("#" + id + " button[" + attr + "]").forEach(function (x) {
+        x.setAttribute("aria-pressed", String(all || !!st[key][x.getAttribute(attr)]));
+      });
+    });
+  }
   function chips(id, attr, key) {
     $(id).addEventListener("click", function (e) { var b = e.target.closest("button[" + attr + "]"); if (!b) return; var v = b.getAttribute(attr);
-      st[key][v] = !st[key][v]; b.setAttribute("aria-pressed", String(!!st[key][v])); if (key === "k" && st.k[v]) widenFor(v); apply();
+      var keys = kindKeys(id, attr), vis = kindVisibleKeys(id, attr), use = vis.length ? vis : keys;
+      if (!anyOn(st[key])) { keys.forEach(function (k) { st[key][k] = k !== v; }); }
+      else {
+        st[key][v] = !st[key][v];
+        var nOn = use.filter(function (k) { return st[key][k]; }).length;
+        if (nOn === 0 || nOn === use.length) st[key] = {};
+      }
+      if (key === "k" && st.k[v]) widenFor(v); apply();
       try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "filter", content_category: key === "k" ? (TL[v] || v || "") : "", content_region: key === "g" ? (RL[v] || v || "") : "" }); } catch (e2) {} });
   }
   function wrapLon(lon) { lon = ((lon + 540) % 360) - 180; return lon === 180 ? -180 : lon; }
@@ -1143,23 +1181,16 @@
     $("m3_stat").onclick = function () { setPop("s", !popIs("s")); };
     var qt = 0; $("m3_q").addEventListener("input", function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { st.q = v.trim().slice(0, 80); apply(); }, 160); });
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
-    d.querySelectorAll("#m3_types button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.k[x.getAttribute("data-k")])); });
-    d.querySelectorAll("#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.g[x.getAttribute("data-g")])); });
     d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); }); paintTime();
-    d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
-      d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
+    d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {}; apply(); }; });
     seg("m3_rad", "rad"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
     $("m3_time").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-v]"); if (!b) return;
-      st.time = b.getAttribute("data-v") || "24h";
-      $("m3_time").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-      paintTime(); setPop("t", false);
-      if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
-      if (needFetch(st.time)) load(false); else apply();
+      setTime(b.getAttribute("data-v") || "24h", true);
     });
-    /* the Time row inside Filters drives the same handler as the Time pop-out, so both always agree */
+    /* Filters Time is single-select and calls setTime directly (never a hidden Time-pop click, which can no-op or leave two pills lit) */
     var ft = $("m3_ftime"); if (ft) ft.addEventListener("click", function (e) { var b = e.target.closest("button[data-ft]"); if (!b) return;
-      var t = $("m3_time").querySelector('button[data-v="' + b.getAttribute("data-ft") + '"]'); if (t) t.click(); });
+      setTime(b.getAttribute("data-ft") || "24h", false); });
     $("m3_locf").addEventListener("submit", function (e) { e.preventDefault(); var q = $("m3_loc").value.trim(), m = $("m3_locmsg");
       if (!q) { st.loc = null; m.hidden = true; drawRad(false); apply(); return; }
       m.hidden = false; m.textContent = "Finding " + q + "…";

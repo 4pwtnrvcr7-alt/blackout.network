@@ -135,6 +135,7 @@ class Markup(unittest.TestCase):
         self.assertEqual(re.findall(r'data-r="(\d+)"', h), [str(i) for i in range(11)])
         self.assertEqual(re.findall(r'data-p="(\w+)"', h), ["all", "5", "7"])
         self.assertIn('data-p="all" aria-pressed="true"', h)
+        self.assertEqual(re.findall(r'class="bn-rkn" data-r="\d+" aria-pressed="(true|false)"', h), ["true"] * 11)
         self.assertEqual(len(RF.SEVC), 11)
         self.assertIn("border-radius:9999px!important", RF.CSS)
         self.assertNotRegex(RF.CSS, r"border-radius:(?!9999px|50%)\d")       # every button is a full pill
@@ -204,15 +205,16 @@ class Parity(unittest.TestCase):
             self.assertEqual(re.findall(r'data-p="(\w+)"', blk), ["all", "5", "7"])
             self.assertEqual(re.findall(r'data-r="(\d+)"', blk), [str(i) for i in range(11)])
             self.assertIn('aria-label="Rank, 0 to 10. Pick any mix"', blk)
-        self.assertNotIn(">Severity<", self.map); self.assertIn('<p class="m3-l">Rank</p>', self.map)
+        self.assertIn(">Severity<", self.map)
 
     def test_same_sections_same_order(self):
         wk = [re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<span class="tl-cg">([^<]+)</span>', self.wire)]
         mk = re.findall(r'<p class="m3-l">(\w+)', self.map)
         shared = ["Type", "Region", "Location", "Time", "Rank"]
         self.assertEqual([x for x in wk if x in shared], shared)
-        # Dec 3 2026 (Matt t466u): on the map Time has its own button in the right-hand column; its chips sit in that button's pop-out, outside Filters
-        self.assertEqual([x for x in mk if x in shared], [x for x in shared if x != "Time"])
+        # Dec 4 2026: /map Filters is Time, Severity and Type (Region/Location live on the Place sheet; Time also has a rail pop)
+        self.assertIn("Time", mk); self.assertIn("Severity", mk); self.assertIn("Type", mk)
+        self.assertIn("Region", mk)   # Region lives on the Place sheet
         self.assertLess(self.map.index('id="m3_tbtn"'), self.map.index('id="m3_time"'))
 
     def test_type_and_region_keys_identical(self):
@@ -241,6 +243,63 @@ class Parity(unittest.TestCase):
         m3 = open(os.path.join(os.path.dirname(W.__file__), "signal_map_static", "map3.js"), encoding="utf-8").read()
         self.assertIn("BNFilterURL.read()", js); self.assertIn("BNFilterURL.read()", m3)
         self.assertIn("writeURL()", js); self.assertIn("writeURL();", m3)
+
+
+
+class RankClick(unittest.TestCase):
+    """All lights 0-10; deselecting one while All is on leaves the other ten and drops All (Matt 4 Dec 2026)."""
+
+    def _js(self):
+        start = RF.JS.find("function allRanks")
+        end = RF.JS.find("function fromURL")
+        self.assertGreater(start, 0)
+        self.assertGreater(end, start)
+        return RF.JS[start:end]
+
+    def _next(self, current, action):
+        import json, subprocess, textwrap
+        src = self._js()
+        script = textwrap.dedent("""
+            %s
+            const got = nextRanks(%s, %s);
+            process.stdout.write(JSON.stringify(got));
+        """) % (src, json.dumps(current), json.dumps(action))
+        out = subprocess.check_output(["node", "-e", script], text=True)
+        return json.loads(out)
+
+    def test_all_is_every_rank_and_fmt_stays_empty(self):
+        self.assertEqual(self._next([], {"type": "all"}), list(range(11)))
+        self.assertIn("function isAll", RF.JS)
+        self.assertIn("nextRanks:nextRanks", RF.JS)
+        # fmt writes no ?ranks= for All (empty or all eleven)
+        import json, subprocess, textwrap
+        src = self._js()
+        script = textwrap.dedent("""
+            %s
+            process.stdout.write(JSON.stringify([fmt([]), fmt([0,1,2,3,4,5,6,7,8,9,10]), fmt([5,6,7,8,9,10])]));
+        """) % src
+        out = json.loads(subprocess.check_output(["node", "-e", script], text=True))
+        self.assertEqual(out, ["", "", "5,6,7,8,9,10"])
+
+    def test_deselect_one_from_all_leaves_the_other_ten(self):
+        got = self._next(list(range(11)), {"type": "chip", "n": 3})
+        self.assertEqual(got, [i for i in range(11) if i != 3])
+        self.assertNotIn(3, got)
+        # same from the empty All state
+        self.assertEqual(self._next([], {"type": "chip", "n": 3}), got)
+
+    def test_turning_every_chip_on_returns_to_all(self):
+        ten = [i for i in range(11) if i != 3]
+        self.assertEqual(self._next(ten, {"type": "chip", "n": 3}), list(range(11)))
+
+    def test_last_chip_off_returns_to_all(self):
+        self.assertEqual(self._next([7], {"type": "chip", "n": 7}), list(range(11)))
+
+    def test_five_plus_and_seven_plus_still_select_a_run(self):
+        self.assertEqual(self._next([], {"type": "preset", "p": "5"}), list(range(5, 11)))
+        self.assertEqual(self._next([], {"type": "preset", "p": "7"}), list(range(7, 11)))
+        # tapping the lit preset returns to All (all eleven)
+        self.assertEqual(self._next(list(range(5, 11)), {"type": "preset", "p": "5"}), list(range(11)))
 
 
 if __name__ == "__main__":
