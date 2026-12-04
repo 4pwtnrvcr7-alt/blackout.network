@@ -271,7 +271,25 @@ def _apply_tar(tmp, source="push", worker=False):
                     refused.append(m.name)
                     SYNC["restored"] = True   # the live list was kept; do not leave the scheduler waiting on a skipped restore
                     continue
+            if m.name == "data/story_reports.json":   # Dec 4 2026: never let an empty briefs file overwrite a non-empty one
+                try:
+                    import story_reports_persist as _SRP
+                    _ok, _why = _SRP.should_restore(os.path.join(BASE, m.name), dtmp)
+                    print("story_reports.json restore: " + _why, flush=True)
+                    if not _ok:
+                        try: os.unlink(dtmp)
+                        except FileNotFoundError: pass
+                        refused.append(m.name)
+                        continue
+                except Exception:
+                    traceback.print_exc()
             _install(m.name, dtmp, kind)
+            if m.name == "data/story_reports.json":
+                try:
+                    import story_reports_persist as _SRP
+                    _SRP.save_once()
+                except Exception:
+                    traceback.print_exc()
             if m.name == "cards.db" and source == "push": _kick_card_rebuild()   # box restore after an eviction (the handoff path has the boot rebuild)
             with _mlock: MAN[m.name] = (meta.get("hashes") or {}).get(m.name) or _sha(os.path.join(BASE, m.name))
             if source == "push": PUSHED_SINCE_BOOT.add(m.name)
@@ -804,6 +822,11 @@ def _handoff():
     def _done(state, detail):
         HANDOFF.update(state=state, detail=detail, seconds=round(time.time() - t0, 1))
         print(f"deploy handoff: {state} ({detail}) after {HANDOFF['seconds']} s", flush=True)
+        try:
+            import story_reports_persist as _SRP
+            _SRP.save_once()
+        except Exception:
+            traceback.print_exc()
         if state == "gave_up" and (HANDOFF.get("peer_boot") or _handoff_timeout_detail(detail)):
             try:
                 import story_writer
@@ -816,12 +839,22 @@ def _handoff():
             # Dec 2 2026 (CD-29): a box / scanner-worker push only replaces the bulk files (blackout.db, geo.db). It must not cancel the
             # Render-owned DBs (wire_hub.db, wire_permalinks.db, story_writer.db, cards.db ...): on Dec 2 02:52 UTC that early return
             # booted an empty wire_hub.db and every hub story tweeted before then 404'd. Keep asking the old instance for "owned".
-            if os.environ.get("BN_HANDOFF_OWNED_AFTER_PUSH", "1") == "0" or "owned" in done_parts:
+            # Dec 4 2026: a push of blackout.db also used to skip the bulk export, so data/story_reports.json never arrived and
+            # every /wire page lost its analyst briefs until the next push.py. Still fetch bulk when that file is missing or empty.
+            try:
+                import story_reports_persist as _SRP
+                _need_sr = not _SRP.is_full()
+            except Exception:
+                _need_sr = not os.path.exists(os.path.join(BASE, "data", "story_reports.json"))
+            if (os.environ.get("BN_HANDOFF_OWNED_AFTER_PUSH", "1") == "0" or "owned" in done_parts) and not _need_sr:
                 return _done("superseded", "the box sync filled this instance first")
-            if not owned_only:
-                print("deploy handoff: bulk filled by a push; still fetching the Render-owned DBs from the old instance", flush=True)
-            owned_only = True
-            done_parts.setdefault("bulk", 0)
+            if not _need_sr:
+                if not owned_only:
+                    print("deploy handoff: bulk filled by a push; still fetching the Render-owned DBs from the old instance", flush=True)
+                owned_only = True
+                done_parts.setdefault("bulk", 0)
+            elif owned_only is False or "bulk" not in done_parts:
+                print("deploy handoff: briefs file missing; still fetching bulk from the old instance", flush=True)
         try:
             code, body = _peer_get("/healthz", int(os.environ.get("BN_HANDOFF_PEER_HEALTHZ_S", "30")))
             try: info = json.loads(body or b"{}")
@@ -1283,6 +1316,16 @@ if __name__ == "__main__":
         import disk_persist
         disk_persist.restore_on_boot()
         disk_persist.start(ready=lambda: has_data() and HANDOFF["state"] != "pending")
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 4 2026: data/story_reports.json lives on the ephemeral disk and used to vanish on every deploy; restore the
+        # persistent-disk copy (same empty-file rule as newsletter.db) and register it in the sync manifest. Kill: BN_STORY_REPORTS_DISK=0.
+        import story_reports_persist as _SRP
+        if _SRP.restore_on_boot():
+            rel = _SRP.REL
+            with _mlock:
+                MAN[rel] = _sha(os.path.join(BASE, rel))
+                _save_manifest()
     except Exception:
         traceback.print_exc()
     t = threading.Thread(target=_render_bg, daemon=True); t.start()
