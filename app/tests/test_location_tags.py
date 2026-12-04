@@ -134,6 +134,29 @@ class FalsePositiveGuards(unittest.TestCase):
         self.assertIn("Maine", LT.extract("", "Storms reach Portland, ME overnight", ""))
         self.assertIn("Louisiana", LT.extract("New Orleans, LA, USA", "", ""))
 
+    def test_kansas_city_is_not_the_state_of_kansas(self):
+        # Live @BLKOUTNTW post tagged #Kansas only because "Kansas City" contains the word Kansas.
+        for lab, title in (
+            ("Kansas City, MO, USA", "Fast blue lights streak across Kansas City sky in tight formation."),
+            ("Kansas City, Missouri, USA", "Lights over Kansas City, Missouri"),
+            ("", "Fast blue lights streak across Kansas City sky in tight formation."),
+        ):
+            tags = LT.extract(lab, title, "")
+            self.assertIn("KansasCity", tags, tags)
+            self.assertIn("Missouri", tags, tags)
+            self.assertIn("USA", tags, tags)
+            self.assertNotIn("Kansas", tags, tags)
+        # The state tag is kept when the story actually names Kansas the state.
+        ks = LT.extract("Kansas City, KS, USA", "Lights over Kansas City, Kansas", "")
+        self.assertEqual(ks[:3], ["KansasCity", "Kansas", "USA"], ks)
+        self.assertNotIn("Missouri", ks, ks)
+        self.assertIn("Kansas", LT.extract("", "A tornado warning in Kansas", ""))
+        # Same class of false positive: "<State> City" in a different state
+        mic = LT.extract("Michigan City, IN, USA", "Storm hits Michigan City, Indiana", "")
+        self.assertIn("MichiganCity", mic); self.assertIn("Indiana", mic); self.assertNotIn("Michigan", mic)
+        nvc = LT.extract("Nevada City, CA, USA", "Fire near Nevada City, California", "")
+        self.assertIn("NevadaCity", nvc); self.assertIn("California", nvc); self.assertNotIn("Nevada", nvc)
+
 
 class GuardAndBudget(unittest.TestCase):
     def test_zone_slugs_still_rejected_but_place_compounds_allowed(self):

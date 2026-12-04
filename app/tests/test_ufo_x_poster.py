@@ -10,7 +10,7 @@ import ufo_x_poster as U
 
 NOW = 1795000000.0
 SIGN = "Tracking this and more on Blackout Network."
-BASE = "#UFO #UAP #Aliens #Disclosure #Sightings"
+BASE = "#UFO #UAP #Alien #Extraterrestrial #ET"
 SRC = {"id": "ufo_test", "name": "Test Outlet", "pure": True, "url": ""}
 SRC2 = {"id": "ufo_other", "name": "Other Outlet", "pure": True, "url": ""}
 
@@ -53,7 +53,8 @@ class Env:
 class Text(unittest.TestCase):
     def test_required_hashtags_and_signoff_always_present(self):
         t = U.build_text("Glowing orb hovers over Lancaster", "Lancaster, PA, USA")
-        for tag in ("#UFO", "#UAP"): self.assertIn(tag, t)
+        for tag in ("#UFO", "#UAP", "#Alien", "#Extraterrestrial", "#ET", "#Lancaster", "#Pennsylvania", "#USA"):
+            self.assertIn(tag, t)
         self.assertNotRegex(t, r"(?i)(?<!\w)#[Ll]atest\b")
         self.assertTrue(t.endswith(SIGN)); self.assertTrue(U.text_ok(t)); self.assertLessEqual(len(t), 280)
 
@@ -100,8 +101,40 @@ class Text(unittest.TestCase):
         good = U.build_text("Lights", None)
         self.assertTrue(U.text_ok(good))
         self.assertFalse(U.text_ok(good.replace("#UFO ", "")))
+        self.assertFalse(U.text_ok(good.replace("#ET", "")))
         self.assertFalse(U.text_ok(good + "x" * 300))
         self.assertFalse(U.text_ok("see https://x.co " + good))
+
+    def test_ai_image_disclaimer_stripped_from_kansas_city_summary(self):
+        # Live @BLKOUTNTW post 2128677178120573425 (9:26 PM ET Dec 3 2026) copied this feed caption into the body.
+        t = U.build_text(
+            "Fast blue lights streak across Kansas City sky in tight formation.",
+            "Kansas City, MO, USA",
+            "Above is an ai image to suggest what they saw.",
+        )
+        self.assertNotIn("ai image", t.lower())
+        self.assertNotIn("suggest what they saw", t.lower())
+        self.assertIn("#KansasCity", t); self.assertIn("#Missouri", t); self.assertIn("#USA", t)
+        self.assertNotRegex(t, r"(?i)(?<!\w)#Kansas\b")
+        for tag in ("#UFO", "#UAP", "#Alien", "#Extraterrestrial", "#ET"):
+            self.assertIn(tag, t)
+        self.assertTrue(U.text_ok(t), t)
+
+    def test_authentic_photo_screenshot_filler_stripped(self):
+        t = U.build_text(
+            "Unidentified lights hover motionless over airport for hours",
+            "Trelew, Argentina",
+            "100% authentic photos, above screenshot added sharpness only. Witnesses watched the lights hang over the runway until dawn.",
+        )
+        self.assertNotIn("authentic", t.lower())
+        self.assertNotIn("screenshot", t.lower())
+        self.assertNotIn("sharpness", t.lower())
+        self.assertIn("runway", t)
+        self.assertTrue(U.text_ok(t), t)
+
+    def test_kansas_city_missouri_does_not_emit_kansas_state_tag(self):
+        self.assertEqual(U.location_hashtags("Kansas City, MO, USA", "lights over Kansas City"), ["KansasCity", "Missouri", "USA"])
+        self.assertEqual(U.location_hashtags("Kansas City, KS, USA", "lights over Kansas City, Kansas"), ["KansasCity", "Kansas", "USA"])
 
 
 W = ['crimson','amber','violet','cobalt','scarlet','emerald','copper','silver','golden','indigo','magenta','turquoise','ivory','obsidian','coral','jade','azure','ruby','onyx','pearl','slate']
