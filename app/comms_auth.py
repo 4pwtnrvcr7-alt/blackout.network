@@ -6,8 +6,13 @@ salt (scrypt) and compares in constant time, plus an opaque AES-GCM ciphertext. 
 
 Storage: a dedicated SQLite file (WAL, chmod 600), NEVER blackout.db:
   BN_COMMS_VAULT_DB  explicit path (tests / local dev)
-  <BN_PERSIST_DIR or /var/data>/comms/comms_vaults.db   when that Render disk is a real mount (survives deploys)
-  <BN_STATE_DIR or tmp>/comms_vaults.db                  otherwise (EPHEMERAL on Render without a disk; clients self-heal, see app.js)
+  <BN_PERSIST_DIR or /var/data>/comms/comms_v2.db   when that Render disk is a real mount (survives deploys)
+  <BN_STATE_DIR or tmp>/comms_v2.db                  otherwise (EPHEMERAL)
+
+Dec 4 2026 (Matt pt180u, "ditch the old accounts, blank slate"): accounts start fresh in comms_v2.db. The previous file
+comms_vaults.db is never opened read-write again. Before comms_v2.db is first created, archive_v1() copies every file in the disk's
+comms/ folder (comms_vaults.db + -wal/-shm, boosters.json) into comms/archive_20261204/ (files 0400, folder 0500, MANIFEST.json with
+sha256). Nothing serves /var/data, and the original files stay in place, so a code rollback restores the old accounts unchanged.
 Routes live under /comms/auth/* (outside /api/*, so the /api rate limit never applies); this module has its own limits.
 """
 import os, re, json, time, hmac, hashlib, base64, sqlite3, secrets, threading, tempfile, collections
@@ -21,7 +26,10 @@ CT_MIN = 16
 TOKEN_TTL = 30 * 86400
 WINDOW = 300
 LIM_IP = 40                   # login / password per IP per 5 min (a household with several devices signs in often)
-LIM_REG = 20                  # new accounts per IP per 5 min
+LIM_REG = 5                   # new accounts per IP per 5 min (open signup since Dec 4 2026: no invitation code)
+LIM_REG_HOUR = 12             # new accounts per IP per hour
+LIM_REG_GLOBAL = 300          # new accounts per hour, all IPs together
+LIM_DEL = 20                  # account deletions per IP per 5 min
 LIM_CHECK = 60                # username availability checks per IP per 5 min
 LIM_VAULT = 90                # vault uploads per IP per 5 min
 LIM_DIR = 300                  # directory publishes / lookups per IP per 5 min
@@ -38,14 +46,81 @@ _conn_path = None
 _secret = None
 
 
+DB_FILE = "comms_v2.db"          # blank slate (Dec 4 2026); the old comms_vaults.db is archived, never loaded
+OLD_FILES = ("comms_vaults.db", "comms_vaults.db-wal", "comms_vaults.db-shm", "boosters.json")
+ARCHIVE_DIR = "archive_20261204"
+ARCHIVE = {"state": "not_run"}
+
+
+def _disk_comms_dir():
+    d = os.environ.get("BN_PERSIST_DIR") or "/var/data"
+    try:
+        if os.path.ismount(d) and os.access(d, os.W_OK): return os.path.join(d, "comms")
+    except Exception: pass
+    return None
+
+
 def db_path():
     f = os.environ.get("BN_COMMS_VAULT_DB")
     if f: return f
-    d = os.environ.get("BN_PERSIST_DIR") or "/var/data"
-    try:
-        if os.path.ismount(d) and os.access(d, os.W_OK): return os.path.join(d, "comms", "comms_vaults.db")
-    except Exception: pass
-    return os.path.join(os.environ.get("BN_STATE_DIR") or os.path.join(tempfile.gettempdir(), "bn_state"), "comms_vaults.db")
+    d = _disk_comms_dir()
+    if d: return os.path.join(d, DB_FILE)
+    return os.path.join(os.environ.get("BN_STATE_DIR") or os.path.join(tempfile.gettempdir(), "bn_state"), DB_FILE)
+
+
+def archive_v1(comms_dir):
+    """One-time, idempotent, copy-only backup of the previous Comms data into <comms_dir>/archive_20261204/ (read-only).
+    Never writes, moves or deletes the originals. Returns a small status dict (no secrets, no row data)."""
+    import shutil
+    arc = os.path.join(comms_dir, ARCHIVE_DIR); man = os.path.join(arc, "MANIFEST.json")
+    if os.path.exists(man):
+        try:
+            with open(man) as fh: m = json.load(fh)
+            return {"state": "present", "dir": arc, "files": sorted(m.get("files", {})), "created": m.get("created")}
+        except Exception:
+            return {"state": "present", "dir": arc}
+    have = [f for f in OLD_FILES if os.path.isfile(os.path.join(comms_dir, f))]
+    if not have: return {"state": "nothing_to_archive", "dir": arc}
+    os.makedirs(arc, mode=0o700, exist_ok=True)
+    os.chmod(arc, 0o700)
+    files = {}
+    for f in have:                                   # exact byte copies (db + wal + shm keep every committed row)
+        src = os.path.join(comms_dir, f); dst = os.path.join(arc, f)
+        shutil.copy2(src, dst)
+        h = hashlib.sha256()
+        with open(dst, "rb") as fh:
+            for blk in iter(lambda: fh.read(1 << 20), b""): h.update(blk)
+        files[f] = {"bytes": os.path.getsize(dst), "sha256": h.hexdigest()}
+    if "comms_vaults.db" in have:                    # plus one consolidated snapshot (sqlite backup API, read-only source)
+        try:
+            snap = os.path.join(arc, "comms_vaults.snapshot.db")
+            tmpd = tempfile.mkdtemp(prefix="bn_comms_arc_")   # work on a scratch copy, so the originals' -shm is not touched either
+            for f in have:
+                if f.startswith("comms_vaults.db"): shutil.copy2(os.path.join(arc, f), os.path.join(tmpd, f))
+            src = sqlite3.connect(os.path.join(tmpd, "comms_vaults.db"), timeout=10)
+            dst = sqlite3.connect(snap)
+            with dst: src.backup(dst)
+            n = dst.execute("SELECT COUNT(*) FROM comms_vaults").fetchone()[0]
+            dst.close(); src.close(); shutil.rmtree(tmpd, ignore_errors=True)
+            files["comms_vaults.snapshot.db"] = {"bytes": os.path.getsize(snap), "accounts": int(n)}
+        except Exception as e:
+            files["comms_vaults.snapshot.db"] = {"error": type(e).__name__}
+    with open(man, "w") as fh:
+        json.dump({"created": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "created_ts": time.time(), "source": comms_dir,
+                   "reason": "Comms blank slate (Matt pt180u, Dec 4 2026); originals left in place for rollback", "files": files}, fh, indent=1)
+    for f in os.listdir(arc):
+        try: os.chmod(os.path.join(arc, f), 0o400)
+        except Exception: pass
+    os.chmod(arc, 0o500)
+    return {"state": "created", "dir": arc, "files": sorted(files)}
+
+
+def _archive_once(p):
+    d = os.path.dirname(p)
+    if ARCHIVE.get("state") in ("created", "present", "nothing_to_archive") or os.environ.get("BN_COMMS_VAULT_DB"): return
+    if d != (_disk_comms_dir() or ""): return
+    try: ARCHIVE.clear(); ARCHIVE.update(archive_v1(d))
+    except Exception as e: ARCHIVE.clear(); ARCHIVE.update({"state": "error", "error": type(e).__name__})
 
 
 def backing():
@@ -62,6 +137,9 @@ def _db():
             try: _conn.close()
             except Exception: pass
         os.makedirs(os.path.dirname(p) or ".", mode=0o700, exist_ok=True)
+        _archive_once(p)                 # backup the previous Comms data BEFORE the new file exists
+        if ARCHIVE.get("state") == "error" and not os.path.exists(p):
+            raise RuntimeError("comms archive failed; refusing to start a new account store")
         c = sqlite3.connect(p, check_same_thread=False, timeout=10, isolation_level=None)
         try: c.execute("PRAGMA journal_mode=WAL")
         except Exception: pass
@@ -69,7 +147,7 @@ def _db():
         c.execute("CREATE TABLE IF NOT EXISTS comms_vaults (username TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, epoch INTEGER NOT NULL DEFAULT 1,"
                   " vault_iv TEXT NOT NULL, vault_ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)")
         have = {r[1] for r in c.execute("PRAGMA table_info(comms_vaults)").fetchall()}
-        for col in ("inbox_code", "dh_pub", "display_name"):      # directory columns: PUBLIC data only (never a private key)
+        for col in ("inbox_code", "dh_pub", "display_name", "avatar"):      # directory columns: PUBLIC data only (never a private key)
             if col not in have:
                 try: c.execute("ALTER TABLE comms_vaults ADD COLUMN %s TEXT DEFAULT ''" % col)
                 except sqlite3.OperationalError: pass
@@ -87,15 +165,20 @@ def _db():
         return c
 
 
-def _limited(kind, key, limit, count=True):
+def _hit(kind, key):
+    with _lock: _hits[(kind, key)].append(time.time())
+
+
+def _limited(kind, key, limit, count=True, window=None):
     now = time.time()
     with _lock:
-        L = [t for t in _hits[(kind, key)] if now - t < WINDOW]
+        w = window or (3600 if kind in ("regh", "regg") else WINDOW)
+        L = [t for t in _hits[(kind, key)] if now - t < w]
         over = len(L) >= limit
         if count and not over: L.append(now)
         _hits[(kind, key)] = L
         if len(_hits) > 20000:
-            for k in [k for k, v in _hits.items() if not v or now - v[-1] > WINDOW][:10000]: _hits.pop(k, None)
+            for k in [k for k, v in _hits.items() if not v or now - v[-1] > 3600][:10000]: _hits.pop(k, None)
         return over
 
 
@@ -154,7 +237,8 @@ def check(qs, ip=None):
 
 def register(d, ip=None):
     if not isinstance(d, dict): return 400, {"error": "Invalid request."}
-    if _limited("reg", _ip(ip), LIM_REG): return 429, {"error": "Too many tries. Wait a few minutes."}
+    if _limited("reg", _ip(ip), LIM_REG, count=False) or _limited("regh", _ip(ip), LIM_REG_HOUR, count=False) or _limited("regg", "*", LIM_REG_GLOBAL, count=False):
+        return 429, {"error": "Too many new accounts from this network. Try again later."}
     u, ah = d.get("username"), d.get("auth_hash")
     if not (isinstance(u, str) and USER_RE.match(u) and isinstance(ah, str) and HEX64.match(ah)): return 400, {"error": "Invalid username or password."}
     bad = _vault_ok(d)
@@ -164,13 +248,16 @@ def register(d, ip=None):
         inbox, pub, err = _dir_keys(d)
         if err: return 400, {"error": err}
     dn = _clean_dn(d.get("display_name"))
+    av, err = _clean_av(d.get("avatar"))
+    if err: return 400, {"error": err}
     salt = secrets.token_bytes(16); ver = _scrypt(ah, salt); now = time.time(); c = _db()
     try:
         with _lock:
-            c.execute("INSERT INTO comms_vaults(username,salt,verifier,epoch,vault_iv,vault_ct,created_at,updated_at,inbox_code,dh_pub,display_name) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                      (u, salt, ver, 1, d["vault_iv"], d["vault_ct"], now, now, inbox, pub, dn))
+            c.execute("INSERT INTO comms_vaults(username,salt,verifier,epoch,vault_iv,vault_ct,created_at,updated_at,inbox_code,dh_pub,display_name,avatar) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (u, salt, ver, 1, d["vault_iv"], d["vault_ct"], now, now, inbox, pub, dn, av))
     except sqlite3.IntegrityError:
         return 409, {"error": "That username is taken."}
+    for k, key in (("reg", _ip(ip)), ("regh", _ip(ip)), ("regg", "*")): _hit(k, key)
     return 200, {"ok": True, "token": _token(u, 1), "updated_at": now, "ready": bool(inbox and pub)}
 
 
@@ -238,6 +325,16 @@ def _clean_dn(dn):
     return re.sub(r"[\x00-\x1f<>]", "", dn).strip()[:32] if isinstance(dn, str) else ""
 
 
+AV_MAX = 24000                  # profile photo: a small square JPEG data URL (the app sends about 160 px, under 16 KB)
+AV_RE = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$")
+
+
+def _clean_av(av):
+    if av is None or av == "": return "", None
+    if not (isinstance(av, str) and len(av) <= AV_MAX and AV_RE.match(av)): return "", "Invalid photo."
+    return av, None
+
+
 def publish_directory(d, headers=None, ip=None):
     """Save this account's PUBLIC inbox code + ECDH public key so others can message it by username. Private `d` is never stored."""
     if not isinstance(d, dict): return 400, {"error": "Invalid request."}
@@ -247,22 +344,53 @@ def publish_directory(d, headers=None, ip=None):
     inbox, pub, err = _dir_keys(d)
     if err: return 400, {"error": err}
     dn = _clean_dn(d.get("display_name"))
-    with _lock: _db().execute("UPDATE comms_vaults SET inbox_code=?, dh_pub=?, display_name=? WHERE username=?", (inbox, pub, dn, u))
+    if "avatar" in d:
+        av, err = _clean_av(d.get("avatar"))
+        if err: return 400, {"error": err}
+        with _lock: _db().execute("UPDATE comms_vaults SET inbox_code=?, dh_pub=?, display_name=?, avatar=? WHERE username=?", (inbox, pub, dn, av, u))
+    else:
+        with _lock: _db().execute("UPDATE comms_vaults SET inbox_code=?, dh_pub=?, display_name=? WHERE username=?", (inbox, pub, dn, u))
     return 200, {"ok": True}
+
+
+def delete_account(d, headers=None, ip=None):
+    """Delete the signed-in account (token AND the password-derived auth_hash). Removes only that one row."""
+    if not isinstance(d, dict): return 400, {"error": "Invalid request."}
+    if _limited("del", _ip(ip), LIM_DEL): return 429, {"error": "Too many tries. Wait a few minutes."}
+    u = _check_token(headers)
+    if not u: return 401, {"error": "Please sign in again."}
+    ah = d.get("auth_hash")
+    if not (isinstance(ah, str) and HEX64.match(ah)): return 401, {"error": GENERIC}
+    if _limited("fail", u, LIM_FAIL_USER, count=False): return 429, {"error": "Too many tries. Wait a few minutes."}
+    c = _db(); row = c.execute("SELECT salt,verifier FROM comms_vaults WHERE username=?", (u,)).fetchone()
+    if not row or not hmac.compare_digest(_scrypt(ah, bytes(row[0])), bytes(row[1])):
+        _limited("fail", u, LIM_FAIL_USER); return 401, {"error": GENERIC}
+    with _lock: c.execute("DELETE FROM comms_vaults WHERE username=?", (u,))
+    return 200, {"ok": True, "deleted": u}
+
+
+def status():
+    """Public, no secrets: which store is in use and whether the Dec 4 archive exists."""
+    _db()
+    a = {k: ARCHIVE.get(k) for k in ("state", "files", "created") if ARCHIVE.get(k) is not None}
+    if ARCHIVE.get("dir"): a["dir"] = ARCHIVE["dir"]
+    return 200, {"ok": True, "store": DB_FILE if not os.environ.get("BN_COMMS_VAULT_DB") else "explicit", "schema": 2,
+                 "backing": backing()["path_kind"], "archive": a, "invite_required": False}
 
 
 def lookup(qs, headers=None, ip=None):
     u = qs.get("username") if isinstance(qs, dict) else None
     if isinstance(u, list): u = u[0] if u else ""
     if _limited("lkp", _ip(ip), LIM_DIR): return 429, {"error": "Too many tries. Wait a few minutes."}
+    if not _check_token(headers): return 401, {"error": "Please sign in again."}
     u = norm_user(u)
     if not u: return 404, {"found": False}
-    row = _db().execute("SELECT inbox_code, dh_pub, display_name FROM comms_vaults WHERE username=?", (u,)).fetchone()
+    row = _db().execute("SELECT inbox_code, dh_pub, display_name, avatar FROM comms_vaults WHERE username=?", (u,)).fetchone()
     if not row: return 404, {"found": False}
     if not (row[0] and row[1]): return 200, {"found": True, "ready": False, "username": u}
     try: dh = json.loads(row[1])
     except Exception: return 200, {"found": True, "ready": False, "username": u}
-    return 200, {"found": True, "ready": True, "username": u, "display_name": row[2] or u, "inbox_code": row[0], "dh": dh}
+    return 200, {"found": True, "ready": True, "username": u, "display_name": row[2] or u, "inbox_code": row[0], "dh": dh, "avatar": row[3] or ""}
 
 
 LIM_SEARCH = 300              # people searches per IP per 5 min (typing is debounced client-side)
@@ -279,6 +407,7 @@ def _qs1(qs, k):
 def search(qs, headers=None, ip=None):
     """Directory search over every registered account: username OR display name, case-insensitive, spaces/_/./- ignored. PUBLIC fields only."""
     if _limited("srch", _ip(ip), LIM_SEARCH): return 429, {"error": "Too many tries. Wait a few minutes.", "users": []}
+    if not _check_token(headers): return 401, {"error": "Please sign in again.", "users": []}
     q = re.sub(r"[\x00-\x1f]", "", _qs1(qs, "q")).strip().lstrip("@").strip().lower()[:64]
     try: lim = int(_qs1(qs, "limit") or 20)
     except ValueError: lim = 20
@@ -286,13 +415,13 @@ def search(qs, headers=None, ip=None):
     qc = _COLLAPSE.sub("", q)
     if not qc: return 200, {"users": []}
     out = []
-    for u, dn, ib, dh in _db().execute("SELECT username, display_name, inbox_code, dh_pub FROM comms_vaults").fetchall():
+    for u, dn, ib, dh, av in _db().execute("SELECT username, display_name, inbox_code, dh_pub, avatar FROM comms_vaults").fetchall():
         dn = dn or ""; dl = dn.lower(); dc = _COLLAPSE.sub("", dl); uc = _COLLAPSE.sub("", u)
         if q == u or q == dl or qc == uc or qc == dc: rank = 0
         elif u.startswith(q) or dl.startswith(q) or uc.startswith(qc) or dc.startswith(qc) or any(w.startswith(q) for w in re.split(r"[\s_.\-]+", dl) if w): rank = 1
         elif q in u or q in dl or qc in uc or qc in dc: rank = 2
         else: continue
-        out.append((rank, 0 if (ib and dh) else 1, u, {"username": u, "display_name": dn, "ready": bool(ib and dh)}))
+        out.append((rank, 0 if (ib and dh) else 1, u, {"username": u, "display_name": dn, "ready": bool(ib and dh), "avatar": av or ""}))
     out.sort(key=lambda t: t[:3])
     return 200, {"users": [t[3] for t in out[:lim]]}
 
@@ -303,6 +432,8 @@ def handle_get(path, qs, headers=None):
         code, body = check(qs, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     if p == "/comms/auth/lookup":
         code, body = lookup(qs, headers, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
+    if p == "/comms/auth/status":
+        code, body = status(); return code, body, "application/json", dict(NO_STORE)
     if p == "/comms/auth/search":
         code, body = search(qs, headers, ip=_hdr_ip(headers)); return code, body, "application/json", dict(NO_STORE)
     return 404, {"error": "not found"}, "application/json", dict(NO_STORE)
@@ -312,7 +443,8 @@ def handle_post(path, data, headers=None, ip=None):
     p = (path or "").rstrip("/"); ip = ip or _hdr_ip(headers)
     fn = {"/comms/auth/register": lambda: register(data, ip=ip), "/comms/auth/login": lambda: login(data, ip=ip),
           "/comms/auth/password": lambda: change_password(data, headers, ip=ip), "/comms/auth/vault": lambda: put_vault(data, headers, ip=ip),
-          "/comms/auth/directory": lambda: publish_directory(data, headers, ip=ip)}.get(p)
+          "/comms/auth/directory": lambda: publish_directory(data, headers, ip=ip),
+          "/comms/auth/delete": lambda: delete_account(data, headers, ip=ip)}.get(p)
     if not fn: return 404, {"error": "not found"}, "application/json", dict(NO_STORE)
     code, body = fn(); return code, body, "application/json", dict(NO_STORE)
 
@@ -330,7 +462,7 @@ def _hdr_ip(headers):
 def _reset():   # tests
     global _conn, _conn_path
     with _lock:
-        _hits.clear()
+        _hits.clear(); ARCHIVE.clear(); ARCHIVE["state"] = "not_run"
         if _conn is not None:
             try: _conn.close()
             except Exception: pass
