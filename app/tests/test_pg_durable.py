@@ -157,9 +157,16 @@ class Guards(unittest.TestCase):
         with open(os.path.join(root, "newsletter.py")) as f:
             nl = f.read()
         self.assertIn("pg_durable.watch_sqlite", nl)
-        with open(os.path.join(os.path.dirname(root), "requirements.txt")) as f:
-            req = f.read()
-        self.assertIn("psycopg", req)
+        # In the git checkout, requirements.txt sits next to app/. In the Render
+        # image only app/ is copied to /workspace/blackout, so require the package
+        # itself rather than the repo-root file.
+        req_path = os.path.join(os.path.dirname(root), "requirements.txt")
+        if os.path.isfile(req_path):
+            with open(req_path) as f:
+                self.assertIn("psycopg", f.read())
+        else:
+            import importlib.util
+            self.assertIsNotNone(importlib.util.find_spec("psycopg"), "psycopg must be installed in the image")
 
 
 if __name__ == "__main__":
