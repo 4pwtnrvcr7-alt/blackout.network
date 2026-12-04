@@ -212,11 +212,7 @@ def rewrite_from_text(title: str, summary: str = "", body: str = "") -> str | No
             continue
         if not _VERB.search(cand):
             continue
-        # Tighten a long lead into a headline-length line without inventing words.
-        if len(cand) > 160:
-            cut = cand[:157].rsplit(" ", 1)[0].rstrip(",;:-— ")
-            cand = cut if len(_words(cut)) >= 6 else cand[:160]
-        cand = cand.strip()
+        cand = cand.strip()          # Dec 4 2026 (Matt): the full sentence, never cut at 160 characters
         if cand and cand.lower() != _norm(title).lower():
             return cand
     return None

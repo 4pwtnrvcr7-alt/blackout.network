@@ -1087,6 +1087,16 @@ def _has_map_loc(d):
     return abs(la) <= 90 and abs(lo) <= 180 and not (abs(la) < 0.01 and abs(lo) < 0.01)
 
 
+def _gate_h(h, kind, loc, src, summary):
+    """The shared headline gate (headline_gate.py): a headline that is only a place, a source, a bare alert label or a thin fragment is rebuilt into
+    a full one; a good headline is returned untouched. Never trims, never drops."""
+    try:
+        import headline_gate as _HG
+        return _HG.full_memo(h or "", kind or "", loc if loc and loc != "Not listed" else "", src or "", summary or "") or h
+    except Exception:
+        return h
+
+
 def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     title = _tidy_title(_clean(r["title"])); h = _display_headline(title, r["id"] if "id" in r.keys() else None)
     alert = _alert_rewrite(title, r["location"] if r["location"] else "")      # Nov 29 2026: NWS/FAA/MeteoAlarm titles become readable, complete headlines
@@ -1145,6 +1155,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             title, h = t2, t2
     except Exception:
         pass
+    h = _gate_h(h, cat_key(r["category"], title, archive), loc, raw_src0 or (srcs[0] if srcs else ""), what or dek or s)   # Dec 4 2026 (Matt): never a bare place/source/label
     rk = r["rank"]
     try: rk = int(rk) if rk is not None else None
     except (TypeError, ValueError): rk = None
@@ -1169,6 +1180,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         d["xu"] = ""          # the timeline shows no Post on X for archive rows
         _tag_item(d)           # Dec 2 2026 (Matt t288u): five tags minimum on every story, archive rows included
         d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
+        d["h"] = _gate_h(d["h"], d["k"], d["loc"], raw_src0, what or dek or s)
         return d
     e = _VR.get(r["id"]) if apply_verdict else None
     if e is not None:          # validator corrections (category, headline, location) for the public row
@@ -1237,6 +1249,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
                 d["loc"] = _HP.display("", title)
         except Exception:
             d["loc"] = "Not listed"
+    d["h"] = _gate_h(d["h"], d["k"], d["loc"], raw_src0, what or dek or s)
     _tag_item(d)               # Dec 2 2026 (Matt t288u): >= 5 tags in order location, subject, people, companies, viral SEO (wire_tags.py)
     d["ml"] = _map_href(d["id"]) if _has_map_loc(d) else ""
     return d
@@ -3683,6 +3696,12 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     d = _item_untranslated(r, archive, warm_budget=warm_budget, compute=compute, apply_verdict=apply_verdict)
     try:
         import wire_translate as _WTR
-        return _WTR.apply(d)
+        d = _WTR.apply(d)
     except Exception:
-        return d
+        pass
+    try:     # the English translation of a bare label is still a bare label: gate the text that is actually served
+        if d and d.get("h"):
+            d["h"] = _gate_h(d["h"], d.get("k"), d.get("loc"), (d.get("src") or [""])[0] if isinstance(d.get("src"), list) else d.get("src"), d.get("s") or d.get("d"))
+    except Exception:
+        pass
+    return d

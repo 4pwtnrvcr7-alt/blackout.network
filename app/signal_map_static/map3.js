@@ -114,8 +114,28 @@
     var ix = {}; (cols || []).forEach(function (c, i) { ix[c] = i; });
     return (list || []).map(function (a) { var o = {}; for (var k in ix) o[k] = a[ix[k]]; return o; });
   }
+  /* Dec 4 2026 (Matt: "titles on the map are very very short"): the client backstop of the server's headline gate (headline_gate.py). The sheet never renders a
+     headline that is only a place, a source, a bare label or a thin fragment: it is completed from the story's own kind + place (+ source). Never trims, never drops. */
+  var KLEAD = { conflict: "Fighting reported", terror: "Attack reported", unrest: "Unrest reported", hurricane: "Tropical cyclone activity reported", crash: "Crash reported", wreck: "Crash reported",
+    hazard: "Hazard reported", infra: "Infrastructure disruption reported", outage: "Outage reported", tornado: "Tornado activity reported", flood: "Flooding reported", winter: "Winter weather reported",
+    weather: "Severe weather reported", quake: "Earthquake reported", volcano: "Volcanic activity reported", wildfire: "Wildfire reported", crime: "Crime incident reported",
+    politics: "Political development reported", outbreak: "Disease outbreak reported", cyber: "Cyber incident reported", uap: "UAP report", markets: "Market move reported",
+    crypto: "Crypto market move reported", space: "Space event reported" };
+  function nrm(x) { return String(x || "").toLowerCase().replace(/[\s:;,.\-\u2013\u2014'"]+/g, " ").trim(); }
+  function fullHead(o) {
+    var h = String(o.h == null ? "" : o.h).replace(/\s+/g, " ").trim(), n = nrm(h), loc = String(o.loc || ""), src = String(o.src || "");
+    var w = (h.match(/[A-Za-z0-9\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F'\u2019.\/-]*/g) || []).length, lp = loc.split(",").map(nrm);
+    var quake = /^(?:[A-Za-z]{2,8}:\s*)?M\s?\d+(?:\.\d+)?\s+(?:earthquake|quake)\s+(?:near|in|off|of|offshore|\d+\s*km)\b/i.test(h);
+    if (n && !(w < 5 && !quake) && n !== nrm(loc) && n !== nrm(src) && !(w <= 4 && lp.indexOf(n) >= 0)) return h;
+    if (n && n !== nrm(loc) && n !== nrm(src) && lp.indexOf(n) < 0 && w >= 2) return loc && nrm(h).indexOf(lp[0]) < 0 ? h + ", " + loc : h;
+    var out = (KLEAD[o.k] || "Incident reported") + (loc ? " in " + loc : "");
+    if ((out.match(/\S+/g) || []).length < 6 && src && n !== nrm(src)) out += ", per " + src.replace(/\s*\([^)]*\)\s*$/, "");
+    if ((out.match(/\S+/g) || []).length < 5) out += " (details developing)";
+    return out;
+  }
   function add(o, isNew) {
     if (!o || !o.id || !okLL(o.lat, o.lon) || !o.loc || GENERIC.test(o.loc)) return null;
+    if (o.h !== undefined) o.h = fullHead(o);
     if (/^country$/i.test(o.prec || "") && o.loc.indexOf(",") >= 0) return null;   /* a country-centre pin labeled with a county or city ("Marion County, United States") is never drawn */
     var old = byId[o.id];
     if (old) {   /* a re-read of a known row: normalise like a new row, then count only real changes (t333u: no re-send when nothing moved) */
