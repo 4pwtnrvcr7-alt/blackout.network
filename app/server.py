@@ -541,10 +541,10 @@ def ga_head(b, country=None, ga=True, headers=None, path=""):
     except Exception: pass
     return b
 
-def _deactivated_off(path):
+def _deactivated_off(path, query=""):
     try:
         import deactivated
-        return deactivated.gone(path)   # Dec 3 2026 t434u: off and unlisted pages return 410 Gone
+        return deactivated.gone(path, query)   # Dec 3 2026 t434u: off and unlisted pages return 410 Gone
     except Exception:
         traceback.print_exc(); return False
 
@@ -982,7 +982,7 @@ class H(BaseHTTPRequestHandler):
             if _rn and not _deactivated_off(_rn):
                 self.send_response(302); self.send_header("Location", _rn); self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store"); self.end_headers(); return
-            if _deactivated_off(u.path) or (_rn and _deactivated_off(_rn)):   # Dec 3 2026 t434u: retired pages -> 410 Gone + noindex (incl. /network/starlink)
+            if _deactivated_off(u.path, u.query) or (_rn and _deactivated_off(_rn)):   # Dec 3 2026 t434u: retired pages -> 410 Gone + noindex (incl. /network/starlink)
                 return _send_gone(self)
             if u.path in ("/", "/index.html"):
                 if new_home_on():   # Nov 17 2026: "/" = cinematic onboarding (theme.py); the dashboard moved to /live. BN_NEW_HOME=0 = old "/"
