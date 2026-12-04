@@ -39,6 +39,7 @@ import base64, hashlib, hmac, html, json, math, os, re, threading, time, traceba
 from datetime import datetime, timezone, timedelta
 
 import x_attrib as AT
+import story_image as SI
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = "blackout-scanner-worker/1.0 (x7-poster)"
@@ -584,28 +585,43 @@ def score_mapcard(meta, it):
     return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
 
 
-_VIS_SYS = ("You check an image for a news post before it is published. Score 0-100 how well the image matches the story: right place, "
+_VIS_SYS = ("You are the picture editor who decides whether an image is good enough to publish on a news account. Score 0-100 how well the image matches the story: right place, "
             "right type of event, no text or date in the image that contradicts the story, no third-party watermark, no gore, nothing misleading. "
-            "The BLACKOUT.NETWORK wordmark, the small credit line, the red event tag and the white outlined warning area are added by the "
-            "publisher on purpose; do not count them as problems. "
-            'Reply JSON {"score": n, "problems": ["..."]}.')
+            "The BLACKOUT.NETWORK wordmark, the red event tag, the place and time labels, map place names and the white outlined warning area are added by the "
+            "publisher on purpose; do not count them as problems. Everything else is judged strictly: "
+            "watermark_or_logo = any third-party watermark or logo; stray_text = any other text overlay; credit_text = any photo or source credit written into the picture; "
+            "burned_caption = a caption or headline burned into the picture; letterbox_or_stretched = black or white bars, or content visibly stretched or squashed; "
+            "blurry = soft focus, motion blur or an upscaled look; artifacts = visible JPEG blocks, banding or noise; placeholder = a logo-only, stock or placeholder picture. "
+            "looks_wonderful = 0-100, how good it looks as a share card at 1200 px wide: sharp, well framed, clear subject, strong composition. "
+            'Reply JSON {"score": n, "problems": ["..."], "looks_wonderful": n, "watermark_or_logo": bool, "stray_text": bool, "credit_text": bool, '
+            '"burned_caption": bool, "letterbox_or_stretched": bool, "blurry": bool, "artifacts": bool, "placeholder": bool}.')
+_VIS_FLAGS = ("watermark_or_logo", "stray_text", "credit_text", "burned_caption", "letterbox_or_stretched", "blurry", "artifacts", "placeholder")
 
 
-def vision_score(jpg, story_line, c, st, opener=None):
-    if not c["vision"] or not _ai_ok(c, st): return None, ["vision off"]
+def vision_check(jpg, story_line, c, st, opener=None):
+    """(score|None, problems, verdict|None). verdict carries the strict flags story_image.gate reads. Never raises."""
+    if not c["vision"] or not _ai_ok(c, st): return None, ["vision off"], None
     try:
         msg = [{"role": "system", "content": _VIS_SYS},
                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
                                             {"type": "text", "text": "Story: " + story_line[:600]}]}]
-        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener)
+        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=500)
         _ai_spend(st, usd)
         j = json.loads(out) or {}
         sc = float(j.get("score"))
+        v = {k: bool(j.get(k)) for k in _VIS_FLAGS}
+        try: v["looks_wonderful"] = max(0.0, min(100.0, float(j.get("looks_wonderful"))))
+        except (TypeError, ValueError): v["looks_wonderful"] = None
         STATUS["vision_ok"] += 1
-        return max(0.0, min(100.0, sc)), [str(x)[:120] for x in (j.get("problems") or [])][:5]
+        return max(0.0, min(100.0, sc)), [str(x)[:120] for x in (j.get("problems") or [])][:5], v
     except Exception as ex:
         STATUS["vision_fail"] += 1
-        return None, [f"vision error {str(ex)[:80]}"]
+        return None, [f"vision error {str(ex)[:80]}"], None
+
+
+def vision_score(jpg, story_line, c, st, opener=None):
+    sc, prob, _v = vision_check(jpg, story_line, c, st, opener)
+    return sc, prob
 
 
 def confidence(prog, vetoes, vis):
@@ -836,14 +852,27 @@ def build(it, c, st, opener=None, now=None):
         if not ok: vetoes = list(vetoes) + ["text: " + ", ".join(why)]
         missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
         if missing: vetoes = list(vetoes) + ["missing W: " + ",".join(missing)]
-        vis, vprob = (None, [])
-        if not vetoes:
-            vis, vprob = vision_score(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+        # t519u: the image must look wonderful or nothing posts. Deterministic quality gate first (size, aspect, sharpness, upscale, JPEG, bars, placeholder),
+        # then the strict vision verdict (watermark, stray text, credit text, caption, letterbox, blur, artifacts). A failure is a SKIP (no HOLD email, no fallback image).
+        img_fail = []
+        if SI.gate_on():
+            g_ok, g_why, g_m = SI.gate(jpg, meta)
+            out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
+            if not g_ok: img_fail = ["image gate: " + w for w in g_why]
+        vis, vprob, verdict = (None, [], None)
+        if not vetoes and not img_fail:
+            vis, vprob, verdict = vision_check(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+            if verdict is not None and SI.gate_on():
+                g_ok, g_why, g_m = SI.gate(jpg, meta, verdict)
+                out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m, "vision": verdict}
+                if not g_ok: img_fail = ["image gate: " + w for w in g_why]
         conf = confidence(prog, vetoes, vis)
-        out.update(image=jpg, image_meta=meta, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
+        out.update(image=jpg, image_meta=meta, vision=verdict, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
                    confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+        if img_fail:
+            out.update(decision="skip", confidence=0.0); out["reasons"] += img_fail; out["image_rejected"] = True
         if vetoes: out["reasons"] += vetoes
-        if conf < c["gate"] and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
+        if conf < c["gate"] and not vetoes and not img_fail: out["reasons"].append(f"confidence {conf} < {c['gate']}")
     except Exception as ex:
         out["reasons"].append(f"build error {type(ex).__name__}: {str(ex)[:160]}"); out["decision"] = "hold"
         traceback.print_exc()
@@ -866,7 +895,8 @@ def open_hold(c, st, b, now):
     ap, sk = hold_links(c, hid, exp)
     if b.get("image"): IMG_CACHE[hid] = b["image"]
     st["holds"][hid] = {"id": b["id"], "text": b["text"], "exp": exp, "status": "open", "ts": int(now), "confidence": b["confidence"],
-                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs")}
+                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs"),
+                        "sources": (b.get("image_meta") or {}).get("sources", []), "image_kind": (b.get("image_meta") or {}).get("kind") or ""}
     payload = {"kind": "hold", "hold": {"hid": hid, "id": b["id"], "rank": b["rank"], "headline": b["headline"], "text": b["text"],
                                          "confidence": b["confidence"], "reasons": b["reasons"][:8], "scores": b["scores"],
                                          "image_url": f"{c['public']}/x7/img/{hid}.jpg", "approve": ap, "skip": sk,
@@ -919,6 +949,72 @@ def hard_gate(c, b, now):
     return ""
 
 
+def node_post_raw(c, path, payload, timeout=60):
+    """Like node_call, but returns (http code, dict) so a 4xx gate refusal from the web node can be read."""
+    sec = _secret()
+    if len(sec) < 32: raise RuntimeError("no worker secret")
+    body = json.dumps(payload).encode(); ts = str(int(time.time()))
+    sig = hmac.new(sec.encode(), f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
+    req = urllib.request.Request(c["node"] + path, data=body, method="POST",
+                                 headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try: return e.code, json.loads(e.read() or b"{}")
+        except ValueError: return e.code, {}
+
+
+def page_serves_image(c, sid, sha, opener=None):
+    """True when the live /wire/<id> page carries THIS image (same sha) as its hero, og:image and twitter:image, and the image URL returns the same bytes."""
+    s10 = sha[:10]
+    want = f"/og/story/{sid}.jpg?v={s10}"
+    try:
+        req = urllib.request.Request(f"{c['site']}/wire/{sid}?x7v={s10}", headers={"User-Agent": UA, "Accept": "text/html"})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r: page = r.read(3_000_000).decode("utf-8", "replace")
+        og = re.search(r'<meta property="og:image" content="([^"]+)"', page); tw = re.search(r'<meta name="twitter:image" content="([^"]+)"', page)
+        if not (og and tw and og.group(1).endswith(want) and tw.group(1).endswith(want)): return False, "page og:image / twitter:image is not the registered image"
+        if f'class="s4-himg" src="{want}"' not in page: return False, "page hero is not the registered image"
+        req = urllib.request.Request(f"{c['site']}{want}", headers={"User-Agent": UA})
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r: body = r.read(MAX_IMG)
+        if hashlib.sha256(body).hexdigest() != sha: return False, "served image differs from the registered image"
+        return True, ""
+    except Exception as ex:
+        return False, f"page check failed: {type(ex).__name__} {str(ex)[:80]}"
+
+
+MAX_IMG = 4_500_000
+
+
+def ensure_story_image(c, b, opener=None, sleep=time.sleep):
+    """The one image the post, the story page hero and the share card all use (t519u + t520u). '' = the post may go out; else why it must not.
+    1) re-run the quality gate on the exact bytes, 2) register them on the web node (which gates again and stores them), 3) prove the live page serves them."""
+    jpg = b.get("image")
+    ok, why, m = SI.gate(jpg, b.get("image_meta") or {}, b.get("vision"))
+    if not ok: return "image gate: " + "; ".join(why[:4])
+    sha = hashlib.sha256(jpg).hexdigest()
+    creds = [{"what": x.get("what"), "license": x.get("license"), "url": x.get("url")} for x in ((b.get("image_meta") or {}).get("sources") or []) if isinstance(x, dict)]
+    payload = {"kind": "image", "id": b["id"], "sha": sha, "jpg_b64": base64.b64encode(jpg).decode(), "credits": creds, "alt": str(b.get("headline") or "")[:200],
+               "meta": {k: v for k, v in (b.get("image_meta") or {}).items() if k in ("source_w", "source_h", "third_party", "upscaled")},
+               "image_kind": (b.get("image_meta") or {}).get("kind") or ""}
+    last = "unknown"
+    for i in range(3):
+        try:
+            code, r = node_post_raw(c, "/internal/x7/image", payload)
+            if code == 200 and r.get("sha") == sha: break
+            if code in (400, 422): return f"web node refused the image ({code}): {'; '.join(r.get('reasons') or [r.get('error') or ''])[:160]}"
+            last = f"web node {code}"
+        except Exception as ex:
+            last = f"{type(ex).__name__} {str(ex)[:80]}"
+        sleep(4)
+    else:
+        return "image not registered on the story page: " + last
+    for i in range(4):
+        okp, why = page_serves_image(c, b["id"], sha, opener)
+        if okp: return ""
+        last = why; sleep(5)
+    return "story page does not serve the image: " + last
+
+
 def publish(c, text, jpg, requests=None):
     import eq_x_poster as X
     if requests is None: import requests
@@ -960,7 +1056,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             if not jpg: log_event(c, {"event": "approved_but_image_gone", "id": q["id"]}); continue
             if not live:
                 _log(f"DRY RUN approved {q['id']}:\n{q['text']}"); out["dry"].append(q["text"]); continue
-            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True}, now, requests)
+            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True,
+                                                    "headline": h.get("headline"), "image_meta": {"sources": h.get("sources") or [], "kind": h.get("image_kind") or ""}}, now, requests)
             if pid: out["posted"].append(pid)
         # 2) new stories
         for hid, h in list(st["holds"].items()):
@@ -1041,6 +1138,14 @@ def _publish_record(c, st, b, now, requests=None):
         log_event(c, {"event": "blocked_by_hard_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
         _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
         return None
+    if SI.gate_on():
+        bad = ensure_story_image(c, b)
+        if bad:
+            st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
+            log_event(c, {"event": "blocked_by_image_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
+            _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
+            return None
+        log_event(c, {"event": "image_on_story_page", "id": b["id"], "sha": hashlib.sha256(b["image"]).hexdigest()})
     rec = {"id": b["id"], "status": "pending", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))}
     st["posts"].append(rec); save_state(c["state"], st)              # write-ahead: never a double post
     try:

@@ -40,3 +40,4 @@ app/data/signal_seed.json
 
 # built into the image by app/bake_og_topic_cards.py (Dockerfile)
 app/og_topic_cards/
+app/story_images_local/
