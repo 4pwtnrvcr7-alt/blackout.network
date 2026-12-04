@@ -69,6 +69,25 @@ class LiveFeed(unittest.TestCase):
                 out2 = heat3.live({"after": [self.now]})
             self.assertEqual([r[0] for r in out2["rows"]], ["late"])
 
+    def test_a_slow_wire_read_never_holds_the_live_poll_open(self):
+        """Matt t566u (Auto-Follow dead): ?live=1 took 28-127 s on the live site, the client aborts at 8 s, so no new pin ever arrived."""
+        import threading
+        gate = threading.Event(); items = [dict(it, t=self.now, fs=self.now) for it in ROWS]
+        wt = mock.Mock()
+        def slow(*a): gate.wait(5); return {"items": items}
+        wt.page.side_effect = slow
+        with mock.patch.object(heat3, "_wt", return_value=wt), mock.patch.object(heat3, "LIVE_COLD_WAIT", 0.3):
+            heat3._LIVE.update({"t": time.time() - 60, "rows": [], "n": 0, "located": 0})      # a stale snapshot exists
+            t0 = time.time(); out = heat3.live({}); took = time.time() - t0
+            self.assertLess(took, 1.0)                       # answers at once with the last snapshot while the refresh runs behind
+            self.assertEqual(out["rows"], [])
+            gate.set()
+            for _ in range(100):
+                if not heat3._LIVE_BUSY[0]: break
+                time.sleep(0.05)
+            out = heat3.live({})
+            self.assertEqual({r[0] for r in out["rows"]}, {it["id"] for it in ROWS})
+
     def test_live_reads_the_cached_wire_limit(self):
         wt = self._wt([]); 
         with mock.patch.object(heat3, "_wt", return_value=wt):
