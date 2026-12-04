@@ -138,7 +138,7 @@ class Client(unittest.TestCase):
     def test_warming_never_shows_false_zero(self):
         self.assertIn('warming ? "…" : "0"', self.js); self.assertIn("Warming up the live Wire", self.js)
     def test_key_button_matches_the_rendered_pins(self):
-        for k in ('id="m3_keybtn" aria-expanded="false"', 'class="m3-kc c3"', "Critical 9 to 10", "Hollow ring", "Low 0 to 3"): self.assertIn(k, self.py)
+        for k in ('id="m3_keybtn" aria-expanded="false"', "Blue 0–3, amber 4–6, orange 7–8, crimson 9–10", "A ring is a country or state", "<b>Bubble</b>"): self.assertIn(k, self.py)
         for k in ("setKey", '"aria-expanded", String(open)'): self.assertIn(k, self.js)
         self.assertIn('RED = "#FF4D4F", ELEV = "#C9CDD3", CALM = "#6B7076"', self.js)      # the key's ring colours are these three
     def test_card_links_to_our_story_page_and_posts_on_x(self):
@@ -183,8 +183,12 @@ class T196Client(unittest.TestCase):
         self.assertNotIn("st.northLock = !", js)
         self.assertNotIn("dragRotate.disable", js)
         self.assertNotIn("touchZoomRotate.disableRotation", js)
-        i = js.index('$("m3_north").onclick'); blk = js[i:i + 700]
-        self.assertIn("bearing: 0", blk); self.assertIn("northLock = false", blk)
+        # Dec 4 2026 (t513u): North is a two-state toggle. Auto (default for new visitors) eases back to north after the user lets go;
+        # Off rotates freely. Any interaction cancels the ease; the choice is remembered.
+        for k in ('NORTH_LS = "bn_map_north"', 'var m0 = "auto"', 'localStorage.getItem(NORTH_LS) === "off" ? "off" : "auto"',
+                  "function northTouch()", "map.stop()", "function northInit()", "northInit();"): self.assertIn(k, js)
+        i = js.index("function northEaseNow()"); blk = js[i:i + 900]
+        self.assertIn("bearing: 0", blk); self.assertIn("NORTH_MS", blk)
 
     def test_pole_caps_follow_the_sun(self):
         js = self.JS
@@ -225,6 +229,9 @@ class WireFill(unittest.TestCase):
             cat_key = staticmethod(lambda *a: "other"); region_key = staticmethod(lambda *a: "na"); _reg_ll = staticmethod(lambda *a: "na")
         stale = {"source": "wire", "cols": heat_all.COLS, "rows": [], "generated": now, "coverage": {"total": 2700}}
         o_wt, o_hp = heat3._wt, signal_map.heat_payload
+        o_hs, o_hk = heat3.hist_state, heat3.hist_kick      # Dec 4 2026: 24 h also merges a ready history; this test is about the base feed only
+        heat3.hist_state = lambda: {"ok": False, "ver": 0, "building": False, "rows": 0}; heat3.hist_kick = lambda *a, **k: None
+        self.addCleanup(lambda: (setattr(heat3, "hist_state", o_hs), setattr(heat3, "hist_kick", o_hk)))
         heat3._wt = lambda: WT; signal_map.heat_payload = lambda force=False: stale
         heat3._C.update({"src": None, "v": None})
         try:
@@ -309,21 +316,22 @@ class T213(unittest.TestCase):
         self.assertIn('"heatmap-color": HEAT_RAMP', self.js); self.assertNotIn("rgba(255,238,232,0.96)", self.js)     # the old ramp ended in white
         r = re.search(r"var HEAT_RAMP = (.*?);\n", self.js, re.S).group(1)
         self.assertLess(r.index("79,168,216"), r.index("242,169,59")); self.assertLess(r.index("242,169,59"), r.index("255,90,44")); self.assertLess(r.index("255,90,44"), r.index("255,31,77"))
-        for k in ("Low 0 to 3", "Mid 4 to 6", "High 7 to 8", "Critical 9 to 10"): self.assertIn(k, self.html)
+        self.assertIn("Blue 0–3, amber 4–6, orange 7–8, crimson 9–10", self.html)      # Dec 4 2026: the short Help sheet
     def test_themes(self):
-        for t in ("dark", "light", "hc", "day"): self.assertIn('data-t="%s"' % t, self.html)
+        for t in ("satellite", "dark", "light"): self.assertIn('data-style="%s"' % t, self.html)      # Dec 4 2026 (t513u): Satellite / Dark / Standard
+        self.assertNotIn('data-t="hc"', self.html); self.assertNotIn('data-t="day"', self.html)
         self.assertIn('d.body.classList.toggle("m3-th-" + x, x === t)', self.js)
         for t in ("light", "hc", "day"): self.assertIn("body.m3-th-" + t, self.css)
         for t in ("dark:", "light:", "hc:", "day:"): self.assertIn("    " + t, self.js)
         self.assertIn('localStorage.setItem("bn_map_theme", t)', self.js); self.assertIn("applyTheme(st.theme)", self.js)
     def test_rail_follow_and_labels(self):
         h = self.html
-        self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_lblb"', h); self.assertIn('id="m3_soundb"', h)
-        for lab in ("2D / 3D", "Zoom In", "Zoom Out", "My Location", "North", "Refresh"): self.assertIn(">%s</span>" % lab, h)
+        self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_soundb"', h); self.assertIn('id="m3_mapb"', h); self.assertIn('id="m3_north"', h)
+        for lab in ("Map", "Zoom In", "Zoom Out", "My Location", "North", "Refresh"): self.assertIn(">%s</span>" % lab, h)
         self.assertNotIn("Auto-Follow", h)          # t238u: Follow left the rail; it is a HUD pill beside Key
         self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_keybtn"'))      # Dec 4 2026: follow is in capsule 2; Key and Sound are in the Tools sheet
-        self.assertLess(h.index('id="m3_keybtn"'), h.index('id="m3_soundb"'))
-        self.assertLess(h.index('id="m3_soundb"'), h.index('id="m3_lblb"'))
+        self.assertLess(h.index('id="m3_tools"'), h.index('id="m3_soundb"')); self.assertLess(h.index('id="m3_tools"'), h.index('id="m3_keybtn"'))      # Sound and Help sit in the More sheet
+        self.assertNotIn('id="m3_lblb"', h)      # Dec 4 2026 (t513u): the Labels button left the More sheet (labels show on hover / tap)
         self.assertNotIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
         self.assertIn("BN_M3_LBL_MS || 5000", self.js)
     def test_refresh_sound(self):
@@ -341,7 +349,7 @@ class T213(unittest.TestCase):
         self.assertIn('MA.stopGlide(); openFollowed();', self.js)
         self.assertIn("exponentialRampToValueAtTime(0.0001, t1)", self.js)
     def test_santa_easter_egg(self):
-        self.assertEqual(self.html.count('class="m3-santa"'), 2)
+        self.assertEqual(self.html.count('class="m3-santa"'), 1)      # Dec 4 2026: one Santa cell, in the More sheet (December only)
         self.assertIn("NORAD Santa Tracker · Easter Egg", self.html)
         for k in ("function setSanta", "santaMk.remove()", 'map.removeSource("santa")', "getMonth() === 11"): self.assertIn(k, self.js)
     def test_no_emoji_or_secret(self):

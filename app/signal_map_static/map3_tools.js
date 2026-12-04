@@ -31,6 +31,7 @@
   }
   /* the pop-outs of map3.js (filters, key, time, count) are closed through their own buttons, so its state stays consistent */
   function closeOthers() {
+    if (W.bnMapSheet) W.bnMapSheet.close();
     ["m3_fbtn", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); });
     var l = $("m3_lblb"); if (l && l.getAttribute("aria-expanded") === "true") l.click();
   }
@@ -114,9 +115,67 @@
     try { if (W.MutationObserver) new MutationObserver(homeSun).observe(d.body, { childList: true }); } catch (e) {}
   }
 
+  /* ---- Dec 4 2026 (Matt t513u): the Map sheet (style, globe / flat, layers, go to) opened by the Map button at the top of the column ---- */
+  var MS = { el: null, b: null };
+  var STY_LS = "bn_map_style";
+  function msOpen() { return !!(MS.el && !MS.el.hidden); }
+  function msSet(on) {
+    if (!MS.el || !MS.b) return; on = !!on; if (on === msOpen()) return;
+    if (on) { set(false); ["m3_fbtn", "m3_keybtn", "m3_tbtn", "m3_stat"].forEach(function (id) { var b = $(id); if (b && b.getAttribute("aria-expanded") === "true") b.click(); }); }
+    MS.el.hidden = !on; MS.el.classList.toggle("on", on); MS.b.setAttribute("aria-expanded", String(on));
+    d.body.classList.toggle("m3-mapon", on);
+    if (on) { styPaint(); viewPaint(); }
+  }
+  function curStyle() {
+    var g = W.bnGlobe, photo = !!(g && g.photo && g.photo()), th = "dark";
+    try { th = (W.__m3x && W.__m3x.theme()) || "dark"; } catch (e) {}
+    return photo ? "satellite" : th === "light" ? "light" : "dark";
+  }
+  function styPaint() { var c = curStyle(); d.querySelectorAll("#m3_style .m3-styb").forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-style") === c)); }); }
+  function styApply(sty, quiet) {
+    var g = W.bnGlobe; if (sty === "satellite" && !(g && g.set)) sty = "dark";
+    try { if (g && g.set) g.set("photo", sty === "satellite", true); } catch (e) {}
+    try { if (W.__m3x && W.__m3x.theme) W.__m3x.theme(sty === "light" ? "light" : "dark"); } catch (e) {}
+    try { localStorage.setItem(STY_LS, sty); } catch (e) {}
+    styPaint();
+    d.body.classList.toggle("m3-sty-light", sty === "light");
+    if (!quiet) toast({ satellite: "Satellite", dark: "Dark", light: "Standard" }[sty] || sty);
+  }
+  function toast(txt) { var el = $("m3_toast"); if (!el) return; el.innerHTML = '<i class="m3-live poll"></i><span><b>' + esc(txt) + "</b></span><em></em>"; el.hidden = false;
+    requestAnimationFrame(function () { el.classList.add("on"); }); clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; }, 400); }, 2200); }
+  function viewPaint() { var flat = d.body.classList.contains("m3-flat"); d.querySelectorAll("#m3_view button[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String((b.getAttribute("data-view") === "flat") === flat)); }); }
+  function mapSheet() {
+    MS.el = $("m3_mapsheet"); MS.b = $("m3_mapb"); if (!MS.el || !MS.b) return;
+    MS.b.addEventListener("click", function (e) { e.stopPropagation(); msSet(!msOpen()); });
+    var x = $("m3_mapx"); if (x) x.addEventListener("click", function () { msSet(false); try { MS.b.focus(); } catch (e) {} });
+    $("m3_style").addEventListener("click", function (e) { var b = e.target.closest(".m3-styb"); if (b) styApply(b.getAttribute("data-style")); });
+    $("m3_view").addEventListener("click", function (e) { var b = e.target.closest("button[data-view]"); if (!b) return;
+      var wantFlat = b.getAttribute("data-view") === "flat", p = $("m3_proj");
+      if (p && wantFlat !== d.body.classList.contains("m3-flat")) p.click(); viewPaint(); });
+    ["m3_fbtn", "m3_tbtn", "m3_keybtn", "m3_stat", "m3_toolsb"].forEach(function (id) { var b = $(id); if (b) b.addEventListener("pointerdown", function () { msSet(false); }, true); });
+    d.addEventListener("pointerdown", function (e) { var t = e.target; if (msOpen() && t && t.closest && !t.closest("#m3_mapsheet,#m3_mapb")) msSet(false); }, true);
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape" && msOpen()) { msSet(false); try { MS.b.focus(); } catch (x) {} } });
+    try { var c = $("m3_card"); if (c && W.MutationObserver) new MutationObserver(function () { if (!c.hidden && innerWidth < 700) msSet(false); }).observe(c, { attributes: true, attributeFilter: ["hidden"] }); } catch (e) {}
+    /* filters and help close from their own X */
+    var fx = $("m3_fx"); if (fx) fx.addEventListener("click", function () { var f = $("m3_fbtn"); if (f && f.getAttribute("aria-expanded") === "true") f.click(); });
+    W.bnMapSheet = { open: function () { msSet(true); }, close: function () { msSet(false); }, isOpen: msOpen, style: curStyle, setStyle: function (s) { styApply(s, true); } };
+    /* restore the saved style once the map (and the photoreal globe, when it is on) are up */
+    (function wait(n) {
+      var ok = W.__m3x && W.__m3x.theme && (W.bnGlobe ? (W.bnGlobe.ready && W.bnGlobe.ready()) : true);
+      if (!W.bnGlobe && n < 150 && !/[?&]g3=0/.test(location.search)) ok = false;      /* globe3.js loads after this file: give it 15 s to appear */
+      if (!ok && n < 600) { setTimeout(function () { wait(n + 1); }, 100); return; }
+      var sv = null; try { sv = localStorage.getItem(STY_LS); } catch (e) {}
+      if (!W.bnGlobe) { var sat = d.querySelector('#m3_style [data-style="satellite"]'); if (sat) sat.hidden = true; }
+      if (sv === "satellite" || sv === "dark" || sv === "light") styApply(sv, true); else styPaint();
+      viewPaint();
+      try { new MutationObserver(viewPaint).observe(d.body, { attributes: true, attributeFilter: ["class"] }); } catch (e) {}
+    })(0);
+  }
+
   function boot() {
     if (!ready()) { setTimeout(boot, 60); return; }
     watchSun();
+    try { mapSheet(); } catch (e) { if (W.console) console.error(e); }
     var q = queue.slice(); queue.length = 0; W.bnTools = api;
     q.forEach(function (o) { api.add(o); });
   }
