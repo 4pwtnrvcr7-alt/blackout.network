@@ -130,7 +130,7 @@
     if (!rows.length && (warming || !loadedOnce)) { $("m3_count").textContent = warming ? "Warming up the live Wire…" : "Loading signals…"; $("m3_dot").className = "m3-live poll"; return; }
     var full = n.toLocaleString() + (n !== tot ? " of " + tot.toLocaleString() : "") + " mapped" + (rtMode === "live" ? " · Live" : "");
     $("m3_stat").setAttribute("aria-label", full);
-    var bg = $("m3_dbadge"); if (bg) { bg.textContent = n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (Math.round(n / 100) / 10) + "k" : String(n); $("m3_dtog").title = "Map controls · " + full; }
+    var bg = $("m3_dbadge"); if (bg) { bg.textContent = n >= 10000 ? Math.round(n / 1000) + "k" : n >= 1000 ? (Math.round(n / 100) / 10) + "k" : String(n); }
     $("m3_count").textContent = n.toLocaleString() + " mapped signal" + (n === 1 ? "" : "s") + (n !== tot ? " of " + tot.toLocaleString() : "") + (rtMode === "live" ? " · Live" : "");      /* Dec 3 2026: the count lives in the dock, there is room for the whole line */
     $("m3_dot").className = "m3-live" + (rtMode === "live" ? " on" : rtMode === "polling" ? " poll" : " on");
     $("m3_stat").title = counts ? (counts.mapped + " mapped · " + counts.excluded_no_location + " Wire stories have no specific location and are not mapped") : "";
@@ -532,7 +532,7 @@
   /* auto-spin on the globe until the user touches it */
   function spinTick() {
     if (!spin || !ready || !globe) return;
-    if (Date.now() - lastInt < 9000 || map.isMoving() || map.getZoom() > 3.2 || d.hidden || !$("m3_card").hidden || (dockOpen() || !$("m3_panel").hidden) && small()) { setTimeout(spinTick, 1200); return; }
+    if (Date.now() - lastInt < 9000 || map.isMoving() || map.getZoom() > 3.2 || d.hidden || !$("m3_card").hidden || dockOpen() && small()) { setTimeout(spinTick, 1200); return; }
     var c = map.getCenter(); c.lng -= 5.5;
     map.easeTo({ center: c, duration: 2000, easing: function (t) { return t; }, essential: false });
     map.once("moveend", function () { setTimeout(spinTick, 0); });
@@ -702,7 +702,7 @@
     var order = ["24h", "7d", "30d", "all"], i0 = Math.max(0, order.indexOf(st.time));
     for (var i = i0 + 1; i < order.length; i++) if (has(order[i])) {
       st.time = order[i]; var lab = { "7d": "7 days", "30d": "30 days", all: "All time" }[order[i]];
-      d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); });
+      d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); }); paintTime();
       note("No " + (TL[kind] || kind) + " signals in this window", "Showing " + lab); return; } }
   var haveWin = {};
   function depth(w) { return w === "all" ? 4 : (w === "30d" || w === "30") ? 3 : (w === "7d" || w === "7") ? 2 : 1; }
@@ -736,6 +736,9 @@
   /* t446u: 7 days / 30 days / All. The server reads the stored Wire history in the background (cached 5 min); until that read is ready it answers with the
      rows it has and partial:true. The Time chip pulses quietly (never blocks the map), the pins already drawn stay, and the read repeats until it is complete. */
   var histT = 0, histOn2 = false;
+  var TLAB = { "1h": "1H", "6h": "6H", "today": "DAY", "24h": "24H", "7d": "7D", "30d": "30D", "all": "ALL" };
+  function paintTime() { var l = $("m3_tlab"), b = $("m3_tbtn"); if (!l || !b) return; var v = st.time || "24h"; l.textContent = TLAB[v] || String(v).toUpperCase();
+    var on = d.querySelector('#m3_time button[data-v="' + v + '"]'); b.setAttribute("aria-label", "Time window: " + (on ? on.textContent.trim() : v) + ". Tap to change"); b.title = "Time · " + (on ? on.textContent.trim() : v); }
   function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
   function histSeen(j, win) {
@@ -798,7 +801,7 @@
   var group = [], gi = 0;
   function openCard(list, i) {
     group = list; gi = i || 0; var o = group[gi]; if (!o) return; hideTip();
-    if (small() && dockOpen()) setDock(false);      /* a phone shows one sheet at a time: the story card takes the screen, the dock comes back from its toggle */
+    if (small() && dockOpen()) closePops();      /* a phone shows one sheet at a time: the story card takes the screen, the pop-outs come back from their buttons */
     var c = $("m3_card"), href = "/wire/" + encodeURIComponent(o.id);   /* Matt t181u / t421u: our own write-up page only; never show a source or time on the map card */
     var nav = group.length > 1 ? '<div class="m3-step"><button type="button" class="m3-sb" data-s="-1" aria-label="Previous story">&#8249;</button><span>' + (gi + 1) + " of " + group.length + ' here</span><button type="button" class="m3-sb" data-s="1" aria-label="Next story">&#8250;</button></div>' : "";
     var acc = cardAcc(), col = acc && !cardExp();
@@ -819,7 +822,7 @@
     c.setAttribute("data-source", String(o.src || "").slice(0, 100));
     c.setAttribute("data-region", String(o.loc || RL[o.g] || "").slice(0, 100));
     try { if (window.bnTrack) window.bnTrack("map_interaction", { action: "pin", story_id: o.id || "", content_category: TL[o.k] || o.k || "", story_rank: o.r || 0, content_source: o.src || "", content_region: o.loc || RL[o.g] || "" }); } catch (e) {}
-    c.hidden = false; requestAnimationFrame(function () { c.classList.add("on"); });
+    c.hidden = false; requestAnimationFrame(function () { c.classList.add("on"); cardClear(); setTimeout(cardClear, 320); });
     /* the summary and the 5-hashtag Post on X link come from the same server code /wire uses; until they arrive the pill already opens X with the full headline and our story link */
     if (!o.s || !o.xu) fetch("/api/signal/map3/item?id=" + encodeURIComponent(o.id)).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
       if (!j || group[gi] !== o) return;
@@ -839,7 +842,16 @@
   function setCardExp(on) { try { localStorage.setItem("bn_map_card", on ? "1" : "0"); } catch (e) {}
     var c = $("m3_card"), tg = $("m3_tog"); if (!c) return; c.classList.toggle("m3-col", !on);
     if (tg) { tg.setAttribute("aria-expanded", String(!!on)); tg.setAttribute("aria-label", on ? "Hide the story details" : "Show the story details"); } }
-  function closeCard() { var c = $("m3_card"); c.classList.remove("on"); setTimeout(function () { c.hidden = true; }, 250); }
+  /* phone: the story sheet rises from the bottom; the buttons it would cover step aside (only while it reaches them) */
+  function cardClear() {
+    var c = $("m3_card"), a = $("m3_col"), r = $("m3_ctl"); if (!c || !a || !r) return;
+    if (!small() || c.hidden || !c.classList.contains("on")) { d.body.classList.remove("m3-cardon"); return; }
+    var t = c.getBoundingClientRect().top, bt = Math.max(a.getBoundingClientRect().bottom, r.getBoundingClientRect().bottom);
+    d.body.classList.toggle("m3-cardon", t < bt + 10);
+  }
+  try { if (W.ResizeObserver) new W.ResizeObserver(cardClear).observe($("m3_card")); } catch (e) {}
+  W.addEventListener("resize", cardClear);
+  function closeCard() { var c = $("m3_card"); c.classList.remove("on"); d.body.classList.remove("m3-cardon"); setTimeout(function () { c.hidden = true; }, 250); }
   var tipFor = null;
   function showTip(o, pt) { var t = $("m3_tip"); if (tipFor !== o) { t.innerHTML = tipHTML(o); tipFor = o; } t.hidden = false;
     var w = t.offsetWidth, h = t.offsetHeight, x = pt.x + 16, y = pt.y - h - 12;
@@ -967,32 +979,39 @@
     map.getSource("rad").setData({ type: "FeatureCollection", features: st.loc ? circleFeatures(st.loc.lat, st.loc.lon, st.rad) : [] });
     if (st.loc && fly) { var z = Math.max(3, Math.min(11, 9.6 - Math.log2(st.rad / 10))); userTouched(); map.flyTo({ center: [st.loc.lon, st.loc.lat], zoom: z, duration: reduce ? 0 : 2200, essential: true }); }
   }
-  /* Dec 3 2026 (Matt t452u/t453u): the dock on the right carries every control that used to sit across the top; Filters is a section inside it.
-     State is kept in localStorage: bn_map_dock (dock open) and bn_map_dock_f (Filters section open). */
-  var DOCK_LS = "bn_map_dock", DOCKF_LS = "bn_map_dock_f";
+  /* Dec 3 2026 (Matt t466u): a column of individual round buttons down the right edge. Filters (with the countries), Key, Time and the count badge
+     each open their own pop-out beside the column, one at a time; Refresh, Hide all, Live Follow and Sound act at once.
+     localStorage bn_map_dock_f remembers an open Filters pop-out (desktop and tablet only). */
+  var DOCKF_LS = "bn_map_dock_f";
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-  function dockOpen() { var k = $("m3_dock"); return !!(k && !k.hidden && k.classList.contains("on")); }
-  function setPanel(open, quiet) {
-    open = !!open; if (open) setKey(false);
-    var p = $("m3_panel"); $("m3_fbtn").setAttribute("aria-expanded", String(open));
-    p.hidden = !open; p.classList.toggle("on", open); d.body.classList.toggle("m3-fon", open);
-    if (!quiet) lsSet(DOCKF_LS, open ? "1" : "0");
-    if (open && !quiet) { setDock(true); var dsc = $("m3_dscroll"), fh = $("m3_fbtn"); if (dsc && fh && fh.scrollIntoView) setTimeout(function () { try { dsc.scrollTop = Math.max(0, fh.offsetTop - 8 - dsc.offsetTop); } catch (e) {} }, 30); }
+  var POPS = { f: ["m3_fbtn", "m3_panel"], k: ["m3_keybtn", "m3_key"], t: ["m3_tbtn", "m3_tpop"], s: ["m3_stat", "m3_spop"] };
+  function popIs(n) { var e = $(POPS[n][1]); return !!(e && !e.hidden); }
+  function dockOpen() { return d.body.classList.contains("m3-don"); }
+  function anchorPop(n) {
+    if (n !== "t" && n !== "s") return;
+    var e = $(POPS[n][1]), b = $(POPS[n][0]); if (!e || !b) return;
+    var r = b.getBoundingClientRect(), top = Math.round(r.top + r.height / 2 - 18);
+    var hh = e.offsetHeight || 40; e.style.top = Math.max(8, Math.min(top, innerHeight - hh - 12)) + "px";
   }
-  var dockT = 0;
-  function setDock(open, quiet) {
-    open = !!open; var dk = $("m3_dock"), tg = $("m3_dtog"); if (!dk || !tg) return;
-    tg.setAttribute("aria-expanded", String(open)); tg.setAttribute("aria-label", open ? "Close map controls" : "Open map controls");
-    d.body.classList.toggle("m3-don", open); clearTimeout(dockT);
-    if (open) { setLabels(false); dk.hidden = false; if (quiet) dk.classList.add("on"); else requestAnimationFrame(function () { dk.classList.add("on"); }); }
-    else { if (!$("m3_key").hidden) setKey(false); dk.classList.remove("on"); if (quiet) dk.hidden = true; else dockT = setTimeout(function () { if (!dk.classList.contains("on")) dk.hidden = true; }, 280); }
-    if (!quiet) lsSet(DOCK_LS, open ? "1" : "0");
+  function setPop(n, open, quiet) {
+    open = !!open; var e = $(POPS[n][1]), b = $(POPS[n][0]); if (!e || !b) return;
+    if (open) { for (var o in POPS) if (o !== n && popIs(o)) setPop(o, false, true); setLabels(false); if (small() && $("m3_card") && !$("m3_card").hidden) closeCard(); }
+    b.setAttribute("aria-expanded", String(open));
+    e.hidden = !open; e.classList.toggle("on", open);
+    if (open) anchorPop(n);
+    var any = false; for (var k in POPS) if (popIs(k)) any = true;
+    d.body.classList.toggle("m3-don", any); d.body.classList.toggle("m3-fon", popIs("f"));
+    if (n === "f" && !quiet) lsSet(DOCKF_LS, open ? "1" : "0");
+    if (n === "k") keyLog.push({ open: open, t: Math.round(performance.now()) });
   }
-  function setKey(open) { if (open) setLabels(false); $("m3_keybtn").setAttribute("aria-expanded", String(open)); $("m3_key").hidden = !open; keyLog.push({ open: open, t: Math.round(performance.now()) }); }
+  function closePops(quiet) { for (var n in POPS) if (popIs(n)) setPop(n, false, quiet); }
+  function setPanel(open, quiet) { if (!open && !popIs("f")) return; setPop("f", open, quiet); }
+  function setDock(open) { if (!open) closePops(); }
+  function setKey(open) { if (!open && $("m3_key").hidden) return; setPop("k", open); }
   var keyLog = [];
 
   var UI_LS = "bn_map_hide_all";
-  var UI_CHROME = ["m3_dock", "m3_dtog", "m3_ctl", "m3_card", "m3_hbw", "m3_santab", "m3_toast", "m3_tip"];
+  var UI_CHROME = ["m3_col", "m3_panel", "m3_key", "m3_tpop", "m3_spop", "m3_ctl", "m3_card", "m3_hbw", "m3_santab", "m3_toast", "m3_tip"];
   function uiOff() { return d.documentElement.classList.contains("m3-ui-off"); }
   function setUiOff(on, fromUser) {
     on = !!on;
@@ -1033,16 +1052,17 @@
        into a click (or turns into two) still toggles exactly once. Taps elsewhere close it. */
     tap1($("m3_keybtn"), function () { setKey($("m3_key").hidden); });
     $("m3_keyx").onclick = function () { setKey(false); $("m3_keybtn").focus(); };
-    d.addEventListener("pointerdown", function (e) { var t = e.target; if (!$("m3_key").hidden && !(t && t.closest && t.closest("#m3_key,#m3_keybtn"))) setKey(false); });
-    $("m3_fbtn").onclick = function () { setPanel($("m3_panel").hidden); };
+    d.addEventListener("pointerdown", function (e) { var t = e.target; if (!t || !t.closest) return;
+      [["k", "#m3_key,#m3_keybtn"], ["t", "#m3_tpop,#m3_tbtn"], ["s", "#m3_spop,#m3_stat"]].forEach(function (a) { if (popIs(a[0]) && !t.closest(a[1])) setPop(a[0], false); }); });
+    $("m3_fbtn").onclick = function () { setPop("f", !popIs("f")); };
     $("m3_done").onclick = function () { setPanel(false); };
-    $("m3_dtog").onclick = function () { setDock(!dockOpen()); };
-    $("m3_dclose").onclick = function () { setDock(false); try { $("m3_dtog").focus(); } catch (e) {} };
+    $("m3_tbtn").onclick = function () { setPop("t", !popIs("t")); };
+    $("m3_stat").onclick = function () { setPop("s", !popIs("s")); };
     var qt = 0; $("m3_q").addEventListener("input", function () { clearTimeout(qt); var v = this.value; qt = setTimeout(function () { st.q = v.trim().slice(0, 80); apply(); }, 160); });
     chips("m3_types", "data-k", "k"); chips("m3_regs", "data-g", "g");
     d.querySelectorAll("#m3_types button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.k[x.getAttribute("data-k")])); });
     d.querySelectorAll("#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", String(!!st.g[x.getAttribute("data-g")])); });
-    d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); });
+    d.querySelectorAll("#m3_time button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === st.time)); }); paintTime();
     d.querySelectorAll("[data-clear]").forEach(function (b) { b.onclick = function () { var k = b.getAttribute("data-clear"); st[k] = {};
       d.querySelectorAll(k === "k" ? "#m3_types button" : "#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); }); apply(); }; });
     seg("m3_rad", "rad"); layerBtns(); sevPills(); themeBtns(); rail(); santaBtns(); hbStart(); hideAllBtns();
@@ -1050,6 +1070,7 @@
       var b = e.target.closest("button[data-v]"); if (!b) return;
       st.time = b.getAttribute("data-v") || "24h";
       $("m3_time").querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+      paintTime(); setPop("t", false);
       if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
       if (needFetch(st.time)) load(false); else apply();
     });
@@ -1064,7 +1085,7 @@
     $("m3_clear").onclick = function () {
       st.q = ""; st.k = {}; st.g = {}; st.loc = null; st.time = "24h"; st.sev = ""; st.sevs = {}; if (RKF) RKF.set([], true); $("m3_q").value = ""; $("m3_loc").value = ""; $("m3_locmsg").hidden = true;
       d.querySelectorAll("#m3_types button,#m3_regs button").forEach(function (x) { x.setAttribute("aria-pressed", "false"); });
-      [["m3_time", "24h"]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); });
+      [["m3_time", "24h"]].forEach(function (a) { $(a[0]).querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-v") === a[1])); }); }); paintTime();
       drawRad(false); apply(); };
     $("m3_follow").onclick = function () { setFollow(!st.follow); };
     tap1($("m3_followb"), function () { setFollow(!st.follow); });
@@ -1114,11 +1135,11 @@
       if (!globe && map.getZoom() < 1.2) map.easeTo({ zoom: small() ? 0.9 : 1.6, duration: 500 }); if (globe && spin) spinTick(); };
     $("m3_spin").onclick = function () { spin = !spin; this.setAttribute("aria-pressed", String(spin)); this.setAttribute("aria-label", spin ? "Pause the globe spin" : "Spin the globe"); if (spin) { lastInt = 0; spinTick(); } else if (map) map.stop(); };
     $("m3_jump").addEventListener("click", function (e) { var b = e.target.closest("button[data-j]"); if (!b || !map) return; userTouched(); var j = b.getAttribute("data-j");
-      if (j === "world") { goHome(); return; } var v = JUMP[j]; map.flyTo({ center: v[0], zoom: small() ? v[1] - 0.6 : v[1], pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true }); if (small()) setDock(false); });
+      if (j === "world") { goHome(); return; } var v = JUMP[j]; map.flyTo({ center: v[0], zoom: small() ? v[1] - 0.6 : v[1], pitch: 0, bearing: 0, duration: reduce ? 0 : 2200, essential: true }); if (small()) closePops(); });
     $("m3_toast").onclick = function () { if (toastLast && map) { userTouched(); map.flyTo({ center: [toastLast.lon, toastLast.lat], zoom: Math.max(map.getZoom(), 5), duration: 1800 }); } };
-    d.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (st.labels) setLabels(false); if (!$("m3_key").hidden) setKey(false); else if (!$("m3_card").hidden) closeCard(); else if (!$("m3_panel").hidden) setPanel(false); else if (dockOpen()) { setDock(false); try { $("m3_dtog").focus(); } catch (e2) {} } } });
-    var sd = false, sf = false; try { sd = localStorage.getItem(DOCK_LS) === "1"; sf = localStorage.getItem(DOCKF_LS) === "1"; } catch (e) {}
-    setPanel(sf, true); setDock(sd, true);
+    d.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (st.labels) setLabels(false); if (!$("m3_key").hidden) setKey(false); else if (!$("m3_card").hidden) closeCard(); else if (dockOpen()) { var ob = null; for (var n in POPS) if (popIs(n)) ob = $(POPS[n][0]); closePops(); try { ob && ob.focus(); } catch (e2) {} } } });
+    var sf = false; try { sf = localStorage.getItem(DOCKF_LS) === "1"; } catch (e) {}
+    setPanel(sf && !small(), true); paintTime();
   }
 
 
@@ -1166,7 +1187,7 @@
   function setSound(on) { MA.setMuted(!on); paintSound(); note(on ? "Sound on" : "Sound muted"); }
   /* rail labels: a "?" at the foot of the rail slides a name out beside every button, then folds them away after 5 s or on the next tap */
   var lblT = 0;
-  function setLabels(on) { st.labels = !!on; var c = $("m3_ctl"); if (!c) return; c.classList.toggle("lbl", st.labels); d.body.classList.toggle("m3-lbl", st.labels);
+  function setLabels(on) { st.labels = !!on; var c = $("m3_ctl"); if (!c) return; c.classList.toggle("lbl", st.labels); var cc = $("m3_col"); if (cc) cc.classList.toggle("lbl", st.labels); d.body.classList.toggle("m3-lbl", st.labels);
     var b = $("m3_lblb"); if (b) b.setAttribute("aria-expanded", String(st.labels));
     /* the Refresh name sits just left of the Refresh button, in its row, so it never lands on a rail name */
     var rl = d.querySelector(".m3-rlbl"), rb = $("bnm_ref");
@@ -1417,7 +1438,7 @@
     if (b && R) { R.busy(b, true); R.stage(b, 8); }
     MA.wake(); MA.keep(true); var done = function () { MA.keep(false); MA.play("dn"); };
     return (W.BNRT ? (R && b && R.stage(b, 25), BNRT.refresh()) : Promise.resolve({})).then(function () { if (b && R) R.stage(b, 60); return load(false, true); }).then(function () {
-      var n = Math.max(0, rows.length - n0); if (b && R) { R.stage(b, 100); setTimeout(function () { R.busy(b, false); R.done && R.done(b, n ? n + " new" : "Updated"); done(); }, reduce ? 0 : 220); } else done(); return n;
+      var n = Math.max(0, rows.length - n0); if (b && R) { R.stage(b, 100); setTimeout(function () { R.busy(b, false); R.done && R.done(b, n ? n + " new" : "Updated"); note(n ? n + " new signal" + (n === 1 ? "" : "s") : "Map updated"); done(); }, reduce ? 0 : 220); } else done(); return n;
     }).catch(function () { MA.keep(false); if (b && R) { R.stage(b, 100); R.busy(b, false); } return 0; });
   }
   W.bnRefreshPage = function () { return refreshNow($("bnm_ref")); };
