@@ -486,6 +486,10 @@ def _worker():
             except queue.Full:
                 _S["queued"].discard((x[2], x[3]))
         to = first[2]
+        if first[0] == 1 and verify_over_budget():      # verification-only batch (priority 1) and the verify share is spent
+            for x in batch:
+                _S["queued"].discard(x)
+            continue
         try:
             now = time.time()
             if now < _S["backoff_until"]:
@@ -535,11 +539,25 @@ def enqueue(to, text, prio=0):
     return True
 
 
+VERIFY_S = int(float(os.environ.get("BN_WTR_VERIFY_H", "12")) * 3600)     # only stories newer than this are language-verified
+VERIFY_MAX_Q = int(os.environ.get("BN_WTR_VERIFY_MAXQ", "1500"))          # verification never piles up behind real translations
+VERIFY_SHARE = float(os.environ.get("BN_WTR_VERIFY_SHARE", "0.4"))        # share of the daily xAI budget verification may use
+
+
+def verify_over_budget():
+    try:
+        return xai_spent_today() >= VERIFY_SHARE * _fenv("BN_WTR_XAI_DAILY_USD", 1.0)
+    except Exception:
+        return False
+
+
 def enqueue_verify(text):
     """Low priority: ask the engine which language an English-looking string is in (verdict is cached in wire_translate.db)."""
     if os.environ.get("BN_WTR_VERIFY", "1") == "0":
         return False
     _S["verify_q"] += 1
+    if _S["pq"].qsize() >= VERIFY_MAX_Q or verify_over_budget():
+        return False       # foreign text keeps the whole budget: translations first, verification only with what is left
     return enqueue("en", text, prio=1)
 
 
@@ -707,7 +725,7 @@ def apply(d, to="en"):
         if not on() or not isinstance(d, dict):
             return d
         age = _age(d)
-        verify = age is not None and age < 172800
+        verify = age is not None and age < VERIFY_S
         orig = {f: d.get(f) or "" for f in FIELDS}
         out, src, pending = {}, "", False
         for f in FIELDS:
@@ -752,7 +770,7 @@ def is_held(d):
         if not on() or not isinstance(d, dict):
             return False
         age = _age(d)
-        verify = age is not None and age < 172800
+        verify = age is not None and age < VERIFY_S
         held = False
         for attempt in (0, 1):
             states = []
