@@ -19,7 +19,7 @@ COLS = ["id", "lat", "lon", "r", "k", "g", "t", "h", "loc", "src", "u", "prec", 
 GENERIC = re.compile(r"^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n/?a|none|online|"
                      r"internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$", re.I)
 _LK = threading.Lock()
-_C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None}
+_C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None, "bt": 0.0}
 
 def on():
     return os.environ.get("BN_MAP3", "1") != "0"
@@ -537,20 +537,23 @@ def _cap_rows(rows, ti, ri, cap):
     return new + old[:max(0, cap - len(new))]
 
 _WC = {}
+_WLAST = {}                 # win -> (key, rows, info): the last good window answer, served while a fresh one is built in the background
+_WLK = threading.Lock()
+_WBUSY = set()              # windows being rebuilt right now (one build per window)
 
-def window_rows(base_rows, cols, win, older=None):
-    """base_rows (the map's own feed + wire_fill) plus the stored history, for one window, deduplicated, capped, newest first.
-    Returns (rows, info). For 24 h and shorter the history is not needed (the base feed already holds the last day)."""
+def swr_on():
+    """Dec 3 2026 (Matt t452u): the cached map rows are always served at once and refreshed in a background thread. BN_M3_SWR=0 restores the old
+    behaviour (a visitor's request rebuilds an expired copy inline, which could take 19-25 s on a busy core)."""
+    return os.environ.get("BN_M3_SWR", "1") != "0"
+
+FRESH_WAIT_S = float(os.environ.get("BN_M3_FRESH_WAIT", "6"))      # Refresh (?fresh=1) waits this long for the background rebuild
+SWR_MAX_AGE = float(os.environ.get("BN_M3_SWR_MAX_AGE", "21600"))     # a stale copy older than this (6 h) is never served: the request waits for a real build
+
+def _window_build(base_rows, cols, win, older, key, hx):
     since = _since(win)
     ix = {c: i for i, c in enumerate(cols)}; ti, ri = ix.get("t", 6), ix.get("r", 3)
     rows = _rows_since(base_rows, cols, since)
-    info = {"history": None}
-    if win in ("1h", "6h", "24h"): return rows, info
-    hx = hist_state()
-    key = (id(base_rows), len(base_rows), win, hx["ver"], hx["ok"], len(older or ()))
-    hit = _WC.get(key)
-    if hit is not None: return hit
-    info["history"] = {"ready": hx["ok"], "building": hx["building"], "rows": len(hx["rows"]), "oldest": hx["oldest"], "ver": hx["ver"], "err": hx["err"]}
+    info = {"history": {"ready": hx["ok"], "building": hx["building"], "rows": len(hx["rows"]), "oldest": hx["oldest"], "ver": hx["ver"], "err": hx["err"]}}
     if hx["ok"]:
         seen = {r[0] for r in rows}
         for r in _rows_since(hx["rows"], cols, since):
@@ -561,9 +564,71 @@ def window_rows(base_rows, cols, win, older=None):
             if r[0] not in seen: rows.append(list(r)); seen.add(r[0])
     rows.sort(key=lambda r: r[ti] or "", reverse=True)
     rows = _cap_rows(rows, ti, ri, CAPS.get(win, 5000))
-    if len(_WC) > 8: _WC.clear()
-    _WC[key] = (rows, info)
+    with _WLK:
+        if len(_WC) > 8: _WC.clear()
+        _WC[key] = (rows, info)
+        _WLAST[win] = (key, rows, info, time.time())
     return rows, info
+
+def window_rows(base_rows, cols, win, older=None):
+    """base_rows (the map's own feed + wire_fill) plus the stored history, for one window, deduplicated, capped, newest first.
+    Returns (rows, info). For 24 h and shorter the history is not needed (the base feed already holds the last day).
+    7d / 30d / All: stale-while-revalidate. When only the base feed moved on (same history version), the previous answer for this window is
+    served at once and the new one is built in a background thread, one build per window."""
+    since = _since(win)
+    ix = {c: i for i, c in enumerate(cols)}
+    rows = _rows_since(base_rows, cols, since)
+    info = {"history": None}
+    if win in ("1h", "6h", "24h"): return rows, info
+    hx = hist_state()
+    key = (id(base_rows), len(base_rows), win, hx["ver"], hx["ok"], len(older or ()))
+    with _WLK: hit = _WC.get(key); last = _WLAST.get(win)
+    if hit is not None: return hit
+    if swr_on() and last is not None and last[0][3:] == key[3:] and hx["ok"] and time.time() - last[3] < SWR_MAX_AGE:
+        with _WLK:
+            go = win not in _WBUSY
+            if go: _WBUSY.add(win)
+        if go:
+            def run():
+                try: _window_build(base_rows, cols, win, older, key, hx)
+                except Exception as ex: print("heat3 window rebuild failed:", win, str(ex)[:160], flush=True)
+                finally:
+                    with _WLK: _WBUSY.discard(win)
+            try: threading.Thread(target=run, name="heat3-win-" + win, daemon=True).start()
+            except Exception:
+                with _WLK: _WBUSY.discard(win)
+        return last[1], last[2]
+    return _window_build(base_rows, cols, win, older, key, hx)
+
+
+def _build_base(body, H, hv, hour, heat3_cache):
+    """The map's own rows for one 10-minute slot: convert + wire_fill + history merge + seed. The slow step (Wire timeline pages, up to 19-25 s on a
+    busy core). Stores the result in _C and returns (v, older)."""
+    v = convert(body); older = None
+    v["warming"] = body.get("source") != "wire" or len(body.get("rows") or []) < 400      # t180u/t181u: the fallback feed, or a Wire still filling after a deploy, is "warming up", not "0 signals"
+    try:
+        cut24 = _iso_ago(1); ti = COLS.index("t")
+        extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
+        if extra:
+            v["rows"] = v["rows"] + extra; v["filled"] = len(extra)
+            v["counts"] = dict(v.get("counts") or {}, mapped=len(v["rows"]))
+    except Exception as ex: print("heat3 wire_fill failed:", str(ex)[:160], flush=True)
+    if not v["rows"]: v["warming"] = True       # nothing mapped at all is a feed that is not ready, never "0 mapped"
+    if v.get("filled") and len(v["rows"]) >= 20 and not (body.get("source") != "wire"): v["warming"] = False      # pins in hand: say so, never "warming" over a drawn globe
+    if H:
+        try: v, older = H.merge(v)
+        except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
+    v["window_days"] = 7
+    if heat3_cache is not None:
+        try: v = heat3_cache.merge_seed(v, COLS)      # a freshly deployed instance serves the previous instance's finished rows until its own Wire is back
+        except Exception as ex: print("heat3 seed merge:", str(ex)[:160], flush=True)
+    if v.get("seeded"): v["warming"] = False
+    if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
+    tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
+    v["v"] = tok
+    with _LK:
+        _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"], _C["bt"] = body, v, hv, hour, older, time.time()
+    return v, older
 
 def payload(qs=None):
     """GET /api/signal/map3
@@ -601,34 +666,34 @@ def payload(qs=None):
         if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
         else: v = None
     if v is None:
-        with _BLD:        # single flight: a cold node used to build this once per waiting request thread (a 15 s poll from every open map), starving the one core
-            with _LK:
-                if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
-            if v is None:
-                v = convert(body); older = None
-                v["warming"] = body.get("source") != "wire" or len(body.get("rows") or []) < 400      # t180u/t181u: the fallback feed, or a Wire still filling after a deploy, is "warming up", not "0 signals"
-                try:
-                    cut24 = _iso_ago(1); ti = COLS.index("t")
-                    extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
-                    if extra:
-                        v["rows"] = v["rows"] + extra; v["filled"] = len(extra)
-                        v["counts"] = dict(v.get("counts") or {}, mapped=len(v["rows"]))
-                except Exception as ex: print("heat3 wire_fill failed:", str(ex)[:160], flush=True)
-                if not v["rows"]: v["warming"] = True       # nothing mapped at all is a feed that is not ready, never "0 mapped"
-                if v.get("filled") and len(v["rows"]) >= 20 and not (body.get("source") != "wire"): v["warming"] = False      # pins in hand: say so, never "warming" over a drawn globe
-                if H:
-                    try: v, older = H.merge(v)
-                    except Exception as ex: print("heat3 hist merge failed:", str(ex)[:160], flush=True); older = None
-                v["window_days"] = 7
-                if heat3_cache is not None:
-                    try: v = heat3_cache.merge_seed(v, COLS)      # a freshly deployed instance serves the previous instance's finished rows until its own Wire is back
-                    except Exception as ex: print("heat3 seed merge:", str(ex)[:160], flush=True)
-                if v.get("seeded"): v["warming"] = False
-                if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
-                tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
-                v["v"] = tok
+        t_req = time.time(); stale = None
+        with _LK:
+            if _C["v"] is not None and swr_on() and time.time() - (_C.get("bt") or 0) < SWR_MAX_AGE: stale = (_C["v"], _C.get("older"))
+        if stale is not None:
+            # stale-while-revalidate: serve the last good rows now, refresh them in a background thread (one build at a time)
+            v, older = stale
+            if _BLD.acquire(blocking=False):
+                def _run(body=body, H=H, hv=hv, hour=hour, hc=heat3_cache):
+                    try:
+                        with _LK:
+                            ok = _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour
+                        if not ok: _build_base(body, H, hv, hour, hc)
+                    except Exception as ex: print("heat3 base rebuild failed:", str(ex)[:160], flush=True)
+                    finally: _BLD.release()
+                try: threading.Thread(target=_run, name="heat3-base", daemon=True).start()
+                except Exception: _BLD.release()
+            if _first(qs, "fresh"):
+                # the Refresh button asked for the newest rows: wait (at most FRESH_WAIT_S) for the background build instead of serving the old copy
+                t_end = time.time() + FRESH_WAIT_S
+                while time.time() < t_end:
+                    with _LK:
+                        if (_C.get("bt") or 0) >= t_req and _C["v"] is not None: v, older = _C["v"], _C.get("older"); break
+                    time.sleep(0.1)
+        else:
+            with _BLD:        # single flight: a cold node used to build this once per waiting request thread (a 15 s poll from every open map), starving the one core
                 with _LK:
-                    _C["src"], _C["v"], _C["hv"], _C["hr"], _C["older"] = body, v, hv, hour, older
+                    if _C["src"] is body and _C["v"] is not None and _C.get("hv") == hv and _C.get("hr") == hour: v, older = _C["v"], _C.get("older")
+                if v is None: v, older = _build_base(body, H, hv, hour, heat3_cache)
     if _first(qs, "seed"):      # asked by a newly deployed instance: answer only when this one is fully built (never seed from a half-empty Wire)
         n = len(v["rows"]) if not v.get("seeded") and not v.get("warming") else 0
         if heat3_cache is None or n < heat3_cache.SEED_MIN: return {"seed": 0, "rows_n": n}
@@ -754,7 +819,7 @@ def page(qs):
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t446" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t539" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
 <script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
@@ -767,14 +832,17 @@ def page(qs):
 <div id="m3_map" class="m3-map" role="region" aria-label="3D globe of located Wire stories. Drag to spin, pinch or scroll to zoom, tap a pin for the story."></div>
 
 <div class="m3-hbw" id="m3_hbw"><div class="m3-hb" id="m3_hb" role="status" aria-live="polite" aria-label="Wire scanner" data-stage="" style="--p:10%"><i class="m3-hb-fill" aria-hidden="true"></i><span class="m3-hb-a" id="m3_hb_a"><span class="m3-hb-t"><i class="m3-hb-live" aria-hidden="true"></i>Connecting to the Wire</span><b class="m3-hb-pc">10%</b></span><span class="m3-hb-b" id="m3_hb_b" aria-hidden="true"><span class="m3-hb-t"><i class="m3-hb-live" aria-hidden="true"></i>Connecting to the Wire</span><b class="m3-hb-pc">10%</b></span></div></div>
+<button type="button" class="m3-pill m3-dtog" id="m3_dtog" aria-expanded="false" aria-controls="m3_dock" aria-label="Open map controls" title="Map controls">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<b class="m3-dbadge" id="m3_dbadge" aria-hidden="true">…</b></button>
+<button type="button" class="m3-pill m3-showall" id="m3_showall" aria-pressed="false" aria-hidden="true" tabindex="-1" aria-label="Show map menus and panels">{ico('<path d="M2.8 12s3.5-6.5 9.2-6.5S21.2 12 21.2 12 17.7 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>')}<span>Show all</span></button>
+<aside class="m3-dock" id="m3_dock" hidden aria-label="Map controls">
+ <div class="m3-dh"><p class="m3-eb">Controls</p><button type="button" class="m3-x" id="m3_dclose" aria-label="Close map controls">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <div class="m3-dscroll" id="m3_dscroll">
 <div class="m3-bar" id="m3_bar">
- <button type="button" class="m3-pill m3-fbtn" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<span>Filters</span><b id="m3_fn" hidden>0</b></button>
  <div class="m3-pill m3-stat" id="m3_stat"><i class="m3-live" id="m3_dot"></i><span id="m3_count" aria-live="polite">Loading signals…</span></div>
  {ref_btn}
  <span class="m3-rlbl" aria-hidden="true">Refresh</span>
- <button type="button" class="m3-pill m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_bar m3_keyrow m3_ctl m3_jump m3_panel m3_key" aria-label="Hide map menus and panels">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}<span class="m3-hideall-lab">Hide<span class="m3-hideall-all"> all</span></span></button>
+ <button type="button" class="m3-pill m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_dock m3_dtog m3_ctl m3_key" aria-label="Hide map menus and panels">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}<span class="m3-hideall-lab">Hide<span class="m3-hideall-all"> all</span></span></button>
 </div>
-<button type="button" class="m3-pill m3-showall" id="m3_showall" aria-pressed="false" aria-hidden="true" tabindex="-1" aria-label="Show map menus and panels">{ico('<path d="M2.8 12s3.5-6.5 9.2-6.5S21.2 12 21.2 12 17.7 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>')}<span>Show all</span></button>
 <div class="m3-keyrow" id="m3_keyrow"><button type="button" class="m3-pill m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key"><span>Key</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
  <button type="button" class="m3-pill m3-flw" id="m3_followb" role="switch" aria-checked="true" aria-label="Live Follow is on. Tap to turn it off"><i class="m3-flw-dot" aria-hidden="true"></i><span class="m3-flw-lab"><span class="m3-flw-pre">Live </span>Follow</span></button>
  <button type="button" class="m3-pill m3-snd" id="m3_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute"><svg class="m3-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="m3-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg><span class="m3-snd-lab">Sound</span></button></div>
@@ -809,35 +877,26 @@ def page(qs):
  <ul class="m3-kt2">{ktypes}</ul>
  <div class="m3-kf"><span>Theme and Auto-follow live in Filters.</span>{santa_btn}</div>
 </section>
-<div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
-<div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
-<div class="m3-ctl" id="m3_ctl">
- <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span><span class="m3-bl" aria-hidden="true">2D / 3D</span></button>
- <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom In</span></button>
- <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
- <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
- <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
- <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-20 12 12)"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
- <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
+ <div class="m3-panel m3-tsec">
+ <p class="m3-l m3-dl">Time</p>
+ <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time">{RF.time_btns("data-v", default="24h")}</div>
 </div>
-<nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
- <button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin Am.</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button><button type="button" data-j="world">Whole globe</button>
-</nav>
+ <div class="m3-fhead"><button type="button" class="m3-pill m3-fbtn m3-acc" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<span>Filters</span><b id="m3_fn" hidden>0</b><em class="m3-pn" id="m3_pn"></em><svg class="m3-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
 <section class="m3-panel" id="m3_panel" hidden aria-label="Map filters">
- <div class="m3-grab" aria-hidden="true"></div>
- <div class="m3-ph"><p class="m3-eb">Filters</p><span class="m3-pn" id="m3_pn"></span><button type="button" class="m3-x" id="m3_pclose" aria-label="Close filters">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
  <div class="m3-scroll">
  <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false"><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off · the map stays where you put it</em></span><i class="m3-knob" aria-hidden="true"></i></button>
  <label class="m3-l" for="m3_q">Search</label>
  <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Headline, summary, place or source" autocomplete="off" enterkeyhint="search"></div>
  <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All types</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
  <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All regions</button></p><div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
+ <p class="m3-l">Countries and regions</p>
+ <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region or country">
+ <button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin Am.</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button><button type="button" data-j="world">Whole globe</button>
+ </nav>
  <p class="m3-l">Location</p>
  <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">Set</button></form>
  <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius">{RF.radius_btns("data-v")}</div>
  <p class="m3-msg" id="m3_locmsg" hidden></p>
- <p class="m3-l">Time</p>
- <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time">{RF.time_btns("data-v", default="24h")}</div>
  <p class="m3-l">Rank</p>
  {rkf_html}
  <p class="m3-l">Map theme</p>
@@ -849,10 +908,23 @@ def page(qs):
  </div>
  <div class="m3-pf">{santa_btn}<button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
+ </div>
+</aside>
+<div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+<div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
+<div class="m3-ctl" id="m3_ctl">
+ <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span><span class="m3-bl" aria-hidden="true">2D / 3D</span></button>
+ <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom In</span></button>
+ <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
+ <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="8"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
+ <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 4.5L14.2 12 12 19.5 9.8 12Z"/>')}<b class="m3-needle" aria-hidden="true"></b><span class="m3-bl" aria-hidden="true">North</span></button>
+ <button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<circle cx="12" cy="12" r="4.5"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-20 12 12)"/>')}<span class="m3-bl" aria-hidden="true">Auto-Spin</span></button>
+ <button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button>
+</div>
 <div class="m3-tip" id="m3_tip" hidden></div>
 <aside class="m3-card" id="m3_card" hidden aria-live="polite"></aside>
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t446" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t539" defer></script>
 </body></html>'''
