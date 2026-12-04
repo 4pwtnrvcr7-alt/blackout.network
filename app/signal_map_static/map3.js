@@ -396,8 +396,12 @@
     if (LD.done) return; var wait = Math.max(0, LD_MIN - (Date.now() - LD.t0));
     if (!forced && wait) { setTimeout(function () { ldFinish(false); }, wait); return; }
     var n = shown.length, lt = n ? latestRow() : null;
-    /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe */
-    if (lt && map && ready && !st.userMoved) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
+    /* the camera is already on the newest signal when the loader lifts, so the first thing seen is a populated, tracking globe.
+       t483u follow-up: a critical alert (and /map?alertdemo) owns the camera the same way ?story= does. Without this, a late
+       veil-lift — common on a wide desktop while the photoreal globe is still loading — jumps to the latest pin and leaves the
+       alert card open over the wrong place (Harris TX card, camera over Israel/Gaza at 1440). */
+    var critOwns = (typeof critBusyUntil === "number" && Date.now() < critBusyUntil) || (W.BNCrit && W.BNCrit.active && W.BNCrit.active());
+    if (lt && map && ready && !st.userMoved && !storyHold && !critOwns) { try { map.jumpTo({ center: [lt.lon, lt.lat] }); lastFollowed = { id: lt.id, lat: lt.lat, lon: lt.lon, loc: lt.loc, at: Date.now() }; } catch (e) {} }
     ldSet(1, "Live");
     LD.pct = 1; LD.done = true; LD.peak = performance.now();
     var cut = forced && !n ? 0 : 280;
@@ -684,6 +688,7 @@
   function followTo(o) {
     if (!ready || !map || !st.follow || storyHold) return;
     if (typeof critBusyUntil !== "undefined" && Date.now() < critBusyUntil) return;   /* the critical alert owns the camera until it has flown to its pin */
+    if (W.BNCrit && W.BNCrit.active && W.BNCrit.active()) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
     var z = Math.min(Math.max(map.getZoom(), small() ? 4.4 : 5), 8);
     if (W.bnGlobe) { try { W.bnGlobe.prefetch(o.lon, o.lat, z, small() ? 1 : 2); } catch (e) {} }   /* t489u: tiles at the landing spot start loading before the camera leaves */
@@ -1744,6 +1749,7 @@
   /* at 0: stay on the map, fly to the story's pin and open its card */
   function critFlyToPin(it){
     var o=byId[it.id];if(!o||!map||!ready)return;
+    st.userMoved=true;   /* stop the loader's jump-to-latest from undoing this flight when the veil lifts */
     lastInt=Date.now();hideTip();++followTok;try{MA.stopGlide()}catch(e){}   /* a follow flight in progress must not open its own card over ours */
     var z=o.approx?4.5:(small()?7.5:8.5),opened=false;
     function open(){if(opened)return;opened=true;try{if(pass(o,null,timeCut()))ripple(o)}catch(e){}openCard([o],0)}
@@ -1757,7 +1763,7 @@
     if(W.BNCrit&&W.BNCrit.show&&it&&it.id){
       if(W.BNCrit.active&&W.BNCrit.active())return;
       var c=W.BNCrit.show(it,{mode:"map",prepare:critMapPin,onGo:critFlyToPin,onClose:function(why){critBusyUntil=why==="go"?Date.now()+4500:0;if(why!=="go")critStopTone()}});
-      if(c){critBusyUntil=Date.now()+11500;if(!W.BN_CRIT_MUTE)critPlayTone();return}
+      if(c){st.userMoved=true;critBusyUntil=Date.now()+11500;if(!W.BN_CRIT_MUTE)critPlayTone();return}
     }
     hideCrit();
     var el=d.createElement("div");
@@ -1781,6 +1787,7 @@
   function critDemoMap(){
     var q;try{q=new URLSearchParams(W.location.search)}catch(e){return}
     var id=q.get("alertdemo");if(!id||!/^[0-9a-zA-Z_-]{4,60}$/.test(id))return;
+    st.userMoved=true;   /* same as ?story=: claim the camera before the loader can jump to the latest pin */
     var rr=q.get("r"),tries=0;
     function go(){
       var o=byId[id],it;
