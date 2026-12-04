@@ -24,6 +24,14 @@ def broadcast(event, data):
             except queue.Full: ST["clients"].discard(q)
     ST["sent"] += 1
 def _item(r):
+    d = _item_raw(r)
+    try:   # Dec 4 2026 (Matt pt481u): live alert text reads in English (translated now, at most 6 s); a title that stays foreign is not broadcast
+        import wire_translate as _WTR
+        d["title"] = _WTR.text_en(d.get("title") or "", wait=6.0)
+        if not _WTR.english_ok(d["title"]): d["_wtr_hold"] = True
+    except Exception: pass
+    return d
+def _item_raw(r):
     return {k: r[k] for k in ("cluster_id", "title", "category", "location", "score", "rank", "confidence", "watchlist", "eff_families", "n_families", "first_seen", "event_time")} | \
            {"families": json.loads(r["families"] or "[]"), "links": json.loads(r["links"] or "[]")[:4], "high": bool(r["watchlist"] == 0 and r["rank"] >= 7 and r["eff_families"] >= 2)}
 def _eligible(r): return r["rank"] >= 4 or r["eff_families"] >= 2 or r["n_families"] >= 2
@@ -42,6 +50,7 @@ def _watch():
             for r in rows:
                 ST["last_seen"] = max(ST["last_seen"], r["first_seen"]); it = _item(r)
                 if r["watchlist"] == 2: continue   # suppressed items (no threat signal) are never shown, so never pushed
+                if it.pop("_wtr_hold", False): continue   # Dec 4 2026 (pt481u): English not ready, never broadcast in the source language
                 if _eligible(r): ST["pending"][r["cluster_id"]] = (now, it)
                 else: broadcast("alert", {**it, "snapshot": None})
             # release held items: with snapshot if ready, else after HOLD_S as text-only
