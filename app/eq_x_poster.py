@@ -30,7 +30,7 @@ Rules this module enforces (tests/test_eq_x_poster.py):
   * Fully isolated: runs in its own daemon thread, every call wrapped in try/except, nothing here touches the scanner, push or DBs.
   * Missing credentials -> clean dry run (logs the exact text that would be posted). Secrets are never logged.
 
-Env: EQ_X_ENABLED (1) | EQ_X_MIN_MAG (5.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
+Env: EQ_X_ENABLED (0 since Dec 4 2026: retired, x7_poster is the only X voice) | EQ_X_MIN_MAG (5.0) | EQ_X_DRY_RUN (0) | EQ_X_POLL_S (30) | EQ_X_MIN_AGE_MIN (0, post at once) |
 EQ_X_MAX_AGE_MIN (120) | EQ_X_MAX_PER_POLL (5) | EQ_X_MAX_PER_DAY (60) | EQ_X_NETWORKS (all; comma list of USGS,EMSC,GEOFON,INGV,JMA,GEONET,GA) |
 EQ_X_STATE (path) | EQ_X_CARD_PATH or EQ_X_IMAGE (path: use this ONE image for every post, no rotation)
 Credentials (Render env): OAuth 1.0a X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_TOKEN_SECRET  -or-  OAuth 2.0 user token
@@ -73,7 +73,7 @@ def cfg(env=None):
     def f(k, d):
         try: return float(e.get(k, d) or d)
         except ValueError: return float(d)
-    return {"enabled": str(e.get("EQ_X_ENABLED", "1")).strip() not in ("0", "false", "no", "off", ""),
+    return {"enabled": str(e.get("EQ_X_ENABLED", "0")).strip() not in ("0", "false", "no", "off", ""),
             "dry_run": str(e.get("EQ_X_DRY_RUN", "0")).strip() in ("1", "true", "yes", "on"),
             "min_mag": f("EQ_X_MIN_MAG", "5.0"), "poll_s": max(15, int(f("EQ_X_POLL_S", "30"))),
             "min_age_min": max(0.0, f("EQ_X_MIN_AGE_MIN", "0")), "max_age_min": f("EQ_X_MAX_AGE_MIN", "120"),
