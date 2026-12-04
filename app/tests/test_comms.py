@@ -1365,3 +1365,153 @@ class CommsDeliveryChain(unittest.TestCase):
             comms_auth._reset(); td.cleanup()
             if old is None: os.environ.pop("BN_COMMS_VAULT_DB", None)
             else: os.environ["BN_COMMS_VAULT_DB"] = old
+
+
+# ---------------------------------------------------------------- Comms 2.0 (/comms2): open Apple Messages sandbox (Dec 3 2026, Matt t153u)
+import comms2
+import addons
+
+
+class Comms2Page(unittest.TestCase):
+    STATIC = os.path.join(HERE, "comms2_static")
+
+    def _src(self):
+        return {n: open(os.path.join(self.STATIC, n), encoding="utf-8").read() for n in ("index.html", "app.css", "app.js")}
+
+    def test_route_registered_and_comms_untouched(self):
+        self.assertEqual(addons.ROUTES.get("/comms2"), "comms2")
+        self.assertEqual(addons.ROUTES.get("/comms"), "comms")
+        self.assertEqual(addons.ROUTES.get("/api/comms"), "comms")
+        # /comms stays behind its invitation gate (no cookie = public lander)
+        old = comms.GATE_ENABLED
+        comms.GATE_ENABLED = True
+        try:
+            code, body = comms.handle_get("/comms", {}, headers={})[:2]
+        finally:
+            comms.GATE_ENABLED = old
+        self.assertEqual(code, 200)
+        self.assertIn("<h1>Comms</h1>", body)
+        self.assertNotIn("im2-app", body)
+
+    def test_page_is_open_and_self_contained(self):
+        code, body, ctype, hdr = comms2.handle_get("/comms2", {}, headers={})
+        self.assertEqual((code, ctype), (200, "text/html"))
+        self.assertEqual(comms2.handle_get("/comms2/", {})[0], 200)
+        self.assertEqual(comms2.handle_get("/comms2/nope", {})[0], 404)
+        self.assertIn("noindex", hdr["X-Robots-Tag"])
+        self.assertIn("no-store", hdr["Cache-Control"])
+        self.assertNotIn("{{", body)
+        self.assertNotIn("/*{{", body)
+        self.assertNotIn("comms/invite", body)
+        self.assertIn("data-bn-standalone", body[:600])
+        self.assertIn('id="bn-menu"', body)
+        self.assertIn('id="im2"', body)
+        self.assertIn("bn_comms2_state_v1", body)
+        js = body[body.index("Messages sandbox. State stays in this browser only"):]
+        self.assertLess(js.index("})();"), js.index("</script>"))   # the inlined app bundle is not cut short by a stray </script>
+
+    def test_no_analytics_or_site_chrome(self):
+        import server
+        html = comms2.page().encode("utf-8")
+        for path in ("/comms2", "/comms2/", "/comms2?x=1"):
+            out = server.ga_head(html, path=path)
+            self.assertNotIn(b"/bn-ga.js", out)
+            self.assertNotIn(b"BN_GA_REGION", out)
+        src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
+        self.assertIn('(_lp == "/comms2" and b"data-bn-standalone"', src)
+
+    def test_bottom_anchored_thread_and_native_bounce(self):
+        css = self._src()["app.css"]
+        inner = css[css.index(".im2-thread-inner{"):]
+        inner = inner[:inner.index("}")]
+        self.assertIn("min-height:calc(100% + 1px)", inner)
+        self.assertIn("flex-direction:column", inner)
+        self.assertIn("justify-content:flex-end", inner)
+        scroll = css[css.index(".im2-thread-scroll{"):]
+        scroll = scroll[:scroll.index("}")]
+        self.assertIn("overflow-y:auto", scroll)
+        self.assertIn("overscroll-behavior-y:auto", scroll)
+        # native iOS bounce must stay on; only the off-iOS JS rubber band (.im2-jsbounce) may turn the browser stretch off
+        self.assertNotRegex(re.sub(r"\.im2-jsbounce[^{]*\{[^}]*\}", "", css), r"overscroll-behavior(-y)?:\s*none")
+
+    def test_chats_default_to_pure_black(self):
+        js = self._src()["app.js"]
+        self.assertNotIn('bg:"sky"', js)
+        self.assertNotIn('bg:"aura"', js)
+        self.assertIn('return{v:2,', js)
+        self.assertIn('j.v===1', js)
+        self.assertIn('t.id==="t-zach"&&t.bg==="sky"', js)
+        self.assertIn('t.id==="t-crew"&&t.bg==="aura"', js)
+
+    def test_buttons_are_full_pills_and_menu_close_pill(self):
+        css = self._src()["app.css"]
+        self.assertIn("body.im2-body button,body.im2-body a.im2-gcirc,body.im2-body a.im2-gpill{border-radius:9999px!important}", css)
+        self.assertIn("html:not(#bn_pill) body.im2-body #bn-menu .bn-mbar .bn-close", css)
+        close = css[css.index("html:not(#bn_pill) body.im2-body #bn-menu .bn-mbar .bn-close"):]
+        self.assertIn("border-radius:9999px!important", close[:close.index("}")])
+        self.assertIn("right:12px!important", close[:close.index("}")])
+        # the in-app menu buttons live in the right-hand header slots
+        html = self._src()["index.html"]
+        self.assertLess(html.index('class="im2-lhr"'), html.index('id="im2_menu_l"'))
+        self.assertLess(html.index('id="im2_who"'), html.index('id="im2_menu_c"'))
+
+    def test_overlays_mount_on_body(self):
+        js = self._src()["app.js"]
+        self.assertIn("D.body.appendChild(ov)", js)
+        self.assertIn("translate3d(0,", js)          # spring physics on the GPU
+        self.assertIn("var SPR={k:246.7,c:22.6", js)   # UIKit-style spring: response .40s, damping .72
+        self.assertIn("k:SPR.k,c:SPR.c", js)
+
+    def test_feel_springs_and_rubber_band(self):
+        src = self._src(); js, css = src["app.js"], src["app.css"]
+        self.assertIn("IOS_NATIVE_BOUNCE", js)            # native bounce on real iOS, JS band elsewhere
+        self.assertIn("function Edge(sc,inner)", js)
+        self.assertIn('Edges.inbox=Edge(', js)            # inbox rubber-bands too
+        self.assertIn("(1-1/(d*.55/dim+1))*dim", js)       # iOS rubber-band curve
+        self.assertIn("Phys.flip(prev)", js)              # send/arrive: older rows spring up, thread stays pinned
+        self.assertIn("function launchFrom()", js)        # sent bubble rises from the text field
+        self.assertIn("im2-press", css)                   # long-press squeeze
+        self.assertIn("@keyframes im2haptic", css)
+        self.assertIn("RMQ.addEventListener", js)         # live prefers-reduced-motion
+        self.assertIn("@supports (transition-timing-function:linear(0,1))", css)
+        self.assertIn("new ResizeObserver", js)           # keyboard-safe pin to bottom
+
+    def test_real_photo_avatars(self):
+        import base64
+        pack = json.load(open(os.path.join(comms2.STATIC, "avatars.json"), encoding="utf-8"))
+        names = sorted(pack)
+        self.assertGreaterEqual(len(names), 7)
+        for n in names:
+            raw = base64.b64decode(pack[n])
+            self.assertLess(len(raw), 24000)
+            self.assertEqual(raw[:3], b"\xff\xd8\xff")
+            code, body, ct = comms2.handle_get("/comms2/avatars/%s.jpg" % n)[:3]
+            self.assertEqual((code, ct, body), (200, "image/jpeg", raw))
+        self.assertEqual(comms2.handle_get("/comms2/avatars/nope.jpg")[0], 404)
+        self.assertEqual(comms2.handle_get("/comms2/avatars/..%2f..%2fapp.jpg")[0], 404)
+        js = self._src()["app.js"]
+        for k in ("accept=\"image/*\"" if False else "image/*", "createImageBitmap", "Remove Photo", "toDataURL(\"image/jpeg\""):
+            self.assertIn(k, js)
+        self.assertNotIn("im2-pin-bub", js)
+
+    def test_full_color_ios_palette(self):
+        src = self._src()
+        css = src["app.css"].lower()
+        for c in ("#0a84ff", "#30d158", "#ff453a", "#4da3ff"):
+            self.assertIn(c, css)
+        self.assertIn("#ff3b30", src["app.js"].lower())
+        self.assertIn(".im2-o .im2-b{background:#0a84ff", css)
+        self.assertIn(".im2-sw[aria-checked=true]{background:#30d158!important}", css)
+        for bg in ("sky", "water", "aura", "sunset"):
+            self.assertIn('data-bg=%s]' % bg, css)
+            self.assertIn('"%s"' % bg, src["app.js"])
+        self.assertNotIn("im2-av[data-t", css)          # no neon/rainbow avatar circles
+        self.assertIn("#4a4a5a", css)                   # Apple slate-gray initials circle
+        # native iOS bounce must stay on; only the off-iOS JS rubber band (.im2-jsbounce) may turn the browser stretch off
+        self.assertNotRegex(re.sub(r"\.im2-jsbounce[^{]*\{[^}]*\}", "", css), r"overscroll-behavior(-y)?:\s*none")
+
+    def test_no_forbidden_words(self):
+        bad = re.compile(r"\b(channels?|relay(ed|s)?|meshtastic|mesh|nodes?|sticks?|stones?|radios?)\b", re.I)
+        for name, txt in self._src().items():
+            self.assertIsNone(bad.search(txt), name + ": " + str(bad.search(txt) and bad.search(txt).group(0)))
+            self.assertIsNone(FORBIDDEN.search(txt), name)
