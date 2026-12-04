@@ -213,6 +213,15 @@ def _disk_status():
     except Exception:
         return {"on": False}
 
+def _pg_status():
+    """Dec 4 2026: Postgres dual-write counts for /healthz (no emails, no URLs)."""
+    try:
+        import pg_durable
+        st = pg_durable.status()
+        return {k: st.get(k) for k in ("on", "url_set", "newsletter_rows", "newsletter_active", "blobs", "last_sync", "last_error")}
+    except Exception:
+        return {"on": False}
+
 def _permalinks_status():
     """CD-29: durable permalink ledger counts for /healthz (rows, hub rows, wanted ids, rescued, last cycle)."""
     try:
@@ -1085,7 +1094,7 @@ class RH(server.H):
                 ps = share_card.photo_status() or {}
             except Exception:
                 ps = {}
-            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(), "permalinks": _permalinks_status(),
+            return self.send(200 if r else 503, {"ok": r, "has_data": has_data(), "boot_id": BOOT_ID, "handoff": HANDOFF["state"], "disk": _disk_status(), "pg": _pg_status(), "permalinks": _permalinks_status(),
                                                  "wire": BOOT_WARM["wire"], "og": BOOT_WARM["og"],
                                                  "photo_q": int(ps.get("depth") or 0), "photo_last": ps.get("last") or "",
                                                  "photo_worker": bool(ps.get("worker")),
@@ -1211,6 +1220,14 @@ class RH(server.H):
             try:
                 import x7_node
                 return self.send(*x7_node.handle(json.loads(raw or b"{}")))
+            except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
+        if path == "/internal/x7/image":    # Dec 4 2026 (t519u/t520u): the x7 image (same bytes as the X post) becomes the story page hero + share card; scanner-signed
+            raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 6000000))
+            ok, why = verify_worker(self, "POST", path, hashlib.sha256(raw).hexdigest())
+            if not ok: return self.send(403, {"error": why})
+            try:
+                import x7_node
+                return self.send(*x7_node.handle_image(json.loads(raw or b"{}")))
             except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
         if path == "/internal/wire/qa":     # Matt 11:18 PM ET: box-signed post-publish QA (holds + read-only card facts)
             raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 400000))
@@ -1366,6 +1383,12 @@ if __name__ == "__main__":
             with _mlock:
                 MAN[rel] = _sha(os.path.join(BASE, rel))
                 _save_manifest()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 4 2026: dual-write newsletter + durable blobs to Render Postgres when DATABASE_URL is set.
+        import pg_durable
+        pg_durable.restore_on_boot()
+        pg_durable.start()
     except Exception:
         traceback.print_exc()
     t = threading.Thread(target=_render_bg, daemon=True); t.start()

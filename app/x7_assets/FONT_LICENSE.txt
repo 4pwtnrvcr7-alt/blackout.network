@@ -1,2 +1,4 @@
 IBMPlexMono-Bold.ttf (base64 in IBMPlexMono-Bold.ttf.b64): IBM Plex Mono, Copyright 2017 IBM Corp.
 Licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org). Used for the BLACKOUT.NETWORK wordmark and labels on rank 7+ X post images.
+InterTight-700/780/800/850.ttf.b64 (static instances, Latin subset of Inter Tight variable) and IBMPlexMono-SemiBold.ttf.b64 (Latin subset):
+SIL Open Font License 1.1. Inter Tight (c) The Inter Project Authors; IBM Plex (c) IBM Corp.

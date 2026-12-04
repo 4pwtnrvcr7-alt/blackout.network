@@ -20,7 +20,7 @@ RUN cd /workspace/blackout && python3 archive_wire.py --build
 RUN cd /workspace/blackout && python3 bake_og_topic_cards.py || echo 'og topic bake failed: cards will be framed on demand'
 RUN mkdir -p logs snapshots static/vsubs video_subs newsletter_outbox && chown -R bn:bn /workspace
 # Location-accuracy guard (Matt, Nov 23 2026): fail the image build so a bad pin change never deploys.
-RUN cd /workspace/blackout && BN_PLACES_DB=/tmp/story_places_test.db python3 -m unittest tests.test_location_guard tests.test_map_pins
+RUN cd /workspace/blackout && BN_PLACES_DB=/tmp/story_places_test.db python3 -m unittest tests.test_location_guard tests.test_map_pins tests.test_pg_durable
 USER bn
 EXPOSE 10000
 CMD ["python3", "render_app.py"]
