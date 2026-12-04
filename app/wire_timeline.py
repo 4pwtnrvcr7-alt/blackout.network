@@ -25,6 +25,7 @@ computed here and never written back. Never touches scanner.py, scoring, push.py
 """
 import html, json, os, re, sqlite3, sys, threading, time, urllib.parse
 from datetime import datetime, timedelta, timezone
+_NWS_WATCH_RX = re.compile(r"^(?:Tornado|Severe Thunderstorm|Flash Flood|Flood|Hurricane|Tropical Storm|Storm Surge|Winter Storm|Blizzard|Fire Weather|Extreme Wind|Tsunami|Typhoon|Excessive Heat|Extreme Heat|Extreme Cold|High Wind|Ice Storm)\s+Watch\b", re.I)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db"); HDB = os.path.join(BASE, "trends_history.db")
@@ -1066,6 +1067,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     rk = r["rank"]
     try: rk = int(rk) if rk is not None else None
     except (TypeError, ValueError): rk = None
+    if rk is not None and rk > 6 and _NWS_WATCH_RX.search(str(r["title"] or "")): rk = 6   # Dec 4 2026 (t459u): NWS watches top out at 6
     t = r["t"]
     def _ll(v):
         try:
