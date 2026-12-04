@@ -218,11 +218,12 @@
   }
   function emptyState() {
     var el = $("m3_empty"), btn = $("m3_done"); if (!el) return;
-    var empty = shown.length === 0 && loadedOnce && !warming && rows.length > 0 && !histOn2;
+    var empty = shown.length === 0 && loadedOnce && !warming && rows.length > 0;   /* audit: also while older stories load (it used to stay blank with no message) */
     el.hidden = !empty; if (btn) btn.classList.toggle("m3-none", shown.length === 0);
     var fh = $("m3_fhint");
     if (!empty) { if (fh) fh.hidden = true; return; }
-    var w = emptyWhy(); $("m3_empty_msg").textContent = w.msg; $("m3_empty_hint").textContent = w.hint;
+    var w = emptyWhy(); if (histOn2) w = { msg: w.msg, hint: "Older stories are still loading, so more may appear. " + w.hint };
+    $("m3_empty_msg").textContent = w.msg; $("m3_empty_hint").textContent = w.hint;
     if (fh) { fh.hidden = false; fh.textContent = w.msg + " " + w.hint; }
   }
   function countLine() {
@@ -886,7 +887,7 @@
     if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
     if (needFetch(st.time)) load(false); else apply();
   }
-  function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
+  function histLoading(on) { histOn2 = !!on; setTimeout(emptyState, 0); var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
   function histSeen(j, win) {
     if (depth(win) < 2 || win !== winOf()) { if (depth(winOf()) < 2) histLoading(false); return; }
