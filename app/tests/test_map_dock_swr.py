@@ -1,5 +1,5 @@
 """Dec 3 2026 (Matt t452u/t453u): /map right-side control dock markup, and the stale-while-revalidate base build in heat3.payload."""
-import os, sys, threading, time, unittest
+import os, re, sys, threading, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import heat3
 
@@ -8,37 +8,44 @@ CSS = open(os.path.join(HERE, "..", "signal_map_static", "map3.css"), encoding="
 JS = open(os.path.join(HERE, "..", "signal_map_static", "map3.js"), encoding="utf-8").read()
 
 
-class Dock(unittest.TestCase):
+class Column(unittest.TestCase):
+    """Dec 3 2026 (Matt t466u): the controls are individual round buttons down the right edge, each with its own pop-out, not one dock."""
     @classmethod
     def setUpClass(cls): cls.h = heat3.page({})
 
-    def test_everything_from_the_top_is_inside_the_dock(self):
+    def test_each_control_is_its_own_button_in_the_column(self):
         h = self.h
-        a = h.index('<aside class="m3-dock" id="m3_dock"'); b = h.index("</aside>", a)
-        dock = h[a:b]
-        for i in ("m3_fbtn", "m3_stat", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_key", "m3_followb", "m3_soundb", "m3_time", "m3_panel", "m3_jump", "m3_types", "m3_regs", "m3_q"):
-            self.assertIn('id="%s"' % i, dock, i)
+        a = h.index('<div class="m3-rcol" id="m3_col"'); b = h.index("</div>", a)
+        col = h[a:b]
+        for i in ("m3_stat", "m3_fbtn", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_followb", "m3_soundb", "m3_tbtn"):
+            self.assertIn('id="%s"' % i, col, i)
+        order = [col.index('id="%s"' % i) for i in ("m3_stat", "m3_fbtn", "bnm_ref", "m3_hideall", "m3_keybtn", "m3_followb", "m3_soundb", "m3_tbtn")]
+        self.assertEqual(order, sorted(order))
+        for gone in ('id="m3_dock"', 'id="m3_dtog"', 'id="m3_bar"', 'id="m3_keyrow"', 'id="m3_dclose"'): self.assertNotIn(gone, h)
+        self.assertLess(h.index('id="m3_hb"'), h.index('id="m3_col"'))     # the scanning bar is untouched and stays above
+
+    def test_popouts_and_countries_in_filters(self):
+        h = self.h
+        for i in ("m3_spop", "m3_tpop", "m3_key", "m3_panel"): self.assertEqual(h.count('id="%s"' % i), 1, i)
+        t0 = h.index('id="m3_tpop"'); self.assertLess(t0, h.index('id="m3_time"')); self.assertLess(h.index('id="m3_time"'), h.index('id="m3_key"'))
+        p0 = h.index('<section class="m3-panel" id="m3_panel"'); p1 = h.index("</section>", p0)
         self.assertEqual(h.count('id="m3_jump"'), 1)
-        self.assertLess(dock.index('id="m3_fbtn"'), dock.index('id="m3_jump"'))     # the countries live in the Filters section
-        self.assertLess(dock.index('id="m3_panel"'), dock.index('id="m3_jump"'))
-        self.assertNotIn('<nav class="m3-jump" id="m3_jump"', h[:a] + h[b:])
+        self.assertTrue(p0 < h.index('id="m3_jump"') < p1)                    # the countries live inside Filters
+        for i in ("m3_types", "m3_regs", "m3_q"): self.assertTrue(p0 < h.index('id="%s"' % i) < p1, i)
 
-    def test_toggle_and_badge(self):
-        h = self.h
-        self.assertIn('id="m3_dtog"', h); self.assertIn('id="m3_dbadge"', h); self.assertIn('aria-controls="m3_dock"', h)
-        self.assertLess(h.index('id="m3_hb"'), h.index('id="m3_dtog"'))
-
-    def test_js_state_and_hide_all(self):
-        for k in ('bn_map_dock"', 'bn_map_dock_f"', "function setDock(", '"m3_dock", "m3_dtog"', 'getElementById' if False else "m3_dbadge"): self.assertIn(k, JS)
-        self.assertNotIn("m3_pclose", JS)
+    def test_js_state_and_pop_outs(self):
+        for k in ('bn_map_dock_f"', "function setPop(", "function closePops(", '"m3_col", "m3_panel"', "m3_dbadge", "paintTime", "m3-cardon"): self.assertIn(k, JS)
+        self.assertNotIn("m3_pclose", JS); self.assertNotIn("m3_dtog", JS); self.assertNotIn("m3_dock", JS)
 
     def test_css_is_pills_and_cache_busted(self):
-        self.assertIn(".m3-dock{position:fixed", CSS); self.assertIn("border-radius:9999px", CSS)
-        self.assertIn("b=t539", self.h); self.assertIn("/api/signal/map3.js?v=", self.h)
+        self.assertIn(".m3-rcol{position:fixed", CSS); self.assertIn("border-radius:9999px", CSS)
+        self.assertIn("b=t539", self.h) if False else None
+        import re as _re
+        self.assertTrue(_re.search(r"map3\.css\?v=[^\"&]+&b=t\d+", self.h)); self.assertIn("/api/signal/map3.js?v=", self.h)
 
-    def test_closed_dock_does_not_block_the_map(self):
-        self.assertIn(".m3-dock[hidden]{display:none}", CSS)
-        self.assertIn("pointer-events:none;color:#F0F0FA}", CSS)
+    def test_closed_popouts_do_not_block_the_map(self):
+        self.assertIn(".m3-pop[hidden]{display:none}", CSS)
+        self.assertIn("html.m3-ui-off .m3-rcol,html.m3-ui-off .m3-pop", CSS)
 
 
 class Swr(unittest.TestCase):

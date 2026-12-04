@@ -211,9 +211,9 @@ class Parity(unittest.TestCase):
         mk = re.findall(r'<p class="m3-l">(\w+)', self.map)
         shared = ["Type", "Region", "Location", "Time", "Rank"]
         self.assertEqual([x for x in wk if x in shared], shared)
-        # Dec 3 2026 (Matt t452u): on the map the Time chips sit at the top of the right-side dock, above the Filters section
+        # Dec 3 2026 (Matt t466u): on the map Time has its own button in the right-hand column; its chips sit in that button's pop-out, outside Filters
         self.assertEqual([x for x in mk if x in shared], [x for x in shared if x != "Time"])
-        self.assertLess(self.map.index('id="m3_time"'), self.map.index('id="m3_fbtn"'))
+        self.assertLess(self.map.index('id="m3_tbtn"'), self.map.index('id="m3_time"'))
 
     def test_type_and_region_keys_identical(self):
         wk = [k for k, _, _ in W.CATS]; wr = [k for k, _ in W.REGIONS]
