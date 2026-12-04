@@ -19,7 +19,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "topic_sub_assets"
-VERSION = "20261204-sub2"
+VERSION = "20261204-sub3"
 SITE = "https://blackout.network"
 URL_PREFIX = "/og/topic/"
 _SLUG = re.compile(r"^[a-z][a-z0-9]{1,23}$")
@@ -52,11 +52,33 @@ WEATHER = (
     ("landslide", _r(r"\b(landslides?|mudslides?|mud ?flows?|rock ?falls?|rockslides?|debris flows?|slope collapse)\b"), _POLL),
     ("dustfog", _r(r"\b(dust storms?|dust|haboob|sandstorms?|fog\w*|smog|haze|air quality|smoke)\b"), None),
 )
+# Crime (wave 2, Dec 4 2026). Most specific first: a "shooting death" is a homicide, a "robbery shooting" a shooting.
+CRIME = (
+    ("homicide", _r(r"\b(murder\w*|homicid\w*|manslaughter|killed|killing|slain|slaying|stabbed to death|shot dead|shot and killed|"
+                    r"beaten to death|body (was )?found|bodies found|remains found|human remains|found dead|death investigation)\b"), _SPORT),
+    ("shooting", _r(r"\b(shoot\w*|shot|shots fired|gunfire|gunman|gunmen|gun ?shots?|opened fire|mass shooting|drive[- ]by|"
+                    r"firearms?|rifle|handgun|armed (man|suspect))\b"), _SPORT),
+    ("assault", _r(r"\b(assault\w*|stabb\w*|knife attack|attacked|beat(en|ing)|brawl\w*|punch\w*|rape[sd]?|sexual(ly)? abuse\w*|"
+                   r"abuse[sd]?|domestic violence|carjack\w*|hate crime)\b"), _SPORT),
+    ("robbery", _r(r"\b(robb\w*|burglar\w*|heist|break[- ]?ins?|broke into|smash[- ]and[- ]grab|looting|looted|theft|thie(f|ves)|stole|"
+                   r"stolen|shoplift\w*|holdup|hold-up|ram[- ]raid)\b"), _SPORT),
+    ("missing", _r(r"\b(missing|disappear\w*|vanish\w*|abduct\w*|kidnap\w*|amber alert|silver alert|search for|search (and|&) rescue|"
+                   r"last seen|whereabouts)\b"), _SPORT),
+    ("arson", _r(r"\b(arson\w*|set (on )?fire|set alight|firebomb\w*|fire[- ]?bomb\w*|molotov|torch(ed|ing)|petrol bomb|"
+                 r"incendiar\w*|deliberately (lit|set))\b"), None),
+    ("drugs", _r(r"\b(drugs?|narcotic\w*|cocaine|heroin|fentanyl|meth\w*|opioids?|cannabis|marijuana|cartel\w*|trafficking|"
+                 r"smuggl\w*|overdos\w*|seiz\w*|bust)\b"), _SPORT),
+    ("fraud", _r(r"\b(fraud\w*|scam\w*|embezzl\w*|bribe\w*|brib(ery|ing)|launder\w*|ponzi|ripoff|swindl\w*|forg(ed|ery)|"
+                 r"counterfeit\w*|identity theft|phishing|kickbacks?|insider trading|corruption|extort\w*|tax evasion)\b"), None),
+    ("pursuit", _r(r"\b(chase\w*|pursuit|manhunt|standoff|barricaded|fled|flee\w*|on the run|escaped|escapee|fugitive\w*|"
+                   r"swat|hostage\w*|lockdown)\b"), _SPORT),
+)
+
 # Hazards that must never share one image. A headline naming two different families gets the neutral "general" set.
 _FAMILY = {"wildfire": "fire", "flood": "water", "tropical": "water", "winter": "cold", "heat": "hot"}
 
-RULES = {"weather": WEATHER}
-GENERIC = {"weather": "general"}
+RULES = {"weather": WEATHER, "crime": CRIME}
+GENERIC = {"weather": "general", "crime": "general"}
 
 _LOCK = threading.Lock()
 _FILES: dict = {}

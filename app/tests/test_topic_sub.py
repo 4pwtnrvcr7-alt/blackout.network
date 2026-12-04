@@ -57,6 +57,26 @@ class Classify(unittest.TestCase):
                   "Victorian Labor swept from power in landslide defeat", "Rugby 7s: Drought at home inspires Fiji to win in Dubai"]:
             self.assertEqual(T.classify("weather", t), "general", t)
 
+    def test_crime_subcategories(self):
+        cases = {"homicide": ["Man charged with murder after body found in Ohio home", "Woman found dead in Atlanta apartment"],
+                 "shooting": ["Two wounded in mass shooting at Houston nightclub", "Police shoot suspect after traffic stop"],
+                 "assault": ["Woman stabbed on subway platform in Brooklyn", "Man arrested for carjacking in Detroit"],
+                 "robbery": ["Jewelry store robbed in smash-and-grab heist", "Burglars break into Denver pharmacy"],
+                 "missing": ["Amber Alert issued for missing 7-year-old", "Search for hiker last seen Tuesday"],
+                 "arson": ["Arson suspect arrested after church set on fire", "Molotov cocktail thrown at office"],
+                 "drugs": ["Coast Guard seizes 2 tons of cocaine off Florida", "Fentanyl bust nets 40 arrests"],
+                 "fraud": ["Former mayor charged with fraud and money laundering", "Ponzi scheme operator sentenced"],
+                 "pursuit": ["Suspect leads police on chase through Dallas", "Standoff ends after barricaded man surrenders"],
+                 "general": ["Judge sentences man to 20 years", "Teen arrested after school threat", "Hornets beat Lakers in shootout"]}
+        for sub, titles in cases.items():
+            for t in titles:
+                self.assertEqual(T.classify("crime", t), sub, t)
+
+    def test_crime_arson_never_gets_wildfire_art_and_vice_versa(self):
+        self.assertEqual(T.pick("h-1", "crime", "Arson suspect arrested after church set on fire")[0], "arson")
+        self.assertTrue(all("/crime/arson/" in f for f in T.files("crime", "arson")))
+        self.assertEqual(T.classify("weather", "Wildfire grows to 12,000 acres"), "wildfire")
+
     def test_no_rules_no_sub(self):
         self.assertIsNone(T.classify("conflict", "Missile strike"))
         self.assertIsNone(T.pick("h-1", "conflict", "Missile strike"))
