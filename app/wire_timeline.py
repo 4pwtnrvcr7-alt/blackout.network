@@ -1050,6 +1050,19 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             dek = ""
     except Exception:
         pass
+    hq_drop = False
+    try:
+        import headline_quality as _HQ
+        # Prefer the structured WHAT / dek over the short card line, so a caption
+        # title can be rewritten from the real lead (t482u).
+        lead = what or dek or s or ""
+        t2, why = _HQ.apply(title, lead)
+        if t2 is None:
+            hq_drop = True
+        elif t2 != title:
+            title, h = t2, t2
+    except Exception:
+        pass
     rk = r["rank"]
     try: rk = int(rk) if rk is not None else None
     except (TypeError, ValueError): rk = None
@@ -1067,6 +1080,8 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             "do": 1 if ("dof" in r.keys() and r["dof"]) else 0,  # dated by day only: no time is shown
             "lat": _ll(r["lat"]), "lon": _ll(r["lon"]), "fs": fs,
             "u": (r["u"] if "u" in r.keys() else None)}
+    if hq_drop:
+        d["hq_drop"] = 1
     if archive:
         d["xu"] = ""          # the timeline shows no Post on X for archive rows
         _tag_item(d)           # Dec 2 2026 (Matt t288u): five tags minimum on every story, archive rows included
@@ -1526,7 +1541,7 @@ def _page_build(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
     more = len(acc) > limit
     rows = acc[:limit]
     # Do not warm share cards on the list path: photo work was stalling each page 5–7s.
-    items = [_item(r, a, warm_budget=[0]) for r, a in rows]
+    items = [it for it in (_item(r, a, warm_budget=[0]) for r, a in rows) if it and not _hq_hide(it)]
     if newer:
         items.reverse()
     edge = (items[0] if newer else items[-1]) if items else None
@@ -1627,8 +1642,31 @@ def _lg_save(out):
     _LG["saved"] = now
     _lg_write(now, out)
 
+def _hq_hide(d):
+    """True when a caption/alt-text title could not be rewritten into a real headline (t482u).
+
+    When a stored last-good / pool row still carries the caption, rewrite the
+    displayed headline in place so the public row says what happened.
+    """
+    if not d:
+        return True
+    if d.get("hq_drop"):
+        return True
+    try:
+        import headline_quality as _HQ
+        new, _ = _HQ.apply(d.get("h") or "", " ".join([str(d.get("s") or ""), str(d.get("d") or "")]))
+        if new is None:
+            return True
+        if new != (d.get("h") or ""):
+            d["h"] = new
+        return False
+    except Exception:
+        return False
+
 def _item_junk(d):
     """The junk rules applied to an already built item (the last-good page is served from stored items, so a new rule must hide them too)."""
+    if _hq_hide(d):
+        return True
     try:
         import wire_qa_gate as _QG
         if _QG.entertainment_reason(d.get("h") or ""):      # Dec 3 2026 (Matt t442u): the last-good page is served from stored items

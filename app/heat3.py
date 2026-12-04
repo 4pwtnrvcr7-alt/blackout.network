@@ -348,6 +348,8 @@ def _wire_hist_items(days, limit=None, deadline=None):
                         it = WT._item(r, arch, warm_budget=[0])
                     except Exception:
                         continue
+                    if it and WT._hq_hide(it):
+                        continue
                     if it and it.get("id") not in seen:
                         seen.add(it["id"]); yield it
                 time.sleep(0.02)                  # the public node has one core: never hog it

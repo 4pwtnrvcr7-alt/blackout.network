@@ -328,6 +328,17 @@ def render(cid, since=""):
     what = _what(r.get("brief"), r.get("title"))
     src_titles = [a.get("title") or "" for a in (al or [])] + [what, r.get("title") or ""]
     title = _display_title(r.get("title"), r.get("location") or "", sources=src_titles)
+    try:   # t482u: never publish a photo caption / alt text as the story H1
+        import headline_quality as _HQ
+        t2, _why = _HQ.apply(title, what or r.get("brief") or "")
+        if t2 is None:
+            gone = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">'
+                    "<title>Story unavailable | BLACKOUT.NETWORK</title></head><body>"
+                    "<p>This story is no longer listed.</p></body></html>")
+            return 410, gone, "text/html"
+        title = t2
+    except Exception:
+        pass
     try:   # Dec 2 2026 (Matt t295u): a non-English story reads in English (the site's base language; the site picker translates on from there)
         import wire_translate as _WTR
         title, what = _WTR.text_en(title), _WTR.text_en(what)

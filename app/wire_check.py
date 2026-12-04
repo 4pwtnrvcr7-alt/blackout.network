@@ -81,6 +81,11 @@ def _defig(text):
         text = _QG.neutralize(text)
     except Exception:
         pass
+    try:    # t482u: "bomba extractora de petroleo" is a pump, not a bomb
+        import headline_quality as _HQ
+        text = _HQ.neutralize_pumps(text)
+    except Exception:
+        pass
     for rx, rep in _FIG:
         text = rx.sub(rep, text)
     return text
@@ -118,6 +123,8 @@ def category(k, title, text=""):
         if c != k and _has(c, t):
             return c
     if k in ("conflict", "quake", "weather", "disease", "cyber", "space"):
+        if _has("markets", full):
+            return "markets"
         return "politics" if _has("politics", full) else "other"
     return k
 
