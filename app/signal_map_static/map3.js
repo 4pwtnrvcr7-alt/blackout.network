@@ -885,7 +885,8 @@
     paintTime();
     if (fromPop) setPop("t", false);
     if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
-    if (needFetch(st.time)) load(false); else apply();
+    apply();   /* audit t589: paint the window from the stories already in memory at once (the pill and Show N agree), then refine when the read lands */
+    if (needFetch(st.time)) load(false);
   }
   function histLoading(on) { histOn2 = !!on; setTimeout(emptyState, 0); var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
