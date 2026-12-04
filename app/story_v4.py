@@ -371,12 +371,24 @@ def _group_key(x, weather):
         if p in _STN: return p
     return "Elsewhere in the US" if us else "Outside the US"
 
-def chart_data(d, pool, now=None):
+def _pool_edge():
+    try:
+        import wire_timeline as WT
+        return _dt(str(WT._POOL.get("edge_all") or "").partition("|")[0])
+    except Exception:
+        return None
+
+
+def chart_data(d, pool, now=None, edge=None):
     now = now or datetime.now(timezone.utc)
     cat = str((d["pr"] or {}).get("k") or d["cat"] or "").lower()
     weather = cat in ("weather", "natural disaster")
     ts = [t for t in (_dt(x.get("t")) for x in pool) if t]
     if not ts: return None
+    # Older pool rows past the "all" scan edge are only high-rank extras; counting them would show false lulls.
+    edge = _pool_edge() if edge is None else edge
+    if edge and edge > min(ts):
+        ts = [t for t in ts if t >= edge] or ts
     # the Wire pool only reaches back so far; never draw hours it does not cover as zero
     nh = max(1, min(48, int((now.replace(minute=0, second=0, microsecond=0) - min(ts).replace(minute=0, second=0, microsecond=0)).total_seconds() // 3600) + 1))
     win = min(24, nh)
