@@ -335,9 +335,19 @@ class CritAlertScreen(unittest.TestCase):
         self.assertIn("W.BNCrit={show:show", c)
         self.assertIn("TOTAL=5000", c)
         self.assertIn("HOLD_MAX=2000", c)
-        for v in ("bnc-v1", "bnc-v2", "bnc-v3", "bnc-v4"):
-            self.assertIn(v, c)
+        self.assertIn("bnc-v4", c)                   # Matt t483u: Breaking Red is the only design
+        for gone in ("bnc-v1", "bnc-v2", "bnc-v3", "bnc-ringsvg", "bnc-wave"):
+            self.assertNotIn(gone, c)
+        # no "do not touch" copy anywhere on the screen
+        for bad in ("Do not touch", "do not touch", "Please hold", "Stay on this screen", "bnc-warn"):
+            self.assertNotIn(bad, c)
         self.assertIn("Serving your story in", c)
+        self.assertIn('mode==="map"', c)             # the map variant: no iframe, fly to the pin instead
+        self.assertIn("opts.prepare", c)
+        self.assertIn("opts.onGo", c)
+        self.assertIn("safe-area-inset-left", c)
+        self.assertIn("orientation:landscape", c)
+        self.assertIn("function fit()", c)           # the number is fitted to its cell: scales with the viewport, never clips
         self.assertIn("BLACKOUT.NETWORK", c)
         self.assertIn("prefers-reduced-motion", c)
         self.assertIn("safe-area-inset-top", c)
@@ -351,8 +361,16 @@ class CritAlertScreen(unittest.TestCase):
     def test_app_js_wiring(self):
         js = open(os.path.join(os.path.dirname(__file__), "..", "wire_timeline_static", "app.js"), encoding="utf-8").read()
         self.assertIn("W.BNCrit.show(it", js)
-        self.assertIn("var CRIT_V2_LIVE=false", js)   # real alerts unchanged until Matt picks a design
+        self.assertIn("var CRIT_V2_LIVE=true", js)    # Matt picked Breaking Red (t483u): real rank 7+ alerts use it
         self.assertIn("(demo||CRIT_V2_LIVE)", js)
+        self.assertNotIn("Do not touch", js)
+        self.assertNotIn("Stay on this screen", js)
+        # CD-17 gating is unchanged: rank 7-10 only, seen-ID store, live only, boot / refresh hold
+        f0 = js.find("function critFlash(it)")
+        f1 = js.find("W.bnCritAlert=", f0)
+        fl = js[f0:f1]
+        for g in ("rk<7||rk>10", "critKnown(it)", "!critLive(it)", "CRIT.hold", "critRemember(it)"):
+            self.assertIn(g, fl)
         self.assertIn('why!=="go")critStopTone()', js)   # the hand-off never stops the tone
         self.assertIn("function critDemo()", js)
         self.assertIn("alertdemo", js)
@@ -364,6 +382,47 @@ class CritAlertScreen(unittest.TestCase):
         self.assertIn("crit.js", wire_timeline.FILES)
         self.assertEqual(wire_timeline.FILES["crit.js"], "application/javascript")
         self.assertIn("/api/wire_tl/crit.js", open(os.path.join(os.path.dirname(__file__), "..", "wire_timeline.py"), encoding="utf-8").read())
+
+
+class CritAlertMap(unittest.TestCase):
+    """Dec 4 2026 (Matt t483u): /map shows the same Breaking Red countdown and, at 0, stays on the map and flies to the story's pin."""
+    def _m3(self):
+        return open(os.path.join(os.path.dirname(__file__), "..", "signal_map_static", "map3.js"), encoding="utf-8").read()
+
+    def test_map_uses_bncrit_and_flies_to_pin(self):
+        js = self._m3()
+        self.assertIn('W.BNCrit.show(it,{mode:"map"', js)
+        self.assertIn("prepare:critMapPin", js)
+        self.assertIn("onGo:critFlyToPin", js)
+        self.assertIn("function critFlyToPin(it)", js)
+        self.assertIn("openCard([o],0)", js[js.find("function critFlyToPin(it)"):])
+        self.assertIn("map.flyTo(", js[js.find("function critFlyToPin(it)"):js.find("function showCrit(")])
+        self.assertIn("function critDemoMap()", js)
+        self.assertIn("alertdemo", js)
+        self.assertIn('"tl_crit_fb"', js)                    # old plain red screen is only the fallback
+        self.assertIn("W.bnCritAlert=function(it)", js)
+        # the audio hooks are as they were
+        self.assertIn('CRIT_AUDIO_URL="/api/signal/crit-alert-defcon.mp3?v=2"', js)
+        self.assertIn("if(!W.BN_CRIT_MUTE)critPlayTone();", js)
+        self.assertIn("function critPlayTone()", js)
+        # the CD-17 gate is unchanged, and the demo never touches the seen-ID store
+        f0 = js.find("function critFlash(it)")
+        fl = js[f0:js.find("function critDemoMap()")]
+        for g in ("rk<7||rk>10", "critKnown(it)", "!critLive(it)", "CRIT.hold", "critRemember(it)"):
+            self.assertIn(g, fl)
+        d0 = js.find("function critDemoMap()")
+        d1 = js.find("W.bnCritAlert=function(it)", d0)
+        self.assertNotIn("critRemember", js[d0:d1])
+        self.assertNotIn("critFlash(", js[d0:d1])
+        self.assertNotIn("Do not touch", js)
+        self.assertNotIn("Stay on this screen", js)
+
+    def test_map_page_loads_crit_js_first(self):
+        import signal_map
+        _, html, _ = signal_map.handle_get("/map", {})
+        i = html.find("/api/wire_tl/crit.js")
+        j = html.find("/api/signal/map3.js")
+        self.assertTrue(0 < i < j)
 
 
 class CritAlertAudio(unittest.TestCase):
