@@ -8,7 +8,7 @@ sys.path.insert(0, HERE)
 import wire_x_poster as W
 
 NOW = 1795000000.0          # 2026-11-17 ~ 07:46 UTC
-SIGN = "Tracking this and more on Blackout Network."
+SIGN = "Live updates at blackout.network"
 ALL18 = ["conflict", "politics", "scandal", "unrest", "crime", "deaths", "people", "patents", "disease", "weather", "wreck", "infra",
          "hazard", "space", "cyber", "markets", "faith", "other"]
 
@@ -396,6 +396,105 @@ class LivePath(Base):
         self.seed(); W.poll_once(requests=FakeX(), env=self.env, now=NOW, items=[item(1, r=6)])
         blob = json.dumps(W.status())
         for v in ("test-key", '"k"', '"ts"'): self.assertNotIn(v, blob)
+
+
+
+class AlertCopy(unittest.TestCase):
+    """Matt t458u: tight NWS alert posts, new tagline, no office-city tags."""
+
+    def nws(self, **kw):
+        it = item(
+            1, k="hazard", r=7, loc="Jasper, TX; Tyler, TX",
+            h="Severe Thunderstorm Warning issued 8:11 PM CST until 9:00 PM CST by NWS Lake Charles LA",
+            s="A severe thunderstorm warning is active for Jasper and Tyler in Texas until 9:00 PM CST. "
+              "The alert was issued at 8:11 PM CST and covers both cities through the next hour. "
+              "Residents should prepare for dangerous conditions that could develop quickly.",
+            tg=["#Jasper", "#Texas", "#USA", "#LakeCharles", "#SevereWeather", "#NWS", "#WeatherAlert"],
+        )
+        it.update(kw)
+        return it
+
+    def test_tight_copy_new_tagline_and_location_tags(self):
+        t, how = W.compose(self.nws(), W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertIsNotNone(t)
+        self.assertEqual(how, "template")
+        self.assertTrue(t.startswith("\u26A0") or t.startswith("\u26A0\uFE0F") or "\u26A0" in t[:4], t)
+        self.assertIn("SEVERE THUNDERSTORM WARNING", t)
+        self.assertIn("Jasper", t)
+        self.assertIn("Tyler", t)
+        self.assertIn("until 9:00 PM CST", t)
+        self.assertNotIn("issued at 8:11", t.lower())
+        self.assertNotIn("covers both cities", t.lower())
+        self.assertNotIn("residents should prepare", t.lower())
+        self.assertNotIn("dangerous conditions", t.lower())
+        self.assertTrue(t.endswith(SIGN), t)
+        self.assertEqual(SIGN, "Live updates at blackout.network")
+        self.assertLessEqual(W.x_len(t), 280)
+        self.assertTrue(W.text_ok(t, 280), t)
+        self.assertFalse(W.has_link(t), t)
+        self.assertIn("#Tyler", t)
+        self.assertIn("#Jasper", t)
+        self.assertIn("#Texas", t)
+        self.assertNotIn("#LakeCharles", t)
+        self.assertNotIn("hail", t.lower())
+        self.assertNotIn("damaging winds", t.lower())
+        # headline + at most two body sentences (plus tags + signoff)
+        body = t.split("\n\n")[1] if "\n\n" in t else t
+        self.assertLessEqual(len([s for s in body.split(".") if s.strip()]), 2, t)
+
+    def test_includes_wind_and_hail_only_when_in_the_alert(self):
+        it = self.nws(s="NWS: 60 mph winds and quarter size hail possible until 9:00 PM CST.")
+        t, _ = W.compose(it, W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertIn("60 mph", t, t)
+        self.assertRegex(t.lower(), r"quarter[\s-]?size hail")
+
+    def test_tornado_and_flood_use_matching_emoji(self):
+        tornado = self.nws(h="Tornado Warning issued 8:11 PM CST until 9:00 PM CST by NWS Memphis TN",
+                           loc="Tunica, MS", s="A tornado warning is in effect until 9:00 PM CST.")
+        t, _ = W.compose(tornado, W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertTrue(t.startswith("\U0001F32A"), t)
+        self.assertIn("TORNADO WARNING", t)
+        flood = self.nws(h="Flash Flood Warning issued 7:00 PM EST until 10:00 PM EST by NWS Melbourne FL",
+                         loc="Sanford, FL", k="weather", s="A flash flood warning is in effect.")
+        t, _ = W.compose(flood, W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertTrue(t.startswith("\U0001F30A"), t)
+        self.assertIn("until 10:00 PM EST", t)
+        self.assertNotIn("#Melbourne", t)
+        self.assertNotIn("#Australia", t)
+
+    def test_non_alert_news_keeps_substance_and_new_signoff(self):
+        it = item(1, k="conflict", r=6,
+                  h="Over 700 killed, 51 villages destroyed in three months in Taraba region",
+                  s="Residents fled across the border after three months of attacks. Aid groups counted 51 villages destroyed. Officials confirmed 700 deaths.")
+        t, how = W.compose(it, W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertIsNotNone(t)
+        self.assertTrue(t.startswith("CONFLICT UPDATE"), t)
+        self.assertFalse(t.startswith("\u26A0"), t)
+        self.assertIn("700", t)
+        self.assertTrue(t.endswith(SIGN), t)
+        self.assertTrue(W.text_ok(t, 600), t)
+        self.assertFalse(W.has_link(t), t)
+        # longer write-up may keep more than two sentences of substance
+        body = t.split("\n\n")[1] if "\n\n" in t else ""
+        self.assertTrue(len(body) > 40, t)
+
+    def test_space_weather_news_is_not_a_tight_nws_alert(self):
+        it = item(13, k="space", r=6,
+                  h="Geomagnetic storm watch issued as coronal mass ejection heads toward Earth",
+                  s="A coronal mass ejection is heading toward Earth and may disturb radio and power systems.")
+        self.assertFalse(W.is_official_alert(it))
+        t, how = W.compose(it, W.cfg({"WIRE_X_AI": "0"}), W.new_state())
+        self.assertIsNotNone(t)
+        self.assertTrue(t.startswith("SPACE WEATHER ALERT"), t)
+        self.assertFalse(t.startswith("\u26A0"), t)
+
+    def test_signoff_domain_is_not_a_body_link(self):
+        good = W.assemble("HEALTH ALERT \u2014 Uganda", "Officials confirmed 12 cases.",
+                          ["#Uganda", "#Africa", "#Ebola", "#Outbreak", "#Health"])
+        self.assertTrue(good.endswith(SIGN))
+        self.assertFalse(W.has_link(good))
+        self.assertTrue(W.has_link("Read more at blackout.network today"))
+        self.assertFalse(W.has_link(W.sanitize("blackout.network has it")))
 
 
 if __name__ == "__main__":

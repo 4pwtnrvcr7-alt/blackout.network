@@ -122,13 +122,13 @@ class ImageFiller(unittest.TestCase):
         post = ("Fast blue lights streak across Kansas City sky in tight formation.\n\n"
                 "Above is an ai image to suggest what they saw.\n\n"
                 "#UFO #UAP #KansasCity #Missouri #USA #Kansas #Aliens\n\n"
-                "Tracking this and more on Blackout Network.")
+                "Live updates at blackout.network")
         out = A.gate(post)
         self.assertNotIn("ai image", out.lower())
         self.assertNotIn("suggest what they saw", out.lower())
         self.assertIn("Fast blue lights streak across Kansas City sky in tight formation.", out)
         self.assertIn("#UFO #UAP #KansasCity #Missouri #USA #Kansas #Aliens", out)
-        self.assertTrue(out.endswith("Tracking this and more on Blackout Network."))
+        self.assertTrue(out.endswith("Live updates at blackout.network"))
         self.assertFalse(A.has_image_filler(out))
         self.assertFalse(A.leaks(out))
 
