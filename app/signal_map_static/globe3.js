@@ -45,7 +45,8 @@
     setTimeout(warmGlobal, 1500);
   }
   /* never hold the map back forever: after 9 s the globe reports ready with whatever it has (the underlay is the only must-have for no-black) */
-  setTimeout(function () { if (!isReady) { L("ready by timeout " + JSON.stringify(need)); need.under = need.sky = need.stars = need.night = 1; layersOn = layersOn || !!map; checkReady(); } }, 9000);
+  setTimeout(function () { if (!isReady) { L("ready by timeout " + JSON.stringify(need) + " layers " + layersOn); need.sky = need.stars = need.night = 1; checkReady(); } }, 9000);
+  setTimeout(function () { if (!isReady) { L("ready by hard cap " + JSON.stringify(need) + " layers " + layersOn); need.under = 1; layersOn = true; checkReady(); } }, 20000);
 
   /* ---------- small math ---------- */
   function sm(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
@@ -247,7 +248,7 @@
   function polePaint(s) { try { var src = map.getSource("g3-pole"); if (src) src.setData(poleFC(poleCol(POLE.n, 1, s || sunNow()), poleCol(POLE.s, -1, s || sunNow()))); } catch (e) {} }
 
   /* ---------- aurora (NOAA SWPC OVATION nowcast) ---------- */
-  var AU = { w: (small || weak) ? 480 : 720, h: (small || weak) ? 100 : 150, lat0: 38, lat1: 84.9, grid: null, base: null, cv: {}, cx: {}, im: {}, n1: null, n2: null, n3: null, on: false, raf: 0, last: 0, obs: "", t: 0, err: "" };
+  var AU = { w: (small || weak) ? 480 : 720, h: (small || weak) ? 100 : 150, lat0: 38, lat1: 82, grid: null, base: null, cv: {}, cx: {}, im: {}, n1: null, n2: null, n3: null, on: false, raf: 0, last: 0, obs: "", t: 0, err: "" };
   function ym(lat) { return Math.log(Math.tan(Math.PI / 4 + lat * R / 2)); }
   function auroraPrep() {
     ["n", "s"].forEach(function (h) { var c = d.createElement("canvas"); c.width = AU.w; c.height = AU.h; AU.cv[h] = c; AU.cx[h] = c.getContext("2d"); AU.im[h] = AU.cx[h].createImageData(AU.w, AU.h); });
@@ -362,11 +363,7 @@
     map.addLayer({ id: "g3-hill", type: "hillshade", source: "g3-dem", minzoom: 5, paint: { "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 5, 0.12, 8, 0.28, 12, 0.38],
       "hillshade-shadow-color": "rgba(12,16,24,0.55)", "hillshade-highlight-color": "rgba(255,250,240,0.18)", "hillshade-accent-color": "rgba(0,0,0,0)" } }, b0);
     var b1 = before("road-minor") || before("heat");
-    if (NI.cv) {
-      map.addSource("g3-night", { type: "canvas", canvas: NI.cv, coordinates: COORDS, animate: false });
-      map.addLayer({ id: "g3-night", type: "raster", source: "g3-night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear",
-        "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 0.92, 8.5, 0.6, 11, 0] } }, b1);
-    }
+    addNight();
     if (AU.cv.n) {
       map.addSource("g3-aur-n", { type: "canvas", canvas: AU.cv.n, coordinates: [[-180, AU.lat1], [180, AU.lat1], [180, AU.lat0], [-180, AU.lat0]], animate: false, attribution: ATTR.aur });
       map.addSource("g3-aur-s", { type: "canvas", canvas: AU.cv.s, coordinates: [[-180, -AU.lat0], [180, -AU.lat0], [180, -AU.lat1], [-180, -AU.lat1]], animate: false });
@@ -374,6 +371,16 @@
         "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 5, 0.85, 7.5, 0] } }, b1); });
     }
     layersOn = true; apply(); L("layers added");
+  }
+  /* the night layer needs the underlay and the city lights; it joins as soon as both are in (it may come after the base imagery) */
+  function addNight() {
+    if (!map || !NI.cv || !map.getSource("g3-under") || map.getSource("g3-night")) return;
+    var b1 = before("road-minor") || before("heat");
+    map.addSource("g3-night", { type: "canvas", canvas: NI.cv, coordinates: COORDS, animate: false });
+    map.addLayer({ id: "g3-night", type: "raster", source: "g3-night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear",
+      "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 1, 6, 0.92, 8.5, 0.6, 11, 0] } }, b1);
+    var au = map.getLayer("g3-aur-n") ? "g3-aur-n" : null; if (au) { try { map.moveLayer("g3-night", au); } catch (e) {} }
+    apply(); L("night added");
   }
   function vis(id, on) { try { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); } catch (e) {} }
   function apply() {
@@ -429,8 +436,9 @@
   var ICO = { photo: '<path d="M3 6.5h18v11H3z"/><path d="M3 15l5-4.5 4 3.5 3-2.5 6 4.5"/><circle cx="16.5" cy="9.5" r="1.3"/>',
     stars: '<path d="M12 3.5l1.9 5.1 5.4.3-4.2 3.4 1.4 5.2L12 14.6 7.5 17.5l1.4-5.2-4.2-3.4 5.4-.3z"/>',
     atmo: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="9.2" stroke-dasharray="2 2.4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>',
     aurora: '<path d="M3 17c3-6 6-9 9-9s6 3 9 9"/><path d="M6 17c2-3.5 4-5 6-5s4 1.5 6 5"/>' };
-  var LBL = { photo: "Satellite", stars: "Stars", atmo: "Atmosphere", aurora: "Aurora" };
+  var LBL = { photo: "Satellite", stars: "Stars", atmo: "Atmosphere", aurora: "Aurora", sun: "Day/Night" };
   function setOpt(k, on, quiet) {
     S[k] = !!on; lsSet(LSK[k], S[k]);
     d.querySelectorAll('[data-g="' + k + '"]').forEach(function (b) { b.setAttribute("aria-pressed", String(S[k])); });
@@ -442,12 +450,25 @@
   }
   function toastNote(txt) { var el = d.getElementById("m3_toast"); if (!el) return; el.innerHTML = '<i class="m3-live poll"></i><span><b>' + txt + "</b></span><em></em>"; el.hidden = false;
     requestAnimationFrame(function () { el.classList.add("on"); }); clearTimeout(toastNote.t); toastNote.t = setTimeout(function () { el.classList.remove("on"); setTimeout(function () { el.hidden = true; }, 400); }, 2600); }
+  /* Day/Night: a Tools-sheet toggle (never a floating bar). It drives map3's own Day/Night state through that button, so both stay in step; the tooltip carries the Sun position. */
+  function sunTxt() { var s = sunNow(), la = s.dec / R, lo = s.lon / R; return "Sun over " + Math.abs(la).toFixed(0) + "\u00B0" + (la < 0 ? "S " : "N ") + Math.abs(lo).toFixed(0) + "\u00B0" + (lo < 0 ? "W" : "E"); }
+  function sunTool() {
+    var leg = function () { return d.querySelector('#m3_lyr button[data-v="sun"]'); };
+    var cur = function () { var b = leg(); return b ? b.getAttribute("aria-pressed") === "true" : sunOn; };
+    try { W.bnTools.add({ id: "g3-sun", icon: ICO.sun, label: LBL.sun, toggle: true, pressed: cur(),
+      onChange: function (v) { var b = leg(); if (b && (b.getAttribute("aria-pressed") === "true") !== !!v) b.click(); } }); } catch (e) {}
+    function tip() { var bt = d.getElementById("m3_tool_g3-sun"); if (bt) { var t = "Day/Night \u00B7 " + sunTxt(); bt.title = t; bt.setAttribute("aria-label", t); }
+      try { if (W.bnTools.get("g3-sun") !== cur()) W.bnTools.set("g3-sun", cur()); } catch (e) {} }
+    tip(); setInterval(tip, 20000);
+    var lb = leg(); if (lb && W.MutationObserver) new MutationObserver(tip).observe(lb, { attributes: true, attributeFilter: ["aria-pressed"] });
+  }
   function buttons() {
     var KS = ["stars", "atmo", "photo"].concat(AURORA_LIVE ? ["aurora"] : []);
     /* the /map Tools sheet (map3_tools.js, #560) takes the toggles; the page defines a queueing stub, so add() is safe before the sheet is ready */
     if (W.bnTools && typeof W.bnTools.add === "function") {
       KS.forEach(function (k) { try { W.bnTools.add({ id: "g3-" + k, icon: ICO[k], label: LBL[k], toggle: true, pressed: !!S[k],
         onChange: function (v) { if (!!v !== !!S[k]) setOpt(k, !!v); } }); } catch (e) {} });
+      sunTool();
       return;
     }
     var g = d.getElementById("m3_lyr");   /* fallback: the Layers group */
@@ -483,10 +504,10 @@
     P.stars.then(function (ab) { if (skyOK) skyStars(ab); need.stars = 1; skyDraw(true); checkReady(); }).catch(function (e) { need.stars = 1; L("stars " + e.message); checkReady(); });
     Promise.all([P.under, P.lights]).then(function (r) { try { nightPrep(r[0], r[1]); nightPaint(); } catch (e) { L("night " + e.message); } need.night = 1; whenLoaded(); })
       .catch(function (e) { L("night assets " + e.message); need.night = 1; whenLoaded(); });
-    P.under.then(function () { need.under = 1; checkReady(); }).catch(function () { need.under = 1; checkReady(); });
+    P.under.then(function () { need.under = 1; whenLoaded(); }).catch(function () { need.under = 1; whenLoaded(); });
     if (AURORA_LIVE) { try { auroraPrep(); auroraLoad(); } catch (e) { L("aurora " + e.message); } }
-    function whenLoaded() { function go() { try { addLayers(); } catch (e) { L("layers " + e.message); layersOn = true; } checkReady(); }
-      if (map.loaded() || map.isStyleLoaded()) go(); else map.once("load", go); }
+    function whenLoaded() { function go() { try { addLayers(); addNight(); } catch (e) { L("layers " + e.message); layersOn = true; } checkReady(); }
+      (function wait() { if (map.isStyleLoaded() || map.loaded()) go(); else setTimeout(wait, 80); })(); }
     map.on("render", function () { skyDraw(false); });
     map.on("move", function () { if (S.aurora) auroraKick(); });
     map.on("zoomend", function () { if (S.aurora) auroraKick(); });

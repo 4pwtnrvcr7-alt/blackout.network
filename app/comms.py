@@ -458,7 +458,7 @@ def _asset(name):
 RELAY_MAX_PER_ROOM = 100
 RELAY_MAX_ROOMS = 5000
 RELAY_ROOM_TTL = 72 * 3600
-RELAY_SEND_PER_MIN = 30
+RELAY_SEND_PER_MIN = 60
 RELAY_POLL_PER_MIN = 900
 RELAY_MAX_CT = 72000          # a sealed message may carry a small (<28 KB) in-chat photo, or the sender's (<16 KB) profile photo
 RELAY_MAX_ROOM_BYTES = 768 * 1024   # oldest sealed messages fall off first once a room holds more than this
@@ -872,7 +872,15 @@ def invite_submit(data, ip=None, headers=None, raw=None):
 
 
 def _is_comms_path(p):
+    """Routes that still need the (legacy) invitation cookie. Dec 4 2026 (Matt pt180u): /comms is the open Comms app, so the page,
+    accounts (/comms/auth/*) and message delivery (/comms/relay/*) are open to everyone, protected by their own rate limits.
+    Only the retired v1.0 extras (map, lab assets, firmware) stay behind the old gate."""
+    if p in OPEN_PATHS or p.startswith(OPEN_PREFIXES): return False
     return p == "/comms" or p.startswith("/comms/") or p == "/api/comms" or p.startswith("/api/comms/")
+
+
+OPEN_PATHS = ("/comms", "/comms/invite")
+OPEN_PREFIXES = ("/comms/auth/", "/comms/relay/", "/api/comms/relay/")
 
 
 def _denied():
@@ -891,15 +899,16 @@ def handle_delete(path, data, ip=None, headers=None):
 
 def handle_get(path, qs, headers=None):
     p = (path or "").rstrip("/") or "/"
+    if p == "/comms/lab" or p.startswith("/comms/lab/"):   # v1.0 lab retired (blank slate): its old sessions must not come back
+        return 302, "", "text/plain", dict(GATE_HEADERS, Location="/comms")
+    if p == "/comms":                                        # Comms 2.0, the real app (comms2.py, real accounts + end-to-end)
+        import comms2
+        return 200, comms2.page(real=True), "text/html", dict(GATE_HEADERS)
     if _is_comms_path(p) and not invite_ok(headers):
-        if p == "/comms": return 200, _page(), "text/html", dict(GATE_HEADERS)
-        if p == "/comms/lab" or p.startswith("/comms/lab/"): return 302, "", "text/plain", dict(GATE_HEADERS, Location="/comms")
         return _denied()
     if p.startswith("/comms/auth/"):
         import comms_auth
         return comms_auth.handle_get(p, qs, headers)
-    if p in ("/comms", "/comms/lab"):   # unlocked: both serve the standalone Comms app
-        return 200, _lab_page(), "text/html", dict(GATE_HEADERS)
     if p in ("/api/comms/relay/poll_many", "/comms/relay/poll_many"):
         h = headers or {}
         ip = h.get("cf-connecting-ip") or (h.get("x-forwarded-for") or "").split(",")[0].strip() or None

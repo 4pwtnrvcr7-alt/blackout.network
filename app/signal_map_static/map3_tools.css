@@ -94,8 +94,8 @@ body.m3 .m3-sheet .m3-b:focus-visible,body.m3 .m3-cap .m3-b:focus-visible,body.m
 .m3-pop{right:var(--m3-pr)}
 .m3-panel#m3_panel,.m3-key#m3_key{right:var(--m3-pr);max-width:calc(100vw - var(--m3-pr) - 10px)}
 .m3-spop{top:calc(var(--m3-top) + 2px)}
-.m3-card{right:calc(var(--m3-rail) + var(--m3-bw) + 14px)}
-body.m3-don .m3-card{right:calc(var(--m3-pr) + 344px + 12px);max-width:calc(100vw - var(--m3-pr) - 344px - 24px)}
+.m3-card{right:calc(var(--m3-rail) + var(--m3-bw) + 28px);top:calc(var(--m3-top) + 14px);max-height:calc(100dvh - var(--m3-top) - 14px - 104px - env(safe-area-inset-bottom,0px))}
+body.m3-don .m3-card{right:calc(var(--m3-pr) + 344px + 16px);max-width:calc(100vw - var(--m3-pr) - 344px - 32px)}
 @media (max-width:699px){
   .m3-card{right:0}body.m3-don .m3-card{right:0;max-width:none}
   body.m3-cardon .m3-rcol,body.m3-cardon .m3-sheet{opacity:0;visibility:hidden;pointer-events:none}
@@ -107,3 +107,12 @@ html.m3-ui-off .m3-rcol,html.m3-ui-off .m3-sheet{opacity:0!important;pointer-eve
 html body.m3 .m3-sheet #bnm_ref,html body.m3 .m3-sheet #bnm_ref.busy,html body.m3 .m3-sheet #bnm_ref.is-filling,html body.m3 .m3-sheet #bnm_ref.is-result{width:var(--m3-bw)!important;height:var(--m3-bw)!important;min-height:var(--m3-bw)!important;max-height:var(--m3-bw)!important;min-width:0!important}
 /* the sheet is a transient popover: while it is open it takes the place of the story card (the card comes back when it closes) */
 body.m3-toolson #m3_card{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+/* map3.css ends with a full-pill !important rule for every .m3-b: inside a capsule the buttons are the straight segments of ONE pill (only the capsule's outer ends are round), otherwise the inset divider hairlines curve into little circles */
+html body.m3 .m3-cap .m3-b{border-radius:0!important}
+html body.m3 .m3-cap .m3-b:first-child{border-radius:22px 22px 0 0!important}
+html body.m3 .m3-cap .m3-b:last-child{border-radius:0 0 22px 22px!important}
+/* Day / Night legend ("Sun over 22S 53E"): map3.js appends it to <body> (its old key row is gone), where it floated across the map. map3_tools.js moves it into the Key panel. */
+.m3-key .m3-sunkey{position:static;display:flex;flex-wrap:wrap;gap:6px 12px;height:auto;min-height:30px;margin:10px 0 2px;padding:7px 12px;border-radius:16px;background:rgba(255,255,255,.06);-webkit-backdrop-filter:none;backdrop-filter:none;pointer-events:none}
+.m3-key .m3-sunkey em{display:inline}
+body>.m3-sunkey{display:none!important}
+@media (max-width:699px){.m3-card{top:auto;max-height:72dvh}}

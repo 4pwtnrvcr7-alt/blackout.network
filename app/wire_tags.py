@@ -971,6 +971,44 @@ def intent_url(cid, headline, tags, site="https://blackout.network"):
         href += "&hashtags=" + quote(",".join(names), safe=",")
     return href
 
+_NWS_SRC_RX = re.compile(r"\bNational Weather Service\b|\bNWS\b", re.I)
+_NWS_OFFICE_RX = re.compile(r"National Weather Service\s+(?:in\s+|office\s+in\s+)?([A-Z][A-Za-z .'/-]+?),\s*([A-Z]{2})\b")
+
+
+def is_nws_item(it):
+    return bool(_NWS_SRC_RX.search(str(it.get("s") or "") + " " + str(it.get("d") or ""))) or "weather.gov" in (it.get("src") or [])
+
+
+def nws_office_fix(tags, it):
+    """Dec 4 2026 (t459u): on NWS alerts the issuing office is not the place. Drop office-city tags (#Galveston from
+    "Houston/Galveston", #LakeCharles, #Mobile ...) unless the warned area itself names that place, turn a bare county label
+    ("Harris, TX") into #HarrisCounty (#...Parish in Louisiana), and drop the #NWS source tag. Tags stay word-boundary checked."""
+    if not tags or not is_nws_item(it): return list(tags or [])
+    loc = str(it.get("loc") or "")
+    office = set()
+    for m in _NWS_OFFICE_RX.finditer(str(it.get("s") or "") + " " + str(it.get("d") or "")):
+        raw = m.group(1).strip()
+        office.add(pascal(raw).lower())
+        for part in raw.split("/"):
+            if part.strip(): office.add(pascal(part.strip()).lower())
+    counties = {}
+    for chunk in loc.split(";"):
+        bits = [b.strip() for b in chunk.split(",") if b.strip()]
+        if len(bits) >= 2 and re.fullmatch(r"[A-Z]{2}", bits[1]) and not re.search(r"\b(?:County|Parish|City|Borough)\b", bits[0]):
+            suffix = "Parish" if bits[1] == "LA" else "County"
+            counties[pascal(bits[0]).lower()] = pascal(bits[0]) + suffix
+    out, seen = [], set()
+    for t in tags:
+        b = t.lstrip("#"); bl = b.lower()
+        if bl in ("nws", "noaa"): continue
+        if bl in counties: t = "#" + counties[bl]; bl = t[1:].lower()
+        elif bl in office and not any(pascal(p.strip()).lower() == bl for ch in loc.split(";") for p in ch.split(",")[:1]):
+            continue
+        if bl not in seen:
+            seen.add(bl); out.append(t)
+    return out
+
+
 def attach(it, rewrite_xu=True):
     """Set it['tg'] (5-7 tags) on a Wire item in place; refresh the Post-on-X link so it posts the same tags. Idempotent and cheap."""
     if not isinstance(it, dict):
@@ -981,6 +1019,7 @@ def attach(it, rewrite_xu=True):
         try:
             import location_tags as LT
             new_tg = LT.ensure_location_tags(cur, it.get("loc") or "", it.get("h") or "", (it.get("d") or it.get("s") or ""), max_hashtags=MAX_TAGS)
+            new_tg = nws_office_fix(new_tg or list(cur), it)
             if new_tg and new_tg != list(cur):
                 it["tg"] = new_tg
                 if rewrite_xu and not it.get("a") and it.get("id") and (it.get("xu") or "").startswith("https://x.com/intent/post"):
@@ -992,6 +1031,8 @@ def attach(it, rewrite_xu=True):
         tg = tags_for_item(it)
     except Exception:
         tg = ["#Global", "#News", "#BreakingNews", "#Developing", "#Alert", "#WorldNews"]
+    try: tg = nws_office_fix(tg, it) or tg
+    except Exception: pass
     it["tg"] = tg
     if rewrite_xu and not it.get("a") and it.get("id") and (it.get("xu") or "").startswith("https://x.com/intent/post"):
         it["xu"] = intent_url(it["id"], it.get("h") or "", tg)

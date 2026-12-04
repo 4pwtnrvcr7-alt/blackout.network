@@ -179,7 +179,7 @@ class XCard(unittest.TestCase):
         for story_id, cat, title in (("h-a84fd264980c3e", "other", LADY), ("h-00000000000000", "", ""), ("0123456789abcdef", "weird-unknown", "Anything")):
             m = og.tags(title=title or "BLACKOUT.NETWORK", desc="d", url="https://blackout.network/wire/" + story_id, story_id=story_id, rank=3, category=cat, og_type="article")
             self.assertIn('name="twitter:card" content="summary_large_image"', m)
-            self.assertRegex(m, r'name="twitter:image" content="https://blackout\.network/og/topic/[a-z]+/\d\d\.jpg\?v=')
+            self.assertRegex(m, r'name="twitter:image" content="https://blackout\.network/og/topic/[a-z]+/(?:[a-z0-9]+/)?\d\d\.jpg\?v=')
             self.assertRegex(m, r'property="og:image" content="https://blackout\.network/og/topic/')
             self.assertNotIn("share-logo", m)
         self.assertIn("/og/topic/crime/", topic_og.story_image_url("h-a84fd264980c3e", category="other", title=LADY))

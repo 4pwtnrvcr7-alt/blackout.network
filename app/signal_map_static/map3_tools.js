@@ -104,8 +104,19 @@
     list: function () { return Object.keys(items); }
   };
 
+  /* the Day / Night legend that map3.js drops on <body>: it lives in the Key panel, never as a floating bar */
+  function homeSun() {
+    var k = $("m3_sunkey"), key = $("m3_key");
+    if (k && key && k.parentNode !== key) key.appendChild(k);
+  }
+  function watchSun() {
+    homeSun();
+    try { if (W.MutationObserver) new MutationObserver(homeSun).observe(d.body, { childList: true }); } catch (e) {}
+  }
+
   function boot() {
     if (!ready()) { setTimeout(boot, 60); return; }
+    watchSun();
     var q = queue.slice(); queue.length = 0; W.bnTools = api;
     q.forEach(function (o) { api.add(o); });
   }

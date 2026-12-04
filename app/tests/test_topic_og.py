@@ -277,7 +277,7 @@ class StoryHtml(unittest.TestCase):
         ]
         for cid, cat, title in cases:
             want = topic_og.story_image_url(cid, category=cat, title=title)
-            self.assertRegex(want, r"^https://blackout\.network/og/topic/[a-z]+/\d{2}\.jpg", want)
+            self.assertRegex(want, r"^https://blackout\.network/og/topic/[a-z]+/(?:[a-z0-9]+/)?\d{2}\.jpg", want)
             self.assertNotIn("/static/og/", want)
             self.assertNotIn("wire-02", want)
             if cat == "crime":

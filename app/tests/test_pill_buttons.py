@@ -14,8 +14,7 @@ REFRESH = (ROOT / "static" / "bn-refresh.css").read_text(encoding="utf-8")
 _ALLOWED_SQUARE = re.compile(
     r"(\.pill\b|\.card\b|stale|select\b|textarea\b|input\[type=(text|search|email|password|number)"
     r"|\.hw-i\b|ul\.tl>li|\.sr-sec|\.sr-side|\.tl-hd\b|\.tl-search\b|\.tl-loc input|\.tl-fbadge\b"
-    r"|maplibre|leaflet|\.bn-dsearch|\.bns-go\b|\.pn\b|banner"
-    r"|h-burger|bn-burger|w2-mbtn|#w2_open|#w2_close|w2-close|h-x\b|bnm-mb|bn-fbm|bn-mbar)",
+    r"|maplibre|leaflet|\.bn-dsearch input|\.bns-go\b|\.pn\b|banner)",
     re.I,
 )
 
@@ -117,6 +116,6 @@ class WireAllUnsetPills(unittest.TestCase):
         self.assertIn("all:unset", m.group(1))
         # Refresh keeps its own radius in bn-refresh.css; this sheet must not restyle #tl_ref.
         self.assertNotRegex(tl, r"#tl_ref\s*\{[^}]*border-radius")
-        # Matt 7:39 AM ET Nov 28: the header menu control is a bare icon, not a pill
-        self.assertRegex(w2, r"#w2_open\.w2-mbtn\{[^}]*border-radius:0")
-        self.assertNotRegex(w2, r"#w2_open\.w2-mbtn\{[^}]*border-radius\s*:\s*var\(--bn-radius-pill")
+        # Dec 4 2026 (Matt standing rule): header hamburger is a full pill (40px icon, radius 9999px)
+        self.assertRegex(w2, r"#w2_open\.w2-mbtn\{[^}]*border-radius:9999px")
+        self.assertRegex(w2, r"html:not\(#bn_pill\) body :is\([^)]*\.w2-mbtn[^)]*\)\{[^}]*border-radius:9999px")
