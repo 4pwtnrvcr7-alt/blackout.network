@@ -251,7 +251,9 @@ def push_newsletter(conn, sqlite_path):
                 continue
             placeholders = ", ".join(["%s"] * len(col_names))
             sql = f"INSERT INTO {_qi(pg)} ({', '.join(_qi(c) for c in col_names)}) VALUES ({placeholders})"
-            conn.executemany(sql, [tuple(r) for r in rows])
+            # psycopg 3: executemany lives on Cursor, not Connection
+            with conn.cursor() as cur:
+                cur.executemany(sql, [tuple(r) for r in rows])
     conn.commit()
     st = pg_newsletter_stats(conn)
     STATE["newsletter_rows"] = st["rows"]

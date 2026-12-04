@@ -139,6 +139,14 @@ class Guards(unittest.TestCase):
         st = G.stats(path)
         self.assertEqual((st["rows"], st["active"]), (5, 3))
 
+    def test_push_does_not_call_connection_executemany(self):
+        # psycopg 3 Connection has execute() but not executemany(); the live
+        # #605 boot hit AttributeError: 'Connection' object has no attribute 'executemany'.
+        with open(P.__file__) as f:
+            src = f.read()
+        self.assertNotIn("conn.executemany", src)
+        self.assertIn("cur.executemany", src)
+
     def test_status_has_no_url(self):
         st = P.status()
         self.assertIn("on", st)
