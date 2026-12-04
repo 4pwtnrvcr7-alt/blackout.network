@@ -625,6 +625,11 @@ def _near(out, t):
     return len(a & b) / float(len(a | b)) >= 0.8
 
 
+# Strings the engine has not answered: look in SQLite again after this long (a verdict this process stores goes straight to memory, so a longer
+# wait only affects answers written by another process). Was 30 s; BN_WTR_NEG_TTL_S=30 restores it.
+_NEG_TTL_S = float(os.environ.get("BN_WTR_NEG_TTL_S", "300") or 30)
+
+
 def _known(t):
     """(out, src_lang) the engine already gave for this string, else None. Memory first; sqlite at most once per 30 s per unknown string."""
     k = _key("en", t)
@@ -633,7 +638,7 @@ def _known(t):
         return v
     nm, now = _S["neg"], time.time()
     t0 = nm.get(k)
-    if t0 is not None and now - t0 < 30:
+    if t0 is not None and now - t0 < _NEG_TTL_S:
         return None
     v = cached("en", t)
     if v is None:
@@ -788,7 +793,37 @@ def apply(d, to="en"):
         return d
 
 
+_HELD_MEMO = {}
+_HELD_TTL = float(os.environ.get("BN_WTR_HELD_TTL_S", "8") or 0)
+
+
 def is_held(d):
+    """_is_held_raw with an 8 s per-item verdict memo (Dec 4 2026, site stability). The map pins (heat3), the X poster and the Wire list all call this
+    once per item per request, each paying detect/_known/SQLite lookups; request threads were still ~50% of the web process CPU. Only "not held" verdicts are kept, and an item the check
+    rewrote in place (English swapped in) is never memoized, so a hit can't skip the rewrite. BN_WTR_HELD_TTL_S=0 restores a check on every call."""
+    if _HELD_TTL <= 0 or not isinstance(d, dict):
+        return _is_held_raw(d)
+    try:
+        k = (d.get("id"), d.get("h"), d.get("s"), d.get("d"), d.get("tp"), d.get("fs") or d.get("t"))
+        now = time.time()
+        hit = _HELD_MEMO.get(k)
+        if hit is not None and now - hit[0] < _HELD_TTL:
+            return hit[1]
+    except Exception:
+        return _is_held_raw(d)
+    v = _is_held_raw(d)
+    try:
+        if v is False and k == (d.get("id"), d.get("h"), d.get("s"), d.get("d"), d.get("tp"), d.get("fs") or d.get("t")):
+            # only "not held" is remembered: a held story must be re-checked at once, the moment its English arrives
+            if len(_HELD_MEMO) > 60000:
+                _HELD_MEMO.clear()
+            _HELD_MEMO[k] = (now, v)
+    except Exception:
+        pass
+    return v
+
+
+def _is_held_raw(d):
     """True when a serialized Wire item still carries (or may carry) text that is not English, so it must not be listed.
     Policy (Matt, Dec 2-4 2026): if the English is not ready, hold the story rather than show it untranslated.
     An item that is served from a store (last-good page, depth store) and still has source-language text is re-applied first: when
