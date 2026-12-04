@@ -315,7 +315,7 @@ HX_TTL = float(os.environ.get("BN_M3_HIST_TTL", "900"))
 HX_IDLE_S = 1800                # a stale history is only rebuilt while someone has asked for 7 d / 30 d / All in the last 30 min
 HX_BUDGET_S = float(os.environ.get("BN_M3_HIST_BUDGET", "100"))        # wall-clock cap for one build (newest rows first)
 HX_SCAN = int(os.environ.get("BN_M3_HIST_SCAN", "40000"))               # stored rows read per build, newest first
-CAPS = {"24h": 5000, "7d": int(os.environ.get("BN_M3_CAP_7D", "2500")), "30d": int(os.environ.get("BN_M3_CAP_30D", "5000")), "all": 5000}
+CAPS = {"24h": 5000, "7d": int(os.environ.get("BN_M3_CAP_7D", "5000")), "30d": int(os.environ.get("BN_M3_CAP_30D", "5000")), "all": 5000}
 _HX = {"rows": [], "t": 0.0, "used": 0.0, "ver": 0, "building": False, "ok": False, "err": None, "ms": 0, "scanned": 0, "oldest": "", "newest": ""}
 _HX_LK = threading.Lock()
 _BLD = threading.Lock()
@@ -493,11 +493,32 @@ def _hx_run():
         ready_t = time.time()
         if getattr(hist_build, "_depth_miss", False):
             ready_t = ready_t - HX_TTL + 45          # depth was not ready; rebuild in 45 s without waiting the full TTL
+        n_depth = int(getattr(hist_build, "_n_depth", 0) or 0)
+        with _HX_LK:
+            have = len(_HX["rows"] or [])
+            shallow = _HX["ok"] and have >= 200 and len(rows) < 0.6 * have
+        if shallow:
+            # Dec 4 2026 (Matt t513u, "All is broken"): right after a deploy the depth store is still empty and this pass reads only the newest
+            # few dozen live stories. Never let it replace the 30-day history we already serve (from the persistent disk or an earlier pass):
+            # keep the deeper rows, merge in anything new, and try again in 45 s.
+            with _HX_LK:
+                seen = {r[0] for r in _HX["rows"]}
+                merged = [r for r in rows if r[0] not in seen] + list(_HX["rows"])
+                cut = _iso_ago(HIST_DAYS)
+                merged = [r for r in merged if (r[ti] or "") >= cut]
+                merged.sort(key=lambda r: r[ti] or "", reverse=True)
+                _HXD["shallow"] = _HXD.get("shallow", 0) + 1
+                soon = _HXD["shallow"] <= 4          # a few quick retries while the depth store refills, then the normal TTL (never a CPU loop)
+                _HX.update(rows=merged, t=(time.time() - HX_TTL + 45) if soon else time.time(), ver=_HX["ver"] + 1, ok=True, err=None, ms=ms, scanned=scanned,
+                           oldest=(merged[-1][ti] if merged else ""), newest=(merged[0][ti] if merged else ""))
+            print("heat3 hist: shallow pass (%d rows, depth %d) kept the %d-row history; retry in %s" % (len(rows), n_depth, have, "45 s" if soon else "%d s" % HX_TTL), flush=True)
+            return
         with _HX_LK:
             _HX.update(rows=rows, t=ready_t, ver=_HX["ver"] + 1, ok=True, err=None, ms=ms, scanned=scanned,
                        oldest=(rows[-1][ti] if rows else ""), newest=(rows[0][ti] if rows else ""),
-                       depth=int(getattr(hist_build, "_n_depth", 0) or 0),
-                       depth_db=_depth_rowcount())
+                       depth=n_depth, depth_db=_depth_rowcount(), disk=False)
+            _HXD["shallow"] = 0
+        if n_depth > 0: _hx_disk_save(rows)
         print("heat3 hist: %d located rows from %d stored stories in %d ms (oldest %s, depth %d)" % (
             len(rows), scanned, ms, _HX["oldest"], int(getattr(hist_build, "_n_depth", 0) or 0)), flush=True)
     except Exception as ex:
@@ -506,9 +527,69 @@ def _hx_run():
     finally:
         with _HX_LK: _HX["building"] = False
 
+HX_DISK_EVERY = 600.0        # seconds between history writes to the persistent disk
+HX_DISK_MAX_AGE = float(os.environ.get("BN_M3_HIST_DISK_AGE", "43200"))   # a saved history older than 12 h is not used
+_HXD = {"saved": 0.0, "tried": False, "lk": threading.Lock()}
+
+def _hx_disk_path():
+    p = disk_path()
+    return os.path.join(os.path.dirname(p), "hist.json") if p else None
+
+def _hx_disk_save(rows):
+    """Dec 4 2026 (Matt t513u): the 7 d / 30 d / All history is kept on the persistent disk too, so a deploy restart serves it at once
+    instead of a 24 h map for the 3-6 minutes the depth store needs to come back. Atomic write, at most every HX_DISK_EVERY s; never raises."""
+    try:
+        p = _hx_disk_path()
+        if not disk_on() or not p or len(rows or []) < 200: return
+        now = time.time()
+        if now - _HXD["saved"] < HX_DISK_EVERY: return
+        _HXD["saved"] = now
+        def _w():
+            with _HXD["lk"]:
+                tmp = None
+                try:
+                    d = os.path.dirname(p) or "."
+                    os.makedirs(d, exist_ok=True)
+                    import tempfile
+                    fd, tmp = tempfile.mkstemp(prefix=".m3h_", suffix=".tmp", dir=d)
+                    with os.fdopen(fd, "w") as f:
+                        json.dump({"saved": now, "cols": COLS, "rows": rows}, f, separators=(",", ":")); f.flush(); os.fsync(f.fileno())
+                    os.replace(tmp, p); tmp = None
+                    print("heat3 hist disk: saved %d rows to %s" % (len(rows), p), flush=True)
+                except Exception as ex: print("heat3 hist disk save:", str(ex)[:160], flush=True)
+                finally:
+                    if tmp:
+                        try: os.unlink(tmp)
+                        except OSError: pass
+        threading.Thread(target=_w, name="heat3-hist-disk", daemon=True).start()
+    except Exception as ex: print("heat3 hist disk save:", str(ex)[:160], flush=True)
+
+def _hx_disk_prime():
+    """Install the saved history (once per process) when this process has none yet. Its age is kept as the build time, so the normal
+    TTL rebuild still runs in the background; the shallow-pass guard in _hx_run keeps these rows until a real pass is as deep."""
+    if _HXD["tried"]: return False
+    _HXD["tried"] = True
+    try:
+        p = _hx_disk_path()
+        if not disk_on() or not p or not os.path.exists(p): return False
+        with open(p) as f: j = json.load(f)
+        rows, at = j.get("rows") or [], float(j.get("saved") or 0)
+        if list(j.get("cols") or []) != list(COLS) or len(rows) < 200 or time.time() - at >= HX_DISK_MAX_AGE: return False
+        cut = _iso_ago(HIST_DAYS); ti = COLS.index("t")
+        rows = [r for r in rows if (r[ti] or "") >= cut]
+        with _HX_LK:
+            if _HX["ok"]: return False
+            _HX.update(rows=rows, t=at, ver=_HX["ver"] + 1, ok=True, err=None, oldest=(rows[-1][ti] if rows else ""), newest=(rows[0][ti] if rows else ""), disk=True)
+        print("heat3 hist disk: serving %d saved rows (%d s old) until the first full pass" % (len(rows), int(time.time() - at)), flush=True)
+        return True
+    except Exception as ex:
+        print("heat3 hist disk load:", str(ex)[:160], flush=True)
+        return False
+
 def hist_kick(force=False, use=False):
     """Start a background rebuild when the cached history is missing or older than HX_TTL. Never blocks. use=True marks that a visitor asked for
     7 d / 30 d / All: a stale history is rebuilt only while that happened in the last HX_IDLE_S (the boot call builds it once, so the first tap is instant)."""
+    if not _HXD["tried"]: _hx_disk_prime()
     now = time.time()
     grown = False
     try:
@@ -530,7 +611,7 @@ def hist_kick(force=False, use=False):
 def hist_state():
     with _HX_LK:
         return {"rows": _HX["rows"], "ver": _HX["ver"], "ok": _HX["ok"], "building": _HX["building"], "err": _HX["err"],
-                "oldest": _HX["oldest"], "newest": _HX["newest"], "ms": _HX["ms"], "scanned": _HX["scanned"], "t": _HX["t"]}
+                "oldest": _HX["oldest"], "newest": _HX["newest"], "ms": _HX["ms"], "scanned": _HX["scanned"], "t": _HX["t"], "disk": bool(_HX.get("disk"))}
 
 def _cap_rows(rows, ti, ri, cap):
     """At most `cap` pins: everything from the last 24 h first (the live view never loses a pin), then the older ones by rank, newest first."""
@@ -557,7 +638,7 @@ def _window_build(base_rows, cols, win, older, key, hx):
     since = _since(win)
     ix = {c: i for i, c in enumerate(cols)}; ti, ri = ix.get("t", 6), ix.get("r", 3)
     rows = _rows_since(base_rows, cols, since)
-    info = {"history": {"ready": hx["ok"], "building": hx["building"], "rows": len(hx["rows"]), "oldest": hx["oldest"], "ver": hx["ver"], "err": hx["err"]}}
+    info = {"history": {"ready": hx["ok"], "building": hx["building"], "rows": len(hx["rows"]), "oldest": hx["oldest"], "ver": hx["ver"], "err": hx["err"], "disk": hx.get("disk", False)}}
     if hx["ok"]:
         seen = {r[0] for r in rows}
         for r in _rows_since(hx["rows"], cols, since):
@@ -583,8 +664,11 @@ def window_rows(base_rows, cols, win, older=None):
     ix = {c: i for i, c in enumerate(cols)}
     rows = _rows_since(base_rows, cols, since)
     info = {"history": None}
-    if win in ("1h", "6h", "24h"): return rows, info
+    if win in ("1h", "6h"): return rows, info
     hx = hist_state()
+    # Dec 4 2026 (t513u): the map's own feed holds only the newest ~12 h of located stories, so 24 h also takes the stored history (when it is
+    # ready; never a wait, never "partial") - otherwise 24 h drew half a day and the client's own 24 h count disagreed with the API.
+    if win == "24h" and (not hx["ok"] or not base_rows): return rows, info      # an empty base feed stays "warming" (the client retries)
     key = (id(base_rows), len(base_rows), win, hx["ver"], hx["ok"], len(older or ()))
     with _WLK: hit = _WC.get(key); last = _WLAST.get(win)
     if hit is not None: return hit
@@ -900,15 +984,16 @@ def payload(qs=None):
     # 24h / 1h / 6h: the map's own feed (fast first paint, the default). 7d / 30d / All: plus the stored Wire history (hist_kick builds it
     # in the background; cached HX_TTL s), deduplicated and capped (CAPS) so a window switch is one cached read and never waits on SQLite.
     if win not in ("1h", "6h", "24h"): hist_kick(use=True)
+    elif win == "24h": hist_kick()
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
     hx = info.get("history")
-    partial = bool(hx and (not hx["ready"] or hx["building"]))  # still reading, or refreshing after the depth store grew: client retries, does not remember a shallow first answer
+    partial = bool(hx and win not in ("1h", "6h", "24h") and (not hx["ready"] or (hx["building"] and not hx.get("disk"))))  # still reading, or refreshing after the depth store grew: client retries, does not remember a shallow first answer
     tok = (v.get("v") or "") + ":" + win + ":" + str(len(rows)) + ":" + str((hx or {}).get("ver", 0)) + ("p" if partial else "")
     if _first(qs, "v") and _first(qs, "v") == tok:
         return {"same": True, "v": tok, "win": win, "partial": partial, "counts": dict(v.get("counts") or {}, mapped=len(rows), warming=bool(v.get("warming")))}
     out = dict(v); out["rows"] = rows; out["v"] = tok; out["win"] = win; out["partial"] = partial
     out["counts"] = dict(v.get("counts") or {}, mapped=len(rows), window=win, warming=bool(v.get("warming")))
-    if hx: out["history"] = {k: hx[k] for k in ("ready", "building", "rows", "oldest", "err")}
+    if hx: out["history"] = {k: hx[k] for k in ("ready", "building", "rows", "oldest", "err") if k in hx}; out["history"]["disk"] = bool(hx.get("disk"))
     if win not in ("1h", "6h", "24h"):
         # the tap card reads a story's summary from /api/signal/map3/item, so rows older than a day travel without it (a 5,000-pin read stays small)
         day = _iso_ago(1); ti, si = COLS.index("t"), COLS.index("s")
@@ -1012,7 +1097,7 @@ def page(qs):
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preload" as="fetch" href="/api/signal/map3?win=24h" crossorigin="anonymous">
 <link rel="stylesheet" href="/sitenav.css"><link rel="stylesheet" href="/bn-refresh.css"><link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t581" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3_tools.css?v={v("map3_tools.css")}&b=t582" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><script>window.bnTools=window.bnTools||{{q:[],add:function(o){{this.q.push(o);return null}}}};</script><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
+<link rel="stylesheet" href="/api/signal/maplibre-gl.css?v={v("maplibre-gl.css")}" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3.css?v={v("map3.css")}&b=t595" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><link rel="stylesheet" href="/api/signal/map3_tools.css?v={v("map3_tools.css")}&b=t595" data-bnrt="1" onerror="window.bnCssRetry&&bnCssRetry(this)"><script>window.bnTools=window.bnTools||{{q:[],add:function(o){{this.q.push(o);return null}}}};</script><style id="m3_veil_crit">html.m3-root,html.m3-root body{{height:100%;margin:0;overflow:hidden;background:#050507}}.m3-vh{{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;font-size:1px!important;margin:0!important}}.m3-veil{{position:fixed!important;inset:0!important;width:100%!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;z-index:4000!important;display:block!important;pointer-events:none;margin:0!important;background:#050507!important;transform:none!important}}.m3-veil.off{{opacity:0!important;visibility:hidden!important}}.m3-veil .m3-tc,canvas.m3-tc{{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:1!important;display:block!important}}.m3-veil .m3-ld{{position:absolute!important;inset:0!important;z-index:2!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;text-align:center!important;padding:24px 24px calc(env(safe-area-inset-bottom,0px) + 72px)!important;width:auto!important;max-width:none!important;box-sizing:border-box!important;margin:0!important;gap:10px!important;background:radial-gradient(closest-side at 50% 46%,rgba(5,5,7,.7) 0,rgba(5,5,7,.48) 36%,rgba(5,5,7,.12) 62%,rgba(5,5,7,0) 100%)!important}}</style><script>(function(){{var w=window,tries=0;w.bnCssRetry=function(l){{try{{if(!l||l.getAttribute("data-r")==="2"||!/map3\.css|maplibre-gl\.css/.test(l.getAttribute("href")||""))return;var n=+(l.getAttribute("data-r")||0)+1,u=(l.getAttribute("href")||"").replace(/[&?]r=\d+/,"");var k=document.createElement("link");k.rel="stylesheet";k.setAttribute("data-bnrt","1");k.setAttribute("data-r",String(n));k.href=u+(u.indexOf("?")<0?"?":"&")+"r="+n+Date.now()%1000;k.onerror=function(){{setTimeout(function(){{w.bnCssRetry(k)}},800*n)}};(l.parentNode||document.head).appendChild(k)}}catch(e){{}}}};function ok(){{var s=document.styleSheets,have={{}};for(var i=0;i<s.length;i++){{var h=s[i].href||"";if(h.indexOf("map3.css")>-1||h.indexOf("maplibre-gl.css")>-1){{try{{if(s[i].cssRules&&s[i].cssRules.length>5)have[h.indexOf("map3")>-1?"m":"l"]=1}}catch(e){{have[h.indexOf("map3")>-1?"m":"l"]=1}}}}}}return have.m&&have.l}}function chk(){{if(ok()||tries>=4)return;tries++;var ls=document.querySelectorAll("link[data-bnrt]");for(var j=0;j<ls.length;j++){{var h=ls[j].href,need=true;for(var i=0;i<document.styleSheets.length;i++){{var sh=document.styleSheets[i];if(sh.ownerNode===ls[j]){{try{{need=!(sh.cssRules&&sh.cssRules.length>5)}}catch(e){{need=false}}}}}}if(need&&ls[j].getAttribute("data-r")!=="2")w.bnCssRetry(ls[j])}}setTimeout(chk,1500*tries)}}document.addEventListener("DOMContentLoaded",function(){{setTimeout(chk,700)}});w.addEventListener("load",function(){{setTimeout(chk,1200)}});setTimeout(chk,3000)}})()</script>{rkf_head}
 <script src="/sitenav.js" defer></script><script src="/bn-refresh.js" defer></script>
 <script>(function(){{try{{if(localStorage.getItem("bn_map_hide_all")==="1")document.documentElement.classList.add("m3-ui-off")}}catch(e){{}}}})()</script>
 </head><body class="m3 bn-has-ref">
@@ -1028,31 +1113,32 @@ def page(qs):
 <button type="button" class="m3-pill m3-showall" id="m3_showall" aria-pressed="false" aria-hidden="true" tabindex="-1" aria-label="Show map menus and panels">{ico('<path d="M2.8 12s3.5-6.5 9.2-6.5S21.2 12 21.2 12 17.7 18.5 12 18.5 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/>')}<span>Show all</span></button>
 <div class="m3-rcol" id="m3_col" role="group" aria-label="Map controls">
  <div class="m3-ctl m3-cap" id="m3_ctl" role="group" aria-label="View">
-  <button type="button" class="m3-b m3-proj" id="m3_proj" aria-label="Switch to flat map" title="3D globe / 2D flat"><span id="m3_projl">2D</span><span class="m3-bl" aria-hidden="true">2D / 3D</span></button>
-  <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v3.2M12 17.3v3.2M3.5 12h3.2M17.3 12h3.2"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
-  <button type="button" class="m3-b m3-north" id="m3_north" aria-label="Reset to north" aria-pressed="false" title="Face north">{ico('<path d="M12 19.5V5"/><path d="M6.5 10.8L12 5l5.5 5.8"/>')}<span class="m3-bl" aria-hidden="true">North</span></button>
+  <button type="button" class="m3-b m3-mapb" id="m3_mapb" aria-expanded="false" aria-controls="m3_mapsheet" aria-label="Map style and layers" title="Map">{ico('<path d="M9 4.5L3.5 6.6v12.9L9 17.4l6 2.1 5.5-2.1V4.5L15 6.6z"/><path d="M9 4.5v12.9M15 6.6v12.9"/>')}<span class="m3-bl" aria-hidden="true">Map</span></button>
+  <button type="button" class="m3-b m3-here" id="m3_reset" aria-label="Show my location" title="My location">{ico('<path d="M20 4L4 11.2l6.9 1.9L12.8 20z"/>')}<span class="m3-bl" aria-hidden="true">My Location</span></button>
+  <button type="button" class="m3-b m3-north" id="m3_north" aria-pressed="false" aria-label="North: Off. The map turns freely. Tap for Auto north" title="North: Off"><svg class="m3-needle" viewBox="0 0 24 24" aria-hidden="true"><path class="m3-nn" d="M12 3.2l3.3 8.8H8.7z"/><path class="m3-ns" d="M12 20.8l-3.3-8.8h6.6z"/></svg><em class="m3-nlab" aria-hidden="true">N</em><span class="m3-bl" aria-hidden="true">North</span></button>
  </div>
- <div class="m3-cap" id="m3_cap2" role="group" aria-label="Filters and time">
+ <div class="m3-cap" id="m3_cap2" role="group" aria-label="Filters, time, place and follow">
   <button type="button" class="m3-b m3-cb m3-fbtn" id="m3_fbtn" aria-expanded="false" aria-controls="m3_panel" aria-label="Filters" title="Filters">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}<b id="m3_fn" hidden>0</b><em class="m3-pn" id="m3_pn" hidden></em><span class="m3-bl" aria-hidden="true">Filters</span></button>
-  <button type="button" class="m3-b m3-cb m3-flw" id="m3_followb" role="switch" aria-checked="true" aria-label="Live Follow is on. Tap to turn it off" title="Live Follow">{ico('<path d="M12 4.2L19 19.2 12 15.6 5 19.2z"/>')}<i class="m3-flw-dot" aria-hidden="true"></i><span class="m3-bl" aria-hidden="true">Live Follow</span></button>
   <button type="button" class="m3-b m3-cb m3-tbtn" id="m3_tbtn" aria-expanded="false" aria-controls="m3_tpop" aria-label="Time window: 24 hours" title="Time"><span class="m3-tlab" id="m3_tlab">24H</span><span class="m3-bl" aria-hidden="true">Time</span></button>
+  <button type="button" class="m3-b m3-cb m3-placeb" id="m3_placeb" aria-expanded="false" aria-controls="m3_placesheet" aria-label="Place" title="Place">{ico('<path d="M12 21s6.5-5.8 6.5-11a6.5 6.5 0 10-13 0c0 5.2 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.2"/>')}<b id="m3_pln" hidden>0</b><span class="m3-bl" aria-hidden="true">Place</span></button>
+  <button type="button" class="m3-b m3-cb m3-flw" id="m3_followb" role="switch" aria-checked="true" aria-label="Live Follow is on. Tap to turn it off" title="Live Follow">{ico('<path d="M12 4.2L19 19.2 12 15.6 5 19.2z"/>')}<i class="m3-flw-dot" aria-hidden="true"></i><span class="m3-bl" aria-hidden="true">Live Follow</span></button>
  </div>
  <div class="m3-cap" id="m3_cap3" role="group" aria-label="Zoom">
   <button type="button" class="m3-b" id="m3_zin" aria-label="Zoom in">{ico('<path d="M12 6v12M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom In</span></button>
   <button type="button" class="m3-b" id="m3_zout" aria-label="Zoom out">{ico('<path d="M6 12h12"/>')}<span class="m3-bl" aria-hidden="true">Zoom Out</span></button>
  </div>
- <button type="button" class="m3-b m3-toolsb" id="m3_toolsb" aria-expanded="false" aria-controls="m3_tools" aria-haspopup="true" aria-label="More map tools" title="Tools">{ico('<path d="M4 8h16"/><path d="M4 16h16"/><circle cx="9" cy="8" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="16" r="2.2" fill="currentColor" stroke="none"/>')}</button>
+ <button type="button" class="m3-b m3-toolsb" id="m3_toolsb" aria-expanded="false" aria-controls="m3_tools" aria-haspopup="true" aria-label="More" title="More">{ico('<circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/>')}<span class="m3-bl" aria-hidden="true">More</span></button>
 </div>
-<div class="m3-pop m3-sheet" id="m3_tools" role="group" aria-label="Map tools" inert>
- <p class="m3-sh">Tools</p>
+<div class="m3-pop m3-sheet" id="m3_tools" role="group" aria-label="More" inert>
+ <p class="m3-sh">More</p>
  <div class="m3-tgrid" id="m3_tgrid">
-  <div class="m3-cell"><button type="button" class="m3-stat-b" id="m3_stat" aria-expanded="false" aria-controls="m3_spop" aria-label="Mapped signals"><i class="m3-live" id="m3_dot"></i><b id="m3_dbadge">…</b></button><span class="m3-sl">Signals</span></div>
-  <div class="m3-cell">{ref_btn}<span class="m3-sl">Refresh</span></div>
-  <div class="m3-cell"><button type="button" class="m3-b m3-cb m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_col m3_ctl m3_key" aria-label="Hide map menus and panels" title="Hide all">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}</button><span class="m3-sl">Hide all</span></div>
-  <div class="m3-cell"><button type="button" class="m3-b m3-cb m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key" aria-label="Key" title="Key">{ico('<circle cx="6.5" cy="7" r="1.8"/><circle cx="6.5" cy="12" r="1.8"/><circle cx="6.5" cy="17" r="1.8"/><path d="M11 7h9M11 12h9M11 17h9"/>')}</button><span class="m3-sl">Key</span></div>
-  <div class="m3-cell"><button type="button" class="m3-b m3-cb m3-snd" id="m3_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute" title="Sound"><svg class="m3-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="m3-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><span class="m3-sl">Sound</span></div>
-  <div class="m3-cell"><button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M3 8.5C7 16 14 16.5 21 11.5"/><path d="M15.8 11.1L21 11.5L19.7 16.5"/>')}</button><span class="m3-sl">Spin</span></div>
-  <div class="m3-cell" data-tool="help"><button type="button" class="m3-b m3-lblb" id="m3_lblb" aria-label="Show button names" aria-expanded="false" title="What do these do?"><span class="m3-q" aria-hidden="true">?</span></button><span class="m3-sl">Help</span></div>
+  <div class="m3-cell" data-tool="signals"><button type="button" class="m3-stat-b" id="m3_stat" aria-expanded="false" aria-controls="m3_spop" aria-label="Mapped signals"><i class="m3-live" id="m3_dot"></i><b id="m3_dbadge">…</b></button><span class="m3-sl">Signals</span></div>
+  <div class="m3-cell" data-tool="refresh">{ref_btn}<span class="m3-sl">Refresh</span></div>
+  <div class="m3-cell" data-tool="sound"><button type="button" class="m3-b m3-cb m3-snd" id="m3_soundb" aria-pressed="true" aria-label="Sound is on. Tap to mute" title="Sound"><svg class="m3-snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16 9.4a3.6 3.6 0 010 5.2"/><path d="M18.3 7a7 7 0 010 10"/></svg><svg class="m3-snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h3.2L12 19V5L7.2 9H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button><span class="m3-sl">Sound</span></div>
+  <div class="m3-cell" data-tool="spin"><button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M3 8.5C7 16 14 16.5 21 11.5"/><path d="M15.8 11.1L21 11.5L19.7 16.5"/>')}</button><span class="m3-sl">Spin</span></div>
+  <div class="m3-cell" data-tool="hideall"><button type="button" class="m3-b m3-cb m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_col m3_ctl m3_key" aria-label="Hide map menus and panels" title="Hide controls">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}</button><span class="m3-sl">Hide</span></div>
+  <div class="m3-cell" data-tool="help"><button type="button" class="m3-b m3-cb m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key" aria-label="Help" title="Help"><span class="m3-q" aria-hidden="true">?</span></button><span class="m3-sl">Help</span></div>
+  <div class="m3-cell m3-santacell" data-tool="santa">{santa_btn}<span class="m3-sl">Santa</span></div>
  </div>
 </div>
 <div class="m3-pop m3-spop" id="m3_spop" hidden role="status" aria-live="polite"><span id="m3_count" aria-live="polite">Loading signals…</span></div>
@@ -1060,62 +1146,66 @@ def page(qs):
  <p class="m3-l m3-dl">Time</p>
  <div class="m3-seg m3-time" id="m3_time" role="group" aria-label="Time">{RF.time_btns("data-v", default="24h")}</div>
 </div>
-<section class="m3-key" id="m3_key" hidden role="region" aria-label="Map key">
- <div class="m3-kh"><b>Key</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close the key">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
- <div class="m3-kt" role="heading" aria-level="3">Severity (pins, bubbles and heat glow)</div>
- <ul class="m3-kl m3-ksev" id="m3_ksev">
-  <li><i class="m3-kp sv s0"></i><span><b>Low 0 to 3</b> steel blue</span></li>
-  <li><i class="m3-kp sv s1"></i><span><b>Mid 4 to 6</b> amber</span></li>
-  <li><i class="m3-kp sv s2"></i><span><b>High 7 to 8</b> orange-red</span></li>
-  <li><i class="m3-kp sv s3"></i><span><b>Critical 9 to 10</b> crimson with a halo</span></li>
- </ul>
- <div class="m3-kt" role="heading" aria-level="3">Pins</div>
- <ul class="m3-kl">
-  <li><i class="m3-kp ex"></i><span><b>Solid dot</b> an exact place, filled with its severity colour</span></li>
-  <li><i class="m3-kp hl"></i><span><b>Hollow ring</b> a country or state level place, not an exact spot</span></li>
- </ul>
- <div class="m3-kt" role="heading" aria-level="3">Numbered bubbles (several stories close together)</div>
- <ul class="m3-kl">
-  <li><i class="m3-kc c0">12</i><span>The ring takes the colour of the highest severity inside</span></li>
-  <li><i class="m3-kc c3">12</i><span>Crimson ring and halo: at least one story inside is 9 or 10</span></li>
- </ul>
- <div class="m3-kt" role="heading" aria-level="3">Heat glow</div>
- <div class="m3-ramp" aria-hidden="true"></div><div class="m3-rl"><span>Low</span><span>Mid</span><span>High</span><span>Critical</span></div>
- <div class="m3-kt" role="heading" aria-level="3">Day/Night (Layers, off by default)</div>
- <ul class="m3-kl">
-  <li><i class="m3-ks d"></i><span><b>Bright, blue and light</b> the sun is up</span></li>
-  <li><i class="m3-ks t"></i><span><b>Thin blue band</b> dawn or dusk along the terminator</span></li>
-  <li><i class="m3-ks n"></i><span><b>Dark</b> night</span></li>
- </ul>
- <div class="m3-kt" role="heading" aria-level="3">Types (filter chips and story cards)</div>
- <ul class="m3-kt2">{ktypes}</ul>
- <div class="m3-kf"><span>Theme and Auto-follow live in Filters.</span>{santa_btn}</div>
-</section>
-<section class="m3-panel" id="m3_panel" hidden aria-label="Map filters">
- <div class="m3-scroll">
- <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false"><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off · the map stays where you put it</em></span><i class="m3-knob" aria-hidden="true"></i></button>
- <label class="m3-l" for="m3_q">Search</label>
- <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Headline, summary, place or source" autocomplete="off" enterkeyhint="search"></div>
- <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All types</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
- <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All regions</button></p><div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
- <p class="m3-l">Countries and regions</p>
- <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region or country">
- <button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin Am.</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button><button type="button" data-j="world">Whole globe</button>
+<section class="m3-pop m3-msheet" id="m3_mapsheet" hidden role="dialog" aria-label="Map">
+ <div class="m3-sh2"><b>Map</b><button type="button" class="m3-x" id="m3_mapx" aria-label="Close">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <div class="m3-sty" id="m3_style" role="radiogroup" aria-label="Map style">
+  <button type="button" class="m3-styb" data-style="satellite" role="radio" aria-checked="true"><i class="m3-pv m3-pv-sat" aria-hidden="true"></i><span>Satellite</span></button>
+  <button type="button" class="m3-styb" data-style="dark" role="radio" aria-checked="false"><i class="m3-pv m3-pv-dark" aria-hidden="true"></i><span>Dark</span></button>
+  <button type="button" class="m3-styb" data-style="light" role="radio" aria-checked="false"><i class="m3-pv m3-pv-light" aria-hidden="true"></i><span>Standard</span></button>
+ </div>
+ <p class="m3-l">View</p>
+ <div class="m3-seg" id="m3_view" role="group" aria-label="Globe or flat map"><button type="button" data-view="globe" aria-pressed="true">Globe</button><button type="button" data-view="flat" aria-pressed="false">Flat</button></div>
+ <button type="button" class="m3-b m3-proj" id="m3_proj" hidden aria-label="Switch to flat map"><span id="m3_projl">2D</span></button>
+ <p class="m3-l">Layers</p>
+ <div class="m3-lyr2" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button><button type="button" data-v="lights" aria-pressed="false">City lights</button></div>
+ <p class="m3-l">Go to</p>
+ <nav class="m3-jump" id="m3_jump" aria-label="Jump to a region">
+ <button type="button" data-j="world">Whole globe</button><button type="button" data-j="na">N. America</button><button type="button" data-j="la">Latin America</button><button type="button" data-j="eu">Europe</button><button type="button" data-j="me">Middle East</button><button type="button" data-j="af">Africa</button><button type="button" data-j="as">Asia</button><button type="button" data-j="oc">Oceania</button>
  </nav>
- <p class="m3-l">Location</p>
- <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="ZIP or place" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">Set</button></form>
+ <div class="m3-seg" id="m3_theme" hidden aria-hidden="true"><button type="button" data-t="dark" aria-pressed="true">Dark</button><button type="button" data-t="light" aria-pressed="false">Light</button></div>
+</section>
+<section class="m3-pop m3-msheet" id="m3_placesheet" hidden role="dialog" aria-label="Place">
+ <div class="m3-sh2"><b>Place</b><button type="button" class="m3-x" id="m3_placex" aria-label="Close place">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <p class="m3-l">Region <button type="button" class="m3-mini" data-clear="g" id="m3_allregs">All</button></p>
+ <div class="m3-chips m3-allon" id="m3_regs">{rbtn}</div>
+ <p class="m3-l">Search</p>
+ <div class="m3-search">{ico('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}<input id="m3_q" type="search" placeholder="Search headlines and places" autocomplete="off" enterkeyhint="search" aria-label="Search headlines and places"></div>
+ <form class="m3-loc" id="m3_locf"><input id="m3_loc" type="text" placeholder="Near a ZIP or city" autocomplete="off" enterkeyhint="go" aria-label="ZIP code or place"><button type="submit" class="m3-set">Set</button></form>
  <div class="m3-seg" id="m3_rad" role="group" aria-label="Radius">{RF.radius_btns("data-v")}</div>
  <p class="m3-msg" id="m3_locmsg" hidden></p>
- <p class="m3-l">Rank</p>
+ <div class="m3-pf"><button type="button" class="m3-clear" id="m3_placeclear">Clear place</button></div>
+</section>
+<section class="m3-pop m3-key m3-help" id="m3_key" hidden role="dialog" aria-label="Help">
+ <div class="m3-kh"><b>Help</b><button type="button" class="m3-x" id="m3_keyx" aria-label="Close help">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <p class="m3-hl">Controls</p>
+ <ul class="m3-hrows">
+  <li><i class="m3-hi">{ico('<path d="M9 4.5L3.5 6.6v12.9L9 17.4l6 2.1 5.5-2.1V4.5L15 6.6z"/><path d="M9 4.5v12.9M15 6.6v12.9"/>')}</i><span><b>Map</b>Style, globe or flat, and layers</span></li>
+  <li><i class="m3-hi">{ico('<path d="M12 3.2l3.3 8.8H8.7z"/><path d="M12 20.8l-3.3-8.8h6.6z"/>')}</i><span><b>North</b>Auto turns the map back to north when you let go. Off spins freely</span></li>
+  <li><i class="m3-hi">{ico('<path d="M4 7h16M7 12h10M10 17h4"/>')}</i><span><b>Filters</b>Time, severity and type</span></li>
+  <li><i class="m3-hi">{ico('<path d="M12 21s6.5-5.8 6.5-11a6.5 6.5 0 10-13 0c0 5.2 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.2"/>')}</i><span><b>Place</b>Region, search, and a distance from a ZIP or city</span></li>
+  <li><i class="m3-hi">{ico('<path d="M12 4.2L19 19.2 12 15.6 5 19.2z"/>')}</i><span><b>Live Follow</b>Glides to each new story as it lands</span></li>
+  <li><i class="m3-hi">{ico('<circle cx="6" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.5" fill="currentColor" stroke="none"/>')}</i><span><b>More</b>Sound, refresh, spin and hide controls</span></li>
+ </ul>
+ <p class="m3-hl">Pins</p>
+ <ul class="m3-hrows">
+  <li><i class="m3-hi m3-hsev" aria-hidden="true"><s class="s0"></s><s class="s1"></s><s class="s2"></s><s class="s3"></s></i><span><b>Severity</b>Blue 0–3, amber 4–6, orange 7–8, crimson 9–10</span></li>
+  <li><i class="m3-hi" aria-hidden="true"><s class="m3-hdot"></s></i><span><b>Dot</b>An exact place. A ring is a country or state</span></li>
+  <li><i class="m3-hi" aria-hidden="true"><s class="m3-hbub">12</s></i><span><b>Bubble</b>Stories close together. Tap to zoom in</span></li>
+  <li><i class="m3-hi" aria-hidden="true"><s class="m3-hglow"></s></i><span><b>Glow</b>Where stories are piling up</span></li>
+ </ul>
+ <p class="m3-hn">Only stories that name a real place are mapped. The rest are on <a href="/wire">The Wire</a>.</p>
+</section>
+<section class="m3-panel" id="m3_panel" hidden aria-label="Map filters">
+ <div class="m3-ph2"><b>Filters</b><button type="button" class="m3-x" id="m3_fx" aria-label="Close filters">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+ <div class="m3-scroll">
+ <button type="button" class="m3-sw" id="m3_follow" role="switch" aria-checked="false" hidden><span class="m3-swt"><b>Follow new pins</b><em id="m3_follow_s">Off</em></span><i class="m3-knob" aria-hidden="true"></i></button>
+ <p class="m3-l">Time</p>
+ <div class="m3-seg m3-time m3-ftime" id="m3_ftime" role="group" aria-label="Time">{RF.time_btns("data-ft", default="24h")}</div>
+ <p class="m3-l">Severity</p>
  {rkf_html}
- <p class="m3-l">Map theme</p>
- <div class="m3-seg" id="m3_theme" role="group" aria-label="Map theme"><button type="button" data-t="dark" aria-pressed="true">Dark</button><button type="button" data-t="light" aria-pressed="false">Light</button><button type="button" data-t="hc" aria-pressed="false">Contrast</button><button type="button" data-t="day" aria-pressed="false">Day</button></div>
- <p class="m3-l">Layers</p>
- <div class="m3-seg" id="m3_lyr" role="group" aria-label="Layers"><button type="button" data-v="heat" aria-pressed="true">Heat glow</button><button type="button" data-v="pins" aria-pressed="true">Pins</button><button type="button" data-v="lights" aria-pressed="false">City lights</button><button type="button" data-v="sun" aria-pressed="false">Day/Night</button></div>
- <div class="m3-leg">
- <p class="m3-note">Only Wire stories that name a real place are mapped. Stories with no location, only a broad region, or a generic place such as Global are left on <a href="/wire">The Wire</a>. Solid pins are exact places; hollow rings are country or state level. Colours follow severity: steel blue 0–3, amber 4–6, orange-red 7–8, crimson 9–10. Every colour and symbol is explained under the Key button on the map.</p></div>
+ <p class="m3-l">Type <button type="button" class="m3-mini" data-clear="k" id="m3_alltypes">All</button></p><div class="m3-chips m3-allon" id="m3_types">{tbtn}</div>
  </div>
- <div class="m3-pf">{santa_btn}<button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
+ <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
 <div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
 <div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
@@ -1124,5 +1214,5 @@ def page(qs):
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t553" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t560" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t595" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t595" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}&b=t593" defer></script>
 </body></html>'''

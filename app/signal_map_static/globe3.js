@@ -424,8 +424,8 @@
     if (SK.cv) SK.cv.style.visibility = "visible";
     skyDraw(true); try { map.triggerRepaint(); } catch (e) {}
   }
-  function atmoBlend() { return S.atmo ? ["interpolate", ["linear"], ["zoom"], 0, 1, 4.5, 0.9, 7, 0] : 0; }
-  function sky() { if (!map) return; try { var s = map.getSky ? map.getSky() : null; var o = {}; if (s) for (var k in s) o[k] = s[k]; o["atmosphere-blend"] = atmoBlend(); map.setSky(o); } catch (e) {} }
+  function atmoBlend() { return !S.atmo ? 0 : S.photo ? ["interpolate", ["linear"], ["zoom"], 0, 1, 4.5, 0.9, 7, 0] : ["interpolate", ["linear"], ["zoom"], 0, 0.12, 4.5, 0.08, 7, 0]; }   /* Dec 4 2026 (t513u): a full-strength atmosphere washes the Dark and Standard styles out to a pale haze; keep only a thin rim glow there */
+  function sky() { if (!map) return; try { var s = map.getSky ? map.getSky() : null; var o = {}; if (s) for (var k in s) o[k] = s[k]; o["atmosphere-blend"] = atmoBlend(); if (!S.photo && o["sky-color"]) { o["horizon-color"] = o["sky-color"]; } map.setSky(o); } catch (e) {} }
   /* MapLibre's atmosphere is a Rayleigh/Mie scatter shader lit by the style light. With anchor "map" the light sits in the globe's own frame,
      so pointing it at the real subsolar point makes the day-side limb glow blue and the night-side limb fade, like the real Earth. */
   function setLight() {
@@ -492,18 +492,14 @@
     var lb = leg(); if (lb && W.MutationObserver) new MutationObserver(tip).observe(lb, { attributes: true, attributeFilter: ["aria-pressed"] });
   }
   function buttons() {
-    var KS = ["stars", "atmo", "photo"].concat(AURORA_LIVE ? ["aurora"] : []);
-    /* the /map Tools sheet (map3_tools.js, #560) takes the toggles; the page defines a queueing stub, so add() is safe before the sheet is ready */
-    if (W.bnTools && typeof W.bnTools.add === "function") {
-      KS.forEach(function (k) { try { W.bnTools.add({ id: "g3-" + k, icon: ICO[k], label: LBL[k], toggle: true, pressed: !!S[k],
-        onChange: function (v) { if (!!v !== !!S[k]) setOpt(k, !!v); } }); } catch (e) {} });
-      sunTool();
-      return;
-    }
-    var g = d.getElementById("m3_lyr");   /* fallback: the Layers group */
+    /* Dec 4 2026 (Matt t513u): the globe's own toggles (Stars, Atmosphere, Aurora) live in the Layers group of the Map sheet, beside Pins, Heat glow,
+       Day/Night and City lights. Satellite is no longer a toggle: it is the "Satellite" map style (Map sheet), set through bnGlobe.set("photo"). */
+    var KS = ["stars", "atmo"].concat(AURORA_LIVE ? ["aurora"] : []);
+    var g = d.getElementById("m3_lyr");
     if (g && !g.querySelector("[data-g]")) KS.forEach(function (k) {
       var b = d.createElement("button"); b.type = "button"; b.setAttribute("data-g", k); b.setAttribute("aria-pressed", String(S[k])); b.textContent = LBL[k];
       b.addEventListener("click", function () { setOpt(k, !S[k]); }); g.appendChild(b); });
+    try { d.dispatchEvent(new CustomEvent("bn:g3buttons")); } catch (e) {}
   }
   function css() {
     var s = d.createElement("style"); s.id = "g3_css";
