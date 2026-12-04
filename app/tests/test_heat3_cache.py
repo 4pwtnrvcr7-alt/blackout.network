@@ -321,8 +321,8 @@ class T213(unittest.TestCase):
         self.assertIn('id="m3_followb"', h); self.assertIn('id="m3_lblb"', h); self.assertIn('id="m3_soundb"', h)
         for lab in ("2D / 3D", "Zoom In", "Zoom Out", "My Location", "North", "Refresh"): self.assertIn(">%s</span>" % lab, h)
         self.assertNotIn("Auto-Follow", h)          # t238u: Follow left the rail; it is a HUD pill beside Key
-        self.assertLess(h.index('id="m3_keybtn"'), h.index('id="m3_followb"'))
-        self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_soundb"'))
+        self.assertLess(h.index('id="m3_followb"'), h.index('id="m3_keybtn"'))      # Dec 4 2026: follow is in capsule 2; Key and Sound are in the Tools sheet
+        self.assertLess(h.index('id="m3_keybtn"'), h.index('id="m3_soundb"'))
         self.assertLess(h.index('id="m3_soundb"'), h.index('id="m3_lblb"'))
         self.assertNotIn(".m3-follow[aria-pressed=true]{background:#19E3A6", self.css)
         self.assertIn("BN_M3_LBL_MS || 5000", self.js)
