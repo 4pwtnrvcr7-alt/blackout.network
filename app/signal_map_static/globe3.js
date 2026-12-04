@@ -327,6 +327,7 @@
       }
     }
     AU.t = Date.now(); auroraFrame(true);
+    try { acBuild(); } catch (e) { AC.err = String(e && e.message || e); }
   }
   function auroraVisible() { if (!S.aurora || !map || !AU.base) return false; var z = map.getZoom(); return z < 7.5; }
   function auroraFrame(once) {
@@ -340,8 +341,8 @@
           var xs = x * 1024 / w;
           var f1 = n1[((xs * 2.2 + yy * 1.4 + o1) | 0) & 1023], f2 = n2[((xs * 0.9 - yy * 3.1 + o2) | 0) & 1023], f3 = n3[((xs * 0.35 + o3) | 0) & 1023];
           var fil = f1 * f1 * (0.45 + 0.55 * f2), k = b * (0.22 + 0.95 * fil) * (0.6 + 0.55 * f3), a = Math.min(1, Math.pow(k, 1.1)) * 0.62;
-          var red = Math.max(0, 0.35 - b) * 0.9;   /* the faint fringes go a little red/violet, the bright band stays green */
-          D[o] = 40 + 200 * red + 60 * k; D[o + 1] = 255 - 120 * red; D[o + 2] = 120 + 70 * f2 + 60 * red; D[o + 3] = a * 255;
+          var red = Math.max(0, 0.35 - b) * 0.9;
+          D[o] = 150 + 90 * red + 40 * k; D[o + 1] = 90 + 50 * f2; D[o + 2] = 235 - 40 * red; D[o + 3] = a * 255;   /* violet glow, pinker at the fringes (Matt: blue/violet/pink) */
         } }
       AU.cx[hh].putImageData(AU.im[hh], 0, 0);
     });
@@ -353,6 +354,111 @@
     AU.raf = requestAnimationFrame(auroraLoop); AU.on = true;
   }
   function auroraKick() { if (!AU.raf && auroraVisible()) AU.raf = requestAnimationFrame(auroraLoop); }
+
+  /* ---------- aurora curtains (3D, Matt Dec 4 2026 2:43 PM) ----------
+     Real aurora is a set of vertical light curtains 100-300 km up that follow the auroral oval. A custom WebGL layer draws them as folded, ray-streaked
+     sheets standing on the globe (elevation in metres through MapLibre's own globe projection, depth-tested against the globe so the far side hides),
+     so a tilted view shows them rising off the horizon. Colour by height: pink lower border (~100 km), violet middle, blue top (300 km).
+     Fine rays fade in as you zoom. The oval (latitude and strength per longitude) and the night side come from the same OVATION grid as the glow below. */
+  var AC = { segs: (small || weak) ? 180 : 360, rows: (small || weak) ? 8 : 12, sheets: (small || weak) ? 2 : 3, n: 0, buf: null, prog: {}, err: "", built: 0, drawn: 0, verts: null, t0: performance.now() };
+  var AC_LO = 100000, AC_HI = 300000;
+  function acOval(h) {
+    var out = [], s = sunNow(), sd = Math.sin(s.dec), cd = Math.cos(s.dec), hi = AU.hi || 20, lo = 1.5, i, la, v, best, bl, lon, z, dark;
+    for (i = 0; i <= AC.segs; i++) {
+      lon = -180 + 360 * i / AC.segs; best = 0; bl = 67;
+      for (la = 52; la <= 84; la += 0.5) { v = gridAt(lon, h === "n" ? la : -la); if (v > best) { best = v; bl = la; } }
+      var L2 = h === "n" ? bl : -bl; z = Math.sin(L2 * R) * sd + Math.cos(L2 * R) * cd * Math.cos(lon * R - s.lon); dark = 1 - sm(-0.10, 0.06, z);
+      out.push([lon, bl, sm(lo, hi, best) * dark]);
+    }
+    /* smooth the peak latitude round the oval so the curtain line is a calm arc, not a staircase of 0.5 degree steps */
+    var sm2 = out.map(function (o, k) { var a = 0, w = 0; for (var j = -6; j <= 6; j++) { var q = out[(k + j + out.length) % out.length], ww = 7 - Math.abs(j); a += q[1] * ww; w += ww; } return [o[0], a / w, o[2]]; });
+    return sm2;
+  }
+  function acMerc(lon, lat) { var x = (lon + 180) / 360, y = 0.5 - Math.log(Math.tan(Math.PI / 4 + lat * R / 2)) / (2 * Math.PI); return [x, y]; }
+  function acBuild() {
+    if (!AU.grid) return;
+    var V = [], hs = ["n", "s"];
+    hs.forEach(function (h) {
+      var ov = acOval(h), sign = h === "n" ? 1 : -1;
+      for (var sh = 0; sh < AC.sheets; sh++) {
+        var off = (sh - (AC.sheets - 1) / 2) * 1.1, ph = sh * 1.7;
+        var P = ov.map(function (o, k) {
+          var lat = o[1] + off + 0.55 * Math.sin(o[0] * R * 9 + ph) + 0.25 * Math.sin(o[0] * R * 23 + ph * 2.3);   /* folds */
+          var m = acMerc(o[0], sign * Math.min(84.5, lat)); return [m[0], m[1], o[2] * (sh === 1 ? 1 : 0.72), k / AC.segs * 360];
+        });
+        for (var k = 0; k < AC.segs; k++) {
+          var a = P[k], b = P[k + 1]; if (a[2] < 0.02 && b[2] < 0.02) continue;
+          for (var r = 0; r < AC.rows; r++) {
+            var v0 = r / AC.rows, v1 = (r + 1) / AC.rows, e0 = AC_LO + (AC_HI - AC_LO) * v0, e1 = AC_LO + (AC_HI - AC_LO) * v1;
+            var q = [[a, v0, e0], [b, v0, e0], [b, v1, e1], [a, v0, e0], [b, v1, e1], [a, v1, e1]];
+            q.forEach(function (c) { V.push(c[0][0], c[0][1], c[2], c[0][3], c[1], c[0][2], sh); });
+          }
+        }
+      }
+    });
+    AC.verts = new Float32Array(V); AC.n = V.length / 7; AC.built = Date.now(); AC.dirty = true;
+    try { map && map.triggerRepaint(); } catch (e) {}
+  }
+  var AC_VS = "in vec2 a_pos; in float a_ele; in float a_u; in float a_v; in float a_k; in float a_sh;\n" +
+    "out float v_u; out float v_v; out float v_k; out float v_sh;\n" +
+    "void main() { v_u = a_u; v_v = a_v; v_k = a_k; v_sh = a_sh; gl_Position = projectTileFor3D(a_pos, a_ele); }";
+  var AC_FS = "precision highp float; in float v_u; in float v_v; in float v_k; in float v_sh; uniform float u_t; uniform float u_det; uniform float u_a; out vec4 fragColor;\n" +
+    "float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }\n" +
+    "float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }\n" +
+    "void main() {\n" +
+    "  float u = v_u + v_sh * 37.0;\n" +
+    "  float drift = u_t * 0.35;\n" +
+    "  float rays = 0.45 + 0.55 * n1(u * 1.3 + drift);\n" +                                   /* broad bands */
+    "  rays *= 0.55 + 0.45 * pow(n1(u * 6.0 - drift * 2.0 + v_v * 0.8), 2.0);\n" +            /* rays */
+    "  rays *= mix(1.0, 0.35 + 0.65 * pow(n1(u * 28.0 + drift * 3.0 + v_v * 1.5), 3.0), u_det);\n" +   /* fine rays when zoomed in */
+    "  float pulse = 0.75 + 0.25 * n1(u * 0.25 + u_t * 0.12);\n" +
+    "  float prof = smoothstep(0.0, 0.07, v_v) * exp(-2.4 * v_v) * (1.0 - smoothstep(0.82, 1.0, v_v));\n" +   /* sharp lower border, slow fade upward */
+    "  vec3 pink = vec3(1.0, 0.36, 0.72), violet = vec3(0.58, 0.36, 1.0), blue = vec3(0.30, 0.50, 1.0);\n" +
+    "  vec3 c = mix(pink, violet, smoothstep(0.03, 0.35, v_v)); c = mix(c, blue, smoothstep(0.35, 0.85, v_v));\n" +
+    "  float a = clamp(v_k * prof * rays * pulse * u_a, 0.0, 1.0);\n" +
+    "  fragColor = vec4(c * a, a);\n" +
+    "}";
+  function acProgram(gl, sd) {
+    var key = sd.variantName; if (AC.prog[key]) return AC.prog[key];
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+    var vs = "#version 300 es\n" + sd.vertexShaderPrelude + "\n" + sd.define + "\n" + AC_VS, fs = "#version 300 es\n" + AC_FS;
+    var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    var o = { p: p, a: {}, u: {} };
+    ["a_pos", "a_ele", "a_u", "a_v", "a_k", "a_sh"].forEach(function (n) { o.a[n] = gl.getAttribLocation(p, n); });
+    ["u_projection_matrix", "u_projection_fallback_matrix", "u_projection_tile_mercator_coords", "u_projection_clipping_plane", "u_projection_transition", "u_t", "u_det", "u_a"].forEach(function (n) { o.u[n] = gl.getUniformLocation(p, n); });
+    AC.prog[key] = o; return o;
+  }
+  var acLayer = { id: "g3-aur3d", type: "custom", renderingMode: "3d",
+    onAdd: function (m, gl) { AC.gl = gl; AC.buf = gl.createBuffer(); },
+    render: function (gl, args) {
+      if (!S.aurora || !AC.n || AC.err || !args || !args.shaderData) return;
+      var z = map.getZoom(); if (z > 7.5) return;
+      try {
+        var pr = acProgram(gl, args.shaderData), pd = args.defaultProjectionData;
+        gl.useProgram(pr.p);
+        gl.bindBuffer(gl.ARRAY_BUFFER, AC.buf);
+        if (AC.dirty) { gl.bufferData(gl.ARRAY_BUFFER, AC.verts, gl.STATIC_DRAW); AC.dirty = false; }
+        var st = 28, off = 0;
+        [["a_pos", 2], ["a_ele", 1], ["a_u", 1], ["a_v", 1], ["a_k", 1], ["a_sh", 1]].forEach(function (a) { var l = pr.a[a[0]]; if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, a[1], gl.FLOAT, false, st, off); } off += a[1] * 4; });
+        gl.uniformMatrix4fv(pr.u.u_projection_matrix, false, pd.mainMatrix);
+        if (pr.u.u_projection_fallback_matrix) gl.uniformMatrix4fv(pr.u.u_projection_fallback_matrix, false, pd.fallbackMatrix);
+        if (pr.u.u_projection_tile_mercator_coords) gl.uniform4f(pr.u.u_projection_tile_mercator_coords, pd.tileMercatorCoords[0], pd.tileMercatorCoords[1], pd.tileMercatorCoords[2], pd.tileMercatorCoords[3]);
+        if (pr.u.u_projection_clipping_plane) gl.uniform4f(pr.u.u_projection_clipping_plane, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
+        if (pr.u.u_projection_transition) gl.uniform1f(pr.u.u_projection_transition, pd.projectionTransition);
+        gl.uniform1f(pr.u.u_t, reduce ? 0 : (performance.now() - AC.t0) / 1000);
+        gl.uniform1f(pr.u.u_det, sm(2.5, 5.5, z));
+        gl.uniform1f(pr.u.u_a, (S.photo ? 1.0 : 0.8) * (1 - sm(6.5, 7.5, z)));
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+        gl.drawArrays(gl.TRIANGLES, 0, AC.n);
+        AC.drawn++;
+        if (!reduce) map.triggerRepaint();   /* the rays drift; MapLibre only redraws when asked */
+      } catch (e) { AC.err = String(e && e.message || e).slice(0, 300); try { console.warn("aurora curtains off:", AC.err); } catch (x) {} }
+    } };
+  function acAdd() {
+    if (!map || map.getLayer("g3-aur3d")) return;
+    try { map.addLayer(acLayer, before("road-minor") || before("heat")); } catch (e) { AC.err = String(e && e.message || e); }
+  }
 
   /* ---------- map layers ---------- */
   var ATTR = { gibs: '<a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> Blue Marble',
@@ -413,8 +519,9 @@
       map.addSource("g3-aur-n", { type: "canvas", canvas: AU.cv.n, coordinates: [[-180, AU.lat1], [180, AU.lat1], [180, AU.lat0], [-180, AU.lat0]], animate: false, attribution: ATTR.aur });
       map.addSource("g3-aur-s", { type: "canvas", canvas: AU.cv.s, coordinates: [[-180, -AU.lat0], [180, -AU.lat0], [180, -AU.lat1], [-180, -AU.lat1]], animate: false });
       ["n", "s"].forEach(function (h) { map.addLayer({ id: "g3-aur-" + h, type: "raster", source: "g3-aur-" + h, maxzoom: 7.5, paint: { "raster-fade-duration": 0, "raster-resampling": "linear",
-        "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.95, 5, 0.85, 7.5, 0] } }, b1); });
+        "raster-opacity": ["interpolate", ["linear"], ["zoom"], 0, 0.55, 5, 0.5, 7.5, 0] } }, b1); });   /* the oval's ground glow under the curtains (was the whole aurora) */
     }
+    acAdd();
     if (!map.getSource("g3-pole-n")) {
       var pb = before("g3-aur-n") || b1;
       map.addSource("g3-pole-n", { type: "geojson", data: poleFC(1) });
@@ -445,7 +552,7 @@
     vis("g3-night", S.photo && sunOn);
     ["sun", "polecap"].forEach(function (l) { if (S.photo) vis(l, false); });
     vis("g3-pole-n", S.photo); vis("g3-pole-s", S.photo);
-    vis("g3-aur-n", S.aurora); vis("g3-aur-s", S.aurora); if (S.aurora) auroraKick();
+    vis("g3-aur-n", S.aurora); vis("g3-aur-s", S.aurora); vis("g3-aur3d", S.aurora); if (S.aurora) auroraKick();
     polePaint();
     sky(); setLight();
     if (SK.cv) SK.cv.style.visibility = "visible";
@@ -572,6 +679,7 @@
   }
   css();
   W.bnGlobe = {
+    aur3d: function () { return { n: AC.n, drawn: AC.drawn, err: AC.err, built: AC.built, layer: !!(map && map.getLayer("g3-aur3d")), on: S.aurora }; },
     ready: function () { return isReady; },
     onReady: function (f) { if (isReady) f(); else readyCbs.push(f); },
     prefetch: prefetch,
