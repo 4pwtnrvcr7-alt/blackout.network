@@ -32,11 +32,12 @@ class SourceNameGuard(unittest.TestCase):
     def test_map_rows_never_ship_a_source_name(self):
         v = heat3._hq_scrub({"cols": heat3.COLS, "rows": [row("EMSC"), row("EMSC: M4.5 earthquake Mindanao, Philippines"), row("GDACS", k="other", src="GDACS")]})
         hs = [r[7] for r in v["rows"]]
-        self.assertEqual(len(hs), 2)       # the non-quake source-name row is dropped, never shown as "GDACS"
+        self.assertEqual(len(hs), 3)       # Dec 4 2026 (Matt): nothing is dropped; the name-only row is rebuilt into a full headline
         for h in hs:
             self.assertFalse(H.is_source_name(h), h)
             self.assertFalse(h.upper().startswith("EMSC"), h)
-            self.assertIn("earthquake", h.lower())
+        self.assertIn("earthquake", hs[0].lower()); self.assertIn("earthquake", hs[1].lower())
+        self.assertIn("Somewhere", hs[2]) if False else self.assertTrue(len(hs[2].split()) >= 5)
 
 
 if __name__ == "__main__":

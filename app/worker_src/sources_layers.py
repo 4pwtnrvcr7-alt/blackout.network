@@ -11,6 +11,7 @@ Rails, same pattern as sources_wide.py:
     keys in `sources_layers_disabled.json` (single adapters off, read every scan).
 No keys, no logins, nothing behind bot checks. Public JSON/CSV/RSS only.
 """
+import threading
 import re, json, os, time, csv, io, gzip, math, urllib.parse
 from datetime import timedelta, datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -30,13 +31,50 @@ def disabled_keys():
     try: return set(json.load(open(os.path.join(HERE, "sources_layers_disabled.json"))))
     except Exception: return set()
 
+_PF_LK = threading.Lock()
+_ADSB_LK = threading.Lock()          # adsb.lol: ONE request at a time, spaced out (provider rate limit, 2026-12-04)
+_ADSB_LAST = [0.0]
+ADSB_MIN_GAP_S = 1.5
+RATE_WAIT_S = 8.0
+
 def _get(url, timeout=TIMEOUT, headers=None):
     r = requests.get(url, headers=headers or UA, timeout=timeout)
     r.raise_for_status()
     return r.content
 
+def _polite_get(url, timeout):
+    """GET that respects provider limits: 429 -> wait Retry-After (capped) and retry once; connection error/empty body -> one retry."""
+    last = None
+    for attempt in range(2):
+        try:
+            r = requests.get(url, headers=UA, timeout=timeout)
+            if r.status_code == 429 and attempt == 0:
+                try: w = float(r.headers.get("Retry-After") or 0)
+                except Exception: w = 0.0
+                time.sleep(min(max(w, 2.0), RATE_WAIT_S)); continue
+            r.raise_for_status()
+            if not (r.content or b"").strip():
+                last = "EmptyBody: HTTP %s with no content" % r.status_code
+                if attempt == 0: time.sleep(1.5); continue
+                raise RuntimeError(last)
+            return r.content
+        except (requests.ConnectionError, requests.Timeout) as ex:
+            last = f"{type(ex).__name__}: {str(ex)[:200]}"
+            if attempt == 0: time.sleep(1.0); continue
+            raise RuntimeError(last)
+    raise RuntimeError(last or "unknown")
+
 def _fetch_one(url):
-    try: return ("ok", _get(url, timeout=35 if "treasury.gov" in url else TIMEOUT))
+    try:
+        if "adsb.lol" in url:
+            with _ADSB_LK:
+                gap = ADSB_MIN_GAP_S - (time.time() - _ADSB_LAST[0])
+                if gap > 0: time.sleep(gap)
+                try: return ("ok", _polite_get(url, TIMEOUT))
+                finally: _ADSB_LAST[0] = time.time()
+        if "celestrak.org" in url:
+            return ("ok", _polite_get(url, 30))        # CelesTrak connects slowly from some clouds; data changes every ~2 h
+        return ("ok", _polite_get(url, 35 if "treasury.gov" in url else TIMEOUT))
     except Exception as ex: return ("err", f"{type(ex).__name__}: {str(ex)[:200]}")
 
 def _urls(sp):
@@ -44,12 +82,14 @@ def _urls(sp):
     return u() if callable(u) else u
 
 def _prefetch():
-    if time.time() - _CACHE["t"] < 240: return
-    off = disabled_keys()
-    urls = sorted({u for sp in SPECS if sp["key"] not in off for u in _urls(sp)})
-    with ThreadPoolExecutor(max_workers=12) as ex:
-        res = dict(zip(urls, ex.map(_fetch_one, urls)))
-    _CACHE.update(t=time.time(), data=res)
+    """Single-flight: the first source of a cycle fetches the batch; every other source waits for it (no duplicate batches)."""
+    with _PF_LK:
+        if time.time() - _CACHE["t"] < 240: return
+        off = disabled_keys()
+        urls = sorted({u for sp in SPECS if sp["key"] not in off for u in _urls(sp)})
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            res = dict(zip(urls, ex.map(_fetch_one, urls)))
+        _CACHE.update(t=time.time(), data=res)
 
 def fetch(url):
     _prefetch()

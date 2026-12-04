@@ -1016,53 +1016,35 @@ _H_USA = re.compile(r"\s*,\s*(?:USA|United States)\b(?=\s+(?:until|through|for|b
 
 
 def display_headline(h):
-    """Dec 4 2026 (Matt, iPad): NWS-style headlines carry the area label twice ("...in Southwest Louisiana, USA, LA until 3:00AM CST"). The place, country and
-    state code are already on the location line of the card, so the display headline drops ", USA, LA" / ", USA". The row's location is not touched."""
-    if not h or "," not in h: return h
-    o = _H_USA_ST.sub("", h)
-    o = _H_USA.sub("", o)
-    return o if o.strip() else h
+    """Dec 4 2026 (Matt): headlines are shown in full, everywhere. (#574 used to cut ", USA, LA" / ", USA" off NWS-style headlines on the map; that
+    trimming is reverted. The place is on the card's location line AND the headline keeps it.) Kept as a no-op so callers need no change."""
+    return h
 
 
 def _hq_scrub(v):
-    """Drop caption-style headlines from a map3 body, including last-good disk copies (t482u)."""
+    """Dec 4 2026 (Matt): nothing is held, dropped or trimmed. The headline gate (headline_gate.py) runs over every row of a map3 body, including
+    last-good disk copies, history rows and ?live=1 rows: a headline that is only a place, a source, a bare alert label ("Yellow Advisory") or a
+    thin fragment is rebuilt into a full one from the row's kind, location, source and summary. Count in == count out."""
     if not v or not v.get("rows"):
         return v
     try:
-        import headline_quality as _HQ
+        import headline_gate as _HG
         cols = v.get("cols") or COLS
-        hi = cols.index("h") if "h" in cols else 7
-        si = cols.index("s") if "s" in cols else None
-        rows = []
-        dropped = 0
-        changed = 0
+        ix = {c: i for i, c in enumerate(cols)}
+        hi = ix.get("h", 7); li = ix.get("loc", 8); ki = ix.get("k", 4); ci = ix.get("src", 9); si = ix.get("s", None)
+        rows, changed = [], 0
         for row in v["rows"]:
-            h = row[hi] if len(row) > hi else ""
-            s = row[si] if si is not None and len(row) > si else ""
-            if _HQ.should_hide(str(h or ""), str(s or "")):
-                dropped += 1
-                continue
-            if isinstance(h, str) and len(row) > hi:
-                li = cols.index("loc") if "loc" in cols else 8
-                ki = cols.index("k") if "k" in cols else 4
-                ci = cols.index("src") if "src" in cols else 9
-                h2 = display_headline(h)
-                try:
-                    import headline_clean as _HC
-                    src_n = row[ci] if len(row) > ci else ""
-                    h2 = _HC._AGENCY_PREFIX.sub("", h2).strip() or h2     # "EMSC: M4.5 earthquake Mindanao" loses its feed prefix
-                    if _HC.is_source_name(h2, src_n):
-                        # a bare "EMSC" says nothing: quakes become "M4.5 earthquake near Mindanao, Philippines" (Matt t576u)
-                        h2 = _HC.descriptive_headline(h2, kind=row[ki] if len(row) > ki else "", loc=row[li] if len(row) > li else "", src=src_n, summary=s)
-                except Exception:
-                    pass
-                if not h2:            # a bare source name on a non-quake story: nothing to show, so no card
-                    dropped += 1
-                    continue
-                if h2 != h:
-                    row = list(row); row[hi] = h2; changed += 1
+            try:
+                h = row[hi] if len(row) > hi else ""
+                if isinstance(h, str) and len(row) > hi:
+                    g = lambda i: (row[i] if i is not None and len(row) > i else "") or ""
+                    h2 = _HG.full_memo(h, g(ki), g(li), g(ci), g(si))
+                    if h2 and h2 != h:
+                        row = list(row); row[hi] = h2; changed += 1
+            except Exception:
+                pass
             rows.append(row)
-        if not dropped and not changed:
+        if not changed:
             return v
         out = dict(v)
         out["rows"] = rows
@@ -1116,6 +1098,7 @@ def payload(qs=None):
     if win not in ("1h", "6h", "24h"): hist_kick(use=True)
     elif win == "24h": hist_kick()
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
+    rows = _hq_scrub({"cols": v["cols"], "rows": rows})["rows"]       # history rows merged in by window_rows get the same headline gate
     hx = info.get("history")
     # still reading, refreshing, or shallower than the window (a 36 h pool must not be remembered as a finished 7 d / 30 d / All)
     partial = hist_partial(hx, win, rows, COLS)
