@@ -45,11 +45,6 @@ TAGLINE = "Global threat monitoring"   # Matt, Nov 17 2026 (was "Signal over noi
 DISCLAIMER = ("Research only. BLACKOUT.NETWORK is not an official warning service. Items are machine-collected and scored; "
               "always verify with official sources before acting.")
 PRIVACY = "Email only used for this newsletter; unsubscribe anytime. We count opens and clicks to improve it; in the EEA, UK and Switzerland only if you tick the box."
-QUIET_LINE = "No confirmed high-severity events in the last 24 hours."   # CoS Nov 1: the one neutral line of a quiet brief (window >= 23 h)
-QUIET_LINE_SINCE = "No confirmed high-severity events since your last brief."   # same, when the window is shorter (twice-daily ~12 h)
-def quiet_line(issue):
-    """The neutral quiet line, true to the window this brief actually covers."""
-    return QUIET_LINE if (issue["end"] - issue["start"]) >= timedelta(hours=23) else QUIET_LINE_SINCE
 END_LINE = "BLACKOUT.NETWORK for more. Follow us on YouTube and X. Get the free newsletter at blackout.network."   # brand end line, exact wording (CHARTER §3)
 CATEGORIES = ["war/conflict", "political", "natural disaster", "disease", "cyber", "space weather", "financial", "ufo/uap", "spiritual/religious", "other"]
 FREQS = {"twice": "Twice daily (morning + evening)", "morning": "Once daily: morning", "evening": "Once daily: evening"}
@@ -90,6 +85,7 @@ DEFAULTS = {
     "crime_max_age_hours": 72,
     "crime_wire_km": 40,
     "min_main_items": 3,
+    "min_brief_stories": 7,   # Matt t456u/t457u (Dec 3 2026): every Morning and Evening Brief carries at least 7 new stories; ensure_top_stories relaxes the gate in stages to get there
     "max_main_items": 10,
     "max_notable_items": 3,
     "max_watchlist": 5,
@@ -769,7 +765,11 @@ def _include_noted(issue):
         notes = NA.load_notes(at=issue.get("end"))
     except Exception:
         return
-    if not notes: return
+    if not notes:
+        if issue.get("slot") in ("morning", "evening"):   # Dec 3 2026: the PM notes never reached the live node and nothing said so
+            _loud(f"analyst notes file missing, unreadable or older than 18 h for the {issue.get('slot')} brief ending {iso(issue.get('end'))}; "
+                  "building from the scanner alone (fallback stories apply if the top section is empty)")
+        return
     noted = [cid for cid in notes["by_id"] if " " not in str(cid)]
     have = {}
     for sec in ("near", "main", "politics", "notable", "updates", "follow", "developing", "watchlist"):
@@ -1460,6 +1460,9 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     except Exception as ex: log(f"recency floor skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
     try: merge_same_event(issue)   # one event = one card (NL-DEDUPE-1); the QA gate re-checks (NL-DEDUPE-2)
     except Exception as ex: log(f"same-event merge skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
+    try: ensure_top_stories(issue, at, c, hist=set(hist), sent_titles=sent_titles, collide=set(collide), follows=follows, ints=ints)   # never an empty top section (Dec 3 2026)
+    except Exception as ex: _loud(f"TOP SECTION fallback failed: {type(ex).__name__}: {ex}")
+    issue.pop("_floor_pool", None)
     issue["bluf"] = bluf(issue)
     if issue.get("notes_lead"):
         issue["bluf"] = MATTERS + ". " + issue["notes_lead"]
@@ -1469,6 +1472,178 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
             it["lead"] = it.get("cluster_id") in lead_ids
     sort_sections(issue)
     return issue
+
+# ---------------------------------------------------------------- never an empty top section (Matt, Dec 3 2026 7 PM Evening Brief)
+_TOP_SECTIONS = ("near", "main", "politics", "notable", "updates", "follow", "developing")
+
+def top_is_empty(issue):
+    return not (any(issue.get(sec) for sec in _TOP_SECTIONS) or issue.get("featured"))
+
+def _loud(msg):
+    """Logged to the newsletter log + events table AND stdout, so it shows in the Render service logs."""
+    log(msg[:900], "qa")
+    try: print(f"[newsletter] {msg}"[:1000], flush=True)
+    except Exception: pass
+
+def _desk_note_items(at, cap_h, skip):
+    """{cluster_id: card} for stories whose story page carries a desk note written in the last cap_h hours (story_reports.json 'notes').
+    Rank and time come from the scanner cluster when it still exists; the card text comes from the note."""
+    import story_report as SR
+    R = SR.reports() or {}; notes = R.get("notes")
+    if not isinstance(notes, dict): return {}
+    ids = {}
+    for cid, n in notes.items():
+        if not isinstance(n, dict) or cid in skip or " " in str(cid) or not (n.get("what_happened") or "").strip(): continue
+        g = parse_t(n.get("generated_at"))
+        if g and at - timedelta(hours=cap_h) <= g <= at + timedelta(minutes=10): ids[cid] = n
+    if not ids: return {}
+    rows = {}
+    S = src()
+    try:
+        keys = list(ids)
+        for i in range(0, len(keys), 300):
+            part = keys[i:i + 300]
+            for r in S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(part))})", part): rows[r["cluster_id"]] = r
+    finally: S.close()
+    out = {}
+    for cid, n in ids.items():
+        r = rows.get(cid)
+        if r is not None and (int(r["watchlist"] or 0) or not _on_brief_row(r)): continue
+        it = item_of(r, "main", 0) if r is not None else _note_only_item(cid, n)
+        head = (n.get("headline") or "").strip()
+        if head: it["title"] = head; it["title_norm"] = norm_title(head)
+        if n.get("why_it_matters"): it["why"] = n["why_it_matters"]
+        if r is None: it["when"] = parse_t(n.get("generated_at"))
+        out[cid] = it
+    return out
+
+def brief_story_count(issue):
+    """Distinct story cards a brief carries: near, main, politics, notable, updates, follow, plus featured desk stories."""
+    ids = set()
+    for sec in ("near", "main", "politics", "notable", "updates", "follow"):
+        for it in issue.get(sec) or []: ids.add(it.get("cluster_id") or id(it))
+    for f_ in issue.get("featured") or []: ids.add(f_.get("cluster_id") or id(f_))
+    return len(ids)
+
+def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), follows=(), ints=None):
+    """Matt, Dec 3 2026 (t456u/t457u): 'We pulled over a thousand news stories today and you couldn't find 1?' ... 'at least 7 new ones each send'.
+    Every Morning and Evening Brief carries at least min_brief_stories (7) new stories from its window. The strict gates run first (topic, rank
+    floor, 36 h recency, dedupe, story-page brief). When they leave fewer than 7, the gate is relaxed in stages, best candidates first, until
+    there are 7 (merging same-event cards as it goes):
+      1  desk-note stories (the analyst picks, including ones the rank floor dropped), rank 4+, 36 h
+      2  scanner clusters rank 4+ confirmed by 2+ families or an official source, 36 h
+      3  desk notes rank 2+, 36 h
+      4  scanner rank 3+ confirmed, 36 h
+      5  scanner rank 2+ confirmed, 36 h
+      6  window widened to 48 h: desk notes rank 2+, scanner rank 3+
+      7  window widened to 72 h: desk notes rank 2+, scanner rank 2+ (any source count)
+      8  last resort, 72 h: also drops the story-page-brief requirement and the reader's topic filter
+    Never a repeat of anything this reader already got, never an off-brief topic (story_gates), never a Quick-brief card before stage 8.
+    Every relaxation is logged loudly (events table, newsletter log and stdout). -> [(cluster_id, rank, stage)]"""
+    c = c or cfg()
+    pool = issue.pop("_floor_pool", None) or {}
+    need = int(c.get("min_brief_stories") if c.get("min_brief_stories") is not None else 7)
+    if need <= 0 or issue.get("slot") not in ("morning", "evening") or brief_story_count(issue) >= need: return []
+    strict = brief_story_count(issue)
+    ready = _brief_ready_fn(c)
+    stale = {cid for _, cid, _ in (issue.get("stale") or [])}
+    hist = set(hist); collide = set(collide)
+    picked_t = list(sent_titles); added = []
+    skip_ids = lambda: hist | collide | {cid for cid, *_ in added}
+    notes_order = {cid: i for i, cid in enumerate(issue.get("notes_ids") or ())}
+    def fresh(it, hours):
+        t = _event_time(it)
+        return t is None or (at - t).total_seconds() / 3600.0 <= hours
+    rk = lambda it: int(it["rank"]) if it.get("rank") is not None else -1
+    # desk-note stories (one read, 72 h)
+    desk = dict(pool)
+    try:
+        for cid, it in _desk_note_items(at, 72.0, hist | collide | set(desk)).items(): desk.setdefault(cid, it)
+    except Exception as ex:
+        _loud(f"BRIEF FALLBACK could not read the desk notes: {type(ex).__name__}: {ex}")
+    # scanner clusters (one read, 72 h, rank 2+)
+    scan = []
+    try:
+        S = src(); s0 = iso(at - timedelta(hours=72)); s1 = iso(at)
+        try:
+            rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=2 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
+                                ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 1500""", (s0, s1, s0, s1)).fetchall()
+            offi = {}
+            ids = [r["cluster_id"] for r in rows]
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                for x in S.execute(f"SELECT cluster_id, MAX(official) o FROM alerts WHERE cluster_id IN ({','.join('?' * len(part))}) GROUP BY cluster_id", part):
+                    offi[x["cluster_id"]] = x["o"] or 0
+        finally: S.close()
+        scan = [(r, offi.get(r["cluster_id"], 0)) for r in rows]
+    except Exception as ex:
+        _loud(f"BRIEF FALLBACK could not read the scanner DB: {type(ex).__name__}: {ex}")
+    on_brief_cache = {}
+    def on_brief(r):
+        k = r["cluster_id"]
+        if k not in on_brief_cache:
+            try: on_brief_cache[k] = bool(_on_brief_row(r))
+            except Exception: on_brief_cache[k] = False
+        return on_brief_cache[k]
+    def stage_items(kind, min_rank, hours, confirmed, relax_interests):
+        if kind == "desk":
+            # a note whose cluster is gone from the scanner has no rank: only the widest, lowest stages may use it
+            out = [it for cid, it in desk.items() if cid not in stale and ((it.get("rank") is None and min_rank <= 2 and hours >= 48) or rk(it) >= min_rank) and fresh(it, hours)]
+            return sorted(out, key=lambda x: (-rk(x), notes_order.get(x.get("cluster_id"), 10 ** 6), -_when_ts(x)))
+        out = []
+        for r, off in scan:
+            if int(r["rank"] or 0) < min_rank or r["cluster_id"] in stale: continue
+            if confirmed and int(r["eff_families"] or 0) < 2 and not off: continue
+            if not relax_interests and not allcats_ok(r, ints, follows): continue
+            if not on_brief(r): continue
+            t = parse_t(r["event_time"]) or parse_t(r["first_seen"])
+            if t and (at - t).total_seconds() / 3600.0 > hours: continue
+            out.append((r, off))
+        return out
+    STAGES = [("1 desk notes R4+ 36h", "desk", 4, 36, False, True, False), ("2 scanner R4+ confirmed 36h", "scan", 4, 36, True, True, False),
+              ("3 desk notes R2+ 36h", "desk", 2, 36, False, True, False), ("4 scanner R3+ confirmed 36h", "scan", 3, 36, True, True, False),
+              ("5 scanner R2+ confirmed 36h", "scan", 2, 36, True, True, False), ("6a desk notes R2+ 48h", "desk", 2, 48, False, True, False),
+              ("6b scanner R3+ 48h", "scan", 3, 48, False, True, False), ("7a desk notes R2+ 72h", "desk", 2, 72, False, True, False),
+              ("7b scanner R2+ 72h", "scan", 2, 72, False, True, False),
+              ("8 last resort: no story-page-brief or topic filter, 72h", "scan", 2, 72, False, False, True)]
+    used_stages = []
+    for name, kind, mr, hrs, conf, need_brief, last in STAGES:
+        if brief_story_count(issue) >= need: break
+        if last:   # the last resort also lets desk notes in without the brief test (they have one by definition) and widens the reader's topics
+            cands = stage_items("desk", 2, hrs, False, True) + stage_items("scan", mr, hrs, False, True)
+        else:
+            cands = stage_items(kind, mr, hrs, conf, False)
+        took = 0
+        for cand in cands:
+            if brief_story_count(issue) >= need: break
+            if isinstance(cand, tuple): r, off = cand; cid = r["cluster_id"]
+            else: cid = cand.get("cluster_id")
+            if cid in skip_ids() or cid in stale and not last: continue
+            it = item_of(r, "main", off) if isinstance(cand, tuple) else cand
+            tn = it.get("title_norm") or norm_title(it.get("title") or "")
+            if any(similar(tn, x) for x in picked_t): continue
+            if need_brief and ready is not None and not ready(cid): continue
+            picked_t.append(tn); it["section"] = "main"; it["fallback"] = name
+            issue.setdefault("main", []).append(it); added.append((cid, it.get("rank"), name)); took += 1
+            try: merge_same_event(issue)   # one event = one card; a dropped duplicate does not count toward the 7
+            except Exception as ex: log(f"same-event merge skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
+        if took: used_stages.append(f"{name}: +{took}")
+    final = brief_story_count(issue)
+    if not added:
+        _loud(f"BRIEF HAS ONLY {final} STORIES ({issue.get('slot')} ending {iso(at)}): the strict gate gave {strict} and no candidate was left to add "
+              f"(floored {len(issue.get('floored') or [])}, stale {len(stale)}, held {len(issue.get('held') or [])}).")
+        return []
+    issue["quiet"] = False; issue["top_fallback"] = added
+    _loud(f"BRIEF RELAXED to reach {need} stories ({issue.get('slot')} ending {iso(at)}): strict gate gave {strict}, final {final}; " + "; ".join(used_stages)
+          + ("" if final >= need else f". STILL BELOW {need}: nothing else qualified.")
+          + " Added: " + ", ".join(f"{cid} R{r_}" for cid, r_, _ in added))
+    _attach_analysis(issue, at, c)   # analyst notes and trend for the cards just added (also restores the notes lead)
+    sort_sections(issue)
+    return added
+
+def allcats_ok(r, ints, follows):
+    if not ints or "all" in ints: return True
+    return (r["category"] or "other") in ints or r["cluster_id"] in (follows or ())
 
 # ---------------------------------------------------------------- rank floor + strict rank order (Matt t187u, Dec 1 2026 7 PM brief)
 _FLOOR_SECTIONS = ("main", "politics", "notable", "updates", "developing")
@@ -1501,7 +1676,7 @@ def apply_rank_floor(issue, c=None):
                 if it is not None:
                     issue.setdefault(sec, []).append(it); dropped.remove((sec, cid, rk))
             log(("rank floor backfill (thin window): " + "; ".join(f"{sec} {cid} (rank {rk})" for sec, cid, rk in back))[:600], "analysis")
-    issue.pop("_floored_items", None)
+    issue["_floor_pool"] = {cid: it for cid, it in (issue.pop("_floored_items", None) or {}).items()}   # ensure_top_stories may take back the strongest
     issue["floored"] = dropped
     if dropped:
         ids = {cid for _, cid, _ in dropped}
@@ -1667,6 +1842,27 @@ def also_line(it):
     """One short 'Also:' sentence for angles merged into this story (merge_same_event); empty when none."""
     a = [x["text"] for x in (it.get("also") or []) if x.get("text")]
     return ("Also: " + "; ".join(a[:2]) + ".") if a else ""
+
+def _brief_ready_fn(c=None):
+    """-> callable(cluster_id) -> bool: does the story page have a desk brief (the same test _hold_unbriefed applies)?  None when
+    story_reports.json is unavailable (fails open, like the hold)."""
+    c = c or cfg()
+    if not c.get("require_story_brief", True): return None
+    try:
+        import story_report as SR
+        R = SR.reports() or {}
+    except Exception:
+        return None
+    notes = R.get("notes")
+    if not isinstance(notes, dict): return None
+    alias = R.get("alias") or {}
+    hold = {str(x) for x in (R.get("newsletter_hold") or []) if isinstance(x, str)}
+    def ready(cid):
+        cid = str(cid or "")
+        if cid in hold: return False
+        n = notes.get(cid) or notes.get(alias.get(cid) or "")
+        return isinstance(n, dict) and bool((n.get("what_happened") or "").strip())
+    return ready
 
 def _hold_unbriefed(issue, c=None):
     """Matt, Nov 12: nothing goes out in the newsletter unless its story page has a full breakdown ready. Drops every story card whose
