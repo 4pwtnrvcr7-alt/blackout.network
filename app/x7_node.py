@@ -5,7 +5,7 @@ POST /internal/x7/event (scanner-signed with BN_WORKER_SECRET, verified by rende
   {"kind": "hold", "hold": {...}}  -> HOLD email to X7_HOLD_TO through the newsletter sender (Resend), plus a log line
 
 The recipient lives only in the X7_HOLD_TO env var on the web service. It is never committed and never echoed back."""
-import html, json, os, re, time
+import base64, html, json, os, re, time
 
 LOG_DIRS = ("/var/data", os.path.dirname(os.path.abspath(__file__)))
 MAX_LOG = 20_000_000
@@ -95,3 +95,19 @@ def handle(payload):
         append_log({"event": "hold_mail", "id": h.get("id"), "hid": h.get("hid"), "mail": mail, "ts": int(time.time())})
         return 200, {"ok": True, "mail": mail}
     return 400, {"error": "unknown kind"}
+
+
+def handle_image(payload):
+    """POST /internal/x7/image: {"id", "sha", "jpg_b64", "credits": [...], "alt", "meta", "image_kind"}. The exact bytes x7 will upload to X.
+    story_image.register gates them again (same thresholds), stores them on the persistent disk, and from then on /wire/<id> serves them as its hero and
+    og:image / twitter:image (/og/story/<id>.jpg?v=<sha10>). (code, dict)"""
+    import story_image as SI
+    p = payload or {}
+    try: jpg = base64.b64decode(str(p.get("jpg_b64") or ""), validate=True)
+    except Exception: return 400, {"error": "bad image encoding"}
+    meta = p.get("meta") if isinstance(p.get("meta"), dict) else {}
+    code, out = SI.register(str(p.get("id") or ""), jpg, p.get("credits") if isinstance(p.get("credits"), list) else [], meta, alt=p.get("alt") or "",
+                            kind=p.get("image_kind") or "", sha=str(p.get("sha") or "") or None)
+    append_log({"event": "image_registered" if code == 200 else "image_refused", "id": p.get("id"), "code": code, "sha": out.get("sha"), "reasons": out.get("reasons"),
+                "ts": int(time.time())})
+    return code, out

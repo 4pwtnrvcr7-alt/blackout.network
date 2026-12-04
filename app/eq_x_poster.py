@@ -463,7 +463,7 @@ def create_post(requests, kind, c, text, media_id):
     if _AT.leaks(text): raise Failed("source attribution still present after the gate; refusing to publish")
     url = API + "/2/tweets"
     try:
-        r = requests.post(url, headers={**auth_header(kind, c, "POST", url), "User-Agent": UA}, json={"text": text, "media": {"media_ids": [media_id]}}, timeout=60)
+        r = requests.post(url, headers={**auth_header(kind, c, "POST", url), "User-Agent": UA}, json=({"text": text, "media": {"media_ids": [media_id]}} if media_id else {"text": text}), timeout=60)
     except Exception as ex:
         raise Ambiguous(type(ex).__name__)
     if r.status_code in (200, 201):
