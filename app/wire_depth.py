@@ -734,7 +734,7 @@ def ingest(src, res, now):
             _SEEN["rej"].add(cid); _rej("build error"); ST["err"] = ("build %s: %s" % (type(ex).__name__, ex))[:200]; continue
         try:
             import wire_timeline as WT
-            if WT._item_junk(item):
+            if WT._item_junk_raw(item):
                 _SEEN["rej"].add(cid); _rej("item junk"); continue
         except Exception:
             pass
@@ -790,7 +790,7 @@ def mirror(full=False):
                     if not WT._public_row(r, False):
                         continue
                     it = WT._item(r, False, warm_budget=[0], compute=False)
-                    if WT._item_junk(it):
+                    if WT._item_junk_raw(it):
                         continue
                 except Exception:
                     continue
@@ -820,7 +820,7 @@ def mirror(full=False):
                         for r in rows:
                             try:
                                 it = WT._item(r, True, warm_budget=[0])
-                                if WT._item_junk(it):
+                                if WT._item_junk_raw(it):
                                     continue
                             except Exception:
                                 continue
