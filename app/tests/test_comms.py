@@ -2,6 +2,12 @@ import unittest
 import comms
 comms.GATE_ENABLED = False   # legacy suites exercise the app itself; CommsInviteGate turns the gate back on
 
+
+def _lab():
+    """Dec 4 2026: the v1.0 lab page is retired (/comms/lab redirects to /comms), but its builder stays in the repo; the legacy
+    suites below keep checking that markup through comms._lab_page() directly."""
+    return 200, comms._lab_page(), "text/html", dict(comms.GATE_HEADERS)
+
 class CommsLander(unittest.TestCase):
     def test_hero_is_full_viewport_black_no_inner_box(self):
         css = comms.CSS.replace(" ", "")
@@ -58,7 +64,7 @@ class CommsLab(unittest.TestCase):
         self.assertNotIn("noindex", body)
 
     def test_lab_page_hidden_and_clean(self):
-        r = comms.handle_get("/comms/lab", {})
+        r = _lab()
         self.assertEqual(r[0], 200)
         self.assertIn("text/html", r[2])
         html = r[1]
@@ -68,7 +74,7 @@ class CommsLab(unittest.TestCase):
         self.assertNotIn("Open Comms", html)
         self.assertIn("BLACKOUT.NETWORK", html)
         self.assertIsNone(FORBIDDEN.search(html))
-        self.assertEqual(comms.handle_get("/comms/lab/", {})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/lab/", {})[0], 302)   # retired Dec 4 2026: redirects to the real /comms
 
     def test_lab_assets_and_terms(self):
         for name in LAB_FILES:
@@ -177,7 +183,7 @@ class CommsLab(unittest.TestCase):
 
     def test_lab_does_not_load_analytics(self):
         import server
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         if isinstance(html, str):
             html = html.encode("utf-8")
         for path in ("/comms/lab", "/comms/lab/", "/comms/lab?x=1"):
@@ -203,7 +209,7 @@ class CommsLabBootFix(unittest.TestCase):
         comms._reset_relay()
 
     def test_lab_inlines_all_js_and_css(self):
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         # App JS/CSS stay inlined. The only external assets are the shared site menu.
         self.assertNotIn("/api/comms/", html)
         self.assertNotIn('<script src="/comms/', html)
@@ -276,7 +282,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         comms._reset_relay()
 
     def _markup(self):
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         return re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
 
     def test_no_forbidden_words_in_visible_markup(self):
@@ -286,7 +292,7 @@ class CommsLabMessagesLayout(unittest.TestCase):
         # placeholders, aria-labels, titles, alt text
         for attr in re.findall(r'(?:placeholder|aria-label|title|alt|aria-labelledby|data-[a-z-]+)="([^"]*)"', m):
             self.assertIsNone(self.BAD.search(attr), attr)
-        self.assertIsNone(self.BAD.search(re.search(r"<title>(.*?)</title>", comms.handle_get("/comms/lab", {})[1]).group(1)))
+        self.assertIsNone(self.BAD.search(re.search(r"<title>(.*?)</title>", _lab()[1]).group(1)))
 
     def test_no_forbidden_words_in_js_strings(self):
         for n in ("app.js", "flasher.js", "serial.js", "relay.js", "map.js"):
@@ -385,13 +391,13 @@ class CommsLabMessagesLayout(unittest.TestCase):
     def test_no_markup_the_site_rewriters_touch_inside_inline_js(self):
         # server.py's perf_load.rewrite() regex-edits every "<img ...>" / "<video ...>" it sees in text/html (adds loading="lazy" /
         # preload), which corrupts a JS string literal and kills the whole inline script (found live, Dec 2 2026).
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         self.assertIsNone(re.search(r"<img\b|<video\b", html, re.I))
         import perf_load
         self.assertEqual(perf_load.rewrite(html.encode("utf-8")), html.encode("utf-8"))
 
     def test_lab_hidden_everything(self):
-        r = comms.handle_get("/comms/lab", {})
+        r = _lab()
         self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
         self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
         self.assertNotIn("googletagmanager", r[1])
@@ -409,7 +415,7 @@ class CommsLabOnboarding(unittest.TestCase):
             return fh.read()
 
     def _markup(self):
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         return re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
 
     def test_onboarding_markup_plain_language(self):
@@ -429,7 +435,7 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertNotIn('id="onb_id"', m)
         self.assertIn('id="cl_uid"', m)
         self.assertIn('id="cl_qr"', m)
-        self.assertIn("data-bn-standalone", comms.handle_get("/comms/lab", {})[1])
+        self.assertIn("data-bn-standalone", _lab()[1])
 
     def test_node_is_banned_in_visible_ui(self):
         m = self._markup()
@@ -515,7 +521,7 @@ class CommsLabOnboarding(unittest.TestCase):
         self.assertEqual(set(body["events"][0]), {"id", "ts", "sender_id", "iv", "ct"})
 
     def test_lab_still_hidden_and_lander_untouched(self):
-        r = comms.handle_get("/comms/lab", {})
+        r = _lab()
         self.assertIn('<meta name="robots" content="noindex, nofollow">', r[1])
         self.assertEqual(r[3].get("X-Robots-Tag"), "noindex, nofollow")
         code, body, typ = (200, comms._page(), "text/html")
@@ -539,7 +545,7 @@ class CommsLabOnboarding(unittest.TestCase):
 
     def test_lab_send_pipeline_skips_site_chrome(self):
         import server
-        raw = comms.handle_get("/comms/lab", {})[1]
+        raw = _lab()[1]
         if isinstance(raw, str):
             raw = raw.encode("utf-8")
         self.assertIn(b"data-bn-standalone", raw)
@@ -591,7 +597,7 @@ class CommsLabV3(unittest.TestCase):
         d.update(kw); return d
 
     def test_markup_v3_controls(self):
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         for needle in ('id="cl_mapb"', 'aria-label="Map"', 'id="cl_photo"', 'aria-label="Add Photo"', 'accept="image/*"', 'id="cl_cnt"',
                        'id="cl_offn"', "Photos need an internet connection. Text still works over radio.", 'id="cl_tb"', 'id="cl_tb_reply"',
                        'id="cl_rpb"', 'id="cl_lb"', 'id="cl_lb_x"', 'id="cl_map"', 'id="cl_share"', 'data-p="approx"', 'data-p="exact"',
@@ -695,7 +701,7 @@ class CommsLabV3(unittest.TestCase):
         self.assertEqual(comms.handle_delete("/comms/map/other", {})[0], 404)
 
     def test_map_words_and_pills(self):
-        m = self._read("map.js") + comms.handle_get("/comms/lab", {})[1]
+        m = self._read("map.js") + _lab()[1]
         bad = re.compile(r"\bchannels?\b|\brelays?\b|\bmesh\b|\bnodes?\b", re.I)
         vis = [l for l in re.findall(r'"((?:[^"\\\n]|\\.)*)"', self._read("map.js")) if not l.startswith("/comms/")]
         for l in vis:
@@ -814,10 +820,10 @@ class CommsAuth(unittest.TestCase):
     def test_storage_location_rules(self):
         os.environ.pop("BN_COMMS_VAULT_DB", None)
         try:
-            self.assertTrue(self.A.db_path().endswith("comms_vaults.db")); self.assertNotIn("blackout.db", self.A.db_path())
+            self.assertTrue(self.A.db_path().endswith("comms_v2.db")); self.assertNotIn("blackout.db", self.A.db_path())
             old = os.path.ismount; os.path.ismount = lambda d: d == "/var/data"
             old_a = os.access; os.access = lambda p, m: True
-            try: self.assertEqual(self.A.db_path(), "/var/data/comms/comms_vaults.db"); self.assertEqual(self.A.backing()["path_kind"], "persistent_disk")
+            try: self.assertEqual(self.A.db_path(), "/var/data/comms/comms_v2.db"); self.assertEqual(self.A.backing()["path_kind"], "persistent_disk")
             finally: os.path.ismount = old; os.access = old_a
         finally: os.environ["BN_COMMS_VAULT_DB"] = os.path.join(self.tmp, "sub", "comms_vaults.db")
 
@@ -828,7 +834,7 @@ class CommsAuth(unittest.TestCase):
         for needle in ('"BN-COMMS-AUTH-V1|"', '"BN-COMMS-VAULT-V1|"', 'iterations: PBKDF_ITER', "PBKDF_ITER = 150000", "/comms/auth/register", "/comms/auth/login", "/comms/auth/vault", "/comms/auth/password"):
             self.assertIn(needle, js, needle)
         self.assertNotIn("<img", js)
-        page = comms.handle_get("/comms/lab", {})[1]
+        page = _lab()[1]
         for w in ("channel", "relay", "mesh", "meshtastic"):
             self.assertIsNone(re.search(r"<(?:button|label|p|h\d|span|input)[^>]*>[^<]*\b" + w + r"\b", re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.S), re.I), w)
         self.assertEqual((200, comms._page(), "text/html")[1].count("Create Account"), 0)   # public lander untouched
@@ -874,27 +880,33 @@ class CommsInviteGate(unittest.TestCase):
         self.assertEqual(code, 200); self.assertEqual(body, {"ok": True})
         return {"cookie": h["Set-Cookie"].split(";", 1)[0]}, h["Set-Cookie"]
 
-    def test_locked_comms_is_coming_soon_with_invite_box_and_no_app(self):
+    def test_comms_is_open_real_app_no_invite_box(self):
+        """Dec 4 2026 (Matt pt180u): /comms is the real Comms 2.0 app for everyone, no invitation code."""
         code, body, typ, h = comms.handle_get("/comms", {}, headers={})
-        self.assertEqual(code, 200); self.assertIn("Coming soon", body)
-        self.assertIn('id="comms_code"', body); self.assertIn('type="password"', body); self.assertIn("Invitation code", body)
-        self.assertIn("Unlock", body); self.assertNotIn("/comms/assets/", body); self.assertNotIn("data-bn-standalone", body)
+        self.assertEqual(code, 200); self.assertIn("data-bn-standalone", body); self.assertIn('id="im2"', body)
+        self.assertNotIn('id="comms_code"', body); self.assertNotIn("Invitation code", body); self.assertNotIn("Coming soon", body)
         self.assertIn("no-store", h["Cache-Control"])
-        mine = body[body.index('<main'):]
-        for w in ("Relay", "Mesh", "Node", "Channel", "<img"): self.assertNotIn(w, mine)
-        self.assertIn("border-radius:9999px", comms.CSS)
+        self.assertIn("Welcome to Comms", body)
+        self.assertNotIn(self.CODE, body)
 
-    def test_locked_blocks_everything_else(self):
+    def test_open_routes_and_still_gated_legacy_extras(self):
         c, _, _, h = comms.handle_get("/comms/lab", {}, headers={})
         self.assertEqual((c, h["Location"]), (302, "/comms"))
         self.assertEqual(comms.handle_get("/comms/lab/x", {}, headers={})[0], 302)
-        for p in ("/comms/assets/app.js", "/comms/static/app.js", "/api/comms/app.js", "/comms/auth/check", "/comms/api/x",
-                  "/comms/map/state", "/comms/relay/poll", "/comms/relay/poll_many", "/comms/anything"):
-            self.assertEqual(comms.handle_get(p, {}, headers={})[0], 403, p)
-        for p in ("/comms/auth/register", "/comms/auth/login", "/comms/map/presence", "/comms/map/boosters", "/comms/relay/send", "/api/comms/relay/send"):
+        # open: accounts + delivery
+        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers={})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/auth/status", {}, headers={})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/relay/poll_many", {"r": ["ab" * 16 + ":0"]}, headers={})[0], 200)
+        self.assertEqual(comms.handle_get("/comms/relay/poll", {"room": ["ab" * 16]}, headers={})[0], 200)
+        for p in ("/comms/auth/register", "/comms/auth/login", "/comms/relay/send", "/api/comms/relay/send"):
             r = comms.handle_post(p, {}, ip="2.2.2.2", headers={})
-            self.assertEqual((r[0], r[1]), (403, {"error": "invite_required"}), p)
-        self.assertEqual(comms.handle_put("/comms/auth/vault", {}, headers={})[0], 403)
+            self.assertNotEqual(r[0], 403, p)
+        self.assertNotEqual(comms.handle_put("/comms/auth/vault", {}, headers={})[0], 403)
+        # retired v1.0 extras keep the old gate
+        for p in ("/comms/assets/app.js", "/api/comms/app.js", "/comms/map/state", "/comms/anything"):
+            self.assertEqual(comms.handle_get(p, {}, headers={})[0], 403, p)
+        for p in ("/comms/map/presence", "/comms/map/boosters"):
+            self.assertEqual(comms.handle_post(p, {}, ip="2.2.2.2", headers={})[:2], (403, {"error": "invite_required"}), p)
         self.assertEqual(comms.handle_delete("/comms/map/presence", {}, headers={})[0], 403)
 
     def test_invalid_code_no_cookie(self):
@@ -907,34 +919,29 @@ class CommsInviteGate(unittest.TestCase):
         for sub in ("", "anything"):
             code, _, _, h = comms.handle_post("/comms/invite", {"code": sub}, ip="4.4.4.4", headers={})
             self.assertIn(code, (503, 403)); self.assertNotIn("Set-Cookie", h)
-        self.assertNotIn("comms_code", "") 
-        self.assertEqual(comms.handle_get("/comms/auth/check", {}, headers={"cookie": "bn_comms_invite=9999999999.abc"})[0], 403)
+        self.assertEqual(comms.handle_get("/comms/map/state", {}, headers={"cookie": "bn_comms_invite=9999999999.abc"})[0], 403)
 
-    def test_valid_code_sets_signed_httponly_cookie_and_unlocks(self):
+    def test_valid_code_sets_signed_httponly_cookie_and_unlocks_legacy_extras(self):
         hdr, raw = self._cookie()
         for flag in ("HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=2592000"): self.assertIn(flag, raw)
         self.assertNotIn(self.CODE, raw)
-        code, body, typ, h = comms.handle_get("/comms", {}, headers=hdr)
-        self.assertEqual(code, 200); self.assertIn("data-bn-standalone", body); self.assertNotIn('id="comms_code"', body)
-        self.assertIn("no-store", h["Cache-Control"])
-        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=hdr)[0], 200)
+        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=hdr)[0], 302)    # retired either way
         self.assertEqual(comms.handle_get("/comms/assets/app.js", {}, headers=hdr)[0], 200)
         self.assertEqual(comms.handle_get("/api/comms/app.js", {}, headers=hdr)[0], 200)
-        self.assertEqual(comms.handle_get("/comms/auth/check", {"username": ["abcd"]}, headers=hdr)[0], 200)
         self.assertEqual(comms.handle_get("/comms/map/state", {}, headers=hdr)[0], 200)
-        _, raw2 = comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={"x-forwarded-proto": "https"})[2:4][0], comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={"x-forwarded-proto": "https"})[3]["Set-Cookie"]
+        raw2 = comms.handle_post("/comms/invite", {"code": self.CODE}, ip="1.1.1.1", headers={"x-forwarded-proto": "https"})[3]["Set-Cookie"]
         self.assertIn("Secure", raw2)
 
     def test_tampered_or_rotated_cookie_stays_locked(self):
         hdr, _ = self._cookie()
         exp, _, sig = hdr["cookie"].split("=", 1)[1].partition(".")
         bad = {"cookie": "bn_comms_invite=%s.%s" % (exp, sig[:-1] + ("0" if sig[-1] != "0" else "1"))}
-        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=bad)[0], 302)
+        self.assertEqual(comms.handle_get("/comms/map/state", {}, headers=bad)[0], 403)
         self.assertEqual(comms.handle_get("/comms/assets/app.js", {}, headers={"cookie": "bn_comms_invite=1.2"})[0], 403)
         old = {"cookie": "bn_comms_invite=%d.%s" % (int(exp) - 10 ** 9, sig)}
-        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=old)[0], 302)
+        self.assertEqual(comms.handle_get("/comms/map/state", {}, headers=old)[0], 403)
         _os.environ["COMMS_INVITE_CODE"] = "a-rotated-code"
-        self.assertEqual(comms.handle_get("/comms/lab", {}, headers=hdr)[0], 302)
+        self.assertEqual(comms.handle_get("/comms/map/state", {}, headers=hdr)[0], 403)
 
     def test_rate_limit(self):
         for i in range(10):
@@ -973,6 +980,8 @@ class CommsDirectory(unittest.TestCase):
         comms_auth._reset()
         self.iv = base64.b64encode(b"\x01" * 12).decode()
         self.ct = base64.b64encode(os.urandom(300)).decode()
+        self._n = 0
+        self.V = self.reg("qq_viewer")     # Dec 4 2026: lookup + search need a signed-in account (open signup, no invite gate)
 
     def tearDown(self):
         comms.GATE_ENABLED = self._old[0]
@@ -982,7 +991,8 @@ class CommsDirectory(unittest.TestCase):
         self.A._reset(); self.td.cleanup()
 
     def reg(self, u):
-        r = comms.handle_post("/comms/auth/register", {"username": u, "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="1.1.1.1")
+        self._n += 1
+        r = comms.handle_post("/comms/auth/register", {"username": u, "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="1.1.%d.%d" % (self._n // 200, self._n % 200))
         self.assertEqual(r[0], 200); return {"authorization": "Bearer " + r[1]["token"]}
 
     def pub(self, h, **kw):
@@ -993,14 +1003,14 @@ class CommsDirectory(unittest.TestCase):
     def test_publish_and_lookup_case_insensitive_at_prefix(self):
         h = self.reg("rom"); self.assertEqual(self.pub(h)[0], 200)
         for q in ("rom", "ROM", "@Rom"):
-            c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": q})
+            c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": q}, headers=self.V)
             self.assertEqual(c, 200); self.assertTrue(b["ready"]); self.assertEqual(b["username"], "rom")
             self.assertEqual(b["inbox_code"], self.INBOX); self.assertEqual(b["dh"]["x"], self.X); self.assertEqual(b["display_name"], "Rom")
 
     def test_missing_404_and_unready(self):
-        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "nobody"})[:2], (404, {"found": False}))
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "nobody"}, headers=self.V)[:2], (404, {"found": False}))
         self.reg("alex")
-        c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": "alex"})
+        c, b, _, _ = comms.handle_get("/comms/auth/lookup", {"username": "alex"}, headers=self.V)
         self.assertEqual(c, 200); self.assertEqual(b, {"found": True, "ready": False, "username": "alex"})
 
     def test_private_d_stripped_and_bad_input(self):
@@ -1008,21 +1018,23 @@ class CommsDirectory(unittest.TestCase):
         self.assertEqual(self.pub(h, dh={"kty": "EC", "crv": "P-256", "x": self.X, "y": self.Y, "d": "SECRET" + "C" * 37})[0], 200)
         row = self.A._db().execute("SELECT dh_pub FROM comms_vaults WHERE username='rom'").fetchone()[0]
         self.assertNotIn("SECRET", row); self.assertNotIn('"d"', row)
-        self.assertNotIn("SECRET", json.dumps(comms.handle_get("/comms/auth/lookup", {"username": "rom"})[1]))
+        self.assertNotIn("SECRET", json.dumps(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers=self.V)[1]))
         self.assertEqual(self.pub(h, inbox_code="nope")[0], 400)
         self.assertEqual(self.pub(h, dh={"kty": "EC", "crv": "P-384", "x": self.X, "y": self.Y})[0], 400)
         self.assertEqual(self.pub({})[0], 401)
 
-    def test_directory_and_lookup_gated_by_invite_cookie(self):
-        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"
-        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={})[0], 403)
-        self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 403)
+    def test_directory_and_lookup_need_a_signed_in_account(self):
+        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"   # the old gate no longer applies here
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={})[0], 401)
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "rom"}, headers={"authorization": "Bearer x.y"})[0], 401)
+        self.assertEqual(comms.handle_post("/comms/auth/directory", {}, headers={}, ip="3.3.3.3")[0], 401)
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": "qq_viewer"}, headers=self.V)[0], 200)
         self.assertIn('"/comms/auth"', open(_os.path.join(_os.path.dirname(comms.__file__), "render_app.py"), encoding="utf-8").read())
 
     # ---- /comms/auth/search (people directory search)
     def srch(self, q, hdr=None, **kw):
         qs = {"q": [q]}; qs.update(kw)
-        return comms.handle_get("/comms/auth/search", qs, headers=hdr or {"cf-connecting-ip": "7.7.7.7"})
+        return comms.handle_get("/comms/auth/search", qs, headers=dict(self.V, **(hdr or {"cf-connecting-ip": "7.7.7.7"})))
 
     def _seed_people(self):
         self.pub(self.reg("elonmusk"), display_name="Elon Musk")
@@ -1056,7 +1068,7 @@ class CommsDirectory(unittest.TestCase):
     def test_search_empty_whitespace_and_limits(self):
         self._seed_people()
         for q in ("", "   ", "@", "@ ", "_ .-"): self.assertEqual(self.srch(q)[:2], (200, {"users": []}), repr(q))
-        self.assertEqual(comms.handle_get("/comms/auth/search", {}, headers={})[:2], (200, {"users": []}))
+        self.assertEqual(comms.handle_get("/comms/auth/search", {}, headers=self.V)[:2], (200, {"users": []}))
         for i in range(30): self.reg("usr%02d" % i) if False else comms.handle_post("/comms/auth/register", {"username": "usr%02d" % i, "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct}, ip="8.8.%d.1" % i)
         self.assertEqual(len(self.srch("usr")[1]["users"]), 20)
         self.assertEqual(len(self.srch("usr", limit=["5"])[1]["users"]), 5)
@@ -1067,20 +1079,18 @@ class CommsDirectory(unittest.TestCase):
     def test_search_returns_ready_flag_and_only_public_fields(self):
         self._seed_people()
         r = {u["username"]: u for u in self.srch("rom")[1]["users"] + self.srch("elon")[1]["users"]}
-        self.assertEqual(r["rom"], {"username": "rom", "display_name": "", "ready": False})
-        self.assertEqual(r["elonmusk"], {"username": "elonmusk", "display_name": "Elon Musk", "ready": True})
+        self.assertEqual(r["rom"], {"username": "rom", "display_name": "", "ready": False, "avatar": ""})
+        self.assertEqual(r["elonmusk"], {"username": "elonmusk", "display_name": "Elon Musk", "ready": True, "avatar": ""})
         blob = json.dumps(self.srch("m")[1])
         for bad in (self.INBOX, self.X, self.Y, "salt", "verifier", "vault", "token", "auth_hash", "dh"): self.assertNotIn(bad, blob)
-        for u in self.srch("m")[1]["users"]: self.assertEqual(set(u), {"username", "display_name", "ready"})
+        for u in self.srch("m")[1]["users"]: self.assertEqual(set(u), {"username", "display_name", "ready", "avatar"})
 
-    def test_search_gated_by_invite_cookie(self):
-        comms.GATE_ENABLED = True; _os.environ["COMMS_INVITE_CODE"] = "unit-test-code-x9"
+    def test_search_needs_a_signed_in_account(self):
+        self._seed_people()
         r = comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers={})
-        self.assertEqual((r[0], r[1]), (403, {"error": "invite_required"}))
-        hdr = {"cookie": "bn_comms_invite=9999999999.abc"}
-        self.assertEqual(comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers=hdr)[0], 403)
-        ck = comms.handle_post("/comms/invite", {"code": "unit-test-code-x9"}, ip="1.1.1.1", headers={})[3]["Set-Cookie"].split(";")[0]
-        r = comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers={"cookie": ck}); self.assertEqual((r[0], r[1]), (200, {"users": []}))
+        self.assertEqual((r[0], r[1]["users"]), (401, []))
+        self.assertEqual(comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers={"cookie": "bn_comms_invite=9999999999.abc"})[0], 401)
+        self.assertEqual(comms.handle_get("/comms/auth/search", {"q": ["elon"]}, headers=self.V)[1]["users"][0]["username"], "elonmusk")
 
     def test_search_rate_limited(self):
         c = 0
@@ -1091,8 +1101,8 @@ class CommsDirectory(unittest.TestCase):
         d = {"username": "elonmusk", "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct, "display_name": " <b>Elon Musk</b> ",
              "inbox_code": self.INBOX, "dh": {"kty": "EC", "crv": "P-256", "x": self.X, "y": self.Y, "d": "SECRET" + "C" * 37}}
         r = comms.handle_post("/comms/auth/register", d, ip="1.1.1.1"); self.assertEqual(r[0], 200); self.assertTrue(r[1]["ready"])
-        self.assertEqual(self.srch("Elon Musk")[1]["users"], [{"username": "elonmusk", "display_name": "bElon Musk/b", "ready": True}])
-        l = comms.handle_get("/comms/auth/lookup", {"username": "elonmusk"})[1]; self.assertTrue(l["ready"]); self.assertEqual(l["inbox_code"], self.INBOX)
+        self.assertEqual(self.srch("Elon Musk")[1]["users"], [{"username": "elonmusk", "display_name": "bElon Musk/b", "ready": True, "avatar": ""}])
+        l = comms.handle_get("/comms/auth/lookup", {"username": "elonmusk"}, headers=self.V)[1]; self.assertTrue(l["ready"]); self.assertEqual(l["inbox_code"], self.INBOX)
         self.assertNotIn("SECRET", self.A._db().execute("SELECT dh_pub FROM comms_vaults WHERE username='elonmusk'").fetchone()[0])
         # name only (old clients): searchable, not ready; bad keys rejected without creating the account
         r = comms.handle_post("/comms/auth/register", {"username": "rom", "auth_hash": self.AH, "vault_iv": self.iv, "vault_ct": self.ct, "display_name": "Rom"}, ip="1.1.1.2")
@@ -1114,7 +1124,7 @@ class CommsDirectory(unittest.TestCase):
 
     def test_migration_adds_columns_to_old_table(self):
         import sqlite3
-        p = _os.environ["BN_COMMS_VAULT_DB"]
+        p = _os.path.join(self.td.name, "old_layout.db"); _os.environ["BN_COMMS_VAULT_DB"] = p; self.A._reset()
         c = sqlite3.connect(p)
         c.execute("CREATE TABLE comms_vaults (username TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, epoch INTEGER NOT NULL DEFAULT 1, vault_iv TEXT NOT NULL, vault_ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)")
         c.commit(); c.close(); self.A._reset()
@@ -1143,7 +1153,7 @@ class CommsGlobalSiteNav(unittest.TestCase):
         comms.GATE_ENABLED = False
 
     def test_unlocked_lab_includes_global_site_menu_without_topbar(self):
-        html = comms.handle_get("/comms/lab", {})[1]
+        html = _lab()[1]
         self.assertIn("data-bn-standalone", html)          # no main-site footer
         self.assertNotIn('id="bn_topbar"', html)
         self.assertNotIn('<header class="bn-top', html)
@@ -1166,7 +1176,7 @@ class CommsGlobalSiteNav(unittest.TestCase):
         self.assertIsNone(re.search(r"<footer\b", html, re.I))
 
     def test_unlocked_comms_path_includes_the_same_menu(self):
-        html = comms.handle_get("/comms", {})[1]
+        html = _lab()[1]
         self.assertIn("data-bn-standalone", html)
         self.assertNotIn('id="bn_topbar"', html)
         self.assertNotIn('<header class="bn-top', html)
@@ -1214,7 +1224,7 @@ class CommsIMessagePolish(unittest.TestCase):
     def setUp(self):
         comms.GATE_ENABLED = False
         comms._reset_relay()
-        self.html = comms.handle_get("/comms", {})[1]
+        self.html = _lab()[1]
         self.css = open(os.path.join(HERE, "comms_static", "app.css"), encoding="utf-8").read()
         self.js = open(os.path.join(HERE, "comms_static", "app.js"), encoding="utf-8").read()
 
@@ -1359,7 +1369,7 @@ class CommsDeliveryChain(unittest.TestCase):
             dh = {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "B" * 43, "d": "SECRET" * 7}
             c, b = comms_auth.register({"username": "matt", "auth_hash": "a" * 64, "vault_iv": iv, "vault_ct": ct, "inbox_code": "BN-ABCD-EFGH-JKMN-PQRS", "dh": dh}, ip="1.1.1.1")
             self.assertEqual(c, 200); self.assertTrue(b["ready"])
-            code, body = comms_auth.lookup({"username": "matt"}, {}, ip="1.1.1.2")
+            code, body = comms_auth.lookup({"username": "matt"}, {"authorization": "Bearer " + b["token"]}, ip="1.1.1.2")
             self.assertEqual(code, 200); self.assertNotIn("d", body["dh"])
         finally:
             comms_auth._reset(); td.cleanup()
@@ -1378,26 +1388,29 @@ class Comms2Page(unittest.TestCase):
     def _src(self):
         return {n: open(os.path.join(self.STATIC, n), encoding="utf-8").read() for n in ("index.html", "app.css", "app.js")}
 
-    def test_route_registered_and_comms_untouched(self):
+    def _src(self):
+        return {n: open(os.path.join(self.STATIC, n), encoding="utf-8").read() for n in ("index.html", "app.css", "app.js", "net.js")}
+
+    def test_routes_comms_is_the_real_app_and_comms2_redirects(self):
         self.assertEqual(addons.ROUTES.get("/comms2"), "comms2")
         self.assertEqual(addons.ROUTES.get("/comms"), "comms")
         self.assertEqual(addons.ROUTES.get("/api/comms"), "comms")
-        # /comms stays behind its invitation gate (no cookie = public lander)
         old = comms.GATE_ENABLED
-        comms.GATE_ENABLED = True
+        comms.GATE_ENABLED = True       # even with the legacy gate on, /comms is the open app
         try:
             code, body = comms.handle_get("/comms", {}, headers={})[:2]
         finally:
             comms.GATE_ENABLED = old
         self.assertEqual(code, 200)
-        self.assertIn("<h1>Comms</h1>", body)
-        self.assertNotIn("im2-app", body)
+        self.assertIn("im2-app", body); self.assertNotIn("<h1>Comms</h1>", body); self.assertNotIn("Coming soon", body)
+        for p in ("/comms2", "/comms2/"):
+            c, _, _, h = comms2.handle_get(p, {}, headers={})
+            self.assertEqual((c, h["Location"]), (302, "/comms"))
+        self.assertEqual(comms2.handle_get("/comms2/nope", {})[0], 404)
 
     def test_page_is_open_and_self_contained(self):
-        code, body, ctype, hdr = comms2.handle_get("/comms2", {}, headers={})
+        code, body, ctype, hdr = comms.handle_get("/comms", {}, headers={})
         self.assertEqual((code, ctype), (200, "text/html"))
-        self.assertEqual(comms2.handle_get("/comms2/", {})[0], 200)
-        self.assertEqual(comms2.handle_get("/comms2/nope", {})[0], 404)
         self.assertIn("noindex", hdr["X-Robots-Tag"])
         self.assertIn("no-store", hdr["Cache-Control"])
         self.assertNotIn("{{", body)
@@ -1406,8 +1419,9 @@ class Comms2Page(unittest.TestCase):
         self.assertIn("data-bn-standalone", body[:600])
         self.assertIn('id="bn-menu"', body)
         self.assertIn('id="im2"', body)
-        self.assertIn("bn_comms2_state_v1", body)
-        js = body[body.index("Messages sandbox. State stays in this browser only"):]
+        self.assertIn('NS="bn_comms_v3"', body)            # net.js is inlined into the IIFE
+        self.assertIn("function signUp(", body)
+        js = body[body.index("(function(){\"use strict\";"):]
         self.assertLess(js.index("})();"), js.index("</script>"))   # the inlined app bundle is not cut short by a stray </script>
 
     def test_no_analytics_or_site_chrome(self):
@@ -1417,6 +1431,7 @@ class Comms2Page(unittest.TestCase):
             out = server.ga_head(html, path=path)
             self.assertNotIn(b"/bn-ga.js", out)
             self.assertNotIn(b"BN_GA_REGION", out)
+        self.assertEqual(server.ga_head(html, path="/comms"), html)
         src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
         self.assertIn('(_lp == "/comms2" and b"data-bn-standalone"', src)
 
@@ -1434,15 +1449,13 @@ class Comms2Page(unittest.TestCase):
         # native iOS bounce must stay on; only the off-iOS JS rubber band (.im2-jsbounce) may turn the browser stretch off
         self.assertNotRegex(re.sub(r"\.im2-jsbounce[^{]*\{[^}]*\}", "", css), r"overscroll-behavior(-y)?:\s*none")
 
-    def test_chats_default_to_pure_black(self):
+    def test_chats_default_to_pure_black_and_no_sample_data(self):
         js = self._src()["app.js"]
         self.assertNotIn('bg:"sky"', js)
         self.assertNotIn('bg:"aura"', js)
-        self.assertIn('return{v:3,', js)
-        self.assertIn('j.v===1', js)
-        self.assertIn('j.v===2', js)
-        self.assertIn('t.id==="t-zach"&&t.bg==="sky"', js)
-        self.assertIn('t.id==="t-crew"&&t.bg==="aura"', js)
+        self.assertIn('return{v:3,contacts:[],threads:[],filter:"all"', js)
+        for demo in ("Zach Miller", "Harbor Bank", "Corner Market", "Night Shift", "REPLIES", "autoReply", "Reset Demo", "sampleImg", "catThreads"):
+            self.assertNotIn(demo, js, demo)
 
     def test_buttons_are_full_pills_and_menu_close_pill(self):
         css = self._src()["app.css"]
@@ -1500,7 +1513,7 @@ class Comms2Page(unittest.TestCase):
         css = src["app.css"].lower()
         for c in ("#0a84ff", "#30d158", "#ff453a", "#4da3ff"):
             self.assertIn(c, css)
-        self.assertIn("#ff3b30", src["app.js"].lower())
+        self.assertIn("#ff453a", src["app.css"].lower())
         self.assertIn(".im2-o .im2-b{background:#0a84ff", css)
         self.assertIn(".im2-sw[aria-checked=true]{background:#30d158!important}", css)
         for bg in ("sky", "water", "aura", "sunset"):
@@ -1533,9 +1546,9 @@ class Comms2Page(unittest.TestCase):
         self.assertIn('alertBox("Pinned Conversations","You can pin up to "+n+" conversation"+(n===1?"":"s")+". To pin this conversation, unpin another one first."', js)
         for f in ('"Messages"', '"Unknown Senders"', '"Transactions"', '"Promotions"', '"Spam"', '"Recently Deleted"', '"Manage Filtering"'):
             self.assertIn(f, js)
-        for item in ('"Translate"', 't:"Save"', 't:"Share"', '"More\\u2026"', '"Open Link"', '"Copy Link"', '"Add emoji or sticker"'):
+        for item in ('t:"Save"', 't:"Share"', '"More\\u2026"', '"Open Link"', '"Copy Link"', '"Add emoji or sticker"'):
             self.assertIn(item, js)
-        for c in ('>Create New Contact<', '>Add to Existing Contact<', '"Automatically Translate"', 'aria-label="Video call"', '"Block Contact"'):
+        for c in ('>Add to Contacts<', 'aria-label="Message"', 'aria-label="Share Contact"', '"Block Contact"', 'are end-to-end encrypted'):
             self.assertIn(c, js)
         self.assertIn(".im2-ctxov .im2-scrim,.im2-peekov .im2-scrim{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(24px)", css)
         self.assertIn("blur(38px) saturate(190%)", css)
@@ -1555,5 +1568,132 @@ class Comms2Page(unittest.TestCase):
     def test_no_forbidden_words(self):
         bad = re.compile(r"\b(channels?|relay(ed|s)?|meshtastic|mesh|nodes?|sticks?|stones?|radios?)\b", re.I)
         for name, txt in self._src().items():
+            txt = re.sub(r'"/(api/)?comms/relay/[a-z_]+"', '""', txt)   # API paths are not UI
             self.assertIsNone(bad.search(txt), name + ": " + str(bad.search(txt) and bad.search(txt).group(0)))
             self.assertIsNone(FORBIDDEN.search(txt), name)
+
+
+# ---------------------------------------------------------------- Dec 4 2026 (Matt pt180u): Comms 2.0 is the real /comms, blank slate
+class CommsRealSwap(unittest.TestCase):
+    STATIC = os.path.join(HERE, "comms2_static")
+
+    def setUp(self):
+        import comms_auth, tempfile
+        self.A = comms_auth
+        self.td = tempfile.TemporaryDirectory()
+        self._env = {k: os.environ.get(k) for k in ("BN_COMMS_VAULT_DB",)}
+        os.environ["BN_COMMS_VAULT_DB"] = os.path.join(self.td.name, "v2.db")
+        comms_auth._reset(); comms.GATE_ENABLED = False
+        self.iv = base64.b64encode(b"\x02" * 12).decode(); self.ct = base64.b64encode(os.urandom(200)).decode()
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
+        self.A._reset(); self.td.cleanup()
+
+    def _old_store(self, d):
+        import sqlite3
+        os.makedirs(d, exist_ok=True)
+        c = sqlite3.connect(os.path.join(d, "comms_vaults.db")); c.execute("PRAGMA journal_mode=WAL")
+        c.execute("CREATE TABLE comms_vaults (username TEXT PRIMARY KEY, salt BLOB NOT NULL, verifier BLOB NOT NULL, epoch INTEGER NOT NULL DEFAULT 1, vault_iv TEXT NOT NULL, vault_ct TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)")
+        salt = b"s" * 16; ver = self.A._scrypt("c" * 64, salt)
+        for u in ("oldmatt", "oldfriend"): c.execute("INSERT INTO comms_vaults VALUES(?,?,?,1,?,?,1,1)", (u, salt, ver, self.iv, self.ct))
+        c.commit(); c.close()
+        with open(os.path.join(d, "boosters.json"), "w") as fh: fh.write("[]")
+
+    def _sha(self, p):
+        return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+    def test_archive_copies_old_data_read_only_and_leaves_originals(self):
+        d = os.path.join(self.td.name, "disk", "comms"); self._old_store(d)
+        before = {f: self._sha(os.path.join(d, f)) for f in os.listdir(d)}
+        st = self.A.archive_v1(d)
+        self.assertEqual(st["state"], "created")
+        arc = os.path.join(d, "archive_20261204")
+        self.assertEqual(os.stat(arc).st_mode & 0o777, 0o500)
+        man = json.load(open(os.path.join(arc, "MANIFEST.json")))
+        self.assertIn("comms_vaults.db", man["files"]); self.assertIn("boosters.json", man["files"])
+        self.assertEqual(man["files"]["comms_vaults.snapshot.db"]["accounts"], 2)
+        for f in os.listdir(arc):
+            self.assertEqual(os.stat(os.path.join(arc, f)).st_mode & 0o777, 0o400, f)
+        for f, h in before.items():
+            if f.endswith("-shm"): continue
+            self.assertEqual(self._sha(os.path.join(d, f)), h, f)              # originals untouched
+            self.assertEqual(man["files"][f]["sha256"], self._sha(os.path.join(arc, f)))
+        self.assertEqual(self.A.archive_v1(d)["state"], "present")          # idempotent
+        os.chmod(arc, 0o700)   # let the temp dir clean up
+
+    def test_disk_store_is_new_file_and_old_accounts_cannot_sign_in(self):
+        d = os.path.join(self.td.name, "disk", "comms"); self._old_store(d)
+        os.environ.pop("BN_COMMS_VAULT_DB", None); self.A._reset()
+        old = self.A._disk_comms_dir; self.A._disk_comms_dir = lambda: d
+        try:
+            self.assertEqual(self.A.db_path(), os.path.join(d, "comms_v2.db"))
+            code, body = self.A.login({"username": "oldmatt", "auth_hash": "c" * 64}, ip="9.9.9.9")
+            self.assertEqual(code, 401)
+            self.assertEqual(self.A.check({"username": "oldmatt"}, ip="9.9.9.8")[1], {"available": True})
+            st = self.A.status()[1]
+            self.assertEqual((st["store"], st["archive"]["state"], st["invite_required"]), ("comms_v2.db", "created", False))
+            self.assertTrue(os.path.isfile(os.path.join(d, "archive_20261204", "comms_vaults.db")))
+            self.assertTrue(os.path.isfile(os.path.join(d, "comms_vaults.db")))
+            import sqlite3
+            n = sqlite3.connect("file:%s?mode=ro" % os.path.join(d, "comms_vaults.db"), uri=True).execute("SELECT COUNT(*) FROM comms_vaults").fetchone()[0]
+            self.assertEqual(n, 2)                                         # old store left exactly as it was (rollback-safe)
+        finally:
+            self.A._disk_comms_dir = old
+            os.chmod(os.path.join(d, "archive_20261204"), 0o700)
+
+    def _reg(self, u, ip="1.2.3.4", **kw):
+        d = {"username": u, "auth_hash": "d" * 64, "vault_iv": self.iv, "vault_ct": self.ct}; d.update(kw)
+        return comms.handle_post("/comms/auth/register", d, ip=ip, headers={})
+
+    def test_open_signup_rate_limits(self):
+        for i in range(5): self.assertEqual(self._reg("rl%d" % i)[0], 200)
+        self.assertEqual(self._reg("rl9")[0], 429)                          # 5 per IP per 5 min
+        self.assertEqual(self._reg("rl9", ip="5.6.7.8")[0], 200)
+        self.assertEqual(self.A.LIM_REG_HOUR, 12); self.assertEqual(self.A.LIM_REG_GLOBAL, 300)
+        self.assertEqual(self._reg("rl9", ip="5.6.7.9")[0], 409)            # taken; failed attempts are not counted
+
+    def test_delete_account_needs_token_and_password(self):
+        r = self._reg("deleteme"); tok = {"authorization": "Bearer " + r[1]["token"]}
+        self.assertEqual(comms.handle_post("/comms/auth/delete", {"auth_hash": "d" * 64}, ip="1.1.1.1", headers={})[0], 401)
+        self.assertEqual(comms.handle_post("/comms/auth/delete", {"auth_hash": "e" * 64}, ip="1.1.1.1", headers=tok)[0], 401)
+        self._reg("keepme", ip="1.2.3.5")
+        r = comms.handle_post("/comms/auth/delete", {"auth_hash": "d" * 64}, ip="1.1.1.1", headers=tok)
+        self.assertEqual(r[:2], (200, {"ok": True, "deleted": "deleteme"}))
+        self.assertEqual(self.A.check({"username": "deleteme"}, ip="1.1.1.9")[1], {"available": True})
+        self.assertEqual(self.A.check({"username": "keepme"}, ip="1.1.1.9")[1], {"available": False})   # only that one account
+        self.assertEqual(comms.handle_post("/comms/auth/vault", {"vault_iv": self.iv, "vault_ct": self.ct}, ip="1.1.1.1", headers=tok)[0], 401)
+
+    def test_profile_photo_validated_and_public_to_signed_in_users_only(self):
+        av = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff" + b"x" * 300).decode()
+        dh = {"kty": "EC", "crv": "P-256", "x": "A" * 43, "y": "B" * 43}
+        r = self._reg("photo1", inbox_code="BN-ABCD-EFGH-JKMN-PQRS", dh=dh, display_name="Photo One", avatar=av); self.assertEqual(r[0], 200)
+        tok = {"authorization": "Bearer " + r[1]["token"]}
+        self.assertEqual(self._reg("photo2", ip="1.2.3.6", avatar="javascript:alert(1)")[0], 400)
+        self.assertEqual(self._reg("photo3", ip="1.2.3.7", avatar="data:image/jpeg;base64," + "A" * 30000)[0], 400)
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": ["photo1"]}, headers=tok)[1]["avatar"], av)
+        self.assertEqual(comms.handle_get("/comms/auth/lookup", {"username": ["photo1"]}, headers={})[0], 401)
+
+    def test_client_blank_slate_and_setup_flow(self):
+        net = open(os.path.join(self.STATIC, "net.js"), encoding="utf-8").read()
+        app = open(os.path.join(self.STATIC, "app.js"), encoding="utf-8").read()
+        for n in ('k.indexOf("bnc_")===0', 'k==="bn_comms2_state_v1"', 'indexedDB.deleteDatabase("bn_comms_v1")', 'NS="bn_comms_v3"',
+                  "Welcome to Comms", "Already have an account? <b>Sign In</b>", 'autocomplete="new-password"', 'autocomplete="username"',
+                  "Move and Scale", "suggestU(", "API.chk+\"?username=\"", "/comms/auth/delete", "Sign Out", "Delete Account",
+                  'hkdf(sh,"dm|"+[me(),u].sort().join("|"),48)', "sealTo(", "openSealed(", "pushVault(", "mergeS("):
+            self.assertIn(n, net, n)
+        for n in ("No Messages Yet", "data-newmsg", "netSend(cur,msg)", "netTap(cur,m,e,on)", "netEdit(cur,m)", "netUnsend(t0,m)", "/*{{NET}}*/"):
+            self.assertIn(n, app, n)
+        self.assertNotIn("COMMS_INVITE_CODE", net + app)
+
+    def test_visible_page_text_has_no_forbidden_words(self):
+        html = comms.handle_get("/comms", {}, headers={})[1]
+        vis = re.sub(r"<(script|style)\b.*?</\1>", "", html, flags=re.S)
+        net = open(os.path.join(self.STATIC, "net.js"), encoding="utf-8").read()
+        strings = " ".join(re.findall(r"'([^']*)'|\"([^\"]*)\"", net) and [a or b for a, b in re.findall(r"'([^']*)'|\"([^\"]*)\"", net)])
+        strings = re.sub(r"/(api/)?comms/relay/[a-z_]+", "", strings)
+        bad = re.compile(r"\b(channels?|relays?|meshtastic|mesh|nodes?|sticks?|stones?)\b", re.I)
+        self.assertIsNone(bad.search(re.sub(r"<[^>]+>", " ", vis)))
+        self.assertIsNone(bad.search(strings), bad.search(strings) and bad.search(strings).group(0))

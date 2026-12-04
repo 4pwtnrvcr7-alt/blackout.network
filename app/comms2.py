@@ -1,7 +1,7 @@
-""" /comms2 — Comms 2.0: a from-scratch, open (no invitation gate) Apple Messages style sandbox (Matt, Dec 3 2026, t153u).
+""" Comms 2.0 page builder (Matt, Dec 3 2026 t153u; real since Dec 4 2026 pt180u).
 
-Standalone test page next to /comms. It never touches /comms, its invitation gate, the encrypted vault, or any server
-state: every conversation lives only in the visitor's own browser (localStorage key bn_comms2_state_v1).
+/comms serves this app for real: accounts, an encrypted vault and end-to-end messages on the /comms/auth/* and
+/comms/relay/* APIs (net.js is inlined into app.js at the /*{{NET}}*/ marker). /comms2 now redirects to /comms.
 The HTML, CSS and JS are inlined into one response (app/comms2_static/*), so the page is a single request.
 """
 import base64
@@ -12,6 +12,7 @@ import sitenav
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comms2_static")
 PATH = "/comms2"
+LIVE = "/comms"
 HEADERS = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "private, no-store"}
 _cache = {}
 
@@ -34,10 +35,10 @@ def _drawer():
         return ""
 
 
-def page():
+def page(real=True):
     html = _read("index.html")
     css = _read("app.css").replace("</", "<\\/")
-    js = _read("app.js").replace("</script", "<\\/script")
+    js = _read("app.js").replace("/*{{NET}}*/", _read("net.js")).replace("</script", "<\\/script")
     return (html.replace("{{THEME}}", sitenav.UI.THEME_SCRIPT)
                 .replace("{{DRAWER}}", _drawer())
                 .replace("/*{{CSS}}*/", css)
@@ -70,6 +71,6 @@ def handle_get(path, qs=None, headers=None):
         if b is None:
             return 404, "Not found", "text/plain"
         return 200, b, "image/jpeg", {"Cache-Control": "public, max-age=86400", "X-Robots-Tag": "noindex"}
-    if p == PATH:
-        return 200, page(), "text/html", dict(HEADERS)
+    if p == PATH:   # Comms 2.0 is now the real /comms
+        return 302, "", "text/plain", dict(HEADERS, Location=LIVE)
     return 404, "Not found", "text/plain"
