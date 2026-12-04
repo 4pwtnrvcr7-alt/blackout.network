@@ -179,7 +179,16 @@ _FILLER_HINT = re.compile(
 _NEWSY_FILLER_OK = re.compile(
     r"(?i)\b(?:releases?|released|announc\w+|bans?|banned|guidelines?|policy|law|bill|investigat\w+|unveiled|published\s+a)\b"
 )
-_SIGNOFF_LINE = "Tracking this and more on Blackout Network."
+SIGNOFF = "Live updates at blackout.network"
+_SIGNOFF_LINE = SIGNOFF
+
+
+def without_signoff(text):
+    """Post body with the closing tagline removed, so link checks can allow blackout.network only there."""
+    t = str(text or "").rstrip()
+    if t.endswith(SIGNOFF):
+        return t[:-len(SIGNOFF)].rstrip()
+    return str(text or "")
 
 
 def _is_filler_sentence(s):

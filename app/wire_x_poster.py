@@ -45,7 +45,7 @@ import eq_x_poster as X      # the proven X client: OAuth1/2 signing, media uplo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "wire_x_assets")
-SIGNOFF = X.SIGNOFF                     # "Tracking this and more on Blackout Network." (no dot in the name)
+SIGNOFF = X.SIGNOFF                     # "Live updates at blackout.network"
 SHORT_LIMIT = 280
 CARD_PX = 4096
 MAX_BYTES = 5 * 1024 * 1024             # X photo cap
@@ -240,8 +240,18 @@ def _domain_or_boundary(m):
 
 
 def sanitize(t):
-    """Remove every URL, www., e-mail and bare domain; strip @mentions, emoji and control characters. Idempotent."""
-    t = unicodedata.normalize("NFKC", html.unescape(str(t or "")))
+    """Remove every URL, www., e-mail and bare domain; strip @mentions, emoji and control characters. Idempotent.
+
+    The sign-off line "Live updates at blackout.network" is preserved when present, so a full post can be
+    sanitized without dropping the one allowed domain.
+    """
+    raw = unicodedata.normalize("NFKC", html.unescape(str(t or "")))
+    sign = ""
+    body = raw
+    if raw.rstrip().endswith(SIGNOFF):
+        body = raw.rstrip()[:-len(SIGNOFF)].rstrip()
+        sign = SIGNOFF
+    t = body
     t = re.sub(r"[\u200B-\u200F\u2060\uFEFF]", "", t)                         # zero-width characters can hide a domain
     t = re.sub(r"<[^>]+>", " ", t)
     for _ in range(3):
@@ -257,12 +267,17 @@ def sanitize(t):
     t = re.sub(r"[ \t]+([,.;:!?])", r"\1", t)
     t = re.sub(r"[ \t]{2,}", " ", t)
     t = re.sub(r"\(\s*\)", "", t)
-    return "\n".join(l.strip() for l in t.split("\n")).strip()
+    out = "\n".join(l.strip() for l in t.split("\n")).strip()
+    return f"{out}\n\n{sign}" if sign else out
 
 
 def has_link(t):
-    """True when the text still holds anything X could bill as a link."""
-    s = unicodedata.normalize("NFKC", str(t or ""))
+    """True when the text still holds anything X could bill as a link.
+
+    The sign-off "Live updates at blackout.network" is ignored: that one line is the allowed brand URL.
+    The same domain anywhere else in the post still counts as a link.
+    """
+    s = unicodedata.normalize("NFKC", AT.without_signoff(t))
     return bool(_URL_RX.search(s) or _EMAIL_RX.search(s) or _SPACED_DOT.search(s) or _DOMAIN_RX.search(s)
                 or "blackout.network" in s.lower() or re.search(r"\b[a-z0-9-]+\.(?:%s)\b" % _TLDS, s, re.I))
 
@@ -328,6 +343,175 @@ def outlet_names(it):
     return out
 
 
+
+# ------------------------------------------------------------------ official NWS / hazard alerts (Matt t458u)
+_NWS_ISSUED_RX = re.compile(
+    r"^(.+?)\s+issued\s+(.+?)(?:\s+until\s+(.+?))?(?:\s+by\s+NWS\b.*)?$", re.I)
+_UNTIL_RX = re.compile(
+    r"\buntil\s+(\d{1,2}:\d{2}\s*[AP]M(?:\s+[A-Z]{2,4})?|\d{1,2}\s*[AP]M(?:\s+[A-Z]{2,4})?|"
+    r"[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d{2})?\s*[AP]M(?:\s+[A-Z]{2,4})?)", re.I)
+_ALERT_EVENT_RX = re.compile(
+    r"\b((?:Severe\s+|Flash\s+|Coastal\s+|Special\s+|Excessive\s+|Extreme\s+|Dense\s+|High\s+|Heavy\s+|Red\s+)?"
+    r"(?:Thunderstorm|Tornado|Flood|Blizzard|Hurricane|Typhoon|Tropical\s+Storm|Winter\s+Storm|Ice\s+Storm|"
+    r"Fire\s+Weather|Red\s+Flag|Heat|Wind|Tsunami|Storm\s+Surge|Marine|Snow|Freezing\s+Spray|Fog|Frost|Freeze|"
+    r"Gale|Cyclone|Dust\s+Storm|Ashfall|Avalanche|Rip\s+Current|Storm)s?"
+    r"(?:\s+Warning|\s+Watch|\s+Advisory|\s+Statement)?)\b", re.I)
+_HAIL_SIZE_RX = re.compile(
+    r"\b((?:\d+(?:\.\d+)?(?:\s*(?:to|-)\s*\d+(?:\.\d+)?)?\s*(?:inch|in)\.?\s+hail)|"
+    r"(?:pea|marble|dime|nickel|quarter|half[\s-]?dollar|golf[\s-]?ball|ping[\s-]?pong|walnut|"
+    r"hen[\s-]?egg|tennis[\s-]?ball|baseball|tea[\s-]?cup|grapefruit|softball)"
+    r"(?:\s+to\s+[a-z][\w-]*)?[\s-]+size\s+hail)\b", re.I)
+_WIND_RX = re.compile(
+    r"\b(\d{2,3}\s*(?:to\s*|-)\s*\d{2,3}\s*mph|\d{2,3}\s*mph)(?:\s+wind\s+gusts?|\s+winds?|\s+gusts?)?", re.I)
+_HAZARD_EMOJI = (
+    (re.compile(r"\btornado\b", re.I), "\U0001F32A\uFE0F"),
+    (re.compile(r"\b(?:hurricane|typhoon|tropical\s+storm|cyclone|storm\s+surge)\b", re.I), "\U0001F300"),
+    (re.compile(r"\b(?:flash\s+flood|flood|tsunami|coastal\s+flood)\b", re.I), "\U0001F30A"),
+    (re.compile(r"\b(?:blizzard|winter\s+storm|ice\s+storm|heavy\s+snow|winter\s+weather|freeze|frost|freezing)\b", re.I), "\u2744\uFE0F"),
+    (re.compile(r"\b(?:red\s+flag|\bwildfire\b|fire\s+weather|\bfire\s+warning\b)\b", re.I), "\U0001F525"),
+    (re.compile(r"\b(?:excessive\s+heat|heat\s+advisory|heat\s+warning)\b", re.I), "\U0001F321\uFE0F"),
+    (re.compile(r"\b(?:high\s+wind|extreme\s+wind)\b", re.I), "\U0001F4A8"),
+)
+_DEFAULT_ALERT_EMOJI = "\u26A0\uFE0F"
+
+
+def is_official_alert(it):
+    """True for NWS-style warning/watch/advisory posts (weather and hazard).
+
+    A headline that merely contains the word "issued" (e.g. a space-weather news story) is not an official alert.
+    """
+    h = str(it.get("h") or "").strip()
+    k = str(it.get("k") or "").lower()
+    named = bool(re.search(r"\b(?:Warning|Watch|Advisory|Statement)\b", h, re.I))
+    official = bool(re.search(r"\bby\s+NWS\b|\bNational Weather Service\b|\bNWS\b", h, re.I))
+    if official and named:
+        return True
+    if k in ("weather", "hazard") and named:
+        return True
+    return False
+
+
+def alert_event(it):
+    h = str(it.get("h") or "").strip()
+    m = _NWS_ISSUED_RX.match(h)
+    ev = m.group(1).strip() if m else ""
+    if not ev:
+        m2 = _ALERT_EVENT_RX.search(h)
+        ev = m2.group(1).strip() if m2 else ""
+    ev = re.sub(r"\s+", " ", ev)
+    if ev and not re.search(r"\b(?:Warning|Watch|Advisory|Statement)\b", ev, re.I):
+        ev = ev + " Warning" if re.search(r"\bWarning\b", h, re.I) else ev
+    return ev.upper() if ev else (CATS.get(it.get("k"), "HAZARD ALERT"))
+
+
+def alert_emoji(event):
+    for rx, emo in _HAZARD_EMOJI:
+        if rx.search(event or ""):
+            return emo
+    return _DEFAULT_ALERT_EMOJI
+
+
+def alert_place(it):
+    """'Jasper & Tyler, TX' from a coverage label like 'Jasper, TX; Tyler, TX'."""
+    loc = str(it.get("loc") or "").strip()
+    cities, states = [], []
+    try:
+        import location_tags as LT
+    except Exception:
+        LT = None
+    for chunk in re.split(r"[;]", loc):
+        bits = [clean(b) for b in re.split(r"[/,]", chunk) if clean(b)]
+        for b in bits:
+            if re.fullmatch(r"(?:USA|US|United States|U\.S\.A\.?)", b, re.I):
+                continue
+            adm = None
+            if LT and (re.fullmatch(r"[A-Z]{2}", b) or re.fullmatch(r"D\.?C\.?", b, re.I)):
+                adm = LT.expand_admin(b, allow_ambiguous=True)
+                if adm:
+                    code = b if re.fullmatch(r"[A-Z]{2}", b) else next((c for c, tag in LT.US_STATES.items() if tag == adm), b)
+                    if code not in states:
+                        states.append(code)
+                    continue
+            if LT:
+                adm = LT.expand_admin(b, allow_ambiguous=True)
+                if adm and b.lower() in {adm.lower(), *(k.lower() for k, v in {**LT.US_STATES, **LT.CA_PROVINCES}.items() if v == adm)}:
+                    code = next((c for c, tag in LT.US_STATES.items() if tag == adm), b)
+                    if code not in states:
+                        states.append(code)
+                    continue
+            if b and b not in cities:
+                cities.append(b)
+    if not cities:
+        return place_label(it)
+    st = states[0] if states else ""
+    if len(cities) == 1:
+        return f"{cities[0]}, {st}" if st else cities[0]
+    if len(cities) == 2:
+        return f"{cities[0]} & {cities[1]}, {st}" if st else f"{cities[0]} & {cities[1]}"
+    shown = f"{cities[0]}, {cities[1]} & {cities[2]}"
+    if len(cities) > 3:
+        shown = f"{cities[0]}, {cities[1]} & {len(cities) - 2} others"
+    return f"{shown}, {st}" if st else shown
+
+
+def alert_until(it):
+    blob = " ".join(str(it.get(k) or "") for k in ("h", "s", "d"))
+    m = _NWS_ISSUED_RX.match(str(it.get("h") or "").strip())
+    if m and m.group(3):
+        return re.sub(r"\s+", " ", m.group(3)).strip()
+    m = _UNTIL_RX.search(blob)
+    return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+
+
+def alert_hazard_facts(it):
+    """Wind speeds / hail size only when they appear in the NWS text. Never invented."""
+    src = " ".join(str(it.get(k) or "") for k in ("h", "s", "d"))
+    facts = []
+    mw = _WIND_RX.search(src)
+    if mw:
+        w = re.sub(r"\s+", " ", mw.group(0)).strip()
+        if not re.search(r"wind", w, re.I):
+            w = w + " winds"
+        facts.append(w)
+    elif re.search(r"\bdamaging winds?\b", src, re.I):
+        facts.append("damaging winds")
+    mh = _HAIL_SIZE_RX.search(src)
+    if mh:
+        facts.append(re.sub(r"\s+", " ", mh.group(0)).strip())
+    elif re.search(r"\bhail\b", src, re.I):
+        facts.append("hail")
+    return facts
+
+
+def alert_template_body(it):
+    """At most two short sentences: until-when, then only hazard details present in the alert text."""
+    sents = []
+    until = alert_until(it)
+    place = alert_place(it)
+    ev = alert_event(it)
+    if until:
+        sents.append(f"In effect until {until}.")
+    elif place:
+        sents.append(f"A {ev.title()} is in effect for {place}.")
+    else:
+        sents.append(f"A {ev.title()} is in effect.")
+    facts = alert_hazard_facts(it)
+    if facts:
+        phrase = " and ".join(facts)
+        phrase = phrase[0].upper() + phrase[1:]
+        if not phrase.endswith("."):
+            phrase += "."
+        sents.append(phrase)
+    return sents[:2]
+
+
+def alert_header(it):
+    ev = alert_event(it)
+    emo = alert_emoji(ev)
+    loc = alert_place(it)
+    return f"{emo} {ev} \u2014 {loc}" if loc else f"{emo} {ev}"
+
+
 def place_label(it):
     loc = clean(it.get("loc") or "")
     if not loc or loc.lower() in ("global", "not listed", "none", "unknown", "worldwide"): return ""
@@ -339,6 +523,8 @@ def place_label(it):
 
 
 def header(it):
+    if is_official_alert(it):
+        return alert_header(it)
     head = CATS.get(it.get("k"), "DEVELOPING STORY")
     loc = place_label(it)
     return f"{head} \u2014 {loc}" if loc else head
@@ -514,7 +700,7 @@ _SYS = ("You write viral, scroll-stopping, factual alert posts for BLACKOUT.NETW
         "and with energy, no wire boilerplate, no 'reports say'. Then unpack what happened, exactly where (name every city, the full state or "
         "province, never a 2-letter abbreviation like CO or AK; write Colorado, Alaska; the country, and every other location the story "
         "names), who is involved, the key numbers and casualties, why it matters right now, and what is escalating or could unfold next as "
-        "far as the story itself says. Short punchy sentences that read well on a phone. WE ARE THE SOURCE: state facts directly as our own "
+        "far as the story itself says. Short punchy sentences that read well on a phone. Keep the substance; do not pad, restate the same fact, or add generic filler. WE ARE THE SOURCE: state facts directly as our own "
         "reporting. NEVER name or hint at any news outlet, wire service, agency feed, website, social platform or account as the source "
         "(never credit ANY source, outlet, agency, official or person: no 'according to ...', 'per ...', 'citing ...', 'told ...', 'reports from ...', 'reported by ...', 'via ...', 'on Bluesky/Telegram/X', no outlet names). Never mention images, photos, cards, illustrations, screenshots, AI-generated visuals, or write any disclaimer about what is shown (no 'above is an AI image', 'image is illustrative', 'artist's impression', 'authentic photos', 'screenshot added sharpness'). Always name "
         "countries by their name in the copy (write Russia and Ukraine, not only 'Russian'). Plain text only: no "
@@ -606,8 +792,20 @@ def ai_body(it, budget, c, st, opener=None):
 
 
 def compose(it, c, st, max_chars=None, opener=None):
-    """(text, how) for one Wire item: how is 'ai' or 'template'. text is None when nothing safe could be built."""
+    """(text, how) for one Wire item: how is 'ai' or 'template'. text is None when nothing safe could be built.
+
+    Official NWS / hazard alerts use a tight deterministic template (headline + at most two short sentences)
+    and always fit in 280 characters. They never go through the model, so wind/hail details cannot be invented.
+    """
     max_chars = max_chars or c["max_chars"]
+    if is_official_alert(it):
+        max_chars = min(max_chars, SHORT_LIMIT)
+        head = header(it)                    # keep the single hazard emoji; do not run sanitize() on it
+        tags_plain, keep_plain = tag_plan(it)
+        t = fit(head, alert_template_body(it), tags_plain, max_chars, keep_plain)
+        if t and text_ok(t, max_chars):
+            return t, "template"
+        return None, "none"
     head = clean(header(it)); tags_plain, keep_plain = tag_plan(it)
     fixed = x_len(assemble(head, "", tags_plain))
     budget = min(max_chars - fixed, 520)

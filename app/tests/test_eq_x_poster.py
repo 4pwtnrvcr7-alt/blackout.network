@@ -40,7 +40,7 @@ class Format(unittest.TestCase):
     def test_approved_example_exact(self):
         t = E.build_text(ev(time=ALASKA_T))
         self.assertTrue(t.startswith("M5.2 Earthquake \u2014 33 km WSW of Nanwalek, Alaska\n\nOccurred Dec 1 at 9:57 PM ET at a depth of 69.7 km (43 mi) (59.24\u00b0N, 152.47\u00b0W). 858 felt reports"), t)
-        self.assertNotIn("Source", t); self.assertTrue(t.endswith("Tracking this and more on Blackout Network."))
+        self.assertNotIn("Source", t); self.assertTrue(t.endswith("Live updates at blackout.network"))
         for tag in ("#Nanwalek", "#Alaska", "#USA", "#Earthquake", "#Seismic"): self.assertIn(tag, t)
         self.assertLessEqual(len(t), 280); self.assertTrue(E.text_ok(t))
 
@@ -48,8 +48,8 @@ class Format(unittest.TestCase):
         for place in ("St.Helena", "visit www.evil.com now", "https://x.co/a", "Ascension.Island", "5 km N of blackout.network"):
             t = E.build_text(ev(place=place))
             self.assertTrue(E.text_ok(t), t); self.assertNotIn("http", t); self.assertNotIn("www.", t)
-            self.assertNotRegex(t, r"[A-Za-z]\.[A-Za-z]")
-            self.assertTrue(t.endswith("Tracking this and more on Blackout Network."))
+            self.assertNotRegex(E.AT.without_signoff(t), r"[A-Za-z]\.[A-Za-z]")
+            self.assertTrue(t.endswith("Live updates at blackout.network"))
 
     def test_et_conversion_dst_and_standard(self):
         t = lambda y, mo, d, h, mi: int(datetime(y, mo, d, h, mi, tzinfo=timezone.utc).timestamp() * 1000)
@@ -368,8 +368,8 @@ class Multi(unittest.TestCase):
         r = E.poll_once(x, dict(self.env, EQ_X_MAX_PER_POLL="10"), NOW + 30, evs)
         self.assertEqual(len(r["posted"]), 7)
         for t in self.texts(x):
-            self.assertTrue(E.text_ok(t), t); self.assertLessEqual(len(t), 280); self.assertTrue(t.endswith("Tracking this and more on Blackout Network."))
-            self.assertNotRegex(t, r"[A-Za-z]\.[A-Za-z]"); self.assertNotIn("http", t)
+            self.assertTrue(E.text_ok(t), t); self.assertLessEqual(len(t), 280); self.assertTrue(t.endswith("Live updates at blackout.network"))
+            self.assertNotRegex(E.AT.without_signoff(t), r"[A-Za-z]\.[A-Za-z]"); self.assertNotIn("http", t)
         for c in x.calls:
             if c[0].endswith("/2/tweets"): self.assertEqual(c[1]["json"]["media"], {"media_ids": ["111"]})
         self.assertEqual(sum(1 for c in x.calls if c[0].endswith("/2/media/upload")), 7)
