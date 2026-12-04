@@ -471,7 +471,7 @@ class T238(unittest.TestCase):
         self.css = open(os.path.join(self.ROOT, "signal_map_static", "map3.css")).read()
     def test_follow_is_dark_glass_hud_pill(self):
         h, c = self.html, self.css
-        self.assertIn('class="m3-pill m3-flw"', h)
+        self.assertIn('class="m3-b m3-cb m3-flw"', h)
         self.assertIn('role="switch"', h)
         self.assertIn('id="m3_followb"', h)
         self.assertNotIn('class="m3-b m3-follow"', h)
@@ -485,7 +485,7 @@ class T238(unittest.TestCase):
     def test_sound_mute_pill(self):
         h, j, c = self.html, self.js, self.css
         self.assertIn('id="m3_soundb"', h)
-        self.assertIn('class="m3-pill m3-snd"', h)
+        self.assertIn('class="m3-b m3-cb m3-snd"', h)
         self.assertIn('aria-pressed="true"', h)            # sound on by default
         self.assertIn("m3-snd-on", h); self.assertIn("m3-snd-off", h)
         self.assertIn("Sound is on. Tap to mute", h)
