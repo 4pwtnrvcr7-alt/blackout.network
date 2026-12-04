@@ -68,6 +68,29 @@ class T(unittest.TestCase):
         cd = S.chart_data(d, pool, now=now, edge=now - timedelta(hours=5, minutes=30))
         self.assertLessEqual(cd["nh"], 6)
 
+    def test_brief_sentences_keep_abbreviations(self):
+        ss = S._brief_sents("A fire broke out on Thursday, Dec. 3, at a site. Mr. Smith said the U.S. was told. It ended.")
+        self.assertEqual(len(ss), 3)
+        self.assertTrue(ss[0].endswith("at a site."))
+
+    def test_brief_beats_keep_every_sentence(self):
+        txt = " ".join(f"Sentence number {i} is here." for i in range(7))
+        beats = S._brief_beats(txt)
+        self.assertEqual(" ".join(beats), txt)
+        self.assertEqual(beats[0], "Sentence number 0 is here.")
+
+    def test_note_uses_alias_before_the_automatic_writeup(self):
+        import json, tempfile, story_report as SR
+        d = tempfile.mkdtemp(); p = os.path.join(d, "sr.json")
+        json.dump({"notes": {"aaaaaaaaaaaaaaaa": {"what_happened": "Desk text.", "edition": "Dec 4 morning brief"}},
+                   "alias": {"bbbbbbbbbbbbbbbb": "aaaaaaaaaaaaaaaa"}}, open(p, "w"))
+        old = SR.REPORTS; SR.REPORTS = p; SR._RC.update(mt=None, v={})
+        try:
+            self.assertEqual(S._note("aaaaaaaaaaaaaaaa").get("what_happened"), "Desk text.")
+            self.assertEqual(S._note("bbbbbbbbbbbbbbbb").get("what_happened"), "Desk text.")
+        finally:
+            SR.REPORTS = old; SR._RC.update(mt=None, v={})
+
     def test_no_banned_copy(self):
         src = open(S.__file__, encoding="utf-8").read().lower()
         for w in ("verified", "before the news", "first to report"):

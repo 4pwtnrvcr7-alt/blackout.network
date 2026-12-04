@@ -84,12 +84,47 @@ def _pool_items():
         return []
 
 def _note(cid):
+    """Brief for the page. Same precedence as the previous page (story_report.render): a Story v3 brief, then the pushed desk brief /
+    analyst note (story_reports.json 'notes', by cluster id or by the builder's alias), and only then the instant automatic write-up."""
+    try:
+        import story_v3 as V3
+        n = V3._load_v3().get(cid)
+        if isinstance(n, dict): return n
+    except Exception:
+        pass
+    try:
+        import story_report as SR
+        R = SR.reports() or {}
+        notes = R.get("notes") or {}
+        n = notes.get(cid) or notes.get((R.get("alias") or {}).get(cid) or "")
+        if isinstance(n, dict) and n: return n
+    except Exception:
+        pass
     try:
         import story_v3 as V3
         n = V3.note_for(cid)
         return n if isinstance(n, dict) else {}
     except Exception:
         return {}
+
+_ABBR = re.compile(r"(?:\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|No|Mr|Mrs|Ms|Dr|St|Gen|Sen|Rep|Lt|Col|Sgt|Capt|Gov|Pres|Mt|vs|Inc|Co|Corp|Ltd)|\bU\.S|\bU\.K|\bU\.N|\ba\.m|\bp\.m)\.$")
+
+def _brief_sents(text):
+    """Sentences of a desk brief for display: like _sentences, but never splits after Dec. / U.S. / Mr. and the like."""
+    out = []
+    for x in re.split(r"(?<=[.!?])\s+", _clean(text)):
+        x = x.strip()
+        if not x: continue
+        if out and (_ABBR.search(out[-1]) or len(out[-1]) <= 3): out[-1] += " " + x
+        else: out.append(x)
+    return out
+
+def _brief_beats(text):
+    """The full desk brief as beats: the first sentence stands alone as the lede, the rest in groups of two. Nothing is dropped."""
+    ss = _brief_sents(text)
+    if not ss: return []
+    return [ss[0]] + [" ".join(ss[i:i + 2]) for i in range(1, len(ss), 2)]
+
 
 def _place(title, loc):
     try:
@@ -677,15 +712,37 @@ def render(cid, live=False, since=""):
         st_ = note.get("story") if isinstance(note.get("story"), dict) else {}
         secs_ = st_.get("sections") if isinstance(st_.get("sections"), dict) else {}
         wh = secs_.get("happened") or note.get("what_happened") or ""
-        if wh: prose.extend(_sentences(wh)[:6])
+        if wh and note.get("what_happened") and not secs_.get("happened"): prose.extend(_brief_beats(wh))   # desk brief / analyst note: all of it
+        elif wh: prose.extend(_sentences(wh)[:6])
         elif d["summ"] and _clean(d["summ"]) != d["dek"]: prose.append(_clean(d["summ"]))
         if not prose and d["what"]:
             nrm = lambda t: re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
             prose.extend(x for x in _sentences(_clean(d["what"]))[:4] if nrm(x) not in (nrm(d["dek"]), nrm(d["title"])))
     impacts = _sentences(nws.get("impact") or nws.get("b_impacts")) if nws else []
+    # Desk brief label and Analysis: the same words the previous page printed (story_report.render), which the newsletter brief gate looks for
+    desk_note = bool(note.get("what_happened"))
+    brief_lab = ""
+    if desk_note:
+        upd_ = _dt(d["r"].get("updated"))
+        gen_ = _dt(note.get("generated_at"))
+        try:
+            import story_report as SR_
+            when_ = SR_.et(note.get("generated_at"), True)
+        except Exception:
+            when_ = et_full(gen_)
+        brief_lab = (f'<p class="s4-brief-lab">{E(note.get("edition") or "BLACKOUT.NETWORK brief")}, written {E(when_)} from the sources listed below.'
+                     + (" The story has had new reports since." if upd_ and gen_ and upd_ > gen_ else "") + '</p>')
+    analysis = ""
+    if desk_note:
+        an_ = [x for x in (note.get("analysis"), note.get("pattern")) if x and str(x).strip()]
+        if an_:
+            analysis = ('<div class="s4-analysis s4-rv"><p class="s4-an-k">Analysis</p>'
+                        + "".join(f'<p class="s4-an-p">{E(_clean(x))}</p>' for x in an_) + '</div>')
     if prose:
-        body.append(_sec("s4-story", _hd("What happened", "The story") + '<div class="s4-beats">'
-                         + "".join(f'<p class="s4-beat s4-rv">{E(p)}</p>' for p in prose) + '</div>', "s4-wrap s4-mid"))
+        body.append(_sec("s4-story", _hd("What happened", "The story") + brief_lab + '<div class="s4-beats">'
+                         + "".join(f'<p class="s4-beat s4-rv">{E(p)}</p>' for p in prose) + '</div>' + analysis, "s4-wrap s4-mid"))
+    elif brief_lab or analysis:
+        body.append(_sec("s4-story", _hd("What happened", "The story") + brief_lab + analysis, "s4-wrap s4-mid"))
     if impacts:
         body.append(_sec("s4-impact", _hd("Expected impact", "What it could do", "In the National Weather Service's words")
                          + '<ol class="s4-imp">' + "".join(f'<li class="s4-rv"><span>{i + 1:02d}</span><p>{E(x)}</p></li>' for i, x in enumerate(impacts)) + '</ol>', "s4-wrap s4-mid"))
@@ -986,6 +1043,10 @@ body.s4b{background:#05060a}
 .s4-lbx{position:absolute;top:18px;right:18px;min-height:40px}
 .s4-lbc{position:absolute;top:28px;left:22px;margin:0;font:600 12px/1 "S4M",Montserrat,sans-serif;letter-spacing:.2em;color:var(--mu)}
 /* story beats: short scannable blocks */
+.s4 p.s4-brief-lab{font-size:13px;line-height:1.5;color:var(--mu);margin:0;padding:0 0 clamp(28px,4vw,44px);max-width:34em}
+.s4-analysis{margin-top:clamp(28px,4vw,44px);max-width:34em;padding-left:clamp(18px,3vw,32px);border-left:1px solid var(--ln)}
+.s4 p.s4-an-k{font:600 12px/1 "S4M",Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mu);margin:0;padding:0 0 14px}
+.s4 p.s4-an-p{font-size:clamp(16px,1.6vw,19px);line-height:1.6;color:#c4c8d0;margin:0;padding:0 0 14px}
 .s4-beats{display:flex;flex-direction:column;gap:clamp(28px,4vw,44px)}
 .s4-beat{font-size:clamp(19px,2vw,24px);line-height:1.55;color:#dfe2e8;margin:0;max-width:34em;padding-left:clamp(18px,3vw,32px);border-left:1px solid var(--ln2)}
 .s4-beat:first-child{color:#fff;font-size:clamp(22px,2.6vw,30px);line-height:1.45;border-left-color:#fff}
