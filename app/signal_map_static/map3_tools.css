@@ -18,9 +18,9 @@
 .m3-cap,.m3-ctl.m3-cap{position:relative;right:auto;top:auto;z-index:auto;display:flex;flex-direction:column;align-items:stretch;gap:0;width:var(--m3-bw);border-radius:9999px;
   background:var(--m3-glass);-webkit-backdrop-filter:blur(28px) saturate(1.6);backdrop-filter:blur(28px) saturate(1.6);border:.5px solid rgba(255,255,255,.16);
   box-shadow:0 8px 28px rgba(0,0,0,.38),0 1px 2px rgba(0,0,0,.22),inset 0 .5px 0 rgba(255,255,255,.22)}
-body.m3 .m3-cap .m3-b{width:var(--m3-bw);height:var(--m3-bw);border:0;border-radius:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;color:#F5F5F7}
-body.m3 .m3-cap .m3-b:first-child{border-radius:22px 22px 0 0}
-body.m3 .m3-cap .m3-b:last-child{border-radius:0 0 22px 22px}
+body.m3 .m3-cap .m3-b{width:var(--m3-bw);height:var(--m3-bw);border:0;border-radius:9999px;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;color:#F5F5F7}
+body.m3 .m3-cap .m3-b:first-child{border-radius:9999px}
+body.m3 .m3-cap .m3-b:last-child{border-radius:9999px}
 body.m3 .m3-cap .m3-b+.m3-b{box-shadow:inset 0 .5px 0 var(--m3-hair)}
 body.m3 .m3-cap .m3-b:hover{background:rgba(255,255,255,.07)}
 body.m3 .m3-cap .m3-b:active{background:rgba(255,255,255,.14)}
@@ -107,10 +107,10 @@ html.m3-ui-off .m3-rcol,html.m3-ui-off .m3-sheet{opacity:0!important;pointer-eve
 html body.m3 .m3-sheet #bnm_ref,html body.m3 .m3-sheet #bnm_ref.busy,html body.m3 .m3-sheet #bnm_ref.is-filling,html body.m3 .m3-sheet #bnm_ref.is-result{width:var(--m3-bw)!important;height:var(--m3-bw)!important;min-height:var(--m3-bw)!important;max-height:var(--m3-bw)!important;min-width:0!important}
 /* the sheet is a transient popover: while it is open it takes the place of the story card (the card comes back when it closes) */
 body.m3-toolson #m3_card{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
-/* map3.css ends with a full-pill !important rule for every .m3-b: inside a capsule the buttons are the straight segments of ONE pill (only the capsule's outer ends are round), otherwise the inset divider hairlines curve into little circles */
-html body.m3 .m3-cap .m3-b{border-radius:0!important}
-html body.m3 .m3-cap .m3-b:first-child{border-radius:22px 22px 0 0!important}
-html body.m3 .m3-cap .m3-b:last-child{border-radius:0 0 22px 22px!important}
+/* Dec 4 2026 (Matt standing rule): capsule outer shape stays a full pill; each .m3-b inside is a standalone full pill (9999px), not a square segment. */
+html body.m3 .m3-cap .m3-b{border-radius:9999px!important}
+html body.m3 .m3-cap .m3-b:first-child{border-radius:9999px!important}
+html body.m3 .m3-cap .m3-b:last-child{border-radius:9999px!important}
 /* Day / Night legend ("Sun over 22S 53E"): map3.js appends it to <body> (its old key row is gone), where it floated across the map. map3_tools.js moves it into the Key panel. */
 .m3-key .m3-sunkey{position:static;display:flex;flex-wrap:wrap;gap:6px 12px;height:auto;min-height:30px;margin:10px 0 2px;padding:7px 12px;border-radius:16px;background:rgba(255,255,255,.06);-webkit-backdrop-filter:none;backdrop-filter:none;pointer-events:none}
 .m3-key .m3-sunkey em{display:inline}
