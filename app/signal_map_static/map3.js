@@ -20,7 +20,7 @@
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var GENERIC = /^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n\/?a|none|online|internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$/i;
   var rowsRev = 0, dataSig = "";
-  var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0;
+  var rows = [], byId = {}, shown = [], map = null, ready = false, globe = true, spin = !reduce, lastInt = 0, firstLoad = 0, spinning = false;
   var st = { q: "", k: {}, g: {}, loc: null, rad: 25, time: "24h", sev: "", sevs: {}, heat: true, pins: true, lights: false, follow: false, sun: false, northLock: false, theme: "dark", labels: false, santa: false };
   /* Dec 2 2026 (Matt pt338u): Type, Region, Time and Rank restore from the page URL, same keys as /wire (?types= &regions= &time= &ranks=) */
   var U0 = W.BNFilterURL ? W.BNFilterURL.read() : null;
@@ -53,7 +53,8 @@
   var HEATK = { "war/conflict": "conflict", "natural disaster": "weather", "disease": "disease", "cyber": "cyber", "political": "politics", "financial": "markets", "space weather": "space", "infrastructure": "infra", "crime": "crime", "wreck": "wreck", "other": "other" };
 
   /* X deep link (Dec 4 2026, t459u; marker bnStoryDeepLink, checked live by x7_poster before it posts a link):
-     /map?story=<id>&s=x flies to the story's pin and opens its card. The pin is read by id when the loaded rows do not have it;
+     /map?story=<id> flies to the story's pin and opens its card (the story page SHOW ON MAP / View on map button uses this).
+     Optional &s=x marks a link from an X post; it is ignored here. The pin is read by id when the loaded rows do not have it;
      a story with no pin goes to its /wire page instead. Same flight as the critical alert (zoom 8.5, 7.5 on a phone, 4.5 for an area pin).
      storyHold is set the moment the URL is read, so the loader's jump-to-latest and Live Follow cannot move the camera off this story. */
   var storyHold = false;
@@ -540,6 +541,9 @@
     ["park", "fill-color", "#121722", "#6f8a72"], ["landuse", "fill-color", "#151a26", "#9aa49c"]];
   var toneBase = {};
   function dayTone(on) {
+    /* Dec 4 2026 (t513u): the map style (Dark / Standard) keeps its own colours with Day/Night on; the night side is the shade layer on top.
+       (The old day palette repainted land and water, so Dark and Light looked the same in daylight.) */
+    applyTheme(st.theme, true); return;
     if (!on) { applyTheme(st.theme, true); return; }
     TONES.forEach(function (t) { try {
       if (!map.getLayer(t[0])) return; var k = t[0] + t[1];
@@ -581,10 +585,11 @@
     if (!spin || !ready || !globe) return;
     if (Date.now() - lastInt < 9000 || map.isMoving() || map.getZoom() > 3.2 || d.hidden || !$("m3_card").hidden || dockOpen() && small()) { setTimeout(spinTick, 1200); return; }
     var c = map.getCenter(); c.lng -= 5.5;
+    spinning = true;
     map.easeTo({ center: c, duration: 2000, easing: function (t) { return t; }, essential: false });
-    map.once("moveend", function () { setTimeout(spinTick, 0); });
+    map.once("moveend", function () { spinning = false; setTimeout(spinTick, 0); });
   }
-  function userTouched() { lastInt = Date.now(); }
+  function userTouched() { lastInt = Date.now(); if (NS && NS.mode === "auto") northTouch(); }
 
   /* Free spin (Matt t196u). MapLibre's globe drag only moves the centre, so north always stayed up and the globe could never be turned over a pole.
      On the globe a one-finger / left-button drag is now a trackball: the point under the finger follows it, in any direction, past the poles (the
@@ -788,8 +793,9 @@
   var histT = 0, histOn2 = false;
   var TLAB = { "1h": "1H", "6h": "6H", "today": "DAY", "24h": "24H", "7d": "7D", "30d": "30D", "all": "ALL" };
   function paintTime() { var l = $("m3_tlab"), b = $("m3_tbtn"); if (!l || !b) return; var v = st.time || "24h"; l.textContent = TLAB[v] || String(v).toUpperCase();
+    d.querySelectorAll("#m3_ftime button[data-ft]").forEach(function (x) { x.setAttribute("aria-pressed", String(x.getAttribute("data-ft") === v)); });
     var on = d.querySelector('#m3_time button[data-v="' + v + '"]'); b.setAttribute("aria-label", "Time window: " + (on ? on.textContent.trim() : v) + ". Tap to change"); b.title = "Time · " + (on ? on.textContent.trim() : v); }
-  function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
+  function histLoading(on) { histOn2 = !!on; var el = $("m3_time"), c = $("m3_count"); if (el) { el.classList.toggle("m3-busy", !!on); el.setAttribute("aria-busy", on ? "true" : "false"); } var f2 = $("m3_ftime"); if (f2) { f2.classList.toggle("m3-busy", !!on); f2.setAttribute("aria-busy", on ? "true" : "false"); } if (c) c.classList.toggle("m3-hb", !!on); }
   function histRetry(ms) { clearTimeout(histT); histT = setTimeout(function () { histT = 0; if (depth(winOf()) > 1 && needFetch(winOf())) load(false); else histLoading(false); }, ms); }
   function histSeen(j, win) {
     if (depth(win) < 2 || win !== winOf()) { if (depth(winOf()) < 2) histLoading(false); return; }
@@ -1124,6 +1130,9 @@
       if (depth(st.time) < 2) { clearTimeout(histT); histT = 0; histLoading(false); }
       if (needFetch(st.time)) load(false); else apply();
     });
+    /* the Time row inside Filters drives the same handler as the Time pop-out, so both always agree */
+    var ft = $("m3_ftime"); if (ft) ft.addEventListener("click", function (e) { var b = e.target.closest("button[data-ft]"); if (!b) return;
+      var t = $("m3_time").querySelector('button[data-v="' + b.getAttribute("data-ft") + '"]'); if (t) t.click(); });
     $("m3_locf").addEventListener("submit", function (e) { e.preventDefault(); var q = $("m3_loc").value.trim(), m = $("m3_locmsg");
       if (!q) { st.loc = null; m.hidden = true; drawRad(false); apply(); return; }
       m.hidden = false; m.textContent = "Finding " + q + "…";
@@ -1139,13 +1148,10 @@
       drawRad(false); apply(); };
     $("m3_follow").onclick = function () { setFollow(!st.follow); };
     tap1($("m3_followb"), function () { setFollow(!st.follow); });
-    /* Matt t196u: the compass only turns the view back to north when tapped. It never locks, and nothing in the map forces north while you spin. */
-    $("m3_north").onclick = function () {
-      if (!map) return; userTouched(); st.northLock = false;
-      this.setAttribute("aria-pressed", "false"); this.setAttribute("aria-label", "Face north"); this.title = "Face north";
-      map.easeTo({ bearing: 0, pitch: 0, duration: reduce ? 0 : 600, essential: true });
-      setNeedle();
-    };
+    /* Dec 4 2026 (Matt t513u): North is a two-state toggle, remembered in localStorage bn_map_north ("auto" / "off", default off).
+       Auto: about 1.7 s after the last touch, drag, pinch, twist or wheel (and after any glide has stopped), the bearing eases back to north in 750 ms
+       (pitch and centre stay where they are). Any new interaction cancels the ease at once. Off: free rotation, nothing ever snaps. */
+    northInit();
     $("m3_zin").onclick = function () { userTouched(); map && map.zoomIn({ duration: 400 }); };
     $("m3_zout").onclick = function () { userTouched(); map && map.zoomOut({ duration: 400 }); };
     function goHome() { if (!map) return; var h = HOME(); lastInt = 0; map.flyTo({ center: h.center, zoom: h.zoom, pitch: 0, bearing: 0, duration: reduce ? 0 : 1800, essential: true }); }
@@ -1192,6 +1198,56 @@
     setPanel(sf && !small(), true); paintTime();
   }
 
+
+  /* ---------- North: Auto / Off (Matt t513u) ---------- */
+  var NORTH_LS = "bn_map_north", NORTH_IDLE = +W.BN_M3_NORTH_IDLE || 1700, NORTH_MS = 750;
+  var NS = { mode: "auto", t: 0, easing: false, down: 0, last: 0, log: [] };
+  function northPaint() {
+    var b = $("m3_north"); if (!b) return; var on = NS.mode === "auto";
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", on ? "North: Auto. The map turns back to north when you let go. Tap to turn it off" : "North: Off. The map turns freely. Tap for Auto north");
+    b.title = on ? "North: Auto" : "North: Off";
+    b.classList.toggle("m3-nauto", on);
+  }
+  function northEaseNow() {
+    if (!map || NS.mode !== "auto") return;
+    var br = map.getBearing() || 0;
+    if (Math.abs(br) < 0.3) { if (br) map.setBearing(0); return; }
+    if (NS.down || (map.isMoving() && !spinning) || (map.isRotating && map.isRotating()) || (Date.now() - NS.last) < NORTH_IDLE - 50) { northArm(400); return; }
+    NS.easing = true; NS.log.push({ at: Math.round(performance.now()), from: Math.round(br * 10) / 10 });
+    map.easeTo({ bearing: 0, duration: reduce ? 0 : NORTH_MS, easing: function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }, essential: true });
+    map.once("moveend", function () { NS.easing = false; NS.log.push({ end: Math.round(performance.now()), b: Math.round((map.getBearing() || 0) * 10) / 10 }); });
+  }
+  function northArm(ms) { clearTimeout(NS.t); if (NS.mode !== "auto") return; NS.t = setTimeout(northEaseNow, ms == null ? NORTH_IDLE : ms); }
+  /* every user interaction lands here (userTouched() and the canvas listeners below) */
+  function northTouch() { NS.last = Date.now(); if (NS.easing && map) { NS.easing = false; try { map.stop(); } catch (e) {} NS.log.push({ cancel: Math.round(performance.now()) }); } northArm(); }
+  function northSet(mode, fromUser) {
+    NS.mode = mode === "auto" ? "auto" : "off"; try { localStorage.setItem(NORTH_LS, NS.mode); } catch (e) {}
+    northPaint();
+    if (NS.mode === "auto") { NS.last = 0; northArm(fromUser ? 0 : 400); } else { clearTimeout(NS.t); }
+    if (fromUser) note(NS.mode === "auto" ? "North: Auto" : "North: Off", NS.mode === "auto" ? "Turns back to north when you let go" : "Rotate freely");
+  }
+  function northInit() {
+    var m0 = "auto"; try { m0 = localStorage.getItem(NORTH_LS) === "off" ? "off" : "auto"; } catch (e) {}   /* Matt 10:13 ET: new visitors start on Auto; a saved "off" is respected */
+    NS.mode = m0; northPaint();
+    var b = $("m3_north"); if (b) tap1(b, function () { userTouched(); northSet(NS.mode === "auto" ? "off" : "auto", true); });
+    (function hook(n) {
+      if (!map) { if (n < 400) setTimeout(function () { hook(n + 1); }, 50); return; }
+      var el = map.getCanvasContainer();
+      el.addEventListener("pointerdown", function () { NS.down++; lastInt = Date.now(); northTouch(); }, true);   /* any press also pauses the idle spin */
+      var up = function () { NS.down = Math.max(0, NS.down - 1); northTouch(); };
+      W.addEventListener("pointerup", up, true); W.addEventListener("pointercancel", up, true);
+      el.addEventListener("pointermove", function (e) { if (e.buttons || e.pointerType === "touch") northTouch(); }, true);
+      el.addEventListener("wheel", function () { lastInt = Date.now(); northTouch(); }, { passive: true, capture: true });
+      el.addEventListener("touchstart", northTouch, { passive: true, capture: true });
+      el.addEventListener("touchmove", northTouch, { passive: true, capture: true });
+      el.addEventListener("touchend", function (e) { if (!e.touches || !e.touches.length) NS.down = 0; northTouch(); }, { passive: true, capture: true });
+      map.on("rotateend", function () { if (NS.mode === "auto" && !NS.easing) northArm(); });
+      map.on("moveend", function () { if (NS.mode === "auto" && !NS.easing && Math.abs(map.getBearing() || 0) >= 0.3) northArm(); });
+      if (NS.mode === "auto") northArm(800);
+    })(0);
+    W.__m3north = { state: function () { return { mode: NS.mode, down: NS.down, easing: NS.easing, idle: Date.now() - NS.last, log: NS.log.slice(-8) }; }, set: function (m) { northSet(m, false); } };
+  }
 
   /* ---------- Dec 1 2026 (Matt t213u) controls ---------- */
   function tap1(el, fn) { if (!el) return; var last = 0;
@@ -1258,9 +1314,9 @@
     dark: { bg: "#151a27", water: "#04060b", ice: ["#1a1f2b", 0.55], park: "#121722", landuse: "#151a26", waterway: "#05070d", building: "#1b2130",
       rmin: "rgba(240,240,250,.09)", rmaj: "rgba(240,240,250,.13)", ast: "rgba(240,240,250,.10)", aco: "rgba(240,240,250,.26)", acw: 1, lab: "240,240,250", la: 1, halo: "rgba(5,6,10,.92)", hw: 1.3,
       sky: ["#0a0d16", "#2a3550"] },
-    light: { bg: "#f3f4f6", water: "#cfd8e3", ice: ["#ffffff", 0.95], park: "#e3e9e3", landuse: "#e9ebee", waterway: "#c3cfdc", building: "#dfe2e7",
+    light: { bg: "#efefea", water: "#a7c3dc", ice: ["#ffffff", 0.9], park: "#d9e6cf", landuse: "#e7e7e1", waterway: "#a7c3dc", building: "#dcdcd6",
       rmin: "rgba(20,24,32,.10)", rmaj: "rgba(20,24,32,.24)", ast: "rgba(20,24,32,.30)", aco: "rgba(20,24,32,.62)", acw: 1.2, lab: "16,18,24", la: 1.5, halo: "rgba(255,255,255,.95)", hw: 1.4,
-      sky: ["#dfe5ec", "#ffffff"] },
+      sky: ["#0a0d16", "#1c2333"] },
     hc: { bg: "#202020", water: "#000000", ice: ["#3a3a3a", 1], park: "#202020", landuse: "#262626", waterway: "#000000", building: "#333333",
       rmin: "rgba(255,255,255,.28)", rmaj: "rgba(255,255,255,.5)", ast: "rgba(255,255,255,.6)", aco: "#FFFFFF", acw: 1.8, lab: "255,255,255", la: 9, halo: "#000000", hw: 2,
       sky: ["#000000", "#3a3a3a"] },
@@ -1271,7 +1327,7 @@
   function applyTheme(t, keepSun) {
     var T = THEMES[t] || THEMES.dark; if (!map || !map.getLayer || !map.getLayer("bg")) return;
     function pp(l, k, v) { try { if (map.getLayer(l)) map.setPaintProperty(l, k, v); } catch (e) {} }
-    var sunOn = st.sun && !keepSun;
+    var sunOn = false;
     if (!sunOn) { pp("bg", "background-color", T.bg); pp("water", "fill-color", T.water); pp("water", "fill-opacity", 1); pp("ice", "fill-color", T.ice[0]); pp("ice", "fill-opacity", T.ice[1]);
       pp("park", "fill-color", T.park); pp("landuse", "fill-color", T.landuse); pp("admin-state", "line-color", T.ast); pp("admin-country", "line-color", T.aco); }
     pp("waterway", "line-color", T.waterway); pp("building", "fill-color", T.building); pp("road-minor", "line-color", T.rmin); pp("road-major", "line-color", T.rmaj);
@@ -1281,16 +1337,17 @@
     pp("pin", "circle-stroke-width", ["case", ["==", ["get", "a"], 1], t === "hc" ? 3 : 2.2, t === "hc" ? 2 : 1.4]);
     pp("pin2", "circle-stroke-color", t === "light" || t === "day" ? "#0a0c12" : "#FFFFFF");
     pp("heat", "heatmap-opacity", HEAT_OP()); pp("heat", "heatmap-intensity", HEAT_INT());
+    pp("sun", "raster-opacity", t === "light" ? 0.5 : 1);   /* Standard: a softer night side so the light map does not turn to a black half */
     var lw = t === "light" || t === "day" ? "rgba(150,88,10," : "rgba(255,244,228,";
     pp("lights-roads", "line-color", ["match", ["get", "class"], ["motorway", "trunk", "primary"], lw + "0.95)", lw + "0.75)"]);
     pp("lights-urban", "fill-color", lw + "1)");
     pp("lights-glow", "heatmap-color", ["interpolate", ["linear"], ["heatmap-density"], 0, "rgba(0,0,0,0)", 0.2, lw + "0.18)", 0.5, lw + "0.42)", 0.8, lw + "0.7)", 1, lw + "0.9)"]);
     pp("rad-l", "line-color", t === "light" || t === "day" ? "rgba(10,12,18,0.7)" : "rgba(240,240,250,0.55)");
-    try { map.setSky({ "sky-color": T.sky[0], "sky-horizon-blend": 0.6, "horizon-color": T.sky[1], "horizon-fog-blend": 0.7, "fog-color": T.sky[0], "fog-ground-blend": 0.4,
-      "atmosphere-blend": W.bnGlobe ? W.bnGlobe.atmoBlend() : ["interpolate", ["linear"], ["zoom"], 0, 1, 4, 0.85, 7, 0] }); } catch (e) {}
+    try { map.setSky({ "sky-color": T.sky[0], "sky-horizon-blend": 0.6, "horizon-color": (W.bnGlobe && W.bnGlobe.photo && W.bnGlobe.photo()) ? T.sky[1] : T.sky[0], "horizon-fog-blend": 0.7, "fog-color": T.sky[0], "fog-ground-blend": 0.4,
+      "atmosphere-blend": W.bnGlobe ? W.bnGlobe.atmoBlend() : ["interpolate", ["linear"], ["zoom"], 0, 0.12, 4, 0.08, 7, 0] }); } catch (e) {}
     try { map.triggerRepaint(); } catch (e) {}
   }
-  function setTheme(t) { if (!THEMES[t]) t = "dark"; st.theme = t;
+  function setTheme(t) { if (t === "hc") t = "dark"; if (t === "day") t = "light"; if (!THEMES[t]) t = "dark"; st.theme = t;   /* Dec 4 2026 (t513u): the map styles are Satellite, Dark and Standard (light); old Contrast / Day choices map onto them */
     ["dark", "light", "hc", "day"].forEach(function (x) { d.body.classList.toggle("m3-th-" + x, x === t); });
     d.querySelectorAll("#m3_theme button[data-t]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-t") === t)); });
     try { localStorage.setItem("bn_map_theme", t); } catch (e) {}
