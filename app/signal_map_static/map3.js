@@ -1573,7 +1573,8 @@
   function santaRoute() { var c = []; SANTA.forEach(function (p, i) { var lon = p[2]; if (i && Math.abs(lon - c[c.length - 1][0]) > 180) lon += lon < c[c.length - 1][0] ? 360 : -360; c.push([lon, Math.min(85, p[1])]); });
     return { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: c } }] }; }
   function santaInfo() { var p = santaPos(); return { on: st.santa, marker: !!santaMk, layer: !!(map && map.getLayer && map.getLayer("santa-l")), badge: !!($("m3_santab") && !$("m3_santab").hidden), next: p.next, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }; }
-  function setSanta(on) { st.santa = !!on;
+  function santaAllowed() { return CFG.santa === true || CFG.santa === 1 || CFG.santa === "1"; }
+  function setSanta(on) { if (!santaAllowed()) on = false; st.santa = !!on;
     d.querySelectorAll(".m3-santa").forEach(function (b) { b.setAttribute("aria-pressed", String(st.santa)); });
     var bd = $("m3_santab"); if (bd) bd.hidden = !st.santa;
     clearInterval(santaT);
@@ -1593,7 +1594,14 @@
       if (santaMk) { santaMk.remove(); santaMk = null; }
       ["santa-l"].forEach(function (l) { if (map.getLayer(l)) map.removeLayer(l); }); if (map.getSource("santa")) map.removeSource("santa");
     } }
-  function santaBtns() { var dec = new Date().getMonth() === 11;
+  function santaBtns() {
+    if (!santaAllowed()) {
+      st.santa = false;
+      d.querySelectorAll(".m3-santa").forEach(function (b) { b.hidden = true; b.setAttribute("hidden", ""); b.style.display = "none"; });
+      var bd = $("m3_santab"); if (bd) { bd.hidden = true; bd.setAttribute("hidden", ""); }
+      return;
+    }
+    var dec = new Date().getMonth() === 11;
     d.querySelectorAll(".m3-santa").forEach(function (b) { b.classList.toggle("m3-dec", dec); b.onclick = function () { setSanta(!st.santa); }; });
     var x = $("m3_santax"); if (x) x.onclick = function () { setSanta(false); }; }
 

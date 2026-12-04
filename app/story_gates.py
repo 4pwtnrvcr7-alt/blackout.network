@@ -258,7 +258,23 @@ def selection_block_reason(item) -> str | None:
     # Prep how-tos are out of scope for these news gates.
     if item.get("kind") == "prep" or item.get("purpose") == "prep":
         return None
-    return is_hard_blocked(item) or non_english_reason(item) or is_foreign_domestic_nonthreat(item)
+    return is_hard_blocked(item) or press_release_reason(item) or non_english_reason(item) or is_foreign_domestic_nonthreat(item)
+
+
+def press_release_reason(item) -> str | None:
+    """Dec 4 2026 (Matt t527u/t528u): wire-service press releases (PR Newswire, Business Wire, GlobeNewswire, Accesswire ...) and promo / advice
+    copy are never picked for the brief or a social post, unless they are a genuine threat or emergency (official recall, agency release)."""
+    if not isinstance(item, dict):
+        return None
+    try:
+        import press_release as PR
+    except Exception:
+        return None
+    links = item.get("links") or item.get("sources") or []
+    srcs = [item.get("source")] if item.get("source") else []
+    summ = " ".join(str(item.get(k) or "") for k in ("brief", "what", "summary", "dek"))[:1200]
+    why = PR.reason(str(item.get("title") or item.get("headline") or ""), summ, srcs, links if isinstance(links, list) else [])
+    return ("press release or promo copy, not a threat story (%s)" % why) if why else None
 
 
 def _token_set(s: str) -> set[str]:

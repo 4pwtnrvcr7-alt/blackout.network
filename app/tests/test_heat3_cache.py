@@ -379,9 +379,31 @@ class T213(unittest.TestCase):
         self.assertIn('MA.stopGlide(); openFollowed();', self.js)
         self.assertIn("exponentialRampToValueAtTime(0.0001, t1)", self.js)
     def test_santa_easter_egg(self):
-        self.assertEqual(self.html.count('class="m3-santa"'), 1)      # Dec 4 2026: one Santa cell, in the More sheet (December only)
-        self.assertIn("NORAD Santa Tracker · Easter Egg", self.html)
-        for k in ("function setSanta", "santaMk.remove()", 'map.removeSource("santa")', "getMonth() === 11"): self.assertIn(k, self.js)
+        # Matt t518u: hidden by default (BN_SANTA off). Code stays in map3.js so a flag flip restores it.
+        self.assertEqual(self.html.count('class="m3-santa"'), 0)
+        self.assertNotIn("NORAD Santa Tracker", self.html)
+        self.assertNotIn('id="m3_santab"', self.html)
+        self.assertNotIn('m3-santacell', self.html)
+        self.assertNotIn('>Santa</span>', self.html)
+        self.assertIn('"santa": false', self.html)
+        for k in ("function setSanta", "function santaAllowed", "santaMk.remove()", 'map.removeSource("santa")', "getMonth() === 11"):
+            self.assertIn(k, self.js)
+        self.assertIn("if (!santaAllowed()) on = false", self.js)
+        import heat3
+        old = os.environ.get("BN_SANTA")
+        try:
+            os.environ["BN_SANTA"] = "1"
+            on = heat3.page({})
+        finally:
+            if old is None:
+                os.environ.pop("BN_SANTA", None)
+            else:
+                os.environ["BN_SANTA"] = old
+        self.assertEqual(on.count('class="m3-santa"'), 1)  # one Santa cell, in the More sheet (#598)
+        self.assertIn("NORAD Santa Tracker · Easter Egg", on)
+        self.assertIn('"santa": true', on)
+        self.assertIn("m3-santacell", on)
+
     def test_no_emoji_or_secret(self):
         for s in (self.html, self.js, self.css):
             self.assertIsNone(re.search("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2744]", s)); self.assertNotIn("BN_PV_TOKEN", s)

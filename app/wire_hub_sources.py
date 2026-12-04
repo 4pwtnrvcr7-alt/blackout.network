@@ -576,10 +576,7 @@ _a("mac_patent_iam_media", "rss", "https://www.iam-media.com/rss", 600, "patent"
 _a("mac_patent_ieee_spectrum", "rss", "https://spectrum.ieee.org/feeds/feed.rss", 600, "patent", False, "IEEE Spectrum", "gl")
 _a("ipwatchdog", "rss", "https://ipwatchdog.com/feed/", 900, "patent", False, "IPWatchdog", "na")
 _a("mac_patent_law360_ip", "rss", "https://www.law360.com/ip/rss", 600, "patent", False, "Law360 IP", "na")
-_a("mac_patent_pr_newswire_biotech_patent_filter", "rss", "https://www.prnewswire.com/rss/health/biotechnology-latest-news/biotechnology-latest-news-list.rss", 600, "patent", False, "PR Newswire biotech (patent filter)", "na")
-_a("mac_patent_pr_newswire_energy_patent_filter", "rss", "https://www.prnewswire.com/rss/energy/energy-latest-news/energy-latest-news-list.rss", 600, "patent", False, "PR Newswire energy (patent filter)", "na")
-_a("mac_patent_pr_newswire_releases_patent_filter", "rss", "https://www.prnewswire.com/rss/news-releases-list.rss", 600, "patent", False, "PR Newswire releases (patent filter)", "na")
-_a("mac_patent_pr_newswire_technology_patent_filter", "rss", "https://www.prnewswire.com/rss/consumer-technology/technology-latest-news/technology-latest-news-list.rss", 600, "patent", False, "PR Newswire technology (patent filter)", "na")
+# Dec 4 2026 (Matt t527u/t528u): the four PR Newswire "patent filter" feeds are retired: they only brought wire-service press releases (marketing), never threats.
 _a("mac_patent_techdirt", "rss", "https://www.techdirt.com/feed/", 600, "patent", False, "Techdirt", "na")
 _a("mac_patent_the_verge_patent_filter", "rss", "https://www.theverge.com/rss/index.xml", 600, "patent", False, "The Verge (patent filter)", "na")
 _a("patentlyo", "rss", "https://patentlyo.com/feed", 900, "patent", False, "Patently-O", "na")

@@ -98,6 +98,8 @@ function drawerHTML(it){
         ((it.l&&it.l[0])?'<a class="w2-btn tl-go" href="'+esc(it.l[0].u)+'" target="_blank" rel="noopener nofollow">View source record <span aria-hidden="true">&#8599;</span></a>':"");
   var xshare=(!it.a&&it.xu)?'<a class="w2-btn tl-go" href="'+esc(it.xu)+'" target="_blank" rel="noopener noreferrer">Post on X</a>':
     (!it.a?'<a class="w2-btn tl-go" data-xid="'+esc(it.id)+'" href="'+esc(it.xu||xIntent(it))+'" target="_blank" rel="noopener noreferrer">Post on X</a>'+lazyXu(it):"");
+  /* Dec 4 2026 (Matt t545u): Show on map beside Full story and Post on X when the story has coordinates or a resolved Where. Same /map?story=<id>&s=x deep link x7 uses. */
+  var mapBtn=it.ml?'<a class="w2-btn tl-go" href="'+esc(it.ml)+'">Show on map</a>':"";
   warmShare(it);
   var T=tv(it),nt=T!==it?' notranslate" translate="no':"";
   return'<div class="tl-dr"><div class="tl-dri">'+(T.d?'<p class="tl-d'+nt+'">'+hl(T.d)+"</p>":"")+
@@ -108,7 +110,7 @@ function drawerHTML(it){
     (it.a?"":"<div><dt>Reports</dt><dd>"+(it.n||1)+" report"+((it.n||1)===1?"":"s")+(it.f?" &middot; "+it.f+" source famil"+(it.f===1?"y":"ies"):"")+"</dd></div>")+"</dl>"+
     (it.tg&&it.tg.length?'<ul class="tl-tg" aria-label="Tags">'+it.tg.slice(0,7).map(function(t){return"<li>"+esc(t)+"</li>"}).join("")+"</ul>":"")+
     (src?'<p class="tl-sl">Sources</p><ul class="tl-src">'+src+"</ul>":"")+
-    '<div class="tl-act">'+go+xshare+(it.a?'<span class="tl-arch">Archive record</span>':"")+"</div></div></div>";
+    '<div class="tl-act">'+go+mapBtn+xshare+(it.a?'<span class="tl-arch">Archive record</span>':"")+"</div></div></div>";
 }
 /* ---------- Dec 2 2026 (Matt t295u): every story in the visitor's global site language.
    The server already sends non-English stories in English (o = original, ol = source language, tp = English still being made).

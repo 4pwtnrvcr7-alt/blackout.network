@@ -24,6 +24,10 @@ _C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None, "bt": 0.0}
 def on():
     return os.environ.get("BN_MAP3", "1") != "0"
 
+def santa_on():
+    """NORAD Santa Tracker easter egg on /map. Default off (Matt t518u). Restore: BN_SANTA=1."""
+    return (os.environ.get("BN_SANTA") or "0").strip().lower() in ("1", "true", "yes", "on")
+
 def _ok(lat, lon):
     try: la, lo = float(lat), float(lon)
     except (TypeError, ValueError): return False
@@ -1160,12 +1164,14 @@ def page(qs):
     num = lambda n: "…" if n is None else f"{n:,}"
     tbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if tc is not None and not tc.get(k) else ""}" data-k="{E(k)}" aria-pressed="false"><i style="background:{E(col)}"></i>{E(lab)}<em data-n="{E(k)}">{num(None if tc is None else tc.get(k, 0))}</em></button>' for k, lab, col in types)
     rbtn = "".join(f'<button type="button" class="m3-c{" m3-zero" if gc is not None and not gc.get(k) else ""}" data-g="{E(k)}" aria-pressed="false">{E(lab)}<em data-n="{E(k)}">{num(None if gc is None else gc.get(k, 0))}</em></button>' for k, lab in regs)
-    cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24}).replace("<", "\\u003c")
+    santa = santa_on()
+    cfg = json.dumps({"types": [{"k": k, "l": lab, "c": col} for k, lab, col in types], "regions": [{"k": k, "l": lab} for k, lab in regs], "n24": n24, "santa": santa}).replace("<", "\\u003c")
     ico = lambda p: f'<svg viewBox="0 0 24 24" aria-hidden="true">{p}</svg>'
     import rank_filter as RF   # Dec 2 2026 (Matt pt328u): one colour-coded 0-10 rank filter, shared with /wire
     rkf_head, rkf_html = RF.head(), RF.html("m3_rkf", "Rank, 0 to 10. Pick any mix")
-    santa_btn = ('<button type="button" class="m3-santa" aria-pressed="false" aria-label="NORAD Santa Tracker (Easter egg)" title="NORAD Santa Tracker">'
-                 + ico('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>') + '</button>')
+    santa_btn = (('<button type="button" class="m3-santa" aria-pressed="false" aria-label="NORAD Santa Tracker (Easter egg)" title="NORAD Santa Tracker">'
+                 + ico('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2"/>') + '</button>') if santa else "")
+    santa_bar = ('<div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">' + ico('<path d="M6 6l12 12M18 6L6 18"/>') + '</button></div>') if santa else ""
     ktypes = "".join(f'<li><i style="background:{E(col)}"></i>{E(lab)}</li>' for k, lab, col in types)
     return f'''<!doctype html><html lang="en" class="m3-root"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">{theme}
@@ -1218,7 +1224,7 @@ def page(qs):
   <div class="m3-cell" data-tool="spin"><button type="button" class="m3-b" id="m3_spin" aria-label="Pause the globe spin" aria-pressed="true" title="Auto-spin">{ico('<path d="M3 8.5C7 16 14 16.5 21 11.5"/><path d="M15.8 11.1L21 11.5L19.7 16.5"/>')}</button><span class="m3-sl">Spin</span></div>
   <div class="m3-cell" data-tool="hideall"><button type="button" class="m3-b m3-cb m3-hideall" id="m3_hideall" aria-pressed="false" aria-controls="m3_col m3_ctl m3_key" aria-label="Hide map menus and panels" title="Hide controls">{ico('<path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M6.5 6.6C4.5 8 3.2 10 3 12c0 0 3.5 6.5 9 6.5 1.6 0 3-.4 4.3-1.2"/><path d="M17.4 15.4C19.2 14 20.6 12.6 21 12c0 0-3.5-6.5-9-6.5-1.1 0-2.2.2-3.2.7"/>')}</button><span class="m3-sl">Hide</span></div>
   <div class="m3-cell" data-tool="help"><button type="button" class="m3-b m3-cb m3-keybtn" id="m3_keybtn" aria-expanded="false" aria-controls="m3_key" aria-label="Help" title="Help"><span class="m3-q" aria-hidden="true">?</span></button><span class="m3-sl">Help</span></div>
-  <div class="m3-cell m3-santacell" data-tool="santa">{santa_btn}<span class="m3-sl">Santa</span></div>
+  {("<div class=\"m3-cell m3-santacell\" data-tool=\"santa\">" + santa_btn + "<span class=\"m3-sl\">Santa</span></div>") if santa else ""}
  </div>
 </div>
 <div class="m3-pop m3-spop" id="m3_spop" hidden role="status" aria-live="polite"><span id="m3_count" aria-live="polite">Loading signals…</span></div>
@@ -1287,7 +1293,7 @@ def page(qs):
  </div>
  <div class="m3-pf"><button type="button" class="m3-clear" id="m3_clear">Clear all</button><button type="button" class="m3-done" id="m3_done">Show <b id="m3_dn">0</b> signals</button></div>
 </section>
-<div class="m3-santab" id="m3_santab" hidden role="status"><span class="m3-sbx"><b>NORAD Santa Tracker · Easter Egg</b><em id="m3_santan">Next stop</em></span><button type="button" class="m3-x" id="m3_santax" aria-label="Turn off the Santa tracker">{ico('<path d="M6 6l12 12M18 6L6 18"/>')}</button></div>
+{santa_bar}
 <div class="m3-toast" id="m3_toast" role="status" aria-live="polite" hidden></div>
 <div class="m3-tip" id="m3_tip" hidden></div>
 <aside class="m3-card" id="m3_card" hidden aria-live="polite"></aside>
