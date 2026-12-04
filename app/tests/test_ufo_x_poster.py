@@ -39,7 +39,7 @@ class Env:
     """Isolated env + state file + a fixed feed list."""
     def __init__(self, **kw):
         self.dir = tempfile.mkdtemp()
-        self.env = {"UFO_X_STATE": os.path.join(self.dir, "s.json"), "UFO_X_IMAGE_DIR": os.path.join(self.dir, "img"), "UFO_X_MIN_GAP_S": "0", "UFO_X_START_IDX": "0",
+        self.env = {"UFO_X_ENABLED": "1", "UFO_X_STATE": os.path.join(self.dir, "s.json"), "UFO_X_IMAGE_DIR": os.path.join(self.dir, "img"), "UFO_X_MIN_GAP_S": "0", "UFO_X_START_IDX": "0",
                     "X_API_KEY": "k", "X_API_SECRET": "s", "X_ACCESS_TOKEN": "t", "X_ACCESS_TOKEN_SECRET": "ts"}
         self.env.update(kw)
         self._orig = U.feed_sources

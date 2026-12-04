@@ -89,7 +89,7 @@ class Format(unittest.TestCase):
 class Poster(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        self.env = {"EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_IMAGE": os.path.join(self.d, "c.jpg"), "EQ_X_MIN_MAG": "4.5"}
+        self.env = {"EQ_X_ENABLED": "1", "EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_IMAGE": os.path.join(self.d, "c.jpg"), "EQ_X_MIN_MAG": "4.5"}
         with open(self.env["EQ_X_IMAGE"], "wb") as f: f.write(b"\xff\xd8\xff" + b"0" * 2000)
         self.live = dict(self.env, X_API_KEY="k", X_API_SECRET="s", X_ACCESS_TOKEN="t", X_ACCESS_TOKEN_SECRET="ts")
 
@@ -246,7 +246,7 @@ def km_north(lat, km): return lat + km / 111.19
 class Multi(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        self.env = {"EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_IMAGE": os.path.join(self.d, "c.jpg"), "EQ_X_MIN_MAG": "3.0",
+        self.env = {"EQ_X_ENABLED": "1", "EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_IMAGE": os.path.join(self.d, "c.jpg"), "EQ_X_MIN_MAG": "3.0",
                     "X_API_KEY": "k", "X_API_SECRET": "s", "X_ACCESS_TOKEN": "t", "X_ACCESS_TOKEN_SECRET": "ts"}
         with open(self.env["EQ_X_IMAGE"], "wb") as f: f.write(b"\xff\xd8\xff" + b"0" * 2000)
 
@@ -399,7 +399,7 @@ class Rotation(unittest.TestCase):
     """Five square cards, one shared overlay, round-robin with the index persisted in the state file (Matt t296u, t297u)."""
     def setUp(self):
         self.d = tempfile.mkdtemp()
-        self.env = {"EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_MIN_MAG": "3.0", "EQ_X_MAX_PER_POLL": "20",
+        self.env = {"EQ_X_ENABLED": "1", "EQ_X_STATE": os.path.join(self.d, "s.json"), "EQ_X_MIN_MAG": "3.0", "EQ_X_MAX_PER_POLL": "20",
                     "X_API_KEY": "k", "X_API_SECRET": "s", "X_ACCESS_TOKEN": "t", "X_ACCESS_TOKEN_SECRET": "ts"}
         self._orig = E.card_default_path
         E.card_default_path = lambda i: os.path.join(self.d, f"card-{i + 1}.jpg")      # decode into the temp dir, never the repo
