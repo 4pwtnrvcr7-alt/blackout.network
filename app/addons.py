@@ -38,6 +38,11 @@ ROUTES = {
     "/nlwx": "nlwx",                 # Nov 27 2026: signed per-reader 24-hour weather strip PNG for the newsletter (/nlwx/<data>.<sig>.png)
     "/og": "og",                     # per-page Open Graph / Twitter share images (1200x630)
     "/map": "signal_map",             # Global signal map (Control panel v2 look): /map page. Not /maps (printable maps tab).
+    "/santa": "signal_map",            # t518u: Santa Tracker aliases; always 302 to /map (noindex). Feature is off unless BN_SANTA=1.
+    "/santa-tracker": "signal_map",
+    "/santatracker": "signal_map",
+    "/norad-santa": "signal_map",
+    "/noradsanta": "signal_map",
     "/api/signal/feed-health": "feed_health",  # Nov 23 2026: Wire/home staleness; must sit above /api/signal
     "/api/signal": "signal_map",      # /api/signal/app.js, leaflet, world.geojson. Dots come from /api/state, not a new feed.
     "/api/weather": "weather",

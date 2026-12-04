@@ -78,6 +78,11 @@ def sitemap():
             import deactivated   # Nov 24 2026 (Matt): deactivated pages leave the sitemap
             pages = [x for x in pages if not deactivated.is_off(x[0])]
         except Exception: pass
+        # t518u: Santa Tracker aliases must never appear in the sitemap (the feature is off unless BN_SANTA=1, and lives on /map).
+        def _santa_loc(p):
+            s = (p or "").split("?", 1)[0].rstrip("/").lower()
+            return s in ("/santa", "/santa-tracker", "/santatracker", "/norad-santa", "/noradsanta") or s.startswith("/santa/")
+        pages = [x for x in pages if not _santa_loc(x[0])]
         u = [(SITE + p, now if f in ("hourly", "daily") else None, f, pr) for p, f, pr in pages]
         try:
             import social
@@ -92,6 +97,7 @@ def sitemap():
             finally: c.close()
             for r in rows: u.append((f"{SITE}/wire/{r['cluster_id']}", r["updated"], "hourly", "0.6"))
         except Exception: pass
+        u = [row for row in u if not _santa_loc(row[0][len(SITE):] if row[0].startswith(SITE) else row[0])]
         x = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
         for loc, lm, f, pr in u:
             x.append(f"<url><loc>{E(loc)}</loc>" + (f"<lastmod>{E(lm)}</lastmod>" if lm else "") + f"<changefreq>{f}</changefreq><priority>{pr}</priority></url>")
