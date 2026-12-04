@@ -33,7 +33,7 @@ class Strip(unittest.TestCase):
                  "Strike confirmed, posted on Telegram.": "Strike confirmed."}
         for a, b in cases.items(): self.assertEqual(AT.strip_attribution(a), b, a)
     def test_idempotent_and_leaves_hashtags(self):
-        t = "Hit.\n\n#WorldNews #Reuters #NewsAlert\n\nTracking this and more on Blackout Network."
+        t = "Hit.\n\n#WorldNews #Reuters #NewsAlert\n\nLive updates at blackout.network"
         self.assertEqual(AT.strip_attribution(t), t); self.assertFalse(AT.has_attribution(t))
         self.assertEqual(AT.strip_attribution(AT.strip_attribution(BAD)), AT.strip_attribution(BAD))
 

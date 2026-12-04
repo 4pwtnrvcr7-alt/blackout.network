@@ -29,8 +29,9 @@ class UfoAudit(unittest.TestCase):
             self.assertNotIn("#latest", {x.lower() for x in tg})
             self.assertTrue(all(x[1:2].isupper() for x in tg), tg)
             self.assertTrue(t.endswith(USIGN)); self.assertTrue(U.text_ok(t), t); self.assertLessEqual(len(t), 280)
-            self.assertFalse(URLISH.search(t.replace("Blackout Network.", "")), t); self.assertNotIn("http", t)
-            self.assertFalse(re.search(r"blackout\.network", t, re.I))
+            body = t[: -len(USIGN)].rstrip() if t.endswith(USIGN) else t
+            self.assertFalse(URLISH.search(body), t); self.assertNotIn("http", t)
+            self.assertFalse(re.search(r"blackout\.network", body, re.I))
 
     def test_text_ok_refuses_missing_tags_and_any_domain(self):
         good = U.build_text("Glowing orb over Lancaster", "Lancaster, PA, USA"); self.assertTrue(U.text_ok(good))
@@ -57,8 +58,9 @@ class WireAudit(unittest.TestCase):
         tg = W.hashtags(it)
         self.assertNotIn("#WesternUSArcticOffshore", tg); self.assertNotIn("#NationalWeatherService", tg)
         self.assertTrue(5 <= len(tg) <= 7, tg)
-        for want in ("#Alaska", "#Fairbanks", "#Arctic"): self.assertIn(want, tg)
-        for x in tg: self.assertTrue(XG.ok_tag(x.lstrip("#")), x)
+        for want in ("#Alaska", "#Arctic", "#USA"): self.assertIn(want, tg)
+        self.assertNotIn("#Fairbanks", tg)   # NWS office city, not the warned area
+        for x in tg: self.assertTrue(XG.ok_tag(x.lstrip("#")) or XG.ok_place_tag(x.lstrip("#")), x)
 
     def test_missing_tags_are_rebuilt_to_at_least_5(self):
         for tg in ([], ["#A1"], None):
