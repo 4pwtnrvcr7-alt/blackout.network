@@ -90,10 +90,12 @@ class Seed(unittest.TestCase):
         C.seed_set(cols, [mk(i) for i in range(1500)])
         small = {"source": "wire", "cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam"], "rows": []}
         orig = signal_map.heat_payload; signal_map.heat_payload = lambda force=False: small
+        owt = heat3._wt; heat3._wt = lambda: None          # no local Wire at all (the high-rank Wire pass must not add rows here)
         try:
             out = heat3.payload({"win": ["24h"]})
             self.assertEqual(len(out["rows"]), 1500); self.assertFalse(out["counts"]["warming"])
         finally:
+            heat3._wt = owt
             signal_map.heat_payload = orig; C.SEED.update({"cols": None, "rows": None, "at": 0.0, "ver": 0})
     def test_seed_endpoint_refuses_when_not_built(self):
         import heat3, signal_map
@@ -465,13 +467,17 @@ class T214(unittest.TestCase):
         class WT:
             @staticmethod
             def page(*a): calls.append(a); return {"items": items}
-        o = heat3._wt; heat3._wt = lambda: WT; heat3._LIVE["t"] = 0
+        import threading
+        for th in threading.enumerate():                         # a live refresh started by an earlier test must finish first (it would answer for this one)
+            if th.name == "m3-live": th.join(10)
+        o = heat3._wt; heat3._wt = lambda: WT; heat3._LIVE["t"] = 0; heat3._LIVE_BUSY[0] = False
         try:
             a = heat3.payload({"live": ["1"]})
             b = heat3.payload({"live": ["1"], "after": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))]})   # t436u: "after" is read 30 min earlier, so an hour ahead is "nothing new"
             c = heat3.payload({"live": ["1"], "after": ["2000-01-01T00:00:00Z"]})
         finally:
             heat3._wt = o; heat3._LIVE["t"] = 0
+        calls = [c for c in calls if c[2] == heat3.LIVE_N]          # only the live reads (a background map build from an earlier test may page the Wire too)
         self.assertEqual(len(calls), 1)                            # one Wire read for all callers inside LIVE_S
         self.assertEqual(len(a["rows"]), 3); self.assertEqual(b["rows"], []); self.assertEqual(len(c["rows"]), 3)
         self.assertEqual(a["live"]["wire"], 4); self.assertEqual(a["live"]["located"], 3); self.assertEqual(a["cols"], heat3.COLS)
