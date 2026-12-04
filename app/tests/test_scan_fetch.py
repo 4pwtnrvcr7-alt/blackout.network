@@ -1,4 +1,4 @@
-"""Fetch-phase concurrency, timeouts, ETag cache, and slow-source partition.
+"""Fetch-phase concurrency, timeouts and ETag cache.
 
 Does not run a live scan or touch scoring. Run:
   cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_scan_fetch -v
@@ -34,24 +34,11 @@ class PoolFetch(unittest.TestCase):
         self.assertTrue(all(r["ok"] for r in out))
         self.assertLess(elapsed, 1.0, "sequential would be ~1.4s; got %.2fs" % elapsed)
 
-    def test_partition_puts_gdelt_and_telegram_on_the_slow_loop(self):
-        def f_usgs():
-            return []
-        def f_gdelt():
-            return []
-        def f_telegram():
-            return []
-        def f_nws():
-            return []
-        src = [
-            ("USGS", "http://u", f_usgs),
-            ("NWS", "http://n", f_nws),
-            ("GDELT DOC 2.0", "http://g", f_gdelt),
-            ("Telegram public previews", "http://t", f_telegram),
-        ]
-        fast, slow = S._partition_sources(src)
-        self.assertEqual([n for n, _, _ in fast], ["USGS", "NWS"])
-        self.assertEqual([n for n, _, _ in slow], ["GDELT DOC 2.0", "Telegram public previews"])
+    def test_no_partition_helpers_remain(self):
+        # 2026-12-04: all sources every cycle. The old fast/slow partition must not exist.
+        self.assertFalse(hasattr(S, "_partition_sources"))
+        self.assertFalse(hasattr(S, "_kick_slow"))
+        self.assertFalse(hasattr(S, "_SLOW"))
 
 
 class GetCache(unittest.TestCase):

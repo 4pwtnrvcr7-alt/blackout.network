@@ -165,7 +165,7 @@ def count(db, sql):
 def cycle(scanner, geo):
     t0 = time.time()
     r = scanner.scan("worker")
-    ST["last_scan"] = {k: r.get(k) for k in ("status", "fetched", "new", "ok_sources", "failed_sources", "fetch_s", "error")}
+    ST["last_scan"] = {k: r.get(k) for k in ("status", "fetched", "new", "ok_sources", "failed_sources", "configured_sources", "fetched_sources", "fetch_s", "error")}
     ST["last_scan_utc"] = iso()
     try:
         g = geo.run("worker", nom_budget=60, max_seconds=240)

@@ -3,7 +3,7 @@
 Pulls public machine-readable sources, normalizes, clusters (fuzzy cross-source),
 scores severity 0-100, separates watchlist, writes SQLite. Research only."""
 import json, os, re, sqlite3, time, math, html, hashlib, traceback, threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout, ThreadPoolExecutor, as_completed
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
@@ -47,16 +47,16 @@ def parse_t(s):
 def strip(s): return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
 # Fetch-phase knobs only (do not change scoring). Tight timeouts so one hung source cannot dominate the cycle.
 FETCH_TIMEOUT = float(os.environ.get("BN_FETCH_TIMEOUT", "10") or 10)
-FETCH_WORKERS = int(os.environ.get("BN_FETCH_WORKERS", "8") or 8)
-SLOW_EVERY_S = float(os.environ.get("BN_SLOW_EVERY_S", "600") or 600)
-SLOW_MS = int(os.environ.get("BN_SLOW_MS", "12000") or 12000)
-# Functions that are rate-limited or issue many serial GETs. Isolated so they cannot block official/fast sources.
-SLOW_FNS = {"f_gdelt", "f_telegram", "f_youtube_live", "f_bluesky", "f_mastodon"}
-_SLOW = {"names": set(), "last": 0.0, "busy": False, "dyn": set()}
+FETCH_WORKERS = int(os.environ.get("BN_FETCH_WORKERS", "24") or 24)
+# Hard ceiling for one whole cycle's fetch phase. A source still running at this point is recorded as a FAILED fetch
+# (it is never skipped or demoted: it is attempted again next cycle like every other source).
+RATE_LIMIT_MAX_WAIT_S = float(os.environ.get("BN_RATE_LIMIT_MAX_WAIT_S", "8") or 8)
+CYCLE_FETCH_BUDGET_S = float(os.environ.get("BN_CYCLE_FETCH_BUDGET_S", "150") or 150)
+# 2026-12-04 (Matt: ALL SOURCES ALWAYS PUSHING ALL THE TIME): there is no fast/slow lane, no demotion and no kick.
+# scan() attempts every configured source in every cycle. See tests/test_scan_all_sources.py (CI guard).
 _HTTP_CACHE = {}          # url -> {etag, last_mod, body, headers}
-_HTTP_CACHE_MAX = 64
+_HTTP_CACHE_MAX = 256
 _HTTP_CACHE_BYTES = 2 * 1024 * 1024
-_SLOW_LK = threading.Lock()
 
 class _CachedResp:
     """Minimal requests-like response used when a conditional GET returns 304."""
@@ -88,6 +88,15 @@ def get(url, **kw):
         r = _do()
     except (requests.ConnectionError, requests.Timeout):
         r = _do()                                       # one retry, no 3 s sleep (that used to stack on every timeout)
+    if r.status_code == 429:
+        # Provider rate limit: honour Retry-After (capped so one source cannot stall a cycle), then try once more.
+        try: wait = float(r.headers.get("Retry-After") or 0)
+        except Exception: wait = 0.0
+        time.sleep(min(max(wait, 2.0), RATE_LIMIT_MAX_WAIT_S))
+        r = _do()
+    elif r.status_code in (200, 202) and not (r.content or b"").strip():
+        time.sleep(1.5)                                 # empty body is usually a CDN/WAF warm-up or challenge: one patient retry
+        r = _do()
     if r.status_code == 304 and cached and cached.get("body") is not None:
         return _CachedResp(cached["body"], cached.get("headers") or {}, 200)
     r.raise_for_status()
@@ -120,34 +129,30 @@ def _run_source(name, url, fn):
         return {"name": name, "url": url, "ok": 0, "items": [], "note": {},
                 "err": f"{type(ex).__name__}: {str(ex)[:300]}", "ms": int((time.monotonic() - t0) * 1000)}
 
-def _pool_fetch(pairs, workers=None):
-    """Run source fetchers concurrently. Bounded pool; results in completion order."""
+def _pool_fetch(pairs, workers=None, budget_s=None):
+    """Run EVERY source fetcher concurrently and return exactly one result per source, in completion order.
+
+    No source is ever skipped, deferred or demoted. If the cycle budget runs out, each unfinished source is returned as a
+    failed result (so it is counted and shows in the watchdog), not dropped; it is attempted again next cycle."""
     if not pairs:
         return []
+    budget = CYCLE_FETCH_BUDGET_S if budget_s is None else budget_s
     n = max(1, min(int(workers if workers is not None else FETCH_WORKERS), len(pairs)))
-    if n == 1 or len(pairs) == 1:
-        return [_run_source(name, url, fn) for name, url, fn in pairs]
-    out = []
-    with ThreadPoolExecutor(max_workers=n) as ex:
-        futs = [ex.submit(_run_source, name, url, fn) for name, url, fn in pairs]
-        for f in as_completed(futs):
-            out.append(f.result())
+    ex = ThreadPoolExecutor(max_workers=n, thread_name_prefix="scan-src")
+    futs = {ex.submit(_run_source, name, url, fn): (name, url) for name, url, fn in pairs}
+    out, done = [], set()
+    try:
+        for f in as_completed(futs, timeout=budget):
+            out.append(f.result()); done.add(f)
+    except FuturesTimeout:
+        pass
+    for f, (name, url) in futs.items():
+        if f not in done:
+            f.cancel()
+            out.append({"name": name, "url": url, "ok": 0, "items": [], "note": {},
+                        "err": f"TimeoutError: no result within the {budget:.0f}s cycle fetch budget", "ms": int(budget * 1000)})
+    ex.shutdown(wait=False, cancel_futures=True)
     return out
-
-def _is_slow_fn(fn, name=""):
-    n = getattr(fn, "__name__", "") or ""
-    if n in SLOW_FNS:
-        return True
-    if name in _SLOW["dyn"] or n in _SLOW["dyn"]:
-        return True
-    return False
-
-def _partition_sources(sources):
-    fast, slow = [], []
-    for row in sources:
-        name, url, fn = row[0], row[1], row[2]
-        (slow if _is_slow_fn(fn, name) else fast).append(row)
-    return fast, slow
 
 def _record_health(c, result):
     name, url = result["name"], result["url"]
@@ -156,13 +161,10 @@ def _record_health(c, result):
     if result["ok"]:
         c.execute("INSERT OR REPLACE INTO source_health VALUES(?,?,?,?,?,?,?,?)",
                   (name, url, 1, len(result["items"]), iso(now()), iso(now()), None, json.dumps(note)))
-        if result["ms"] >= SLOW_MS and getattr(result, "fn_name", None) not in SLOW_FNS:
-            _SLOW["dyn"].add(name)
     else:
         prev = c.execute("SELECT last_ok FROM source_health WHERE name=?", (name,)).fetchone()
         c.execute("INSERT OR REPLACE INTO source_health VALUES(?,?,?,?,?,?,?,?)",
                   (name, url, 0, 0, iso(now()), prev["last_ok"] if prev else None, result["err"], json.dumps(note)))
-        _SLOW["dyn"].add(name)
     print(f"scan fetch {name}: {result['ms']}ms ok={result['ok']} n={len(result['items'])}"
           + (f" err={result['err'][:80]}" if result['err'] else ""), flush=True)
 
@@ -179,41 +181,6 @@ def _ingest_results(c, results, trigger, started=None, extra_error=None):
     c.execute("INSERT INTO scans(started,finished,trigger,fetched,new_items,ok_sources,failed_sources,error) VALUES(?,?,?,?,?,?,?,?)",
               (started or finished, finished, trigger, len(allitems), len(new), ok, bad, extra_error))
     return new, ok, bad, len(allitems), finished
-
-def _slow_worker(pairs, trigger="slow"):
-    try:
-        results = _pool_fetch(pairs, workers=min(3, max(1, len(pairs))))
-        if not SCAN_LOCK.acquire(timeout=180):
-            print("scan slow: skipped ingest, lock busy", flush=True)
-            return
-        try:
-            c = db()
-            try:
-                _ingest_results(c, results, trigger)
-                c.commit()
-            finally:
-                c.close()
-        finally:
-            SCAN_LOCK.release()
-    except Exception:
-        traceback.print_exc()
-    finally:
-        with _SLOW_LK:
-            _SLOW["busy"] = False
-            _SLOW["last"] = time.time()
-
-def _kick_slow(pairs, trigger="slow"):
-    if not pairs:
-        return False
-    now_t = time.time()
-    with _SLOW_LK:
-        if _SLOW["busy"]:
-            return False
-        if _SLOW["last"] and now_t - _SLOW["last"] < SLOW_EVERY_S:
-            return False
-        _SLOW["busy"] = True
-    threading.Thread(target=_slow_worker, args=(pairs, trigger), name="scan-slow", daemon=True).start()
-    return True
 
 def local(tag): return tag.split("}", 1)[-1]
 def rss_items(text):
@@ -818,18 +785,37 @@ def rank_cluster(rows, exs, score, conf, nf, official, news_only, rising, tiers)
     return max(0, min(10, int(r)))
 
 # ---------------------------------------------------------------- scan
+def _watchdog(c, configured, results, trigger, fetch_s):
+    """Per-cycle source-health watchdog (blackout-network-source-health). Log lines only; nothing is sent anywhere."""
+    fetched = len(results)
+    okn = sum(1 for r in results if r["ok"])
+    failing = sorted(r["name"] for r in results if not r["ok"])
+    print(f"scan watchdog: trigger={trigger} configured={configured} fetched={fetched} ok={okn} fail={len(failing)} "
+          f"fetch_s={fetch_s} failing={failing}", flush=True)
+    if fetched < configured:
+        print(f"ALERT scan watchdog: fetched {fetched} < configured {configured}", flush=True)
+    try:
+        cut = iso(now() - timedelta(hours=2))
+        stale = [r[0] for r in c.execute(
+            "SELECT name FROM source_health WHERE ok=0 AND COALESCE(last_ok, '') < ? ORDER BY name", (cut,))]
+        if stale:
+            print(f"ALERT scan watchdog: {len(stale)} source(s) failing 2+ hours: {stale[:40]}", flush=True)
+        r6 = c.execute("SELECT MAX(COALESCE(updated, first_seen)) FROM clusters WHERE rank >= 6").fetchone()
+        last6 = r6[0] if r6 else None
+        if not last6 or last6 < iso(now() - timedelta(hours=12)):
+            print(f"ALERT scan watchdog: no rank 6+ cluster in 12 hours (latest: {last6})", flush=True)
+    except Exception as ex:
+        print(f"scan watchdog: alert checks failed: {type(ex).__name__}: {ex}", flush=True)
+    return {"configured": configured, "fetched": fetched, "ok": okn, "fail": len(failing), "failing": failing}
+
 def scan(trigger="scheduled"):
     if not SCAN_LOCK.acquire(blocking=False):
         return {"status": "busy"}
     t0 = time.monotonic()
     try:
         c = db(); started = iso(now())
-        fast, slow = _partition_sources(SOURCES)
-        results = _pool_fetch(fast, workers=FETCH_WORKERS)
-        # Demote consistently slow official sources so later cycles stay short (GDELT/social already start on the slow loop).
-        for r in results:
-            if r["ok"] and r["ms"] >= SLOW_MS:
-                _SLOW["dyn"].add(r["name"])
+        configured = len(SOURCES)
+        results = _pool_fetch(list(SOURCES), workers=FETCH_WORKERS)     # EVERY source, EVERY cycle: no lanes, no demotion
         new, ok, bad, fetched, finished = _ingest_results(c, results, trigger, started=started)
         for name, url, why in FAILED_SOURCES:
             c.execute("INSERT OR REPLACE INTO source_health VALUES(?,?,?,?,?,?,?,?)", (name, url, -1, 0, iso(now()), None, why, "disabled after test"))
@@ -837,14 +823,15 @@ def scan(trigger="scheduled"):
         c.execute("DELETE FROM alerts WHERE COALESCE(event_time, first_seen) < ? AND last_seen < ?", (cut, cut))
         c.execute("DELETE FROM clusters WHERE cluster_id NOT IN (SELECT DISTINCT cluster_id FROM alerts WHERE cluster_id IS NOT NULL)")
         c.execute("DELETE FROM scans WHERE started < ?", (cut,))
-        c.commit(); c.close()
-        kicked = _kick_slow(slow, trigger=(trigger or "scheduled") + "-slow")
+        c.commit()
         fetch_s = round(time.monotonic() - t0, 2)
-        print(f"scan {trigger}: fetch_s={fetch_s} fast={len(fast)} slow={len(slow)} kicked={int(kicked)} "
-              f"fetched={fetched} new={len(new)} ok={ok} fail={bad}", flush=True)
+        wd = _watchdog(c, configured, results, trigger, fetch_s)
+        c.close()
+        print(f"scan {trigger}: fetch_s={fetch_s} configured={configured} fetched={wd['fetched']} "
+              f"items={fetched} new={len(new)} ok={ok} fail={bad}", flush=True)
         return {"status": "ok", "started": started, "finished": finished, "fetch_s": fetch_s,
                 "fetched": fetched, "new": len(new), "ok_sources": ok, "failed_sources": bad,
-                "fast_sources": len(fast), "slow_sources": len(slow), "slow_kicked": bool(kicked)}
+                "configured_sources": configured, "fetched_sources": wd["fetched"], "failing_sources": wd["failing"]}
     except Exception as ex:
         traceback.print_exc()
         return {"status": "error", "error": str(ex)}

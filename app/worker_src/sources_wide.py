@@ -11,6 +11,7 @@ Safety rails (one bad feed can't crash the scan or flood the Wire):
 No keys, no logins, no scraping behind bot checks. Public RSS/Atom/JSON only.
 """
 import re, json, os, time, hashlib, csv, io
+import threading
 import xml.etree.ElementTree as ET
 from datetime import timedelta, datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
@@ -40,28 +41,58 @@ NOISE = r"\b(podcast|quiz|recipe|review|opinion|horoscope|crossword|in pictures|
 def _norm(t): return re.sub(r"[^a-z0-9 ]", "", (t or "").lower())[:90]
 
 # ---------------------------------------------------------------- fetch layer
+_PF_LK = threading.Lock()
+RATE_WAIT_S = 8.0
+# Official alternate endpoints for the same feed, tried only when the primary fails (never to dodge a block: same publisher,
+# documented URL variants). 2026-12-04 source-health pass.
+ALT_URLS = {
+    "https://www.justice.gov/news/rss?type=press_release": ["https://www.justice.gov/news/rss?type=press_release&m=1"],
+    "https://www.unocha.org/rss.xml": ["https://www.unocha.org/rss.xml?q=/rss.xml"],
+}
+
 def _fetch_one(url):
-    try:
-        r = requests.get(url, headers=UA, timeout=TIMEOUT)
-        r.raise_for_status()
-        return ("ok", r.content)
-    except Exception as ex:
-        return ("err", f"{type(ex).__name__}: {str(ex)[:200]}")
+    """One polite GET: honour 429 Retry-After once, retry once on an empty body or connection error. No retry storm."""
+    last = None
+    for attempt in range(2):
+        try:
+            r = requests.get(url, headers=UA, timeout=TIMEOUT)
+            if r.status_code == 429 and attempt == 0:
+                try: w = float(r.headers.get("Retry-After") or 0)
+                except Exception: w = 0.0
+                time.sleep(min(max(w, 2.0), RATE_WAIT_S)); continue
+            r.raise_for_status()
+            if not (r.content or b"").strip():
+                last = "EmptyBody: HTTP %s with no content (CDN/WAF challenge or moved feed)" % r.status_code
+                if attempt == 0: time.sleep(1.5); continue
+                return ("err", last)
+            return ("ok", r.content)
+        except (requests.ConnectionError, requests.Timeout) as ex:
+            last = f"{type(ex).__name__}: {str(ex)[:200]}"
+            if attempt == 0: time.sleep(1.0); continue
+        except Exception as ex:
+            return ("err", f"{type(ex).__name__}: {str(ex)[:200]}")
+    return ("err", last or "unknown")
 
 def _prefetch():
-    if time.time() - _CACHE["t"] < 240: return
-    off = disabled_keys()
-    for sp in SPECS:
-        if sp.get("tmpl"): sp["urls"] = [_nvd_url(sp["tmpl"])]
-    urls = sorted({u for sp in SPECS if sp["key"] not in off for u in sp["urls"]})
-    with ThreadPoolExecutor(max_workers=16) as ex:
-        res = dict(zip(urls, ex.map(_fetch_one, urls)))
-    _CACHE.update(t=time.time(), data=res)
-    _SEEN.update(t=time.time(), titles=set())
+    """Single-flight: the first source of a cycle fetches the whole batch, every other source waits for it (no duplicate batches)."""
+    with _PF_LK:
+        if time.time() - _CACHE["t"] < 240: return
+        off = disabled_keys()
+        for sp in SPECS:
+            if sp.get("tmpl"): sp["urls"] = [_nvd_url(sp["tmpl"])]
+        urls = sorted({u for sp in SPECS if sp["key"] not in off for u in sp["urls"]})
+        with ThreadPoolExecutor(max_workers=16) as ex:
+            res = dict(zip(urls, ex.map(_fetch_one, urls)))
+        _CACHE.update(t=time.time(), data=res)
+        _SEEN.update(t=time.time(), titles=set())
 
 def fetch(url):
     _prefetch()
     st, v = _CACHE["data"].get(url) or _fetch_one(url)
+    if st != "ok":
+        for alt in ALT_URLS.get(url, []):
+            st2, v2 = _fetch_one(alt)
+            if st2 == "ok": return v2
     if st != "ok": raise RuntimeError(v)
     return v
 
@@ -406,6 +437,7 @@ SPECS = [
     R("un_news", "UN News (all)", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", base=6, maxage=2, news=True),
     R("un_peace", "UN News peace & security", "https://news.un.org/feed/subscribe/en/news/topic/peace-and-security/feed/rss.xml", base=6, maxage=3, news=True),
     R("un_ocha", "UN OCHA", "https://www.unocha.org/rss.xml", base=6, maxage=5, news=True),
+    R("ifrc", "IFRC news (Red Cross / Red Crescent)", "https://www.ifrc.org/rss.xml", base=6, maxage=5, news=True),   # 2026-12-04 same-beat cover while UN OCHA / ReliefWeb are WAF-challenged on the Render egress
     R("icrc", "ICRC news", "https://www.icrc.org/en/rss/news", base=6, maxage=5, news=True),
     R("crisisgroup", "International Crisis Group", "https://www.crisisgroup.org/rss.xml", base=6, maxage=5, news=True),
     R("bellingcat", "Bellingcat", "https://www.bellingcat.com/feed/", base=5, maxage=5, news=True),
@@ -431,6 +463,8 @@ SPECS = [
     ("guardian_world", "The Guardian World", "https://www.theguardian.com/world/rss"),
     ("kyiv_ind", "Kyiv Independent", "https://kyivindependent.com/news-archive/rss/"),
     ("toi", "Times of Israel", "https://www.timesofisrael.com/feed/"),
+    ("jpost", "Jerusalem Post", "https://www.jpost.com/rss/rssfeedsheadlines.aspx"),      # 2026-12-04 same-beat cover while Times of Israel is 403 on the Render egress
+    ("ynet", "Ynetnews", "https://www.ynetnews.com/Integration/StoryRss3082.xml"),
     ("scmp", "South China Morning Post", "https://www.scmp.com/rss/91/feed"),
     ("abc_au", "ABC Australia", "https://www.abc.net.au/news/feed/2942460/rss.xml"),
     ("nbc", "NBC News", "https://feeds.nbcnews.com/nbcnews/public/news"),
