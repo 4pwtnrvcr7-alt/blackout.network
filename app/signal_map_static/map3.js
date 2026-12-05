@@ -123,7 +123,13 @@
     crypto: "Crypto market move reported", space: "Space event reported" };
   function nrm(x) { return String(x || "").toLowerCase().replace(/[\s:;,.\-\u2013\u2014'"]+/g, " ").trim(); }
   function fullHead(o) {
-    var h = String(o.h == null ? "" : o.h).replace(/\s+/g, " ").trim(), n = nrm(h), loc = String(o.loc || ""), src = String(o.src || "");
+    var h = String(o.h == null ? "" : o.h).replace(/\s+/g, " ").trim(), loc = String(o.loc || ""), src = String(o.src || "");
+    /* Dec 5 2026 (Matt 4:19 AM ET, a quake sheet read "EMSC"): a feed prefix ("EMSC: ...") is never part of a headline, and "M 4.4 - Panama" is completed. */
+    h = h.replace(/^(?:INGV|JMA|EMSC|USGS|GFZ|GDACS|GEOFON|GeoNet|LastQuake|BMKG|PHIVOLCS|PAGASA|SWPC|EONET)\s*:\s*/i, "");
+    var qm = h.match(/^M\s?(\d+(?:\.\d+)?)\s*(?:[-\u2013\u2014]\s*|\s+)?(?:earthquakes?|quakes?)?\b\s*(.*)$/i);
+    if (qm && (o.k === "quake" || /earthquake|quake/i.test(h)) && !/^M\s?\d+(?:\.\d+)?\s+(?:earthquake|quake)\s+(?:near|in|off|of|offshore|\d+\s*km)\b/i.test(h) && (loc || qm[2]))
+      return "M" + qm[1] + " earthquake near " + (loc || qm[2]);
+    var n = nrm(h);
     var w = (h.match(/[A-Za-z0-9\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F'\u2019.\/-]*/g) || []).length, lp = loc.split(",").map(nrm);
     var quake = /^(?:[A-Za-z]{2,8}:\s*)?M\s?\d+(?:\.\d+)?\s+(?:earthquake|quake)\s+(?:near|in|off|of|offshore|\d+\s*km)\b/i.test(h);
     if (n && !(w < 5 && !quake) && n !== nrm(loc) && n !== nrm(src) && !(w <= 4 && lp.indexOf(n) >= 0)) return h;
@@ -947,10 +953,12 @@
   function onRT(ev) {
     if (!ev || ev.reset) { load(false); return; }
     var items = {}; (ev.items || []).forEach(function (x) { items[x.id] = x; });
-    var hv = ev.heat || {}, got = [], need = [];
+    var hv = ev.heat || {}, got = [], need = [], m3 = {};
+    if (hv.m3 && hv.m3.rows) fromCols(hv.m3.cols, hv.m3.rows).forEach(function (o) { m3[o.id] = o; });
     fromCols(hv.cols, hv.rows).forEach(function (h) {
       var it = items[h.id] || {};
       if (!okLL(h.lat, h.lon) || (h.tier && h.tier !== "exact" && h.tier !== "approx") || !h.place || GENERIC.test(h.place)) { need.push(h.id); return; }
+      if (m3[h.id]) { got.push(add(m3[h.id], true)); return; }   /* the server's gated map3 row (headline gate + category), never the raw feed title */
       got.push(add({ id: h.id, lat: h.lat, lon: h.lon, r: h.rank, k: it.k || HEATK[(h.cat || "").toLowerCase()] || "other", g: "", t: h.t, h: it.h || h.title, s: it.s || "",
         loc: h.place, src: h.src, u: h.url, prec: h.prec, fs: h.fs || h.t }, true));
     });

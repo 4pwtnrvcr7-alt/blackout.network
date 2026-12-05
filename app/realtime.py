@@ -176,6 +176,24 @@ def _send_all(msg):
             try: q.put_nowait(msg)
             except queue.Full: ST["clients"].discard(q)
 
+def _gated_map3(ha, heat):
+    """map3-format rows for these heat rows with the headline gate applied; also writes the gated headline over each raw heat row's title
+    (older open pages read heat.rows[].title when no Wire item came with the event). Returns {"cols", "rows"} or None."""
+    import heat3, headline_gate as HG
+    body = {"cols": ha.COLS, "rows": heat, "generated": ha._iso(ha._now())}
+    out = heat3._hq_scrub(heat3.convert(body))
+    cols = out.get("cols") or heat3.COLS
+    ix = {c: i for i, c in enumerate(cols)}
+    by = {r[ix["id"]]: r for r in out.get("rows") or []}
+    hc = {c: i for i, c in enumerate(ha.COLS)}
+    for r in heat:
+        g = by.get(r[hc["id"]])
+        if g is not None:
+            r[hc["title"]] = g[ix["h"]]
+        else:      # a row the map does not draw: still never a raw feed title
+            r[hc["title"]] = HG.full_memo(r[hc["title"]] or "", "", r[hc["place"]] or "", r[hc["src"]] or "", "") or r[hc["title"]]
+    return {"cols": cols, "rows": out.get("rows") or []}
+
 def announce(new_ids, geo_ids=(), src="push"):
     """Tell every open page: full Wire items for new clusters, map rows for new + re-placed ones, and the Wire's own counts."""
     new_ids = list(dict.fromkeys(new_ids or [])); geo_ids = [g for g in dict.fromkeys(geo_ids or []) if g not in set(new_ids)]
@@ -190,6 +208,13 @@ def announce(new_ids, geo_ids=(), src="push"):
             import map_pins
             heat, _ = map_pins.filter_heat_rows(ha.rows_for(new_ids + geo_ids), ha.COLS)
     except Exception as ex: ST["last_error"] = "heat: " + str(ex)[:160]; heat_reload = True
+    m3 = None
+    try:   # Dec 5 2026 (Matt 4:19 AM ET: a quake sheet read just "EMSC", Weather & Fire): the stream's raw heat rows carried the feed title and category;
+        # they now leave the server through the same gate as /api/signal/map3 (heat3.convert + the headline gate), and the gated rows ride along as heat.m3.
+        if heat and ha:
+            heat = [list(r) for r in heat]
+            m3 = _gated_map3(ha, heat)
+    except Exception as ex: ST["last_error"] = "m3: " + str(ex)[:160]
     wc = None
     try: wc = ha.wire_counts() if ha else None
     except Exception: pass
@@ -197,7 +222,7 @@ def announce(new_ids, geo_ids=(), src="push"):
     with ST["lock"]:
         ST["seq"] += 1; seq = ST["seq"]
     ev = {"seq": seq, "at": _iso(), "src": src, "new": [i["id"] for i in items], "items": items, "more_new": max(0, len(new_ids) - len(items)),
-          "heat": {"cols": getattr(ha, "COLS", None), "rows": heat, "reload": heat_reload}, "wire_counts": wc, "last_scan": ls}
+          "heat": {"cols": getattr(ha, "COLS", None), "rows": heat, "reload": heat_reload, "m3": m3}, "wire_counts": wc, "last_scan": ls}
     ST["ring"].append(ev); ST["events"] += 1
     _send_all(f"id: {seq}\nevent: rt\ndata: {json.dumps(ev, separators=(',', ':'), default=str)}\n\n".encode())
     return ev
