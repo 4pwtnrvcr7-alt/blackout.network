@@ -260,17 +260,17 @@ def story_image_url(story_id: str | None, category: str | None = None,
         pass
     url = url or image_url(topic, pick_variant(story_id, topic))
     alts += [image_url(topic, v) for v in range(1, variant_count(topic) + 1)]
-    return _unique_share(story_id, url, alts)
+    return _unique_share(story_id, url, alts, title)
 
 
 EXHAUSTED = {"n": 0, "last": None}
 
 
-def _unique_share(story_id, url, alts=()):
+def _unique_share(story_id, url, alts=(), title=None):
     """Dec 5 2026 (Matt t615u): no catalog image is ever on two stories' share cards. The first story to show a catalog image claims it in
     the image ledger (/var/data/image_ledger.db, the same ledger the X poster checks); a later story takes the next unclaimed image of its
-    topic. A rank 7+ story's own x7 card (story_image, above) always wins. When every image of the topic is claimed the preferred one is
-    returned and counted in EXHAUSTED (the scanner's card check still refuses to post a repeated image)."""
+    topic. A rank 7+ story's own x7 card (story_image, above) always wins. When every image of the topic is claimed (EXHAUSTED counts
+    it) the story gets its own generated card, og_lite (/og/card/<id>.jpg): unique by construction and ledger-checked when rendered."""
     if not story_id:
         return url
     try:
@@ -280,10 +280,18 @@ def _unique_share(story_id, url, alts=()):
         for u in alts:
             if u != url and image_ledger.claim_url(u, str(story_id)):
                 return u
+        # every catalog image of this topic is claimed: the story gets its own generated card (og_lite), unique by construction
         EXHAUSTED["n"] += 1; EXHAUSTED["last"] = str(story_id)
+        import og_lite
+        u = og_lite.url(str(story_id), title)
+        image_ledger.claim_url(u, str(story_id))
+        return u
     except Exception:
-        pass
-    return url
+        try:
+            import og_lite
+            return og_lite.url(str(story_id), title)
+        except Exception:
+            return url
 
 
 def is_banned_share_url(url: str | None) -> bool:
