@@ -1050,6 +1050,53 @@ def is_home_label(loc, src):
     except Exception:
         return False
 
+_IODA_TITLE = re.compile(r"^\s*(.+?):\s*internet outage\b", re.I)
+_FIXROW = {}
+
+def _centroid(label):
+    try:
+        import signal_place as _SP
+        h = _SP._from_text(label)
+        if h and h.get("lat") is not None and h.get("lon") is not None:
+            return round(float(h["lat"]), 4), round(float(h["lon"]), 4)
+    except Exception:
+        pass
+    return None, None
+
+def fix_row_place(title, loc, src):
+    """Dec 5 2026 (Matt t602u): last publish-time place check for one map row. Returns (label, lat, lon) when the row's place is wrong, else None.
+      1. A non-geocodable feed whose title leads with its own place ("Guam: internet outage ... (IODA)") is pinned to THAT place, never to a
+         same-name or merged-cluster place elsewhere (it sat on Ismailia, Egypt).
+      2. A place that is only the outlet's home market (Semana Colombia -> Colombia) yields to the country the headline names ("... in Ukraine").
+    Cheap and memoized; never raises."""
+    key = (title, loc, src)
+    if key in _FIXROW:
+        return _FIXROW[key]
+    out = None
+    try:
+        m = _IODA_TITLE.match(title or "")
+        if m and re.search(r"ioda", "%s %s" % (src, title), re.I):
+            place = m.group(1).strip()
+            pk = geo.key_of(place.split(",")[-1].strip()); lk = geo.key_of((loc or "").split(",")[-1].strip())
+            if place and (not loc or (pk != lk and geo.key_of(place) not in geo.key_of(loc or "") and geo.key_of(loc or "") not in geo.key_of(place))):
+                la, lo = _centroid(place)
+                if la is not None:
+                    out = (place, la, lo)
+        elif loc and src and is_home_label(loc, src):
+            g = locate_headline_first(title or "", "", src)
+            if g and g.get("label") and g.get("how") not in ("source", "feed", "none", "global") and g["label"] != loc:
+                la, lo = g.get("lat"), g.get("lon")
+                if la is None or lo is None:
+                    la, lo = _centroid(g["label"])
+                if la is not None:
+                    out = (g["label"], la, lo)
+    except Exception:
+        out = None
+    if len(_FIXROW) > 20000:
+        _FIXROW.clear()
+    _FIXROW[key] = out
+    return out
+
 def display(loc, title=""):
     """What the Wire shows for a row's place: the stored label, else "Global" for a worldwide story, else "Not listed"."""
     loc = (loc or "").strip()

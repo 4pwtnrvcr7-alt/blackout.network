@@ -640,11 +640,25 @@ def _c_rss(src, b):
                     "loc": "", "lat": it.get("lat"), "lon": it.get("lon"), "rank": None, "grp": None})
     return out
 
+def _clean_region(reg):
+    try:
+        import headline_gate as _HG
+        return _HG.clean_region(reg)
+    except Exception:
+        return reg
+
+def _quake_where(reg):
+    try:
+        import headline_gate as _HG
+        return _HG.quake_where(reg) or ("near " + reg)
+    except Exception:
+        return "near " + reg
+
 def _c_emsc(src, b):
     d = json.loads(b); out = []
     for f in d.get("features") or []:
         p = f.get("properties") or {}
-        m = p.get("mag"); reg = (p.get("flynn_region") or "").title()
+        m = p.get("mag"); reg_raw = (p.get("flynn_region") or "").title(); reg = _clean_region(reg_raw)
         if m is None or m < 3.5: continue
         c = (f.get("geometry") or {}).get("coordinates") or [None, None]
         lat, lon = p.get("lat", c[1]), p.get("lon", c[0])
@@ -652,7 +666,7 @@ def _c_emsc(src, b):
             continue                                   # North America: USGS reports these
         rank = 7 if m >= 6.5 else 6 if m >= 6 else 5 if m >= 5 else 3 if m >= 4 else 2
         uid = p.get("unid") or f.get("id")
-        out.append({"key": "emsc:" + str(uid), "title": ("M%.1f earthquake near %s" % (m, reg)) if reg else ("M%.1f earthquake, location pending" % m),   # Dec 5 2026: never "M 3.9 - Panama" (thin) or a bare feed name
+        out.append({"key": "emsc:" + str(uid), "title": ("M%.1f earthquake %s" % (m, _quake_where(reg_raw))) if reg else ("M%.1f earthquake, location pending" % m),   # Dec 5 2026: never "M 3.9 - Panama" (thin) or a bare feed name
                     "link": "https://www.seismicportal.eu/eventdetails.html?unid=%s" % uid, "pub": _when(p.get("time")),
                     "summary": "Magnitude %.1f earthquake, %s, depth %s km. Source: EMSC (European-Mediterranean Seismological Centre)." % (m, reg or "location pending", p.get("depth")),
                     "loc": reg, "lat": lat, "lon": lon, "rank": rank, "grp": None})
