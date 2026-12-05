@@ -66,10 +66,10 @@ DEFAULTS = {
     "global_frequency": "per_subscriber",
     "paused": False,
     "catchup_hours": 2,
-    "restart_catchup_skip": ["2026-12-04@morning", "2026-12-04@evening"],  # slots never auto-run by any restart/handoff catch-up (held for owner send_now); Matt has not approved a catch-up of this one
+    "restart_catchup_skip": ["2026-12-04@morning", "2026-12-04@evening", "2026-12-05@morning"],  # slots never auto-run by any restart/handoff catch-up (held for owner send_now); Matt has not approved a catch-up of this one
     "missed_send_alert": True,       # Dec 5 2026: email the owner when a scheduled brief has sent nothing 10 minutes after its slot time
     "missed_send_alert_minutes": 10,
-    "missed_send_alert_ack": ["2026-12-04@morning", "2026-12-04@evening"],   # already reported to the owner (Dec 5 2026); never re-alert
+    "missed_send_alert_ack": ["2026-12-04@morning", "2026-12-04@evening", "2026-12-05@morning"],   # already reported to the owner (Dec 5 2026); never re-alert
     "owner_alert_email": "matthewjohnston128@gmail.com",
     "restart_catchup_minutes": 60,  # Dec 4 2026: after a deploy/restart, auto-run a missed slot once if we are still inside this window
     "dedupe_hours": 12,
