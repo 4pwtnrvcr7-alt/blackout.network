@@ -463,7 +463,6 @@ SPECS = [
     ("guardian_world", "The Guardian World", "https://www.theguardian.com/world/rss"),
     ("kyiv_ind", "Kyiv Independent", "https://kyivindependent.com/news-archive/rss/"),
     ("haaretz", "Haaretz", "https://www.haaretz.com/srv/haaretz-latest-headlines"),   # 2026-12-05: replace Times of Israel (403 on Render egress, 2+ h)
-    ("inn", "Arutz Sheva / Israel National News", "https://www.israelnationalnews.com/Rss.aspx?type=1"),
     ("jpost", "Jerusalem Post", "https://www.jpost.com/rss/rssfeedsheadlines.aspx"),      # 2026-12-04 same-beat cover while Times of Israel is 403 on the Render egress
     ("ynet", "Ynetnews", "https://www.ynetnews.com/Integration/StoryRss3082.xml"),
     ("scmp", "South China Morning Post", "https://www.scmp.com/rss/91/feed"),
