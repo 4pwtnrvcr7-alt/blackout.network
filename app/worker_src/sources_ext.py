@@ -883,6 +883,10 @@ EXT_SOURCES = [
 ]
 EXT_SOURCES += T414_SOURCES + T414B_SOURCES
 EXT_FAILED = [
+    ("[wide] Times of Israel", "https://www.timesofisrael.com/feed/", "2026-12-05: HTTP 403 on Render egress 2+ h; replaced by Haaretz, Jerusalem Post, Ynetnews feeds"),
+    ("[wide] UN OCHA", "https://www.unocha.org/rss.xml", "2026-12-05: HTTP 202 empty (WAF) on Render egress 2+ h; replaced by UN News, WHO, IFRC, ICRC feeds"),
+    ("[wide] US State Dept press releases", "https://www.state.gov/rss-feed/press-releases/feed/", "2026-12-05: HTTP 405 on Render egress 2+ h; replaced by '[wide] US State Dept notices (Federal Register)'"),
+    ("[wide] Arutz Sheva / Israel National News", "https://www.israelnationalnews.com/Rss.aspx?type=1", "2026-12-05: HTTP 403 on Render egress; dropped, Israel beat covered by Haaretz, Jerusalem Post, Ynetnews"),
     ("ReliefWeb API v2", "https://apidoc.reliefweb.int/", "2026-11-01 t414: HTTP 403 'not using an approved appname' (v1 is 410 decommissioned); needs an appname request to ReliefWeb (form, not done). ReliefWeb still covered by the Disasters RSS in scanner.py"),
     ("Africa CDC site-wide RSS", "https://africacdc.org/feed/", "HTTP 200 but empty (no items) - news-item and disease-outbreak feeds used instead"),
     ("Icelandic Met Office site RSS", "https://en.vedur.is/rss.xml", "HTTP 200 but empty - api.vedur.is JSON used instead"),
@@ -913,3 +917,11 @@ try:
     EXT_SOURCES += _L.LAYER_SOURCES
 except Exception as _ex:
     EXT_FAILED.append(("[layers] sources_layers module", "sources_layers.py", f"import failed: {type(_ex).__name__}: {_ex}"[:300]))
+
+# ---- 2026-12-05 (CD-108) bulk feed fetcher: sources_bulk.py runs its own thread over bulk_feeds.json.gz; its one source only drains items.
+# Kill switches: env BN_BULK=0 or a file sources_bulk_off next to this module.
+try:
+    import sources_bulk as _B
+    EXT_SOURCES += _B.BULK_SOURCES
+except Exception as _ex:
+    EXT_FAILED.append(("[bulk] sources_bulk module", "sources_bulk.py", f"import failed: {type(_ex).__name__}: {_ex}"[:300]))
