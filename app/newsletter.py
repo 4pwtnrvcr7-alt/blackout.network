@@ -66,7 +66,11 @@ DEFAULTS = {
     "global_frequency": "per_subscriber",
     "paused": False,
     "catchup_hours": 2,
-    "restart_catchup_skip": ["2026-12-04@morning"],  # slots never auto-run by any restart/handoff catch-up (held for owner send_now); Matt has not approved a catch-up of this one
+    "restart_catchup_skip": ["2026-12-04@morning", "2026-12-04@evening", "2026-12-05@morning"],  # slots never auto-run by any restart/handoff catch-up (held for owner send_now); Matt has not approved a catch-up of this one
+    "missed_send_alert": True,       # Dec 5 2026: email the owner when a scheduled brief has sent nothing 10 minutes after its slot time
+    "missed_send_alert_minutes": 10,
+    "missed_send_alert_ack": ["2026-12-04@morning", "2026-12-04@evening", "2026-12-05@morning"],   # already reported to the owner (Dec 5 2026); never re-alert
+    "owner_alert_email": "matthewjohnston128@gmail.com",
     "restart_catchup_minutes": 60,  # Dec 4 2026: after a deploy/restart, auto-run a missed slot once if we are still inside this window
     "dedupe_hours": 12,
     "max_window_hours": 24,
@@ -259,17 +263,129 @@ MIGRATE = [("sent_items", "rank", "INTEGER"), ("sent_items", "n_items", "INTEGER
            ("subscribers", "tracking_consent", "INTEGER"),                         # NULL = no choice made, 0 = no, 1 = yes (open/click measurement)
            ("subscribers", "tracking_consent_at", "TEXT"), ("subscribers", "tracking_consent_version", "TEXT")]   # consent record (when, which wording)
 _INIT = {}
+_SEND_RANK = {"sent": 0, "sending": 1, "uncertain": 2, "blocked_qa": 3, "skipped_empty": 4, "skipped_inactive": 5, "gave_up": 6, "failed": 7, "queued": 8}
+
+def _canonical_tables():
+    """{table: (create_sql, [(col, decl, notnull, default, pk)], [unique column tuples])} from SCHEMA, built in memory."""
+    m = sqlite3.connect(":memory:"); m.executescript(SCHEMA)
+    out = {}
+    for name, sql in m.execute("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():
+        cols = [(r[1], r[2], r[3], r[4], r[5]) for r in m.execute(f"PRAGMA table_info({name})")]
+        uniq = []
+        for ix in m.execute(f"PRAGMA index_list({name})").fetchall():
+            if ix[3] in ("u", "pk"): uniq.append(tuple(r[2] for r in m.execute(f"PRAGMA index_info({ix[1]})")))
+        pk = tuple(c_[0] for c_ in sorted((c_ for c_ in cols if c_[4]), key=lambda c_: c_[4]))
+        out[name] = (sql, cols, set(uniq) | ({pk} if pk else set()))
+    m.close(); return out
+
+def _stripped_tables(c):
+    """Tables whose primary key / unique constraints are missing. Dec 4 2026 root cause of the missed 7 PM send: pg_durable.pull_newsletter
+    rebuilt newsletter.db from Postgres as bare TEXT columns, so sends.id was NULL (the 'sending' claim UPDATE matched no row, nothing
+    was ever sent) and INSERT OR IGNORE added three duplicate sends rows every 8 s (4,000+ by morning)."""
+    bad = []
+    for name, (_sql, cols, uniq) in _canonical_tables().items():
+        have = [r for r in c.execute(f"PRAGMA table_info({name})")]
+        if not have: continue
+        got = set()
+        for ix in c.execute(f"PRAGMA index_list({name})").fetchall():
+            if ix[3] in ("u", "pk"): got.add(tuple(r[2] for r in c.execute(f"PRAGMA index_info({ix[1]})")))
+        pk = tuple(r[1] for r in sorted((r for r in have if r[5]), key=lambda r: r[5]))
+        if pk: got.add(pk)
+        if not uniq <= got: bad.append(name)
+    return bad
+
+def _coerce(val, decl):
+    d = (decl or "").upper()
+    if val is None: return None
+    if "INT" in d:
+        try: return int(float(str(val)))
+        except Exception: return None
+    if "REAL" in d:
+        try: return float(val)
+        except Exception: return None
+    return val
+
+def repair_schema(c, backup_path=None):
+    """Rebuild any newsletter table that lost its PRIMARY KEY / UNIQUE constraints (and fix the types), keeping every row. Duplicate
+    sends rows collapse to one per (subscriber, slot), best status first (sent beats everything). Backup first, one transaction, refuses
+    to shrink the subscriber list. Returns the list of rebuilt tables ([] when nothing was wrong)."""
+    bad = _stripped_tables(c)
+    if not bad: return []
+    if backup_path:
+        try:
+            b = sqlite3.connect(backup_path); c.backup(b); b.close()
+        except Exception as ex: print(f"newsletter schema repair: backup failed ({ex}); continuing inside one transaction", flush=True)
+    canon = _canonical_tables(); mig = {}
+    for t, col, decl in MIGRATE: mig.setdefault(t, []).append((col, decl))
+    c.commit(); c.isolation_level = None
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        before_subs = None
+        if "subscribers" in bad:
+            before_subs = c.execute("SELECT COUNT(DISTINCT lower(email)) FROM subscribers WHERE email IS NOT NULL AND email<>''").fetchone()[0]
+        for t in bad:
+            sql, cols, _u = canon[t]
+            old_cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
+            c.execute(f"DROP TABLE IF EXISTS {t}__new")
+            c.execute(sql.replace(f"CREATE TABLE IF NOT EXISTS {t}(", f"CREATE TABLE {t}__new(", 1).replace(f"CREATE TABLE {t}(", f"CREATE TABLE {t}__new(", 1))
+            for col, decl in mig.get(t, []):
+                if col not in {r[1] for r in c.execute(f"PRAGMA table_info({t}__new)")}:
+                    c.execute(f"ALTER TABLE {t}__new ADD COLUMN {col} {decl}")
+            newinfo = {r[1]: r for r in c.execute(f"PRAGMA table_info({t}__new)")}
+            use = [x for x in old_cols if x in newinfo]
+            rows = [dict(zip(old_cols, r)) for r in c.execute(f"SELECT {', '.join(old_cols)} FROM {t}")]
+            if t == "sends": rows.sort(key=lambda r: (_SEND_RANK.get(r.get("status"), 9), str(r.get("created") or "")))
+            for r in rows:
+                vals = {x: _coerce(r.get(x), newinfo[x][2]) for x in use}
+                vals = {k: v for k, v in vals.items() if not (v is None and newinfo[k][3])}   # NOT NULL column: let its DEFAULT apply
+                if t != "slot_runs" and "id" in vals and vals["id"] is None: del vals["id"]
+                if not vals: continue
+                c.execute(f"INSERT OR IGNORE INTO {t}__new({', '.join(vals)}) VALUES({', '.join('?' * len(vals))})", list(vals.values()))
+        if "subscribers" in bad:
+            after = c.execute("SELECT COUNT(*) FROM subscribers__new").fetchone()[0]
+            if before_subs is not None and after < before_subs: raise RuntimeError(f"subscriber count would shrink {before_subs} -> {after}")
+        for t in bad:
+            c.execute(f"DROP TABLE {t}"); c.execute(f"ALTER TABLE {t}__new RENAME TO {t}")
+        c.execute("COMMIT")
+    except Exception:
+        try: c.execute("ROLLBACK")
+        except Exception: pass
+        raise
+    finally: c.isolation_level = ""
+    # a slot that already ended must never be sent late because duplicates collapsed into a still-queued row
+    try:
+        cut = iso(now() - timedelta(hours=float(cfg().get("catchup_hours", 2)) + 1))
+        c.execute("""UPDATE sends SET status='gave_up', error=COALESCE(error,'')||' (stale slot closed by schema repair)'
+                     WHERE status IN ('queued','failed') AND slot_key IN (SELECT slot_key FROM slot_runs WHERE slot_time<?)""", (cut,))
+        c.commit()
+    except Exception: pass
+    return bad
+
+def ensure_schema(c, backup_path=None):
+    c.executescript(SCHEMA)
+    for t, col, decl in MIGRATE:   # additive, idempotent column migrations (t303)
+        if col not in {x[1] for x in c.execute(f"PRAGMA table_info({t})")}:
+            try: c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {decl}")
+            except sqlite3.OperationalError: pass
+    fixed = []
+    try: fixed = repair_schema(c, backup_path)
+    except Exception as ex: traceback.print_exc(); print(f"newsletter schema repair FAILED: {type(ex).__name__}: {ex}", flush=True)
+    if fixed:
+        c.executescript(SCHEMA)   # recreate the indexes that went with the old tables
+        print(f"newsletter schema repair: rebuilt {', '.join(fixed)} with their keys restored", flush=True)
+    c.commit(); return fixed
+
 def db():
     c = sqlite3.connect(P["db"], timeout=15); c.row_factory = sqlite3.Row
     try: ik = (P["db"], os.stat(P["db"]).st_ino)   # a restored/replaced DB file (new inode) gets the migrations again
     except OSError: ik = (P["db"], 0)
     if _INIT.get(ik) is None:
-        c.execute("PRAGMA journal_mode=WAL"); c.executescript(SCHEMA)
-        for t, col, decl in MIGRATE:   # additive, idempotent column migrations (t303)
-            if col not in {x[1] for x in c.execute(f"PRAGMA table_info({t})")}:
-                try: c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {decl}")
-                except sqlite3.OperationalError: pass
-        c.commit(); _INIT[ik] = True
+        c.execute("PRAGMA journal_mode=WAL")
+        fixed = ensure_schema(c, P["db"] + ".bak_schema_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+        try: ik = (P["db"], os.stat(P["db"]).st_ino)
+        except OSError: pass
+        _INIT[ik] = True
+        if fixed: log("schema repair: rebuilt " + ", ".join(fixed) + " (constraints had been stripped by a restore)", "error")
     try:
         import pg_durable
         return pg_durable.watch_sqlite(c)
@@ -3453,7 +3569,13 @@ def run_slot(key, slot, at, c):
         due = k.execute("SELECT * FROM sends WHERE slot_key=? AND (status='queued' OR (status='failed' AND next_retry<=?))", (key, iso(now()))).fetchall()
         for srow in due:
             cur = k.execute("UPDATE sends SET status='sending', next_retry=? WHERE id=? AND status IN ('queued','failed')", (iso(now()), srow["id"])); k.commit()
-            if cur.rowcount != 1: continue
+            if cur.rowcount != 1:
+                if srow["id"] is None:   # Dec 5 2026: a sends table without row ids can never claim a send; fail loudly instead of looping silently
+                    log("sends row has no id: newsletter.db lost its keys; repairing now", "error")
+                    try: _INIT.clear(); ensure_schema(k, P["db"] + ".bak_schema_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
+                    except Exception as ex: log(f"in-flight schema repair failed: {ex}", "error")
+                    break
+                continue
             sub = aud.get(srow["subscriber_id"])
             if not sub or sub["status"] != "active":
                 k.execute("UPDATE sends SET status='skipped_inactive' WHERE id=?", (srow["id"],)); k.commit(); continue
@@ -3677,13 +3799,72 @@ def run_due(at=None, hold_before=None):
                 else:
                     if (at - t) > timedelta(hours=float(c["catchup_hours"]) + 1):   # stop retrying well after the window
                         k.execute("UPDATE sends SET status='gave_up', error=COALESCE(error,'')||' (retry window closed)' WHERE slot_key=? AND status IN ('queued','failed')", (key,))
+                        # Dec 5 2026: close the slot for good. Before this it stayed 'running' forever and run_slot kept inserting a fresh queued row for
+                        # every subscriber each tick (4,000+ rows on Dec 4 evening once the sends table had lost its UNIQUE key).
+                        agg = {x["status"]: x["n"] for x in k.execute("SELECT status, COUNT(*) n FROM sends WHERE slot_key=? GROUP BY status", (key,))}
+                        if not agg.get("sending"):
+                            k.execute("UPDATE slot_runs SET status=?, n_targets=?, n_sent=?, n_failed=?, n_skipped=?, finished=? WHERE slot_key=?",
+                                      ("done_with_errors" if (agg.get("sent", 0) < sum(agg.values())) else "done", sum(agg.values()), agg.get("sent", 0),
+                                       agg.get("gave_up", 0) + agg.get("failed", 0) + agg.get("uncertain", 0) + agg.get("blocked_qa", 0),
+                                       agg.get("skipped_empty", 0) + agg.get("skipped_inactive", 0), iso(now()), key))
+                            k.commit(); k.close(); continue
                         k.commit()
                     k.close()
                 st, agg = run_slot(key, s, at if r is None else max(parse_t(r["started"]) or at, t), c)
                 res.append((key, st))
         try: res += [("crime_alert", x[1]) for x in run_crime_alerts(at, c)]   # t392: gated off unless crime_alerts.enabled
         except Exception as ex: traceback.print_exc(); log(f"crime alert check failed: {ex}", "error")
+        try: res += check_missed_sends(at, c)
+        except Exception as ex: traceback.print_exc(); log(f"missed-send check failed: {ex}", "error")
     return res
+
+_MISSED = {"checked": 0.0}
+def check_missed_sends(at=None, c=None):
+    """Dec 5 2026 (Matt t602u): the 7 PM Dec 4 brief never went out and nobody knew. For each brief slot of the last 24 h that is more than
+    missed_send_alert_minutes old and not deliberately held/paused/skipped: if nothing was sent to any active subscriber, log it as a
+    'missed_send' event and email the owner once per slot and reason. Reads only; never sends a brief. -> [(key, 'missed_send_alert')]"""
+    c = c or cfg(); at = at or now()
+    if not c.get("missed_send_alert", True) or c.get("paused"): return []
+    if time.time() - _MISSED["checked"] < 60: return []
+    _MISSED["checked"] = time.time()
+    grace = timedelta(minutes=float(c.get("missed_send_alert_minutes") or 10)); out = []
+    d0 = at.astimezone(ET).date(); k = db()
+    try:
+        active = k.execute("SELECT COUNT(*) FROM subscribers WHERE status='active'").fetchone()[0]
+        if not active: return []
+        for day in (d0 - timedelta(days=1), d0):
+            for sl in SLOTS:
+                t = slot_time(day, sl, c); key = slot_key(day, sl)
+                if t + grace > at or at - t > timedelta(hours=24) or key in (c.get("missed_send_alert_ack") or []): continue
+                if key in (c.get("restart_catchup_skip") or []) and not k.execute("SELECT 1 FROM slot_runs WHERE slot_key=?", (key,)).fetchone(): why = "held by restart_catchup_skip and never approved"
+                else:
+                    sent = k.execute("SELECT COUNT(*) FROM sends WHERE slot_key=? AND status='sent'", (key,)).fetchone()[0]
+                    if sent: continue
+                    r = k.execute("SELECT status, note FROM slot_runs WHERE slot_key=?", (key,)).fetchone()
+                    if r and r["status"] == "skipped" and "before the newsletter was installed" in str(r["note"] or ""): continue
+                    agg = {x["status"]: x["n"] for x in k.execute("SELECT status, COUNT(*) n FROM sends WHERE slot_key=? GROUP BY status", (key,))}
+                    if agg.get("skipped_empty") and len(agg) == 1: why = "every send skipped as empty"
+                    else: why = ("no slot run recorded" if not r else f"slot status {r['status']}, sends {agg or 'none'}")
+                tag = f"MISSED SEND {key}"
+                if k.execute("SELECT 1 FROM events WHERE kind='missed_send' AND detail LIKE ?", (tag + "%",)).fetchone(): continue
+                msg = f"{tag}: nothing was sent to {active} active subscriber(s) {int((at - t).total_seconds() // 60)} min after {fmt_et(t)} ({why})"
+                k.execute("INSERT INTO events(ts,kind,detail) VALUES(?,?,?)", (iso(now()), "missed_send", msg[:1000])); k.commit()
+                print(msg, flush=True); out.append((key, "missed_send_alert"))
+                _owner_alert(f"[BLACKOUT.NETWORK] Scheduled brief NOT sent: {fmt_et(t)}", msg + "\n\nNo catch-up is sent automatically. Check /internal/newsletter/status, the QA gate and the schema check, then decide on send_now.", c)
+    finally: k.close()
+    return out
+
+def _owner_alert(subject, body, c=None):
+    """One plain email to the owner through the live Resend key (ops alert, not a brief; never to subscribers)."""
+    c = c or cfg(); to = (c.get("owner_alert_email") or "").strip()
+    if not to or sender_status("issue")["mode"] != "resend": return False
+    try:
+        e = env()
+        p = {"from": formataddr((c["from_name"], c["from_email"])), "to": [to], "subject": subject[:200], "text": body}
+        code, _b = _http_json("https://api.resend.com/emails", p, {"Authorization": "Bearer " + e["RESEND_API_KEY"], "Idempotency-Key": "bn-opsalert-" + h(subject + body[:80], 24)})
+        return code < 300
+    except Exception as ex:
+        print(f"owner alert email failed: {type(ex).__name__}: {ex}", flush=True); return False
 
 def cleanup_outbox(days=None):
     days = days if days is not None else int(cfg()["outbox_retention_days"])

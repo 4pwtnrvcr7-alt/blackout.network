@@ -9,6 +9,7 @@ Two items are the same event when (first match wins, the reason is returned):
      newsletter issue pass hazard_window_h: an ongoing outbreak is one story for its whole run, Matt t187u Dec 1 2026)
   4. shared named people + shared place, or 2+ shared named people, with some headline overlap
   5. near-identical headlines (word overlap >= 0.6)
+  6. same casualty tally ("Five die") + same country + shared distinctive headline words (different town/capital names are fine)
 """
 import re
 from datetime import datetime, timezone
@@ -158,6 +159,91 @@ def same_event(a, b, gazetteer=None, hazard_window_h=None):
     if ppl and shared_place and (ev or ov >= 0.15): return f"shared people ({', '.join(sorted(ppl))}) and place ({sorted(shared_place)[0]})"
     if len(ppl) >= 2 and ov >= 0.2: return f"shared people ({', '.join(sorted(ppl))})"
     if ov >= 0.6: return "near-identical headlines"
+    return same_casualty_event(a, b)
+
+
+# ---- Dec 5 2026 (Matt t602u): the same casualty event told by two outlets with different place names and wording
+# ("Five workers die in a fire at Sarov, Russia's main nuclear weapons research centre ..." in Sarov vs "Five die at Russian nuclear arms
+# centre" in Moscow, Russia). Rule 6: same casualty count and kind + same country + enough distinctive shared headline words.
+_NUMW = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+         "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+         "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "dozens": 24}
+_NUMRX = r"(\d[\d,]*|" + "|".join(_NUMW) + r")"
+_DEADRX = r"(?:die[sd]?|dead|killed|kills?|killing|deaths?|perish(?:ed|es)?|fatalit(?:y|ies)|lives? lost|dies)"
+_HURTRX = r"(?:injur(?:ed|ies|y)|wounded|hurt|hospitali[sz]ed)"
+_CAS = [("dead", re.compile(r"\b" + _NUMRX + r"\b(?:\s+[a-z-]+){0,3}?\s+" + _DEADRX + r"\b", re.I)),
+        ("dead", re.compile(r"\b" + _DEADRX + r"\b(?:\s+(?:at least|about|around|over|nearly))?\s+" + _NUMRX + r"\b", re.I)),
+        ("hurt", re.compile(r"\b" + _NUMRX + r"\b(?:\s+[a-z-]+){0,3}?\s+" + _HURTRX + r"\b", re.I)),
+        ("hurt", re.compile(r"\b" + _HURTRX + r"\b(?:\s+(?:at least|about|around|over|nearly))?\s+" + _NUMRX + r"\b", re.I))]
+_COUNTRIES = {  # lower-case name or demonym -> one canonical country; whole-word match against title + location
+    "russia": "russia", "russian": "russia", "russians": "russia", "ukraine": "ukraine", "ukrainian": "ukraine", "iran": "iran",
+    "iranian": "iran", "israel": "israel", "israeli": "israel", "lebanon": "lebanon", "lebanese": "lebanon", "syria": "syria",
+    "syrian": "syria", "iraq": "iraq", "iraqi": "iraq", "china": "china", "chinese": "china", "india": "india", "indian": "india",
+    "pakistan": "pakistan", "pakistani": "pakistan", "afghanistan": "afghanistan", "afghan": "afghanistan", "japan": "japan",
+    "japanese": "japan", "turkey": "turkey", "turkish": "turkey", "egypt": "egypt", "egyptian": "egypt", "nigeria": "nigeria",
+    "nigerian": "nigeria", "sudan": "sudan", "sudanese": "sudan", "yemen": "yemen", "yemeni": "yemen", "mexico": "mexico",
+    "mexican": "mexico", "brazil": "brazil", "brazilian": "brazil", "indonesia": "indonesia", "indonesian": "indonesia",
+    "philippines": "philippines", "filipino": "philippines", "bangladesh": "bangladesh", "bangladeshi": "bangladesh",
+    "somalia": "somalia", "somali": "somalia", "ethiopia": "ethiopia", "ethiopian": "ethiopia", "myanmar": "myanmar",
+    "france": "france", "french": "france", "germany": "germany", "german": "germany", "spain": "spain", "spanish": "spain",
+    "italy": "italy", "italian": "italy", "poland": "poland", "polish": "poland", "estonia": "estonia", "estonian": "estonia",
+    "venezuela": "venezuela", "venezuelan": "venezuela", "colombia": "colombia", "colombian": "colombia", "haiti": "haiti",
+    "haitian": "haiti", "gaza": "gaza", "gazan": "gaza", "kenya": "kenya", "kenyan": "kenya", "congo": "dr congo", "drc": "dr congo",
+    "united states": "united states", "u.s.": "united states", "american": "united states", "britain": "united kingdom",
+    "british": "united kingdom", "u.k.": "united kingdom", "south korea": "south korea", "south korean": "south korea",
+    "north korea": "north korea", "north korean": "north korea", "korea": "korea", "taiwan": "taiwan", "taiwanese": "taiwan",
+}
+_CTRY_RX = re.compile(r"(?<![\w.])(" + "|".join(sorted((re.escape(k) for k in _COUNTRIES), key=len, reverse=True)) + r")(?![\w])", re.I)
+# words too generic to prove two headlines describe one event (plus every country name/demonym, handled separately)
+_GENERIC = set("""die dies died dead killed kill kills killing death deaths injured injuries wounded hurt workers worker people persons
+    person least killed say says said after amid latest live update updates report reports reported officials official police
+    news breaking video photos photo five four three two six seven eight nine ten dozens several many are were has have had
+    attack attacks incident accident explosion blast fire hit hits struck strike strikes""".split())
+
+
+def casualties(title):
+    """{(kind, n)} for the headline: ("dead", 5) for "Five die ..." / "5 killed" / "kills at least 64". Empty when none."""
+    out = set()
+    t = title or ""
+    for kind, rx in _CAS:
+        for m in rx.finditer(t):
+            raw = m.group(1).lower().replace(",", "")
+            n = _NUMW.get(raw) if raw in _NUMW else (int(raw) if raw.isdigit() else None)
+            if n is not None and n > 0: out.add((kind, n))
+    return out
+
+
+def countries(it):
+    txt = " ".join(str(it.get(k) or "") for k in ("title", "where", "location"))
+    return {_COUNTRIES[m.group(1).lower()] for m in _CTRY_RX.finditer(txt)}
+
+
+def distinctive_words(title):
+    """Content words that could tie two headlines together: no stop words, no generic casualty/event words, no country names."""
+    ctry = set(_COUNTRIES)
+    return {w for w in words(title) if w not in _GENERIC and w not in ctry and not w.isdigit()}
+
+
+def _norm_word(w):
+    w = {"center": "centre", "arms": "weapons", "weapon": "weapons", "armament": "weapons"}.get(w, w)
+    return w[:-1] if len(w) > 5 and w.endswith("s") else w
+
+
+def same_casualty_event(a, b):
+    """Rule 6 reason or None: same casualty tally (dead/injured) + the same country + >= 2 shared distinctive words
+    (or 1 plus a shared event type such as fire). Different places inside one country are fine: outlets name the town or the capital."""
+    ta, tb = a.get("title") or "", b.get("title") or ""
+    ca, cb = casualties(ta), casualties(tb)
+    shared_cas = ca & cb
+    if not shared_cas: return None
+    ctry = countries(a) & countries(b)
+    if not ctry: return None
+    wa = {_norm_word(w) for w in distinctive_words(ta)}; wb = {_norm_word(w) for w in distinctive_words(tb)}
+    sw = wa & wb
+    ev = event_types(ta) & event_types(tb)
+    if len(sw) >= 2 or (sw and ev):
+        k, n = sorted(shared_cas)[0]
+        return f"same casualty count ({n} {k}) in {sorted(ctry)[0]} with shared wording ({', '.join(sorted(sw)[:3])})"
     return None
 
 

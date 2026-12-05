@@ -295,6 +295,14 @@ def pull_newsletter(conn, sqlite_path):
                         [tuple(r) for r in rows],
                     )
             d.commit()
+            # Dec 5 2026: these tables are bare TEXT columns (no PRIMARY KEY / UNIQUE / AUTOINCREMENT). Installing them as-is made sends.id
+            # NULL and stopped the Dec 4 7 PM brief from ever sending. Rebuild them with their keys before they can be installed.
+            try:
+                import newsletter as _NL
+                _NL.ensure_schema(d)
+            except Exception as ex:
+                _log("schema rebuild of pulled newsletter failed: " + type(ex).__name__ + ": " + str(ex)[:160])
+                raise
         finally:
             d.close()
         ok, why = should_pull_newsletter(G.stats(sqlite_path), G.stats(tmp))
