@@ -342,7 +342,8 @@
           var f1 = n1[((xs * 2.2 + yy * 1.4 + o1) | 0) & 1023], f2 = n2[((xs * 0.9 - yy * 3.1 + o2) | 0) & 1023], f3 = n3[((xs * 0.35 + o3) | 0) & 1023];
           var fil = f1 * f1 * (0.45 + 0.55 * f2), k = b * (0.22 + 0.95 * fil) * (0.6 + 0.55 * f3), a = Math.min(1, Math.pow(k, 1.1)) * 0.62;
           var red = Math.max(0, 0.35 - b) * 0.9;
-          D[o] = 150 + 90 * red + 40 * k; D[o + 1] = 90 + 50 * f2; D[o + 2] = 235 - 40 * red; D[o + 3] = a * 255;   /* violet glow, pinker at the fringes (Matt: blue/violet/pink) */
+          /* Matt Dec 5 t602u: green oval glow with yellow where strong and a blue fringe where faint — not pink/magenta. */
+          D[o] = 30 + 50 * k + 90 * Math.max(0, k - 0.55); D[o + 1] = 150 + 90 * k; D[o + 2] = 70 + 40 * f2 + 90 * red; D[o + 3] = a * 255;
         } }
       AU.cx[hh].putImageData(AU.im[hh], 0, 0);
     });
@@ -355,10 +356,11 @@
   }
   function auroraKick() { if (!AU.raf && auroraVisible()) AU.raf = requestAnimationFrame(auroraLoop); }
 
-  /* ---------- aurora curtains (3D, Matt Dec 4 2026 2:43 PM) ----------
+  /* ---------- aurora curtains (3D, Matt Dec 4 2026 2:43 PM; colours Dec 5 t602u) ----------
      Real aurora is a set of vertical light curtains 100-300 km up that follow the auroral oval. A custom WebGL layer draws them as folded, ray-streaked
      sheets standing on the globe (elevation in metres through MapLibre's own globe projection, depth-tested against the globe so the far side hides),
-     so a tilted view shows them rising off the horizon. Colour by height: pink lower border (~100 km), violet middle, blue top (300 km).
+     so a tilted view shows them rising off the horizon. Colour by height, like a real curtain: blue/violet fringe at the lower edge and the ends, a
+     vivid green body, fading through yellow-green into red/crimson at the tops, with subtle variation along the oval rather than one flat colour.
      Fine rays fade in as you zoom. The oval (latitude and strength per longitude) and the night side come from the same OVATION grid as the glow below. */
   var AC = { segs: (small || weak) ? 180 : 360, rows: (small || weak) ? 8 : 12, sheets: (small || weak) ? 2 : 3, n: 0, buf: null, prog: {}, err: "", built: 0, drawn: 0, verts: null, t0: performance.now() };
   var AC_LO = 100000, AC_HI = 300000;
@@ -413,8 +415,20 @@
     "  rays *= mix(1.0, 0.35 + 0.65 * pow(n1(u * 28.0 + drift * 3.0 + v_v * 1.5), 3.0), u_det);\n" +   /* fine rays when zoomed in */
     "  float pulse = 0.75 + 0.25 * n1(u * 0.25 + u_t * 0.12);\n" +
     "  float prof = smoothstep(0.0, 0.07, v_v) * exp(-2.4 * v_v) * (1.0 - smoothstep(0.82, 1.0, v_v));\n" +   /* sharp lower border, slow fade upward */
-    "  vec3 pink = vec3(1.0, 0.36, 0.72), violet = vec3(0.58, 0.36, 1.0), blue = vec3(0.30, 0.50, 1.0);\n" +
-    "  vec3 c = mix(pink, violet, smoothstep(0.03, 0.35, v_v)); c = mix(c, blue, smoothstep(0.35, 0.85, v_v));\n" +
+    "  float along = n1(u * 0.18 + 2.7);\n" +                                      /* slow variation along the curtain */
+    "  float topShift = 0.12 * (along - 0.5);\n" +
+    "  vec3 bluev = vec3(0.28, 0.42, 1.0);\n" +                                     /* blue/violet fringe at the bottom edge */
+    "  vec3 green = vec3(0.12, 1.0, 0.32);\n" +                                     /* vivid oxygen green, the body of the curtain */
+    "  vec3 ygreen = vec3(0.78, 1.0, 0.22);\n" +                                    /* yellow-green mid */
+    "  vec3 crimson = vec3(0.95, 0.12, 0.16);\n" +                                  /* red/crimson tops */
+    "  vec3 c = mix(bluev, green, smoothstep(0.0, 0.10, v_v));\n" +
+    "  c = mix(c, green, smoothstep(0.08, 0.22, v_v));\n" +
+    "  c = mix(c, ygreen, smoothstep(0.32 + topShift, 0.58 + topShift, v_v));\n" +
+    "  c = mix(c, crimson, smoothstep(0.52 + topShift, 0.88 + topShift, v_v));\n" +
+    "  vec3 fringe = vec3(0.42, 0.28, 1.0);\n" +
+    "  float ends = 1.0 - smoothstep(0.06, 0.32, v_k);\n" +                           /* weaker ends pick up a blue/violet fringe */
+    "  c = mix(c, mix(c, fringe, 0.7), ends * (1.0 - smoothstep(0.20, 0.55, v_v)));\n" +
+    "  c *= vec3(0.88 + 0.22 * along, 1.0, 0.88 + 0.18 * n1(u * 0.41));\n" +         /* slight tint variation along the oval */
     "  float a = clamp(v_k * prof * rays * pulse * u_a, 0.0, 1.0);\n" +
     "  fragColor = vec4(c * a, a);\n" +
     "}";

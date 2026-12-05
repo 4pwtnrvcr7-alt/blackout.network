@@ -1337,5 +1337,5 @@ def page(qs):
 <noscript><p class="m3-nojs">The map needs JavaScript. <a href="/wire">The Wire</a> lists the same stories.</p></noscript>
 </main>
 <script>window.BNM3={cfg};</script>
-<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t599" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t599" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}&b=t599" defer></script>
+<script src="/api/signal/maplibre-gl.js?v={v("maplibre-gl.js")}" defer></script><script src="/api/rt/client.js?v={SM._rt_v()}" defer></script><script src="/api/wire_tl/crit.js?v={_crit_v()}" defer></script><script src="/api/signal/map3.js?v={v("map3.js")}&b=t599" defer></script><script src="/api/signal/map3_tools.js?v={v("map3_tools.js")}&b=t599" defer></script><script src="/api/signal/globe3.js?v={v("globe3.js")}&b=t602" defer></script>
 </body></html>'''

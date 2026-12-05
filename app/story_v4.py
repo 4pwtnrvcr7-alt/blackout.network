@@ -1361,12 +1361,13 @@ body.s4b{background:#05060a}
 .s4-srclist .s4-i{color:var(--mu)}
 /* keep going */
 .s4-more{padding-bottom:24px}
-.s4-next{display:grid;grid-template-columns:1fr auto;grid-template-areas:"l a" "h a" "m a";gap:10px 24px;align-items:center;text-decoration:none;border-radius:9999px;border:1px solid var(--bn-pill-bd,rgba(255,255,255,.7));background:rgba(5,6,10,.66);color:#F2F2F4!important;padding:26px clamp(30px,4vw,56px);margin:0 0 22px;transition:background-color .18s,border-color .18s,transform .18s;-webkit-tap-highlight-color:transparent}
+/* Matt Dec 5 2026 t602u: Next story is a normal card, not a stadium/pill button. Do not set border-radius:9999px on .s4-next. */
+.s4-next{display:grid;grid-template-columns:1fr auto;grid-template-areas:"l a" "h a" "m a";gap:10px 20px;align-items:center;text-decoration:none;box-sizing:border-box;width:100%;border-radius:16px;border:1px solid var(--bn-pill-bd,rgba(255,255,255,.7));background:rgba(5,6,10,.66);color:#F2F2F4!important;padding:18px 20px;margin:0 0 22px;transition:background-color .18s,border-color .18s,transform .18s;-webkit-tap-highlight-color:transparent}
 .s4-next:active{transform:scale(.99);border-color:#F2F2F4}
 @media (hover:hover) and (pointer:fine){.s4-next:hover{border-color:#F2F2F4;background:rgba(255,255,255,.06)}.s4-next:hover .s4-nexta{background:#F2F2F4;color:#05060a;border-color:#F2F2F4}}
 .s4-next:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .s4-nextl{grid-area:l;font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgba(242,242,244,.72)}
-.s4-nexth{grid-area:h;font:700 clamp(18px,2.4vw,28px)/1.2 "S4M",Montserrat,sans-serif;letter-spacing:-.02em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.s4-nexth{grid-area:h;font:700 clamp(18px,2.4vw,28px)/1.25 "S4M",Montserrat,sans-serif;letter-spacing:-.02em}
 .s4-nextm{grid-area:m;font-size:13px;color:var(--mu)}
 .s4-nexta{grid-area:a;width:40px;height:40px;border-radius:9999px;border:1px solid var(--bn-pill-bd,rgba(255,255,255,.7));background:transparent;color:#F2F2F4;display:flex;align-items:center;justify-content:center;transition:background-color .18s,color .18s,border-color .18s}
 .s4-nexta .s4-i{width:16px;height:16px}
@@ -1379,7 +1380,7 @@ body.s4b{background:#05060a}
 .s4-relr.s4-hot{color:var(--red)}
 .s4-relb{display:flex;flex-direction:column;gap:8px}
 .s4-relm{font:600 10.5px/1.3 "S4M",Montserrat,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:var(--mu2)}
-.s4-relh{font:600 16px/1.4 "S4M",Montserrat,sans-serif;color:#d7dae2;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;transition:color .2s}
+.s4-relh{font:600 16px/1.4 "S4M",Montserrat,sans-serif;color:#d7dae2;transition:color .2s}
 .s4-relt{font-size:12.5px;color:var(--mu)}
 .s4-tags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 0 30px}
 .s4-tag{display:inline-flex;align-items:center;height:32px;padding:0 14px;border-radius:9999px;border:1px solid var(--ln);color:#c4c8d0;font-size:13px}
@@ -1416,7 +1417,7 @@ body.s4b{background:#05060a}
  .s4-tlist::before{left:70px}.s4-tlist li{grid-template-columns:56px 1fr;gap:28px}.s4-tlist li::before{left:65px}
  .s4-pills .s4-pill{flex:1 1 auto}
  .s4-acts .s4-pill,.s4-pills-c .s4-pill{flex:1 1 100%}
- .s4-next{padding:26px 26px 26px 34px;gap:8px 14px}
+ .s4-next{padding:16px 16px;gap:8px 14px;border-radius:16px}
  .s4-mapbar{flex-direction:column;align-items:flex-start}
 }
 @media (prefers-reduced-motion:reduce){.s4-himg{animation:none;transform:none}.s4-js .s4-rv{opacity:1;transform:none;transition:none}.s4-dot::after,.s4-pin::after,.s4-scroll i{animation:none}}
