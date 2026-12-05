@@ -852,7 +852,7 @@ _DEMO_INST = re.compile(
     # Dec 5 2026 (Matt 4:16 AM ET: "Fire breaks out in Chinese traffic tunnel, killing 22" sat in Winnipeg because the feed was a Winnipeg paper's): a demonym in front of
     # a place or piece of infrastructure ("Chinese traffic tunnel", "Indian highway", "Turkish province") is that country, and wins over the outlet's home.
     r"(?:[a-z]+\s+)?(?:tunnel|bridge|highway|expressway|motorway|railway|province|city|village|town|port|airport|mine|factory|refinery|dam|"
-    r"coast|border|school|hospital|prison|market|stadium|embassy|capital|territory|region|island|waters|airspace))\b")
+    r"coast|border|school|hospital|prison|market|stadium|embassy|capital|territory|region|island|waters|airspace)s?)\b")
 _DEMO_SKIP = {"Chinese-speaking", "Russian-speaking", "English", "French-speaking"}
 _US_MIL = re.compile(r"\bDepartment of the (?:Air Force|Army|Navy)\b|\bU\.?S\.?\s+(?:Air Force|Army|Navy|Marine Corps|Space Force|Coast Guard)\b|\bSpace Force\b|\bMarine Corps\b")
 
@@ -864,6 +864,21 @@ def _demonym_cue(text):
         ccs = {r for kind, r in refs if kind == "demonym"}
         if len(ccs) == 1:
             return next(iter(ccs))
+    return None
+
+_IN_COUNTRY = re.compile(r"\b(?:in|across|inside|throughout|near)\s+(?:(?:central|northern|southern|eastern|western|north|south|east|west|northeastern|northwestern|southeastern|southwestern)\s+)?"
+                         r"(?:the\s+)?([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)\b")
+
+def _in_country_cue(title):
+    """Dec 5 2026 (Matt t602u): "...dawn of terror in Ukraine" / "...in central Nigeria" names the country where it happened (headline only, one country)."""
+    for m in _IN_COUNTRY.finditer(title or ""):
+        name = m.group(1)
+        for cand in (name, name.split()[0]):
+            refs = geo.gaz().idx.get(geo.key_of(cand)) or []
+            ccs = {r for kind, r in refs if kind == "country"}
+            kinds = {kind for kind, r in refs}
+            if len(ccs) == 1 and kinds <= {"country", "demonym", "city", "cityalt"}:
+                return next(iter(ccs))
     return None
 
 def _nation_cue(title, summary=""):
@@ -881,7 +896,7 @@ def _nation_cue(title, summary=""):
     for rx, cc, a1, city in _NATION[1:]:
         if rx.search(text):
             return {"cc": cc, "a1": a1, "city": city, "how": "cue", "level": "city" if city else "country"}
-    dcc = _demonym_cue(text)
+    dcc = _demonym_cue(text) or _in_country_cue(title)
     if dcc:
         return {"cc": dcc, "a1": None, "city": None, "how": "cue", "level": "country"}
     return None
