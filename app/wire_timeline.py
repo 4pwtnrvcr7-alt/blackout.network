@@ -1047,7 +1047,7 @@ def _dp_worker():
         cid, title, body, src = job
         try:
             import hub_place as _HP
-            g = _HP.locate(title or "", body, "", src or "")
+            g = _HP.locate_headline_first(title or "", body, src or "") if str(cid).startswith("hl:") else _HP.locate(title or "", body, "", src or "")
         except Exception:
             g = None
         if len(_DPL) > 8000:

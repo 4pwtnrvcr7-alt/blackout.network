@@ -1027,6 +1027,14 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
         return {"label": "Global", "lat": None, "lon": None, "how": "global"}
     return {"label": None, "lat": None, "lon": None, "how": "none"}
 
+def locate_headline_first(title, summary, src):
+    """The headline is the strongest evidence of where a story happened: try it alone before the body (a body that repeats the outlet's own place,
+    "Bangladesh - via Dhaka Tribune", must not win over "...in central Nigerian villages"). Same shape as locate()."""
+    g = locate(title or "", "", "", src or "")
+    if g and g.get("label") and g.get("how") not in ("source", "feed", "none", "global"):
+        return g
+    return locate(title or "", summary or "", "", src or "")
+
 def is_home_label(loc, src):
     """True when loc is exactly the place label of the outlet's own home market (Winnipeg Free Press -> "Winnipeg, Manitoba, Canada").
     A stored place equal to the outlet's home is a fallback, not evidence of where the story happened (Dec 5 2026, Matt t602u)."""
