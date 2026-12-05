@@ -943,6 +943,7 @@ def vision_card(jpg, story_line, c, st, opener=None):
         return j if isinstance(j, dict) else None
     except Exception as ex:
         STATUS["vision_fail"] += 1
+        _log(f"card vision failed: {type(ex).__name__} {str(ex)[:120]}")
         return None
 
 
