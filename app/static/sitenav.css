@@ -501,6 +501,17 @@ nav.tabs button[data-tab="heatmap"],.tabs button[data-tab="heatmap"]{display:non
 }
 html body:has(#bn_story) .pill{border-radius:0!important}
 
+/* Matt Dec 5 2026 t602u: the story-page Next story control is a card, not a pill.
+   Keep it out of the site-wide 9999px button rule so the stadium button cannot return. */
+html body .s4-next, html body a.s4-next{
+  border-radius:16px!important;
+  height:auto!important;min-height:0!important;max-height:none!important;
+  white-space:normal!important;
+}
+html body .s4-next{text-transform:none}
+html body .s4-nextl{text-transform:uppercase}
+
+
 /* Matt Nov 28 2026 (6:48 AM ET): every button is the SAME pill. One standard for
    height, padding, font size, letter-spacing and border, applied here so every page
    that loads the shared sheet gets it. Standard: 40px tall, 14px side padding (12px

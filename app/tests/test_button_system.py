@@ -47,10 +47,15 @@ class ButtonSystem(unittest.TestCase):
         css = (ROOT / "story_v4.py").read_text(encoding="utf-8")
         a = css.index(".s4-next{"); b = css.index(".s4-acts{")
         card = css[a:b]
+        rule = card.split("}", 1)[0] + "}"                      # only the .s4-next card rule, not the arrow circle
         self.assertNotIn("background:#fff", card)               # the huge solid white pill
-        self.assertIn("border:1px solid var(--bn-pill-bd", card)  # outlined like every other button
-        self.assertIn("border-radius:9999px", card)
-        self.assertIn("text-transform:uppercase", card)
+        self.assertIn("border:1px solid var(--bn-pill-bd", card)
+        # Matt Dec 5 t602u: this is a story card, not a stadium pill. The 9999px radius is what kept reintroducing the oversized button.
+        # The small .s4-nexta arrow may stay a 40px circle (9999px).
+        self.assertNotIn("border-radius:9999px", rule)
+        self.assertIn("border-radius:16px", rule)
+        self.assertNotIn("-webkit-line-clamp", card)            # full headline, never truncated
+        self.assertIn("text-transform:uppercase", card)         # the NEXT STORY label only
         pill = css[css.index(".s4-pill{"):css.index(".s4-pill-xs{")]
         self.assertNotIn("font:600 13px", pill)
         self.assertNotIn("min-height:46px", pill)
