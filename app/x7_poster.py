@@ -65,6 +65,18 @@ def _log(msg):
     print("x7: " + msg, flush=True)
 
 
+def read_deadline(r, maxbytes, total_s=90):
+    """Read a response body with an overall deadline. A socket timeout only bounds each recv, so a server that trickles bytes (a CPU-starved web node, a stuck
+    proxy) could hold the poll loop for hours; the 8 h silence on Dec 5 2026 ended only when the web node restarted (t602u)."""
+    t0 = time.time(); buf = bytearray()
+    while len(buf) < maxbytes:
+        if time.time() - t0 > total_s: raise TimeoutError(f"response body took more than {total_s} s")
+        ch = r.read(min(65536, maxbytes - len(buf)))
+        if not ch: break
+        buf += ch
+    return bytes(buf)
+
+
 _LOG_ONCE = {}
 
 
@@ -233,7 +245,7 @@ def alert_url(it):
 
 def fetch_json(url, accept="application/json", timeout=30, opener=None, ua=UA):
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": accept})
-    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: return json.loads(r.read(4_000_000))
+    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: return json.loads(read_deadline(r, 4_000_000, 90))
 
 
 def _clock(s):
@@ -521,7 +533,7 @@ def call_xai(messages, model, timeout=45, opener=None, json_mode=True, max_token
     req = urllib.request.Request(XAI_API + "/chat/completions", data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "blackout-x7/1.0"})
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: d = json.loads(r.read())
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: d = json.loads(read_deadline(r, 4_000_000, timeout + 30))
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"xAI HTTP {e.code}")
     u = d.get("usage") or {}
@@ -819,7 +831,7 @@ def node_call(c, path, payload, timeout=30):
     sig = hmac.new(sec.encode(), f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
     req = urllib.request.Request(c["node"] + path, data=body, method="POST",
                                  headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read() or b"{}")
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(read_deadline(r, 4_000_000, timeout + 30) or b"{}")
 
 
 def et_day(ts):
@@ -880,7 +892,7 @@ def _page_has(url, marker, ttl=600):
     ok = False
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; blackout-x7-gate/1.0)"})
-        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in r.read(3_000_000).decode("utf-8", "replace")
+        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in read_deadline(r, 3_000_000, 60).decode("utf-8", "replace")
     except Exception:
         ok = False
     _GATE_CACHE[k] = (time.time(), ok)
@@ -910,7 +922,7 @@ def _map_js_has(c):
 def fetch_wire(c, opener=None):
     q = urllib.parse.urlencode({"limit": 200, "time": 1, "min_rank": c["min_rank"]})
     req = urllib.request.Request(c["node"] + "/api/wire_tl?" + q, headers={"User-Agent": UA, "Accept": "application/json"})
-    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(r.read())
+    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(read_deadline(r, 8_000_000, 90))
     return [it for it in (d.get("items") or []) if isinstance(it, dict) and it.get("id")]
 
 
@@ -1178,7 +1190,7 @@ def node_post_raw(c, path, payload, timeout=60):
     req = urllib.request.Request(c["node"] + path, data=body, method="POST",
                                  headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(r.read() or b"{}")
+        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(read_deadline(r, 4_000_000, timeout + 30) or b"{}")
     except urllib.error.HTTPError as e:
         try: return e.code, json.loads(e.read() or b"{}")
         except ValueError: return e.code, {}
@@ -1323,6 +1335,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
         STATUS.update(enabled=c["enabled"], mode=("live-" + kind) if live else ("dry-run" if kind else "dry-run-no-creds"), gate=c["gate"])
         with _LK:
             st = load_state(c["state"]) or new_state()
+        STATUS["stage"] = "fetch_wire"
         if items is None: items = fetch_wire(c, opener)
         if not st.get("seeded"):
             # Dec 5 2026 (t602u): seed only what must not post (too old to post anyway, or already on X). Seeding every story swallowed the fresh ones on each
@@ -1386,7 +1399,9 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 _log_throttled("s4:" + it["id"], f"waiting: /wire/{it['id']} does not serve the story layout (class s4) yet or did not load")
                 if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
                 gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
+            STATUS["stage"] = "build " + str(it["id"])
             b = build(it, c, st, opener, now)
+            STATUS["stage"] = "decided " + str(it["id"])
             b["fs"] = -nfs
             b["reasons"] += gate_notes
             for k in keys_of(it): st["keys"][k] = int(now)
@@ -1421,8 +1436,10 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                         with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
                 except OSError: pass
                 continue
+            STATUS["stage"] = "publish " + str(it["id"])
             pid = _publish_record(c, st, b, now, requests)
             if pid: out["posted"].append(pid)
+        STATUS["stage"] = "idle"
         STATUS["posted_today"] = sent_today(st, now)
         _log_throttled("beat", f"alive: {len(items)} rank {c['min_rank']}+ on the wire, {len(cand)} candidate(s) this poll, {out['skipped']} skipped, {STATUS['posted']} posted since boot, "
                                f"{sent_today(st, now)} today, vision ok/fail {STATUS['vision_ok']}/{STATUS['vision_fail']}", 900)
@@ -1523,11 +1540,21 @@ def loop():
     _log(f"init enabled={c['enabled']} dry_run={c['dry_run']} gate={c['gate']} min_rank={c['min_rank']} require_s4={c['require_s4']} "
          f"require_deeplink={c['require_deeplink']} vision={c['vision']} max_per_day={c['max_per_day']} live={x7_live()}")
     if not c["enabled"]: return
+    def _watch():
+        while True:
+            time.sleep(60)
+            t0 = STATUS.get("poll_started")
+            if t0 and time.time() - t0 > 300:
+                _log_throttled("stuck", f"poll running for {int((time.time() - t0) / 60)} min, stage: {STATUS.get('stage')}", 300)
+    try: threading.Thread(target=_watch, name="x7-watch", daemon=True).start()
+    except Exception: pass
     while True:
         try:
+            STATUS["poll_started"] = time.time()
             poll_once(); STATUS["polls"] += 1; STATUS["last_poll_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         except Exception:
             traceback.print_exc()
+        STATUS["poll_started"] = None
         time.sleep(cfg()["poll_s"])
 
 

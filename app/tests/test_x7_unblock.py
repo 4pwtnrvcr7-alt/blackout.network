@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dec 5 2026 (t602u): why nothing posted to @BLKOUTNTW after #607, and the fixes. Offline: no network, nothing posts."""
-import os, sys, tempfile, unittest
+import os, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import x7_poster as P
@@ -123,6 +123,15 @@ class Dec5CardAndVisionRetry(unittest.TestCase):
         with mock.patch.object(P, "call_xai", fake), mock.patch.object(P, "_ai_ok", lambda c, st: True), mock.patch("time.sleep", lambda s: None):
             v = P.vision_card(b"x", "story", c, st, None)
         self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 3)
+
+    def test_trickling_response_cannot_hold_the_poll_loop(self):
+        import io
+        class Slow(io.BytesIO):
+            def read(self, n=-1):
+                time.sleep(0.02); return b"x" * 10
+        with self.assertRaises(TimeoutError):
+            P.read_deadline(Slow(), 10_000, total_s=0.1)
+        self.assertEqual(P.read_deadline(io.BytesIO(b'{"a":1}'), 100, 5), b'{"a":1}')
 
 
 if __name__ == "__main__":
