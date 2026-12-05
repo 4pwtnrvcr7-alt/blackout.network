@@ -19,6 +19,11 @@ try:
     import ml_classify as ML
 except Exception:   # never let the classifier take the scanner down
     ML = None
+try:
+    import bulk_strict as STRICT
+except Exception:
+    STRICT = None
+STRICT_ON = os.environ.get("BN_BULK_STRICT", "1") != "0"
 if os.environ.get("BN_BULK_ML", "0") != "1":   # Dec 5 2026 dry run: multilingual keyword match was ~50% precise (sport, film, economy hits); off until it passes QA
     ML = None
 
@@ -115,6 +120,7 @@ def _items(feed, rows):
         en = bool(THREAT.search(title))                                    # English incident headline (same rails as the wide-net news feeds)
         mcat = None if en or ML is None else ML.classify(title, desc)      # else: multilingual incident keywords (es, fr, de, ru, ar, zh, ja, ...)
         if not en and not mcat: continue
+        if STRICT_ON and (STRICT is None or not STRICT.strict(title)): continue   # only high-confidence incident headlines publish
         nt = re.sub(r"[^a-z0-9 ]", "", title.lower())[:90]
         with _LK:
             if nt in _TITLES: continue                                     # same headline from another feed this cycle

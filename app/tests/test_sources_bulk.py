@@ -38,7 +38,7 @@ class Bulk(unittest.TestCase):
         titles = [o["title"] for o in out]
         self.assertTrue(any("Valencia" in t for t in titles)); self.assertFalse(any("cheesecake" in t.lower() for t in titles))
         self.assertFalse(any("Inondations" in t for t in titles))   # multilingual path is off by default (BN_BULK_ML=0)
-        with mock.patch.object(B, "ML", ML), mock.patch.dict(B._TITLES if isinstance(B._TITLES, dict) else {}, {}):
+        with mock.patch.object(B, "ML", ML), mock.patch.object(B, "STRICT_ON", False), mock.patch.dict(B._TITLES if isinstance(B._TITLES, dict) else {}, {}):
             B._TITLES.clear() if hasattr(B._TITLES, "clear") else None
             out2 = B._items({"url": "https://news2.example.fr/feed/", "site": "Ex2", "cc": "FR"}, rows)
             self.assertTrue(any("Inondations" in o["title"] for o in out2))
@@ -49,6 +49,24 @@ class Bulk(unittest.TestCase):
         rows = S.rss_items(rss(["Barnard Castle FC shine in win despite blackout", "York bus strikes: updated travel options", "Gunmen killed 3 villagers in attack in Ebonyi State"]))
         titles = [o["title"] for o in B._items({"url": "https://ng.example.com/feed/", "site": "Ex3", "cc": "NG"}, rows)]
         self.assertEqual(titles, ["Gunmen killed 3 villagers in attack in Ebonyi State"])
+
+    def test_strict_filter_keeps_incidents_drops_off_topic(self):
+        import bulk_strict as ST
+        for t in ("26 killed in smoke-filled tunnel after truck catches fire in China's Fujian province", "Gas pipeline explosion kills two, injures three at Kerala temple",
+                  "Tornado Warning issued for Broken Bow and Hochatown, Oklahoma, until 5 p.m. CST", "Two teenagers injured in Warner Robins drive-by shooting, police say"):
+            self.assertTrue(ST.strict(t), t)
+        for t in ("Barnard Castle FC shine in win despite blackout", "Your Official Reminder of Who Killed Abby on 'The Hunting Wives'",
+                  "Wildfire smoke exposure may be linked to increased breast cancer risk", "Attack on Titan 3 erscheint am 10. Dezember für alle Plattformen",
+                  "Marchers cross Brooklyn Bridge for chef who died after subway attack", "CANCELLED | BREAKING: Tornado Warning issued for portions of Muscogee county",
+                  "Cyberattack Nightmare: Is America Ready for Code Black?", "Woke Is Back: The Left's Attack on John Wayne Is Just the Beginning"):
+            self.assertFalse(ST.strict(t), t)
+
+    def test_bulk_only_cluster_caps_at_rank_6(self):
+        rows = [{"title": "Massive explosion kills 40 in city centre, state of emergency declared", "category": "war/conflict", "family": f"f{i}"} for i in range(4)]
+        r = S.rank_cluster(rows, [{"tier": "news", "bulk": True}] * 4, 90, "Medium", 4, False, True, True, {"news"})
+        self.assertLessEqual(r, 6)
+        r2 = S.rank_cluster(rows, [{"tier": "news", "bulk": True}] * 3 + [{"tier": "news"}], 90, "Medium", 4, False, True, True, {"news"})
+        self.assertGreaterEqual(r2, r)
 
     def test_template_spam_across_domains_is_dropped(self):
         t = "A Nameless Hacker Stole My Therapy Notes and Now My Deepest Secrets Are Online Forever"
