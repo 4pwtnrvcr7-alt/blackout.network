@@ -305,7 +305,7 @@ def complete_title(title, sources=None):
     return mid
 
 
-def display_headline(title, location=None, sources=None):
+def display_headline(title, location=None, sources=None, _gate=True):
     """Clean a story headline for the page H1, the Wire, and Share to X text.
 
     Idempotent. Does not invent geography: [Sea] is the only cue for
@@ -343,7 +343,39 @@ def display_headline(title, location=None, sources=None):
             s = _AGENCY_PREFIX.sub("", s)
             cleaned_sources.append(s)
         t = complete_title(t, cleaned_sources)
-    return keep_acronyms(t)
+    return keep_acronyms(final_gate(t, location, sources) if _gate else t)
+
+
+_SEISMIC_FEEDS = {"emsc", "usgs", "ingv", "gfz", "geofon", "geonet", "geonet nz", "jma", "csn", "neic", "seismicportal eu", "lastquake"}
+
+
+def final_gate(t, location=None, sources=None):
+    """Dec 5 2026 (Matt 4:19 AM ET: a quake sheet read just "EMSC"): the last publish-time guard on every title that goes through display_headline
+    (story page H1 / title / og, X posts, newsletter, wire v2). A title that is only a source/feed name, a bare place, a bare alert label, or (with a
+    known location) a thin fragment such as "M 4.4 - Panama" is rebuilt by the shared gate (headline_gate.full): "M4.4 earthquake near Panama".
+    A good title is returned untouched. Never trims, never drops. Idempotent."""
+    try:
+        import headline_gate as HG
+        loc = str(location or "").strip()
+        if loc.lower() in ("not listed", "global", "unknown"):
+            loc = ""
+        why = HG.why_bad(t, loc, "")
+        if not why:
+            return t
+        if why not in ("empty", "equals-source", "equals-place", "bare-alert-label") and not (why == "thin" and loc):
+            return t
+        summary = ""
+        for s in (sources or []):
+            s = tidy_text(s or "") if s else ""
+            if len(s) > 40 and _norm_src(s) != _norm_src(t):
+                summary = s
+                break
+        kind = "quake" if (re.match(r"^\s*M\s?\d", t or "") or _norm_src(t) in _SEISMIC_FEEDS
+                           or re.search(r"earthquake|quake|seismic", f"{t} {summary}", re.I)) else ""
+        out = HG.full(t, kind, loc, "", summary)
+        return out or t
+    except Exception:
+        return t
 
 
 # ---- source-name guard (Dec 4 2026, Matt t576u: the map sheet headline read just "EMSC" for a Mindanao quake) ----
@@ -373,7 +405,7 @@ def descriptive_headline(title, kind="", loc="", src="", summary=""):
     """display_headline(), but never a bare source name: a quake or volcano with a name-only title becomes
     "M4.5 earthquake near Davao, Mindanao" / "Volcanic activity near X". Any other kind with a name-only title returns ''
     so the caller can hide the row. Idempotent."""
-    h = display_headline(title, location=loc or None)
+    h = display_headline(title, location=loc or None, _gate=False)
     if not is_source_name(h, src):
         return h
     place = tidy_text(loc or "").split(";")[0].strip(" ,")

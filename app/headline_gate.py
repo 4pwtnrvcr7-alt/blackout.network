@@ -182,6 +182,10 @@ def full(title, kind="", loc="", src="", summary=""):
         out = (f"M{mag} earthquake {where}" if re.match(r"^\d+\s*km\b", where or "") else f"M{mag} earthquake near {where}") if where else f"M{mag} earthquake"
         if "," not in out and place and _norm(place) not in _norm(out):
             out += f", {place}"
+    if not out and (k in ("quake", "earthquake") or re.search(r"earthquake|quake|seismic", blob, re.I)):   # a bare "EMSC" / "USGS" on a quake row
+        mm = re.search(r"(?:\bM\s?|magnitude\s+)(\d+(?:\.\d+)?)", blob, re.I)
+        if mm and place:
+            out = f"M{mm.group(1)} earthquake near {place}"
     if not out and re.search(r"volcano", t, re.I):
         vm = _volcano(t)
         if vm:
