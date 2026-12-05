@@ -245,6 +245,8 @@ def get(cid, title=None, rank=None, category=None):
         hit = _MEM.get(cid)
         if hit: return hit
         f = facts(cid, title, rank, category)
+        if not str(f.get("title") or "").strip(): return None        # the story store could not be read just now: no headline-less card, nothing cached, retried next request
+        complete = bool(f.get("when") or f.get("loc"))               # a card without its real facts is served but not cached, so it is rebuilt once they can be read
         try: import image_ledger as IL
         except Exception: IL = None
         b = None; dh = ph = None
@@ -257,13 +259,13 @@ def get(cid, title=None, rank=None, category=None):
             return None          # six seeds in a row repeat a used image: serve nothing rather than a repeat (x7 refuses it too)
         if IL is not None:
             IL.add(url_path(cid), hashlib.sha256(b).hexdigest(), cid, dh, ph, "wire_lite")
-        if p:
+        if p and complete:
             try:
                 tmp = p + ".tmp"
                 with open(tmp, "wb") as fh: fh.write(b)
                 os.replace(tmp, p)
             except OSError: pass
-        _MEM[cid] = b; _trim()
+        if complete: _MEM[cid] = b; _trim()
         return b
 
 

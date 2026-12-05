@@ -100,6 +100,15 @@ class Served(unittest.TestCase):
             self.assertIsNone(L.get("h-5555555555555a"))
             self.assertEqual(L.handle_get("/og/card/h-5555555555555a.jpg")[0], 404)
 
+    def test_no_headline_no_card_and_no_facts_not_cached(self):
+        with mock.patch.object(L, "facts", return_value=dict(F, title="")):
+            self.assertIsNone(L.get("h-6666666666666a"))
+        L._MEM.clear()
+        with mock.patch.object(L, "facts", return_value=dict(F, when="", loc="")):
+            self.assertIsNotNone(L.get("h-7777777777777a"))
+            self.assertNotIn("h-7777777777777a", L._MEM)
+            self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "h-7777777777777a.jpg")))
+
     def test_exhausted_catalog_falls_back_to_the_story_card(self):
         import topic_og
         u = "https://blackout.network/og/topic/weather/tornado/03.jpg?v=1"
