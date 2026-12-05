@@ -1369,6 +1369,93 @@ def wait_before_bind():
     print(f"bind late: waited {waited} s for the handoff (state {HANDOFF['state']}) before opening the port", flush=True)
     return waited
 
+
+# ---------- boot speed (Dec 5 2026, Matt t620u: every web deploy was 1-4 min of 502s, and map3 was empty ~10 min after #635) ----------
+# The Render disk allows only one instance, so every deploy is stop-then-start: the public 502 lasts from the old instance stopping until
+# THIS process opens its port. Measured on #635: ~13 s python start + ~28 s disk restore + ~11 s pg sync + ~6 s boot warm = 59 s; the slower
+# deploys spent a further 150-180 s in _boot_warm (a story page build that loads the offline gazetteer on the shared core) BEFORE the port opened.
+# Now the port opens right after the restore/sync steps; the warm-ups (boot warm, Wire/OG warm, card backfill) run in bn-boot-tail afterwards, and
+# the gazetteer loads in bn-geo-warm from the very first second so it overlaps the disk restore (I/O bound). /healthz stays 503 until the
+# boot warm proves a Wire page and an OG card, exactly as before. BN_BOOT_WARM_PRE_BIND=1 restores the old order.
+BOOT_MARKS = []
+def boot_mark(name):
+    try:
+        BOOT_MARKS.append((name, round(time.time() - _PROC_T0, 1)))
+    except Exception: pass
+
+def _proc_start_time():
+    """Seconds since epoch when this process started (from /proc), else the time this module was imported."""
+    try:
+        with open("/proc/self/stat") as f: st = f.read().rsplit(")", 1)[1].split()
+        ticks = float(st[19]); hz = os.sysconf("SC_CLK_TCK")
+        with open("/proc/uptime") as f: up = float(f.read().split()[0])
+        return time.time() - (up - ticks / hz)
+    except Exception:
+        return BOOTED
+_PROC_T0 = _proc_start_time()
+BOOT_WARM_PRE_BIND = os.environ.get("BN_BOOT_WARM_PRE_BIND", "0") == "1"
+
+def _geo_warm():
+    """Load the offline gazetteer (geo.gaz, the small-places database, hub_place indexes), then memoise the map's place fixes for the persistent-disk
+    copy and the stored history, then mark them ready (heat3.geo_ready). Until then map3 answers from the disk copy without computing any fix."""
+    t0 = time.time(); out = {}
+    try:
+        import heat3_geo, heat3
+        for lab in ("Phoenix, AZ, USA", "Cook County, IL, USA", "Texas, USA", "Ekiti State, Nigeria", "Lagos, Nigeria", "Japan"):
+            heat3_geo.resolve(lab)
+        try:
+            import hub_place
+            hub_place.locate_headline_first("Tornado warning for Baylor County, TX", "", "NWS")
+            hub_place.is_home_label("Colombia", "Semana")
+        except Exception as ex: out["hub_err"] = str(ex)[:100]
+        out["gaz_s"] = round(time.time() - t0, 1)
+        heat3.hq_warm_all()
+    except Exception as ex:
+        out["err"] = str(ex)[:120]
+        try:
+            import heat3; heat3._GEO.set()      # never leave the fixes off forever because a warm step failed
+        except Exception: pass
+    print(f"geo warm: {out} total {round(time.time() - t0, 1)} s", flush=True)
+
+def _boot_tail(port=None):
+    """Everything between 'restore done' and 'port open' that is not needed to open the port: runs after the bind."""
+    try:
+        try:
+            import wire_check as WC
+            if WC.story_cards_on():
+                import share_card
+                share_card._ensure_fworker()
+        except Exception:
+            traceback.print_exc()
+        _boot_warm()
+    except Exception:
+        traceback.print_exc()
+        BOOT_WARM["done"] = True
+    boot_mark("boot_warm_done")
+    for name, fn in (("wire warm", lambda: __import__("wire_timeline").start_warm()),
+                     ("og prewarm", lambda: __import__("topic_og").start_prewarm()),
+                     ("xwarm", lambda: __import__("wire_v2").start_xwarm())):
+        try: fn()
+        except Exception: traceback.print_exc()
+    try:   # after og=true: one-time throttled photo backfill of the top Wire items (does not block healthz)
+        if BOOT_WARM.get("og"):
+            threading.Thread(target=_card_backfill, name="card-backfill", daemon=True).start()
+    except Exception:
+        traceback.print_exc()
+
+def _first_answer_probe(port):
+    """Log how long the first public answers took once the port was open (measured on this instance, loopback): /api/signal/map3 and /healthz."""
+    import urllib.request
+    time.sleep(0.3)
+    for path in ("/api/signal/map3", "/healthz", "/"):
+        t = time.time(); code = 0; n = 0
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"User-Agent": "bn-boot-probe"}), timeout=300) as r:
+                n = len(r.read()); code = r.status
+        except Exception as ex:
+            code = getattr(ex, "code", 0) or -1
+        print(f"boot first answer: {path} HTTP {code} {n} bytes in {round(time.time() - t, 2)} s ({round(time.time() - _PROC_T0, 1)} s after process start)", flush=True)
+
 if __name__ == "__main__":
     server.passcode()      # creates a random one if none was provided (admin then unusable until the box pushes the real one)
     port = int(os.environ.get("PORT", "10000"))
@@ -1377,11 +1464,20 @@ if __name__ == "__main__":
         cpu_prof.start()
     except Exception:
         traceback.print_exc()
+    boot_mark("imports_done")
+    try:   # Dec 5 2026: the map's last good rows are on the disk already: install them now (one file read) and load the gazetteer in the background
+        # while the disk restore below (I/O bound) runs; map3 never waits on either.
+        import heat3
+        if heat3.disk_prime(): boot_mark("map3_disk_primed")
+        threading.Thread(target=_geo_warm, name="bn-geo-warm", daemon=True).start()
+    except Exception:
+        traceback.print_exc()
     if not SYNC_SECRET: print("WARNING: BN_SYNC_SECRET not set; the box cannot push data", flush=True)
     try:   # Nov 30 2026 (Matt t87u): 5 GB Render disk at /var/data. Restore the DB mirror BEFORE the handoff/readers start, then keep it
         # fresh in the background (disk_persist.py). No-op without a mounted disk (BN_DISK_PERSIST=0 = off).
         import disk_persist
         disk_persist.restore_on_boot()
+        boot_mark("disk_restored")
         disk_persist.start(ready=lambda: has_data() and HANDOFF["state"] != "pending")
     except Exception:
         traceback.print_exc()
@@ -1411,6 +1507,7 @@ if __name__ == "__main__":
     try:   # Dec 4 2026: dual-write newsletter + durable blobs to Render Postgres when DATABASE_URL is set.
         import pg_durable
         pg_durable.restore_on_boot()
+        boot_mark("pg_synced")
         pg_durable.start()
     except Exception:
         traceback.print_exc()
@@ -1436,33 +1533,37 @@ if __name__ == "__main__":
         threading.Thread(target=lambda: server._addon_mod("water").warm_once(), name="water-boot", daemon=True).start()
     except Exception: traceback.print_exc()
     wait_before_bind()
-    try:
+    boot_mark("handoff_settled")
+    if BOOT_WARM_PRE_BIND:      # old order (kill switch): boot warm, Wire warm, OG prewarm and xwarm all run before the port opens
         try:
-            import wire_check as WC
-            if WC.story_cards_on():
-                import share_card
-                share_card._ensure_fworker()
+            try:
+                import wire_check as WC
+                if WC.story_cards_on():
+                    import share_card
+                    share_card._ensure_fworker()
+            except Exception:
+                traceback.print_exc()
+            _boot_warm()
         except Exception:
             traceback.print_exc()
-        _boot_warm()
-    except Exception:
-        traceback.print_exc()
-        BOOT_WARM["done"] = True
-    try:   # Nov 25 2026: start the one Wire warm thread (bn-wire-warm) at boot so the first /api/wire_tl is a cache hit
-        import wire_timeline
-        wire_timeline.start_warm()
-    except Exception:
-        traceback.print_exc()
-    try:   # Dec 3 2026 (Matt t442u): warm every /og/topic card so a story's X card never waits on a cold 2 s render. Kill switch: BN_OG_PREWARM=0.
-        import topic_og
-        topic_og.start_prewarm()
-    except Exception:
-        traceback.print_exc()
-    try:   # Dec 3 2026 (Matt t447u/t448u): build the crawler page of the newest Wire stories ahead of any share. Kill switch: BN_XWARM=0.
-        import wire_v2
-        wire_v2.start_xwarm()
-    except Exception:
-        traceback.print_exc()
+            BOOT_WARM["done"] = True
+        try:   # Nov 25 2026: start the one Wire warm thread (bn-wire-warm) at boot so the first /api/wire_tl is a cache hit
+            import wire_timeline
+            wire_timeline.start_warm()
+        except Exception:
+            traceback.print_exc()
+        try:   # Dec 3 2026 (Matt t442u): warm every /og/topic card so a story's X card never waits on a cold 2 s render. Kill switch: BN_OG_PREWARM=0.
+            import topic_og
+            topic_og.start_prewarm()
+        except Exception:
+            traceback.print_exc()
+        try:   # Dec 3 2026 (Matt t447u/t448u): build the crawler page of the newest Wire stories ahead of any share. Kill switch: BN_XWARM=0.
+            import wire_v2
+            wire_v2.start_xwarm()
+        except Exception:
+            traceback.print_exc()
+    else:
+        threading.Thread(target=_boot_tail, name="bn-boot-tail", daemon=True).start()
     try:   # Dec 2 2026 (CD-26): the first /api/signal/map3 and ?live=1 after a deploy took 10.5 s / 21.9 s while the offline gazetteer
         # (heat3_geo) loaded and the map rows were built inside a visitor's request. Build both once in the background right after boot.
         # Kill switch: BN_MAP3_PREWARM=0.
@@ -1534,11 +1635,14 @@ if __name__ == "__main__":
         auto_maintenance.start()
     except Exception:
         traceback.print_exc()
-    try:   # after og=true: one-time throttled photo backfill of the top Wire items (does not block healthz)
-        if BOOT_WARM.get("og"):
+    try:   # after og=true: one-time throttled photo backfill of the top Wire items (does not block healthz); the new order starts it in bn-boot-tail
+        if BOOT_WARM_PRE_BIND and BOOT_WARM.get("og"):
             threading.Thread(target=_card_backfill, name="card-backfill", daemon=True).start()
     except Exception:
         traceback.print_exc()
+    boot_mark("port_open")
+    print(f"boot phases (s after process start): {BOOT_MARKS}", flush=True)
+    threading.Thread(target=_first_answer_probe, args=(port,), name="bn-boot-probe", daemon=True).start()
     print(f"blackout.network public node on 0.0.0.0:{port} (boot {BOOT_ID}); background jobs blocked so far: {len(BLOCKED)}", flush=True)
     server.ThreadingHTTPServer.daemon_threads = True
     server.ThreadingHTTPServer.request_queue_size = 256   # t338: the default listen backlog (5) overflowed on page loads (~40 parallel requests) -> Render 502s

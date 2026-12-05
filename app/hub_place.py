@@ -1063,7 +1063,7 @@ def _centroid(label):
         pass
     return None, None
 
-def fix_row_place(title, loc, src):
+def fix_row_place(title, loc, src, memo_only=False):
     """Dec 5 2026 (Matt t602u): last publish-time place check for one map row. Returns (label, lat, lon) when the row's place is wrong, else None.
       1. A non-geocodable feed whose title leads with its own place ("Guam: internet outage ... (IODA)") is pinned to THAT place, never to a
          same-name or merged-cluster place elsewhere (it sat on Ismailia, Egypt).
@@ -1072,6 +1072,8 @@ def fix_row_place(title, loc, src):
     key = (title, loc, src)
     if key in _FIXROW:
         return _FIXROW[key]
+    if memo_only:       # Dec 5 2026 (t620u): a request thread never pays the cold gazetteer load; the boot warm fills the memo
+        return None
     out = None
     try:
         m = _IODA_TITLE.match(title or "")
