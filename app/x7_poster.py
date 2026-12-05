@@ -668,6 +668,10 @@ def pin_for(it):
         if not cc: return None, None, "place not in the gazetteer"
         tcc = geo.story_ccs(str(it.get("h") or ""), "")
         if tcc and cc not in tcc: return None, None, f"place {cc} conflicts with the headline ({','.join(sorted(tcc))})"
+        for a in acc:                                                     # a named city is a real point (Sydney), fine even in a huge country
+            cy = a.get("city") if a.get("level") == "city" else None
+            if cy and cy.get("lat") is not None and cy.get("lon") is not None and (cy.get("pop") or 0) >= 15000:
+                return float(cy["lat"]), float(cy["lon"]), "centroid-city"
         if cc in BIG_CC: return None, None, f"{cc}: a state or country centroid is too far from the event to pin"
         rec = None
         for a in acc:
@@ -683,7 +687,7 @@ def pin_for(it):
 def score_card(it, src, now):
     """Programmatic confidence for a v6 globe card built from the story's own facts: place (own pin > state centroid > country), event (the card headline
     matched a specific rule), recency, quality (the card still has to pass the deterministic gate + vision >= 7/10 afterwards), license (NASA public domain)."""
-    place = {"pin": 95, "centroid-state": 82, "centroid-country": 70}.get(src, 0)
+    place = {"pin": 95, "centroid-city": 90, "centroid-state": 82, "centroid-country": 70}.get(src, 0)
     try:
         import alert_card as AC
         specific = AC.wire_head(it) not in set(AC.KIND_HEAD.values()) | {"MAJOR ALERT"}
