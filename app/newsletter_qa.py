@@ -23,7 +23,9 @@ SUPERLATIVE = re.compile(r"(?:iest|(?<!\b[bwr])est)$")   # busiest, largest, big
 _ABBR_END = re.compile(r"(?:\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Mr|Mrs|Ms|Dr|St|Sen|Rep|Gov|Gen|Jr|Sr|No|vs)|\b(?:[A-Z]\.){1,3}[A-Z]?)$")
 TERMINAL = tuple(".!?\u2026\"'\u201d\u2019)")
 LABELS = ("WHAT HAPPENED", "ANALYSIS", "TRAJECTORY", "CONFIDENCE", "WHAT TO DO")
-SUPERLATIVE_OK = set("best west rest test guest interest forest protest contest arrest request harvest honest modest manifest suggest".split())
+SUPERLATIVE_OK = set("best west rest test guest interest forest protest contest arrest request harvest honest modest manifest suggest unrest".split())
+# nouns that merely end in -est (Northwest, civil unrest, mass arrest): never a cut-off superlative
+_EST_NOUN_ENDS = ("northwest", "southwest", "midwest", "unrest", "wrest", "crest", "arrest", "quest", "vest", "protest", "contest", "forest", "tempest", "digest", "everest", "manifest", "suggest", "interest", "request")
 
 
 def _txt(fragment):
@@ -50,7 +52,7 @@ def _dangling(s):
     lw = _last_word(core)
     if not lw: return None
     if lw in DANGLING: return lw
-    if SUPERLATIVE.search(lw) and lw not in SUPERLATIVE_OK and len(lw) > 4: return lw
+    if SUPERLATIVE.search(lw) and lw not in SUPERLATIVE_OK and not lw.endswith(_EST_NOUN_ENDS) and len(lw) > 4: return lw
     return None
 
 
