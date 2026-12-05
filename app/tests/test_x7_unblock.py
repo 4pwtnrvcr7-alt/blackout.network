@@ -134,5 +134,63 @@ class Dec5CardAndVisionRetry(unittest.TestCase):
         self.assertEqual(P.read_deadline(io.BytesIO(b'{"a":1}'), 100, 5), b'{"a":1}')
 
 
+class ClusterKeyIsPerWarning(unittest.TestCase):
+    def test_new_nws_warning_id_or_area_is_a_new_event(self):
+        import x7_poster as P
+        baylor = {"event": "Tornado Warning", "states": ["TX"], "counties": ["Baylor"], "area": "Baylor, TX",
+                  "id": "urn:oid:2.49.0.1.840.0.89401f2ba39ab58a6d422278e0987112ae2028ab.001.1"}
+        east = {"event": "Tornado Warning", "states": ["TX"], "counties": ["Cass", "Marion", "Morris"], "area": "3 counties in Northeast Texas",
+                "id": "urn:oid:2.49.0.1.840.0.e0134791c4b6e4f9dc5cf34f91dffde3744c255b.001.1"}
+        it = {"id": "h-bay", "k": "weather", "h": "Tornado Warning for Baylor, TX", "loc": "Baylor, TX, USA"}
+        self.assertNotEqual(P.cluster_key(it, baylor), P.cluster_key(it, east))
+        self.assertTrue(P.cluster_key(it, baylor).startswith("nws|id|"))
+        self.assertEqual(P.cluster_key(it, baylor), P.cluster_key(it, dict(baylor)))  # same warning is a repeat
+        # no id: fall back to event + state + counties, still distinct by area
+        baylor.pop("id"); east.pop("id")
+        self.assertNotEqual(P.cluster_key(it, baylor), P.cluster_key(it, east))
+        self.assertIn("baylor", P.cluster_key(it, baylor))
+
+    def test_nws_pack_keeps_the_alert_id(self):
+        import x7_poster as P
+        pk = P.nws_pack({"id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.abc.001.1",
+                         "properties": {"event": "Tornado Warning", "areaDesc": "Baylor, TX", "geocode": {"UGC": ["TXC023"]}}})
+        self.assertEqual(pk["id"], "urn:oid:2.49.0.1.840.0.abc.001.1")
+        self.assertEqual(pk["counties"], ["Baylor"])
+
+    def test_two_texas_warnings_both_post_when_min_gap_is_zero(self):
+        import os, tempfile, unittest
+        from unittest import mock
+        import x7_poster as P
+        from tests.test_x7_poster import env, mk, NOW, JPG
+        def build(it, c, st, opener=None, now=None):
+            return {"id": it["id"], "rank": 7, "k": "weather", "headline": it["h"], "link": P.map_link(c, it["id"]),
+                    "text": "T " + P.map_link(c, it["id"]), "decision": "post", "reasons": [], "scores": {},
+                    "confidence": 90.0, "image": JPG, "image_meta": {}, "ws": {},
+                    "cluster": "nws|id|" + it["id"]}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp, X7_MIN_GAP_S="0")), mock.patch.object(P, "log_event"), \
+                mock.patch.object(P, "build", build), mock.patch.object(P, "publish", side_effect=["1", "2"]) as pub, \
+                mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
+            P.poll_once(items=[], now=NOW)
+            out = P.poll_once(items=[mk("h-a1"), mk("h-b2")], now=NOW + 60)
+            self.assertEqual(out["posted"], ["1", "2"]); self.assertEqual(pub.call_count, 2)
+
+    def test_manual_timeline_share_of_a_wire_url_is_extracted(self):
+        import x7_poster as P
+        from unittest import mock
+        class R:
+            def __init__(self, code, data): self.status_code, self._d = code, data
+            def json(self): return self._d
+        class Req:
+            def get(self, url, headers=None, params=None, timeout=None):
+                if url.endswith("/2/users/me"):
+                    return R(200, {"data": {"id": "2116699680792776704"}})
+                return R(200, {"data": [{"text": "Tornado Warning for Baylor, TX, USA until 4:30PM CST https://t.co/DqNB85Oqzr",
+                                         "entities": {"urls": [{"url": "https://t.co/DqNB85Oqzr",
+                                                                "expanded_url": "https://blackout.network/wire/h-d2e0f961c6fe31?s=x"}]}}]})
+        with mock.patch("eq_x_poster.auth_header", return_value={}), mock.patch("eq_x_poster.oauth1_header", return_value="OAuth x"):
+            ids = P.x_recent_wire_ids("oauth1", {"k": 1}, Req())
+        self.assertIn("h-d2e0f961c6fe31", ids)
+
+
 if __name__ == "__main__":
     unittest.main()

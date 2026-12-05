@@ -289,7 +289,10 @@ def nws_pack(alert):
         st = u[:2]
         if st in US_ST and st not in states: states.append(st)
     counties = [re.sub(r",\s*[A-Z]{2}$", "", a.strip()) for a in (p.get("areaDesc") or "").split(";") if a.strip()]
-    return {"event": p.get("event") or "", "headline": hl, "sender": p.get("senderName") or "", "sent": p.get("sent") or "", "expires": p.get("ends") or p.get("expires") or "",
+    aid = str(alert.get("id") or p.get("id") or "").strip()
+    if "/alerts/" in aid:
+        aid = aid.rsplit("/alerts/", 1)[-1]
+    return {"id": aid, "event": p.get("event") or "", "headline": hl, "sender": p.get("senderName") or "", "sent": p.get("sent") or "", "expires": p.get("ends") or p.get("expires") or "",
             "t0": t0, "t1": t1, "tz": tz, "same_day": same_day, "storm": storm, "storm_place": place, "dir": direction, "speed": speed,
             "hazard": hazard, "source": source, "locations": locs, "hail": (hail.group(0) if hail else ""), "hail_in": (hail_in.group(1) if hail_in else ""),
             "gust": (gust.group(1) if gust else ""), "states": states, "counties": counties, "area": p.get("areaDesc") or "",
@@ -870,8 +873,14 @@ def keys_of(it):
 
 
 def cluster_key(it, pk=None):
+    """Dec 5 2026 (t611u/t618u): cluster only true same-event repeats. A new NWS warning id or a different county/area is a new event.
+    The Baylor, TX warning was skipped as clustered because every Tornado Warning in Texas shared nws|Tornado Warning|TX, including one that never posted."""
     if pk:
-        return f"nws|{pk['event']}|{(pk['states'] or ['?'])[0]}"
+        aid = str(pk.get("id") or "").strip()
+        if aid:
+            return "nws|id|" + aid
+        counties = ",".join(sorted(x.lower() for x in (pk.get("counties") or []) if x)) or (pk.get("area") or it.get("loc") or "").strip().lower()
+        return f"nws|{pk.get('event') or '?'}|{(pk.get('states') or ['?'])[0]}|{counties}"
     loc = str(it.get("loc") or "").split(",")[-1].strip().lower()
     toks = sorted(set(re.findall(r"[a-z]{5,}", str(it.get("h") or "").lower())))[:6]
     return f"{it.get('k')}|{loc}|{' '.join(toks)}"
@@ -1312,13 +1321,15 @@ def x_recent_wire_ids(kind, cr, requests=None, n=50):
         uid = (r.json().get("data") or {}).get("id")
         if not uid: return None
         u = f"{X.API}/2/users/{uid}/tweets"
-        params = {"max_results": str(n), "tweet.fields": "entities"}
+        params = {"max_results": str(n), "tweet.fields": "entities,text"}
         h = X.oauth1_header("GET", u, cr, params)
         r = requests.get(u, params=params, headers={"Authorization": h, "User-Agent": UA}, timeout=30)
         if r.status_code != 200: return None
         ids = set()
         for t in (r.json().get("data") or []):
-            blob = " ".join(str(x.get("expanded_url") or "") for x in ((t.get("entities") or {}).get("urls") or []))
+            urls = ((t.get("entities") or {}).get("urls") or [])
+            blob = " ".join(str(x.get("expanded_url") or x.get("unwound_url") or x.get("url") or "") for x in urls)
+            blob += " " + str(t.get("text") or "")
             ids.update(re.findall(r"/(?:wire/|map\?story=)([A-Za-z0-9_-]+)", blob))
         return ids
     except Exception:
@@ -1352,6 +1363,19 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             _log(f"first boot: seeded {n_seed} of {len(items)} rank {c['min_rank']}+ stories as seen ({'X unreadable: all' if on_x is None else str(len(on_x)) + ' ids on X'}); nothing posted")
             return out
         STATUS["seeded"] = True
+        # Dec 5 2026 (t614u/t618u): a manual @BLKOUTNTW post (Matt sharing /wire/<id>) must never be auto-posted after the fact.
+        # First boot already seeds ids on the timeline; also re-read during a running process so a post that goes up between polls is skipped.
+        if live:
+            on_x = x_recent_wire_ids(kind, cr, requests)
+            if on_x:
+                n_x = 0
+                for it in items:
+                    if it.get("id") in on_x and not any(k in st["keys"] for k in keys_of(it)):
+                        for k in keys_of(it): st["keys"][k] = int(now)
+                        n_x += 1
+                        _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: already on @BLKOUTNTW (manual or prior post)")
+                if n_x:
+                    save_state(c["state"], st)
         # 1) approved holds first
         for q in list(st.get("queue") or []):
             st["queue"].remove(q)
@@ -1407,7 +1431,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             for k in keys_of(it): st["keys"][k] = int(now)
             ck = b.get("cluster") or cluster_key(it)
             if b["decision"] != "skip" and clustered(st, ck, now, c["cluster_min"]):
-                b["decision"] = "skip"; b["reasons"].append("clustered"); STATUS["clustered"] += 1
+                b["decision"] = "skip"; b["reasons"].append("clustered:" + ck); STATUS["clustered"] += 1
             rec = {"event": "decision", "id": it["id"], "rank": it.get("r"), "k": it.get("k"), "decision": b["decision"], "confidence": b["confidence"],
                    "scores": b["scores"], "reasons": b["reasons"], "text": b["text"], "how": b.get("how"), "ws": b.get("ws"),
                    "image": {k: v for k, v in (b.get("image_meta") or {}).items() if k != "bbox"}}
@@ -1423,12 +1447,11 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                     out["held"].append(it["id"]); STATUS["held"] += 1                       # dry run: logged only, no email
                 elif b["text"] and b.get("image"):
                     open_hold(c, st, b, now); out["held"].append(it["id"]); STATUS["held"] += 1
-                    st["clusters"][ck] = int(now)
                 else:
                     out["skipped"] += 1; STATUS["skipped"] += 1
                 continue
-            st["clusters"][ck] = int(now)
             if not live:
+                st["clusters"][ck] = int(now)
                 _log(f"DRY RUN would post {it['id']} [{it.get('k')} r{it.get('r')}] conf {b['confidence']}:\n{b['text']}")
                 out["dry"].append(b["text"]); STATUS["dry_run_logged"] += 1
                 try:
@@ -1438,7 +1461,9 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 continue
             STATUS["stage"] = "publish " + str(it["id"])
             pid = _publish_record(c, st, b, now, requests)
-            if pid: out["posted"].append(pid)
+            if pid:
+                st["clusters"][ck] = int(now)
+                out["posted"].append(pid)
         STATUS["stage"] = "idle"
         STATUS["posted_today"] = sent_today(st, now)
         _log_throttled("beat", f"alive: {len(items)} rank {c['min_rank']}+ on the wire, {len(cand)} candidate(s) this poll, {out['skipped']} skipped, {STATUS['posted']} posted since boot, "
