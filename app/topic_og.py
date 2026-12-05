@@ -249,14 +249,32 @@ def story_image_url(story_id: str | None, category: str | None = None,
     topic = resolve_topic(category, title)
     if not topic or variant_count(topic) <= 0:
         topic = "other"
+    url = None
     try:   # Dec 4 2026 (Matt pt424u): subcategory art first (flood never gets the wildfire card); legacy topic card otherwise
         import topic_sub
         hit = topic_sub.pick(story_id, topic, _classify_title(title))
         if hit:
-            return topic_sub.image_url(topic, hit[0], hit[1])
+            url = topic_sub.image_url(topic, hit[0], hit[1])
     except Exception:
         pass
-    return image_url(topic, pick_variant(story_id, topic))
+    url = url or image_url(topic, pick_variant(story_id, topic))
+    return _unique_share(story_id, url)
+
+
+def _unique_share(story_id, url):
+    """Dec 5 2026 (Matt t615u): no image is ever on two stories' share cards. The first story to show a catalog image claims it in the
+    image ledger (/var/data/image_ledger.db, the same ledger the X poster checks); any other story gets its own story card
+    (/og/wire/<id>.png: rank, location map, summary) instead of a repeated catalog photo."""
+    if not story_id:
+        return url
+    try:
+        import image_ledger
+        if image_ledger.claim_url(url, str(story_id)):
+            return url
+        import og
+        return og.image_url(story_id=str(story_id))
+    except Exception:
+        return url
 
 
 def is_banned_share_url(url: str | None) -> bool:

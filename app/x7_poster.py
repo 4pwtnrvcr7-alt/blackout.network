@@ -99,7 +99,7 @@ def cfg(env=None):
     st_dir = os.path.dirname(e["EQ_X_STATE"]) if e.get("EQ_X_STATE") else HERE
     return {"enabled": _truthy(e.get("X7_ENABLED"), "0"), "dry_run": _truthy(e.get("X7_DRY_RUN"), "0"),
             "gate": f("X7_GATE", "80"), "min_rank": max(MIN_RANK_FLOOR, int(f("X7_MIN_RANK", "7"))), "max_per_day": int(f("X7_MAX_PER_DAY", "24")),
-            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(30, int(f("X7_POLL_S", "60"))), "max_age_min": min(MAX_AGE_CAP_MIN, f("X7_MAX_AGE_MIN", "90")),
+            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(10, int(f("X7_POLL_S", "15"))), "max_age_min": min(MAX_AGE_CAP_MIN, f("X7_MAX_AGE_MIN", "90")),
             "cluster_min": f("X7_CLUSTER_MIN", "60"), "require_s4": _truthy(e.get("X7_REQUIRE_S4"), "1"),
             "require_deeplink": _truthy(e.get("X7_REQUIRE_DEEPLINK"), "1"), "vision": _truthy(e.get("X7_VISION"), "1"),
             "model": (e.get("X7_MODEL") or "grok-4.3").strip(), "vision_model": (e.get("X7_VISION_MODEL") or "grok-4.3").strip(),
@@ -110,7 +110,10 @@ def cfg(env=None):
             "site": (e.get("X7_SITE") or "https://blackout.network").rstrip("/"),
             # t570u: v6 CRITICAL ALERT card (X7_CARD_V6=0 -> previous radar / map image) posted as a summary_large_image link card to /wire/<id> with UTMs
             # (X7_LINK_CARD=0 -> media upload + Heat Map link as before)
-            "card": _truthy(e.get("X7_CARD_V6"), "1"), "link_card": _truthy(e.get("X7_LINK_CARD"), "1")}
+            "card": _truthy(e.get("X7_CARD_V6"), "1"), "link_card": _truthy(e.get("X7_LINK_CARD"), "1"),
+            # CD-104 (t618u): every readiness wait is a fast poll (~2 s) capped inside the 60 s identify-to-post budget
+            "page_wait_s": max(4.0, min(40.0, f("X7_PAGE_WAIT_S", "30"))), "page_poll_s": max(1.0, min(5.0, f("X7_PAGE_POLL_S", "2"))),
+            "budget_s": f("X7_BUDGET_S", "60"), "ledger": _truthy(e.get("X7_LEDGER"), "1")}
 
 
 def x7_live(env=None):
@@ -895,26 +898,40 @@ def clustered(st, key, now, mins):
 _GATE_CACHE = {}
 
 
-def _page_has(url, marker, ttl=600):
+def _page_has(url, marker, ttl=600, timeout=30):
+    """True when url returns 200 and carries marker. Only a success is cached (CD-104): a miss used to be cached for 5-15 min, which held a
+    rank 7+ post far past the 60 s budget after one slow page load."""
     k = (url, marker); hit = _GATE_CACHE.get(k)
-    if hit and time.time() - hit[0] < ttl: return hit[1]
+    if hit and hit[1] and time.time() - hit[0] < ttl: return True
     ok = False
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; blackout-x7-gate/1.0)"})
-        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in read_deadline(r, 3_000_000, 60).decode("utf-8", "replace")
+        with urllib.request.urlopen(req, timeout=timeout) as r: ok = r.status == 200 and marker in read_deadline(r, 3_000_000, timeout + 5).decode("utf-8", "replace")
     except Exception:
         ok = False
-    _GATE_CACHE[k] = (time.time(), ok)
+    if ok: _GATE_CACHE[k] = (time.time(), True)
     return ok
 
 
-def story_page_ready(c, sid):
+def story_page_ready(c, sid, timeout=30):
     """CD-82: the new story layout (class="s4") is what /wire/<id> serves."""
-    return _page_has(f"{c['site']}/wire/{urllib.parse.quote(str(sid), safe='-_')}", 'class="s4"', ttl=300)
+    return _page_has(f"{c['site']}/wire/{urllib.parse.quote(str(sid), safe='-_')}", 'class="s4"', ttl=300, timeout=timeout)
+
+
+def wait_story_page(c, sid, deadline, sleep=time.sleep, clock=time.time):
+    """CD-104: poll /wire/<id> every ~2 s until it is 200 with the story layout, never past deadline. (ok, waited_s, tries)."""
+    t0 = clock(); n = 0
+    while True:
+        n += 1
+        left = deadline - clock()
+        if story_page_ready(c, sid, timeout=max(2.0, min(8.0, left))): return True, clock() - t0, n
+        if clock() + c["page_poll_s"] >= deadline: return False, clock() - t0, n
+        sleep(c["page_poll_s"])
 
 
 def deeplink_ready(c):
-    return _page_has(f"{c['site']}/map", "bnStoryDeepLink", ttl=900) or _map_js_has(c)
+    if c.get("link_card"): return True       # CD-104: the post links /wire/<id>, not the map; the map deep link is not on the post's path
+    return _page_has(f"{c['site']}/map", "bnStoryDeepLink", ttl=900, timeout=10) or _map_js_has(c)
 
 
 def _map_js_has(c):
@@ -1003,6 +1020,9 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
             jpg, meta = AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
     except Exception as ex:
         fail = f"card not built: {str(ex)[:120]}"
+    if jpg and not fail:
+        jpg, meta, why_dup = _unique_card(jpg, meta, it, pk, city, now, c, opener)
+        if why_dup: fail = why_dup
     if jpg and SI.gate_on():
         g_ok, g_why, g_m = SI.gate(jpg, meta)
         out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
@@ -1033,6 +1053,34 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
         out["decision"] = "skip"
 
 
+CARD_JITTER = ((0.0, 0.0), (0.45, 0.0), (-0.45, 0.35), (0.0, -0.6))
+
+
+def _unique_card(jpg, meta, it, pk, city, now, c, opener=None):
+    """t615u: an alert card whose background repeats an image already used (same place, same base) is rebuilt on a different base:
+    an earlier satellite frame for an NWS polygon, a shifted globe centre for a pinned story. (jpg, meta, '' or why no unique card exists)."""
+    import alert_card as AC
+    sid = it.get("id")
+    dup = ledger_dup(c, "", jpg, sid)
+    if not dup: return jpg, meta, ""
+    _log(f"card {sid}: background repeats {dup.get('why')} of {dup.get('story')}; rebuilding on a fresh base")
+    for i in range(1, len(CARD_JITTER)):
+        try:
+            if pk and pk.get("ring"):
+                st_full = US_ST.get((pk.get("states") or [""])[0], "")
+                j2, m2 = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now - 1800 * i, timezone.utc), st_full=st_full, opener=opener)
+            else:
+                dy, dx = CARD_JITTER[i]
+                it2 = dict(it, lat=float(it["lat"]) + dy, lon=float(it["lon"]) + dx)
+                j2, m2 = AC.card_wire(it2, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+        except Exception:
+            continue
+        if not ledger_dup(c, "", j2, sid):
+            m2 = dict(m2 or {}, unique_retry=i)
+            return j2, m2, ""
+    return None, meta, "no unique alert card (every base repeats a used image)"
+
+
 def build(it, c, st, opener=None, now=None):
     """Everything short of publishing: text, image, scores, decision. Returns a dict (never raises)."""
     now = time.time() if now is None else now
@@ -1059,6 +1107,11 @@ def build(it, c, st, opener=None, now=None):
             text, ws, tags, city, extra = compose_nws(it, pk, c, st, link, opener)
             pack_text += " " + pk["desc"] + " " + pk["headline"] + " " + extra.get("spc_text", "")
             out.update(text=text, ws=ws, how="nws", tags=tags, cluster=cluster_key(it, pk), spc=extra.get("spc_url"))
+            try:   # CD-104: source time = the NWS 'sent' stamp (the warning's issue time), for source_to_post
+                _st = _iso_ts((pk.get("sent") or "")[:19]); _of = re.search(r"([+-])(\d\d):?(\d\d)$", pk.get("sent") or "")
+                if _st and _of: _st -= (1 if _of.group(1) == "+" else -1) * (int(_of.group(2)) * 3600 + int(_of.group(3)) * 60)
+                if _st: out["src_ts"] = _st
+            except Exception: pass
             if pk["ring"]:
                 import x7_image as XI
                 sent = _iso_ts(pk["sent"][:19]) if pk["sent"] else None
@@ -1257,13 +1310,13 @@ def ensure_story_image(c, b, opener=None, sleep=time.sleep):
             last = f"web node {code}"
         except Exception as ex:
             last = f"{type(ex).__name__} {str(ex)[:80]}"
-        sleep(4)
+        sleep(2)
     else:
         return "image not registered on the story page: " + last
-    for i in range(4):
+    for i in range(8):                                                    # CD-104: ~2 s polls, ~16 s cap
         okp, why = page_serves_image(c, b["id"], sha, opener)
         if okp: return ""
-        last = why; sleep(5)
+        last = why; sleep(2)
     return "story page does not serve the image: " + last
 
 
@@ -1299,7 +1352,109 @@ def card_ready(c, link, sha=None, opener=None):
         if sha and hashlib.sha256(body).hexdigest() != sha: return "share image bytes differ from the registered card"
     except Exception as ex:
         return f"share image fetch failed: {type(ex).__name__} {str(ex)[:80]}"
+    sid = _sid_of(link)
+    dup = ledger_dup(c, img, body, sid)
+    if dup: return f"share image already used ({dup.get('why')} of {dup.get('story') or dup.get('url') or 'an earlier post'}); no duplicate imagery"
+    CARD_SEEN[sid] = (img, body)
     return ""
+
+
+CARD_SEEN = {}
+
+
+def _sid_of(link):
+    m = re.search(r"/(?:wire/|map\?story=)([A-Za-z0-9_-]+)", str(link or ""))
+    return m.group(1) if m else ""
+
+
+# ------------------------------------------------------------------ no duplicate imagery (t615u): ledger on the web disk, local mirror here
+LEDGER_LOCAL = []          # [{url, sha, story, dh, ph, src}] seeded from @BLKOUTNTW + every post this process made (used when the web ledger is unreachable)
+
+
+def _ledger_call(c, payload, timeout=8):
+    try:
+        code, r = node_post_raw(c, "/internal/x7/ledger", payload, timeout=timeout)
+        return r if code == 200 else None
+    except Exception:
+        return None
+
+
+def ledger_dup(c, url, body, story):
+    """The used image this candidate repeats for another story (web ledger + local mirror), else None."""
+    if not c.get("ledger", True): return None
+    import image_ledger as IL
+    dh, ph = IL.hashes(body) if body else (None, None)
+    sha = hashlib.sha256(body).hexdigest() if body else ""
+    k = IL.url_key(url)
+    for e in LEDGER_LOCAL:
+        if e.get("story") == story: continue
+        if (k and e.get("url") == k) or (sha and e.get("sha") == sha) or IL.near(dh, ph, e.get("dh"), e.get("ph")):
+            return dict(e, why="url" if k and e.get("url") == k else ("sha" if sha and e.get("sha") == sha else "near-duplicate"))
+    r = _ledger_call(c, {"kind": "check", "url": url or "", "sha": sha, "dh": dh, "ph": ph, "story": story or ""})
+    return (r or {}).get("dup")
+
+
+def ledger_add(c, items):
+    import image_ledger as IL
+    for it in items:
+        it["url"] = IL.url_key(it.get("url"))
+        LEDGER_LOCAL.append(it)
+    del LEDGER_LOCAL[:-5000]
+    r = _ledger_call(c, {"kind": "add", "items": items}, timeout=15)
+    return (r or {}).get("added")
+
+
+def ledger_entry(body, url, story, src):
+    import image_ledger as IL
+    dh, ph = IL.hashes(body) if body else (None, None)
+    return {"url": url or "", "sha": hashlib.sha256(body).hexdigest() if body else "", "story": story or "", "dh": dh, "ph": ph, "src": src}
+
+
+def ledger_seed_from_x(c, kind, cr, requests=None, n=100, deadline_s=150):
+    """First boot: every image already on @BLKOUTNTW (attached media and the og:image of each /wire/<id> link card) goes into the ledger."""
+    t0 = time.time(); items = []
+    try:
+        if requests is None: import requests
+        import eq_x_poster as X
+        if kind != "oauth1": return 0
+        u = X.API + "/2/users/me"
+        r = requests.get(u, headers={**X.auth_header(kind, cr, "GET", u), "User-Agent": UA}, timeout=20)
+        uid = (r.json().get("data") or {}).get("id") if r.status_code == 200 else None
+        if not uid: return 0
+        u = f"{X.API}/2/users/{uid}/tweets"
+        params = {"max_results": str(n), "tweet.fields": "entities,attachments", "expansions": "attachments.media_keys", "media.fields": "url,preview_image_url,type"}
+        r = requests.get(u, params=params, headers={"Authorization": X.oauth1_header("GET", u, cr, params), "User-Agent": UA}, timeout=20)
+        if r.status_code != 200: return 0
+        d = r.json()
+        media = {m.get("media_key"): (m.get("url") or m.get("preview_image_url")) for m in ((d.get("includes") or {}).get("media") or [])}
+        for t in d.get("data") or []:
+            if time.time() - t0 > deadline_s: break
+            blob = " ".join(str(x.get("expanded_url") or x.get("unwound_url") or "") for x in ((t.get("entities") or {}).get("urls") or []))
+            sids = re.findall(r"/wire/([A-Za-z0-9_-]+)", blob)
+            story = sids[0] if sids else "x:" + str(t.get("id"))
+            for mk in ((t.get("attachments") or {}).get("media_keys") or []):
+                mu = media.get(mk)
+                if not mu: continue
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(mu, headers={"User-Agent": UA}), timeout=15) as rr: body = rr.read(MAX_IMG)
+                    items.append(ledger_entry(body, mu, story, "x_media"))
+                except Exception: pass
+            for sid in sids[:1]:
+                try:
+                    req = urllib.request.Request(f"{c['site']}/wire/{sid}", headers={"User-Agent": TWITTERBOT_UA})
+                    with urllib.request.urlopen(req, timeout=15) as rr: page = rr.read(3_000_000).decode("utf-8", "replace")
+                    m = re.search(r'<meta name="twitter:image" content="([^"]+)"', page) or re.search(r'<meta property="og:image" content="([^"]+)"', page)
+                    if not m: continue
+                    iu = html.unescape(m.group(1)); iu = iu if iu.startswith("http") else c["site"] + iu
+                    with urllib.request.urlopen(urllib.request.Request(iu, headers={"User-Agent": TWITTERBOT_UA}), timeout=15) as rr: body = rr.read(MAX_IMG)
+                    items.append(ledger_entry(body, iu, sid, "x_card"))
+                except Exception: pass
+    except Exception as ex:
+        _log(f"ledger seed error {type(ex).__name__} {str(ex)[:80]}")
+    if items:
+        added = ledger_add(c, items)
+        _log(f"ledger: seeded {len(items)} image(s) from @BLKOUTNTW posts and link cards ({'web ledger ' + str(added) if added is not None else 'web ledger unreachable, local only'})")
+    return len(items)
 
 
 def publish(c, text, jpg, requests=None):
@@ -1347,7 +1502,16 @@ def x_recent_wire_ids(kind, cr, requests=None, n=50):
         return None
 
 
+_POLL_LK = threading.RLock()
+
+
 def poll_once(items=None, env=None, now=None, opener=None, requests=None):
+    """One pass. Serialized (CD-104): the in-process offer() from the scanner cycle and the poll loop never build or post the same story twice."""
+    with _POLL_LK:
+        return _poll_once(items, env, now, opener, requests)
+
+
+def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
     out = {"posted": [], "dry": [], "held": [], "skipped": 0, "seeded": 0, "error": None}
     try:
         c = cfg(env); now = time.time() if now is None else now
@@ -1431,15 +1595,24 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 _log_throttled("deeplink", f"waiting: map deep link not live on {c['site']}/map; {len(cand)} candidate(s) held back")
                 if live: break                                      # not recorded: posts once the map deep link is live (while fresh)
                 gate_notes.append("live would wait: map deep link not live")
-            if c["require_s4"] and not story_page_ready(c, it["id"]):
-                STATUS["waiting_cd82"] += 1
-                _log_throttled("s4:" + it["id"], f"waiting: /wire/{it['id']} does not serve the story layout (class s4) yet or did not load")
-                if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
-                gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
+            if c["require_s4"]:
+                # CD-104: poll the story page fast (every ~2 s) inside the budget instead of skipping to the next 60 s poll
+                fs0 = -nfs
+                deadline = time.time() + max(4.0, min(c["page_wait_s"], c["budget_s"] - 20 - max(0.0, time.time() - fs0)))
+                okp, waited, tries = wait_story_page(c, it["id"], deadline)
+                if waited > 4: _log(f"page {it['id']}: /wire/{it['id']} {'200 after' if okp else 'still not 200 after'} {waited:.1f}s ({tries} tries)")
+                if not okp:
+                    STATUS["waiting_cd82"] += 1
+                    late = time.time() - fs0 > c["budget_s"]
+                    _log(f"waiting: /wire/{it['id']} not 200 with the story layout after {waited:.1f}s; retry next poll" + (" ALERT over 60s" if late else ""))
+                    if late: log_event(c, {"event": "latency_alert", "id": it["id"], "stage": "story page", "identify_to_now_s": round(time.time() - fs0, 1)})
+                    if live: continue                               # not recorded: posts as soon as /wire/<id> returns 200 (while fresh)
+                    gate_notes.append("live would wait: /wire/<id> not 200 yet")
             STATUS["stage"] = "build " + str(it["id"])
             b = build(it, c, st, opener, now)
             STATUS["stage"] = "decided " + str(it["id"])
             b["fs"] = -nfs
+            b.setdefault("src_ts", _iso_ts(it.get("t")))
             b["reasons"] += gate_notes
             for k in keys_of(it): st["keys"][k] = int(now)
             ck = b.get("cluster") or cluster_key(it)
@@ -1523,6 +1696,15 @@ def _publish_record(c, st, b, now, requests=None):
         log_event(c, {"event": "posted", "id": b["id"], "post_id": pid, "url": f"https://x.com/BLKOUTNTW/status/{pid}", "text": b["text"],
                       "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
         _log(f"posted {b['id']} -> {pid}")
+        try:
+            seen = CARD_SEEN.pop(b["id"], None)
+            ent = []
+            if b.get("image"): ent.append(ledger_entry(b["image"], f"/og/story/{b['id']}.jpg", b["id"], "x7_card"))
+            if seen: ent.append(ledger_entry(seen[1], seen[0], b["id"], "x7_share"))
+            if ent: ledger_add(c, ent)
+        except Exception as ex:
+            _log(f"ledger add failed {type(ex).__name__} {str(ex)[:80]}")
+        _latency(c, b, pid)
         return pid
     except X.Ambiguous as ex:
         rec["status"] = "unknown"; STATUS["errors"] += 1; STATUS["last_error"] = f"create: {ex}"[:200]
@@ -1533,6 +1715,19 @@ def _publish_record(c, st, b, now, requests=None):
     finally:
         save_state(c["state"], st)
     return None
+
+
+def _latency(c, b, pid):
+    """CD-104: identify-to-post (wire first-seen) and source-to-post (NWS sent / source time) for every live post; ALERT over the budget."""
+    t = time.time()
+    idt = b.get("fs") if isinstance(b.get("fs"), (int, float)) else None
+    src = b.get("src_ts") if isinstance(b.get("src_ts"), (int, float)) else None
+    i2p = None if idt is None else round(t - idt, 1)
+    s2p = None if src is None else round(t - src, 1)
+    over = i2p is not None and i2p > c.get("budget_s", 60)
+    _log(f"latency {b['id']} post={pid} identify_to_post={i2p}s source_to_post={s2p}s" + (" ALERT over 60s" if over else ""))
+    try: log_event(c, {"event": "latency", "id": b["id"], "post_id": pid, "identify_to_post_s": i2p, "source_to_post_s": s2p, "alert": over})
+    except Exception: pass
 
 
 def _prune(st, now):
@@ -1671,6 +1866,17 @@ def start():
     try: threading.Thread(target=_prewarm, name="x7-prewarm", daemon=True).start()
     except Exception:
         pass
+    def _seed_ledger():
+        try:
+            c = cfg()
+            if not (c["enabled"] and c.get("ledger")): return
+            import eq_x_poster as X
+            kind, cr = X.creds()
+            if kind: ledger_seed_from_x(c, kind, cr)
+        except Exception as ex:
+            _log(f"ledger seed failed {type(ex).__name__} {str(ex)[:80]}")
+    try: threading.Thread(target=_seed_ledger, name="x7-ledger-seed", daemon=True).start()
+    except Exception: pass
     try: threading.Thread(target=loop, name="x7-poster", daemon=True).start()
     except Exception as ex: _log(f"could not start: {ex}")
 
