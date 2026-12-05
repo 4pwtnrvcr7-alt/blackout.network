@@ -2732,6 +2732,10 @@ def _release(ids):
         s["t"] = 0.0
     now = time.time()
     _V_REL["n"] += len(ids); _V_REL["times"] = [t for t in _V_REL["times"] if now - t < 3600] + [now] * len(ids)
+    hm = sys.modules.get("heat3")          # CD-109: the map's Wire index re-reads the head of the Wire on every release
+    if hm is not None:
+        try: hm.wire_released(ids)
+        except Exception: pass
     rt = sys.modules.get("realtime")
     if rt is not None and _V_STATS.get("warmed"):
         try:
