@@ -142,5 +142,24 @@ class InCountryCue(unittest.TestCase):
         self.assertIsNone(HP._in_country_cue("Man in Paris charged"))
 
 
+class FixHomeLocOnSerializedItem(unittest.TestCase):
+    """Dec 5 2026 (Matt t602u): feed-depth / hub items carry a baked place; the outlet's home is re-checked against the headline at read time."""
+    def test_dhaka_tribune_nigeria(self):
+        import wire_timeline as WT
+        d = {"id": "h-c960635e5cef89", "h": "Gunmen kill at least 50 in central Nigerian villages", "loc": "Bangladesh", "src": ["Dhaka Tribune"],
+             "lat": None, "lon": None, "g": "as", "s": "", "d": ""}
+        for _ in range(40):
+            WT._fix_home_loc(d)
+            if d["loc"] != "Bangladesh": break
+            time.sleep(0.25)
+        self.assertEqual(d["loc"], "Nigeria")
+
+    def test_real_home_story_stays(self):
+        import wire_timeline as WT
+        d = {"id": "h-aaaaaaaaaaaaaa", "h": "Dhaka garment workers march over unpaid wages", "loc": "Bangladesh", "src": ["Dhaka Tribune"], "lat": None, "lon": None, "g": "as"}
+        WT._fix_home_loc(d); time.sleep(1.5); WT._fix_home_loc(d)
+        self.assertIn("Bangladesh", d["loc"])
+
+
 if __name__ == "__main__":
     unittest.main()

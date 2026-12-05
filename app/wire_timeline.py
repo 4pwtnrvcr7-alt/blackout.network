@@ -3753,6 +3753,26 @@ def handle_get(path, qs):
 _item_untranslated = _item
 
 
+def _fix_home_loc(d):
+    """Dec 5 2026 (Matt t602u): a serialized hub / feed-depth item whose place is only its outlet's home market (Dhaka Tribune -> Bangladesh for a Nigerian
+    story) is re-checked against the headline (cached, background thread). Mutates and returns d."""
+    try:
+        if not d or not str(d.get("id") or "").startswith("h-"): return d
+        loc = d.get("loc") or ""
+        src = d.get("src")
+        src0 = (src[0] if isinstance(src, list) and src else (src if isinstance(src, str) else "")) or ""
+        if not loc or loc == "Not listed" or not src0: return d
+        import hub_place as _HPH
+        if not _HPH.is_home_label(loc, src0): return d
+        g = _derived_place("hl:" + str(d["id"]), d.get("h") or "", [d.get("s"), d.get("d")], src0, d)
+        if g and g.get("label") and g.get("how") not in ("source", "feed", "none", "global") and g["label"] != loc:
+            d["loc"] = g["label"]; d["lat"], d["lon"] = g.get("lat"), g.get("lon")
+            d["g"] = region_key(d["loc"], d.get("h") or "", d["lat"], d["lon"])
+    except Exception:
+        pass
+    return d
+
+
 def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     d = _item_untranslated(r, archive, warm_budget=warm_budget, compute=compute, apply_verdict=apply_verdict)
     try:
@@ -3760,6 +3780,7 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
         d = _WTR.apply(d)
     except Exception:
         pass
+    _fix_home_loc(d)
     try:     # the English translation of a bare label is still a bare label: gate the text that is actually served
         if d and d.get("h"):
             d["h"] = _gate_h(d["h"], d.get("k"), d.get("loc"), (d.get("src") or [""])[0] if isinstance(d.get("src"), list) else d.get("src"), d.get("s") or d.get("d"))
