@@ -646,6 +646,66 @@ def score_radar(meta, pk, city):
     return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
 
 
+BIG_CC = {"US", "CA", "RU", "BR", "AU"}      # a centroid of one of these is hundreds of km from the event: no pin rather than a wrong one
+
+
+def pin_for(it):
+    """(lat, lon, source) for a story. Its own pin first; else the offline gazetteer centroid of the story's own place (state, then country), but only when
+    the headline does not name a different country (a Chinese tunnel fire filed under Winnipeg gets no pin). (None, None, why) when nothing safe exists.
+    Dec 5 2026 (t602u): rank 7+ stories without a pin were all skipped as 'no pin for the map link', although the post now links the story page."""
+    if it.get("lat") is not None and it.get("lon") is not None:
+        try: return float(it["lat"]), float(it["lon"]), "pin"
+        except (TypeError, ValueError): pass
+    loc = re.sub(r"\s+", " ", str(it.get("loc") or "")).strip(" ,")
+    if not loc: return None, None, "no place"
+    try:
+        import geo
+        ex = geo.extract(loc, trust=True)
+        acc = [a for a in ex.get("acc") or [] if a.get("cc")]
+        ctry = [a["cc"] for a in acc if a.get("level") == "country"]
+        if ctry: acc = [a for a in acc if a["cc"] == ctry[0]]            # 'St Lawrence Island, USA' must not resolve to Jersey
+        cc = (acc[0]["cc"] if acc else None)
+        if not cc: return None, None, "place not in the gazetteer"
+        tcc = geo.story_ccs(str(it.get("h") or ""), "")
+        if tcc and cc not in tcc: return None, None, f"place {cc} conflicts with the headline ({','.join(sorted(tcc))})"
+        if cc in BIG_CC: return None, None, f"{cc}: a state or country centroid is too far from the event to pin"
+        rec = None
+        for a in acc:
+            if a.get("level") == "state" and a.get("a1"): rec = geo.admin_centroid(a1=a["a1"]); break
+        if rec is None:
+            rec = geo.admin_centroid(cc=cc)
+        if rec: return float(rec["lat"]), float(rec["lon"]), "centroid-" + str(rec.get("precision") or "state")
+    except Exception as ex:
+        return None, None, f"geocode failed: {type(ex).__name__}"
+    return None, None, "no centroid"
+
+
+def score_card(it, src, now):
+    """Programmatic confidence for a v6 globe card built from the story's own facts: place (own pin > state centroid > country), event (the card headline
+    matched a specific rule), recency, quality (the card still has to pass the deterministic gate + vision >= 7/10 afterwards), license (NASA public domain)."""
+    place = {"pin": 95, "centroid-state": 82, "centroid-country": 70}.get(src, 0)
+    try:
+        import alert_card as AC
+        specific = AC.wire_head(it) not in set(AC.KIND_HEAD.values()) | {"MAJOR ALERT"}
+    except Exception:
+        specific = False
+    fs = _iso_ts(it.get("fs") or it.get("t")) or now
+    age = max(0.0, (now - fs) / 60.0)
+    s = {"place": place, "event": 90 if specific else 72, "recency": 96 if age <= 30 else 88 if age <= 60 else 75 if age <= 90 else 40, "quality": 90, "license": 100}
+    v = [] if place else ["no pin"]
+    return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1), s, v
+
+
+def card_vision_for_gate(v):
+    """The v6 card verdict ({score 0-10, legible, watermark, credit_text, ...}) in the shape story_image.gate reads. Dec 5 2026 (t602u): the raw card verdict
+    has no 'looks_wonderful', so story_image.gate rejected EVERY v6 card with 'vision: no look score' and nothing posted after #607."""
+    if not isinstance(v, dict): return None
+    try: look = max(0.0, min(100.0, float(v.get("score")) * 10.0))
+    except (TypeError, ValueError): look = None
+    return {"looks_wonderful": look, "watermark_or_logo": bool(v.get("watermark")), "credit_text": bool(v.get("credit_text")), "stray_text": False,
+            "burned_caption": False, "letterbox_or_stretched": bool(v.get("text_cut_off")), "blurry": False, "artifacts": bool(v.get("muddy")), "placeholder": False}
+
+
 def score_mapcard(meta, it):
     s = {"place": 92 if it.get("lat") is not None else 0, "event": 40, "recency": 50, "quality": 82, "license": 100}
     v = [] if it.get("lat") is not None else ["no pin"]
@@ -910,7 +970,7 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
     if fail or not jpg:
         jpg, meta = None, {"kind": "catalog_fallback", "reason": fail}
         out["card_fallback"] = fail
-    out.update(image=jpg, image_meta=meta, vision=verdict, card=bool(jpg), old_image_meta={k: v for k, v in (old_meta or {}).items() if k != "sources"},
+    out.update(image=jpg, image_meta=meta, vision=card_vision_for_gate(verdict), card=bool(jpg), old_image_meta={k: v for k, v in (old_meta or {}).items() if k != "sources"},
                scores={"programmatic": prog, "vision": vis, "vetoes": vetoes}, confidence=conf, decision="post" if conf >= c["gate"] else "hold")
     if vetoes: out["reasons"] += vetoes
     if fail: out["reasons"].append("fallback to topic-catalog card: " + fail)
@@ -967,14 +1027,21 @@ def build(it, c, st, opener=None, now=None):
             when_txt = et_label(_iso_ts(it.get("fs") or it.get("t")) or now)
             tags = wire_tags_clean(it)
             text, how, ws = generic_text(it, c, st, link, tags, when_txt, opener)
+            pack_text += " " + when_txt          # the hook carries the story's first-seen date; it is a fact from the pack, not an invented number
             out.update(text=text, ws=ws, how=how, tags=tags, cluster=cluster_key(it))
-            if it.get("lat") is None or it.get("lon") is None:
-                out["reasons"].append("no pin for the map link"); out["decision"] = "skip"; return out
-            import x7_image as XI
-            tagw = {"conflict": "CONFLICT", "crime": "CRIME", "wreck": "CRASH", "infra": "INFRASTRUCTURE", "hazard": "HAZARD", "disease": "HEALTH ALERT",
-                    "cyber": "CYBER ATTACK", "unrest": "UNREST", "weather": "SEVERE WEATHER", "space": "SPACE WEATHER", "markets": "MARKETS"}.get(it.get("k"), "MAJOR ALERT")
-            jpg, meta = XI.compose_mapcard(float(it["lat"]), float(it["lon"]), tagw, str(it.get("loc") or "")[:40], when_txt, opener=opener)
-            prog, sc, vetoes = score_mapcard(meta, it)
+            plat, plon, psrc = pin_for(it)
+            if plat is None:
+                out["reasons"].append("no pin and no safe place: " + str(psrc)); out["decision"] = "skip"; return out
+            it = dict(it, lat=plat, lon=plon); out["pin_src"] = psrc
+            if c["card"]:
+                jpg, meta = None, {}
+                prog, sc, vetoes = score_card(it, psrc, now)
+            else:
+                import x7_image as XI
+                tagw = {"conflict": "CONFLICT", "crime": "CRIME", "wreck": "CRASH", "infra": "INFRASTRUCTURE", "hazard": "HAZARD", "disease": "HEALTH ALERT",
+                        "cyber": "CYBER ATTACK", "unrest": "UNREST", "weather": "SEVERE WEATHER", "space": "SPACE WEATHER", "markets": "MARKETS"}.get(it.get("k"), "MAJOR ALERT")
+                jpg, meta = XI.compose_mapcard(float(it["lat"]), float(it["lon"]), tagw, str(it.get("loc") or "")[:40], when_txt, opener=opener)
+                prog, sc, vetoes = score_mapcard(meta, it)
         ok, why = text_ok(out["text"], c, sid, pack_text)
         if not ok: vetoes = list(vetoes) + ["text: " + ", ".join(why)]
         missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
@@ -1198,22 +1265,56 @@ def publish(c, text, jpg, requests=None):
         except OSError: pass
 
 
+def x_recent_wire_ids(kind, cr, requests=None, n=50):
+    """Story ids already linked from @BLKOUTNTW's own latest posts (None when X cannot be read). The scanner has no disk, so every deploy / restart lost the
+    poster state and the first-boot seed swallowed every fresh rank 7+ story as 'seen'; with this the seed only needs to cover what X really has."""
+    try:
+        if requests is None: import requests
+        import eq_x_poster as X
+        if kind != "oauth1": return None
+        u = X.API + "/2/users/me"
+        r = requests.get(u, headers={**X.auth_header(kind, cr, "GET", u), "User-Agent": UA}, timeout=30)
+        if r.status_code != 200: return None
+        uid = (r.json().get("data") or {}).get("id")
+        if not uid: return None
+        u = f"{X.API}/2/users/{uid}/tweets"
+        params = {"max_results": str(n), "tweet.fields": "entities"}
+        h = X.oauth1_header("GET", u, cr, params)
+        r = requests.get(u, params=params, headers={"Authorization": h, "User-Agent": UA}, timeout=30)
+        if r.status_code != 200: return None
+        ids = set()
+        for t in (r.json().get("data") or []):
+            blob = " ".join(str(x.get("expanded_url") or "") for x in ((t.get("entities") or {}).get("urls") or []))
+            ids.update(re.findall(r"/(?:wire/|map\?story=)([A-Za-z0-9_-]+)", blob))
+        return ids
+    except Exception:
+        return None
+
+
 def poll_once(items=None, env=None, now=None, opener=None, requests=None):
     out = {"posted": [], "dry": [], "held": [], "skipped": 0, "seeded": 0, "error": None}
     try:
         c = cfg(env); now = time.time() if now is None else now
         import eq_x_poster as X
-        kind, _ = X.creds(env)
+        kind, cr = X.creds(env)
         live = bool(kind) and not c["dry_run"]
         STATUS.update(enabled=c["enabled"], mode=("live-" + kind) if live else ("dry-run" if kind else "dry-run-no-creds"), gate=c["gate"])
         with _LK:
             st = load_state(c["state"]) or new_state()
         if items is None: items = fetch_wire(c, opener)
         if not st.get("seeded"):
+            # Dec 5 2026 (t602u): seed only what must not post (too old to post anyway, or already on X). Seeding every story swallowed the fresh ones on each
+            # scanner restart. If X cannot be read, fall back to seeding everything (never a duplicate or a flood).
+            on_x = x_recent_wire_ids(kind, cr, requests) if live else None
+            n_seed = 0
             for it in items:
-                for k in keys_of(it): st["keys"][k] = int(now)
-            st["seeded"] = True; save_state(c["state"], st); out["seeded"] = len(items); STATUS["seeded"] = True
-            _log(f"first boot: seeded {len(items)} rank {c['min_rank']}+ stories as seen; nothing posted")
+                fs = _iso_ts(it.get("fs") or it.get("t"))
+                stale = fs is None or (now - fs) / 60.0 > c["max_age_min"]
+                if on_x is None or stale or it.get("id") in on_x:
+                    n_seed += 1
+                    for k in keys_of(it): st["keys"][k] = int(now)
+            st["seeded"] = True; save_state(c["state"], st); out["seeded"] = n_seed; STATUS["seeded"] = True
+            _log(f"first boot: seeded {n_seed} of {len(items)} rank {c['min_rank']}+ stories as seen ({'X unreadable: all' if on_x is None else str(len(on_x)) + ' ids on X'}); nothing posted")
             return out
         STATUS["seeded"] = True
         # 1) approved holds first
