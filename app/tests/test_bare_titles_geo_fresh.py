@@ -100,5 +100,33 @@ class FreshRefresh(unittest.TestCase):
             WT._page_build, WT._pstore, WT.page, WT._snap_refresh, WT._FR_BUDGET_S = orig
 
 
+class HomeLabelRelocate(unittest.TestCase):
+    """Dec 5 2026 (Matt t602u): a stored place equal to the outlet's own home market is re-checked against the story (live row h-79ae71dacdccee)."""
+    def test_is_home_label(self):
+        import hub_place as HP
+        self.assertTrue(HP.is_home_label("Winnipeg, Manitoba, Canada", "Winnipeg Free Press"))
+        self.assertFalse(HP.is_home_label("Fujian, China", "Winnipeg Free Press"))
+        self.assertFalse(HP.is_home_label("Winnipeg, Manitoba, Canada", "BBC News"))
+
+    def test_item_moves_from_outlet_home_to_story_place(self):
+        import sqlite3, json
+        import wire_timeline as WT
+        t = "Fire breaks out in Chinese traffic tunnel, killing 22"
+        sql = ("select 'h-79ae71dacdccee' id,'h-79ae71dacdccee' cluster_id,? title,'wreck' category,'Winnipeg, Manitoba, Canada' location,49.88 lat,-97.14 lon,"
+               "'2026-12-05T01:59:38Z' event_time,'2026-12-05T01:59:38Z' first_seen,'2026-12-05T01:59:38Z' t,'2026-12-05T01:59:38Z' fs,'2026-12-05T01:59:38Z' u,0 dof,"
+               "70 score,7 rank,'Low' confidence,1 n_items,1 n_families,'[\"winnipegfreepress.com\"]' families,? links,1 watchlist,? brief,'[]' sources,0 hidden,'2026-12-05T01:59:38Z' updated")
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        r = c.execute(sql, (t, json.dumps([{"source": "Winnipeg Free Press", "url": "https://www.winnipegfreepress.com/x"}]),
+                            "WHAT: A fire in a traffic tunnel in China's Fujian province killed 22 people.")).fetchone()
+        WT._item(r, False)
+        loc = ""
+        for _ in range(40):
+            loc = WT._item(r, False)["loc"]
+            if "China" in loc: break
+            time.sleep(0.25)
+        self.assertIn("China", loc)
+        self.assertNotIn("Winnipeg", loc)
+
+
 if __name__ == "__main__":
     unittest.main()

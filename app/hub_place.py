@@ -1012,6 +1012,21 @@ def locate(title, summary="", loc="", src="", lat=None, lon=None):
         return {"label": "Global", "lat": None, "lon": None, "how": "global"}
     return {"label": None, "lat": None, "lon": None, "how": "none"}
 
+def is_home_label(loc, src):
+    """True when loc is exactly the place label of the outlet's own home market (Winnipeg Free Press -> "Winnipeg, Manitoba, Canada").
+    A stored place equal to the outlet's home is a fallback, not evidence of where the story happened (Dec 5 2026, Matt t602u)."""
+    try:
+        home = source_home(src)
+        if not home or not loc: return False
+        m = home.get("mode")
+        if m == "local": lab = label(home["city"], home["a1"], home["cc"])
+        elif m == "state": lab = label(None, home["a1"], home["cc"])
+        elif m == "country": lab = label(None, None, home["cc"])
+        else: return False
+        return geo.key_of(lab) == geo.key_of(loc)
+    except Exception:
+        return False
+
 def display(loc, title=""):
     """What the Wire shows for a row's place: the stored label, else "Global" for a worldwide story, else "Not listed"."""
     loc = (loc or "").strip()
