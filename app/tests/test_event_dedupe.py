@@ -142,3 +142,34 @@ class Newsletter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SarovCasualtyRule(unittest.TestCase):
+    """Dec 5 2026 (Matt t602u): two [TEST] Evening Briefs carried the same event twice, once as Sarov and once as Moscow, Russia."""
+    A = {"title": "Five workers die in a fire at Sarov, Russia's main nuclear weapons research centre, and Moscow says radiation is normal", "where": "Sarov", "rank": 2}
+    B = {"title": "Five die at Russian nuclear arms centre", "where": "Moscow, Russia", "rank": 2}
+    C = {"title": "Russia nuclear incident latest: Five killed after \u2018gunpowder accident\u2019 sparks fire", "where": "Russia", "rank": 2}
+
+    def test_sarov_variants_are_one_event(self):
+        self.assertIn("same casualty count", ED.same_event(self.A, self.B) or "")
+        self.assertIn("same casualty count", ED.same_event(self.A, self.C) or "")
+        kept, folded = ED.merge([self.A, self.B, self.C])
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(len(folded), 2)
+
+    def test_casualty_parsing(self):
+        self.assertEqual(ED.casualties("Five die at Russian nuclear arms centre"), {("dead", 5)})
+        self.assertEqual(ED.casualties("Riots in Indonesia kill at least 64"), {("dead", 64)})
+        self.assertEqual(ED.casualties("Three Lebanese soldiers wounded in grenade attack"), {("hurt", 3)})
+        self.assertEqual(ED.casualties("Magnitude 5.7 earthquake strikes the Aleutian Islands"), set())
+
+    def test_no_false_merges(self):
+        papua = {"title": "Riots linked to Papua independence movement in Indonesia kill at least 64", "where": "Papua, Indonesia"}
+        beirut = {"title": "Three Lebanese soldiers wounded in grenade attack during Beirut protest", "where": "Beirut, Lebanon"}
+        odesa = {"title": "Five killed in a Russian drone attack on Odesa port", "where": "Odesa, Ukraine"}
+        quake = {"title": "Five killed as a magnitude 5.5 earthquake hits Peru", "where": "Arequipa, Peru"}
+        for x, y in ((self.A, papua), (papua, beirut), (self.A, odesa), (self.A, quake), (odesa, quake)):
+            self.assertIsNone(ED.same_event(x, y), (x["title"], y["title"]))
+        # same tally, same country, but nothing else in common: two different Russian incidents stay two cards
+        self.assertIsNone(ED.same_event({"title": "Five die in a Moscow apartment gas explosion", "where": "Moscow, Russia"},
+                                        {"title": "Five soldiers killed by a Ukrainian drone near Belgorod", "where": "Belgorod, Russia"}))
