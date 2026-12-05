@@ -219,7 +219,7 @@ def story_row(cid):
             import hub_place as _HP
             src0 = ((json.loads(d.get("links") or "[]") if isinstance(d.get("links"), str) else (d.get("links") or [{}])) or [{}])[0].get("source") or ""
             if _HP.is_home_label(d.get("location") or "", src0):
-                g = _HP.locate(d.get("title") or "", re.sub(r"^WHAT:\s*", "", d.get("brief") or ""), "", src0)
+                g = _HP.locate_headline_first(d.get("title") or "", re.sub(r"^WHAT:\s*", "", d.get("brief") or ""), src0)
                 if g and g.get("label") and g.get("how") not in ("source", "feed", "none", "global"):
                     d["location"] = g["label"][:200]; d["lat"], d["lon"] = g.get("lat"), g.get("lon")
         except Exception:

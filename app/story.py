@@ -133,7 +133,7 @@ def _hub_shape(cl):
         _l0 = next((l for l in _jl(cl.get("links")) if isinstance(l, dict)), {})
         _s0 = str(_l0.get("source") or "")
         if _s0 and _HPS.is_home_label(cl.get("location") or "", _s0):
-            _g = _HPS.locate(cl.get("title") or "", re.sub(r"^WHAT:\s*", "", cl.get("brief") or ""), "", _s0)
+            _g = _HPS.locate_headline_first(cl.get("title") or "", re.sub(r"^WHAT:\s*", "", cl.get("brief") or ""), _s0)
             if _g and _g.get("label") and _g.get("how") not in ("source", "feed", "none", "global") and _g["label"] != cl.get("location"):
                 cl["location"] = _g["label"][:200]; cl["lat"], cl["lon"] = _g.get("lat"), _g.get("lon")
     except Exception:
