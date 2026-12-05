@@ -429,14 +429,14 @@ SPECS = [
     # --- government / security / defense
     R("dod_news", "US DoD news", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=1&Site=945&max=10", base=6, maxage=3, region="United States", news=True, official=True),
     R("dod_releases", "US DoD releases", "https://www.defense.gov/DesktopModules/ArticleCS/RSS.ashx?ContentType=9&Site=945&max=10", base=6, maxage=3, region="United States", news=True, official=True),
-    R("state_press", "US State Dept press releases", "https://www.state.gov/rss-feed/press-releases/feed/", base=6, maxage=3, inc=r"attack|terror|sanction|evacuat|ordered departure|hostage|missile|nuclear|ceasefire|emergency"),
+    R("state_press", "US State Dept notices (Federal Register)", "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=state-department", base=6, maxage=3, inc=r"attack|terror|sanction|evacuat|ordered departure|hostage|missile|nuclear|ceasefire|emergency|travel|visa|embassy"),   # 2026-12-05: state.gov press feed 405 on Render egress for 2+ h; same publisher via Federal Register
     R("fbi_news", "FBI national press releases", "https://www.fbi.gov/feeds/national-press-releases/rss.xml", base=5, maxage=3, region="United States", inc=r"terror|attack|threat|cyber|ransomware|explosive|bomb|espionage|shooting"),
     R("doj", "DOJ press releases", "https://www.justice.gov/news/rss?type=press_release", base=4, maxage=2, region="United States", inc=r"terror|espionage|sanction|cyber|ransomware|hack|nuclear|export control|china|iran|russia|north korea"),
     R("eu_council", "Council of the EU press", "https://www.consilium.europa.eu/en/rss/pressreleases.ashx", base=5, maxage=3, region="Europe", inc=r"sanction|restrictive measures|attack|terror|emergency|hybrid|cyber"),
     R("uk_fcdo", "UK FCDO news", "https://www.gov.uk/search/news-and-communications.atom?organisations%5B%5D=foreign-commonwealth-development-office", base=5, maxage=3, inc=THREAT),
     R("un_news", "UN News (all)", "https://news.un.org/feed/subscribe/en/news/all/rss.xml", base=6, maxage=2, news=True),
     R("un_peace", "UN News peace & security", "https://news.un.org/feed/subscribe/en/news/topic/peace-and-security/feed/rss.xml", base=6, maxage=3, news=True),
-    R("un_ocha", "UN OCHA", "https://www.unocha.org/rss.xml", base=6, maxage=5, news=True),
+    # UN OCHA removed 2026-12-05 (WAF 202 empty on Render egress, 2+ h); same beat covered by the existing UN News, WHO, IFRC, ICRC feeds
     R("ifrc", "IFRC news (Red Cross / Red Crescent)", "https://www.ifrc.org/rss.xml", base=6, maxage=5, news=True),   # 2026-12-04 same-beat cover while UN OCHA / ReliefWeb are WAF-challenged on the Render egress
     R("icrc", "ICRC news", "https://www.icrc.org/en/rss/news", base=6, maxage=5, news=True),
     R("crisisgroup", "International Crisis Group", "https://www.crisisgroup.org/rss.xml", base=6, maxage=5, news=True),
@@ -462,7 +462,8 @@ SPECS = [
     ("npr_world", "NPR World", "https://feeds.npr.org/1004/rss.xml"),
     ("guardian_world", "The Guardian World", "https://www.theguardian.com/world/rss"),
     ("kyiv_ind", "Kyiv Independent", "https://kyivindependent.com/news-archive/rss/"),
-    ("toi", "Times of Israel", "https://www.timesofisrael.com/feed/"),
+    ("haaretz", "Haaretz", "https://www.haaretz.com/srv/haaretz-latest-headlines"),   # 2026-12-05: replace Times of Israel (403 on Render egress, 2+ h)
+    ("inn", "Arutz Sheva / Israel National News", "https://www.israelnationalnews.com/Rss.aspx?type=1"),
     ("jpost", "Jerusalem Post", "https://www.jpost.com/rss/rssfeedsheadlines.aspx"),      # 2026-12-04 same-beat cover while Times of Israel is 403 on the Render egress
     ("ynet", "Ynetnews", "https://www.ynetnews.com/Integration/StoryRss3082.xml"),
     ("scmp", "South China Morning Post", "https://www.scmp.com/rss/91/feed"),
@@ -493,6 +494,41 @@ SPECS = [
     ("skynews", "Sky News world", "https://feeds.skynews.com/feeds/rss/world.xml"),
     ("clickorlando", "News 6 ClickOrlando (Central FL)", "https://www.clickorlando.com/arc/outboundfeeds/rss/?outputType=xml"),
     ("wesh", "WESH 2 (Central FL)", "https://www.wesh.com/topstories-rss"),
+]]
+
+# ---- 2026-12-05 (CD-108, Matt pt627u/pt628u: "way more sources") batch 1: 30 liveness-checked news feeds from the Dec 4 feed-expand pass.
+# Same wide-net rails (cap, threat-headline filter, headline gate downstream). Each is its own source_health row; every one is fetched every cycle.
+SPECS += [R(k, n, u, base=5, maxage=2, news=True, cap=6) for k, n, u in [
+    ("b1_patent_pr_newswire_biotech_patent_filter", 'PR Newswire biotech (patent filter)', 'https://www.prnewswire.com/rss/health/biotechnology-latest-news/biotechnology-latest-news-list.rss'),
+    ("b1_patent_pr_newswire_energy_patent_filter", 'PR Newswire energy (patent filter)', 'https://www.prnewswire.com/rss/energy/energy-latest-news/energy-latest-news-list.rss'),
+    ("b1_patent_pr_newswire_releases_patent_filte", 'PR Newswire releases (patent filter)', 'https://www.prnewswire.com/rss/news-releases-list.rss'),
+    ("b1_patent_pr_newswire_technology_patent_fil", 'PR Newswire technology (patent filter)', 'https://www.prnewswire.com/rss/consumer-technology/technology-latest-news/technology-latest-news-list.rss'),
+    ("b1_news_major_daily_sabah", 'Daily Sabah', 'https://www.dailysabah.com/rssFeed/10'),
+    ("b1_news_major_inquirer_ph", 'Inquirer PH', 'https://www.inquirer.net/fullfeed'),
+    ("b1_news_major_iol", 'IOL', 'https://www.iol.co.za/rss/iol/news'),
+    ("b1_news_major_png_post_courier", 'PNG Post-Courier', 'https://postcourier.com.pg/feed/'),
+    ("b1_p_asiatimes_com_asia_times_online", 'Asia Times Online', 'https://asiatimes.com/feed/'),
+    ("b1_p_courthousenews_com_courthouse_news_ser", 'Courthouse News Service', 'https://courthousenews.com/feed/'),
+    ("b1_p_en_salamatnews_com_salamat_news", 'Salamat News', 'https://en.salamatnews.com/feed/'),
+    ("b1_p_feeds_bloomberg_com_bloomberg_markets", 'Bloomberg Markets', 'https://feeds.bloomberg.com/markets/news.rss'),
+    ("b1_p_feeds_bloomberg_com_bloomberg_politics", 'Bloomberg Politics', 'https://feeds.bloomberg.com/politics/news.rss'),
+    ("b1_p_unicornriot_ninja_unicorn_riot", 'Unicorn Riot', 'https://unicornriot.ninja/feed/'),
+    ("b1_news_guardian_guardian_world_americas", 'Guardian world/americas', 'https://www.theguardian.com/world/americas/rss'),
+    ("b1_news_nyt_nyt_economy", 'NYT Economy', 'https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml'),
+    ("b1_news_nyt_nyt_technology", 'NYT Technology', 'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml'),
+    ("b1_tech_company_plarium", 'Plarium', 'https://plarium.com/feed/'),
+    ("b1_tech_news_hacker_news_front_page", 'Hacker News front page', 'https://hnrss.org/frontpage'),
+    ("b1_news_guardian_country_guardian_bolivia", 'Guardian bolivia', 'https://www.theguardian.com/world/bolivia/rss'),
+    ("b1_news_guardian_country_guardian_india", 'Guardian india', 'https://www.theguardian.com/world/india/rss'),
+    ("b1_news_guardian_country_guardian_iran", 'Guardian iran', 'https://www.theguardian.com/world/iran/rss'),
+    ("b1_news_guardian_country_guardian_jamaica", 'Guardian jamaica', 'https://www.theguardian.com/world/jamaica/rss'),
+    ("b1_news_guardian_country_guardian_jordan", 'Guardian jordan', 'https://www.theguardian.com/world/jordan/rss'),
+    ("b1_news_guardian_country_guardian_kenya", 'Guardian kenya', 'https://www.theguardian.com/world/kenya/rss'),
+    ("b1_news_guardian_country_guardian_morocco", 'Guardian morocco', 'https://www.theguardian.com/world/morocco/rss'),
+    ("b1_news_guardian_country_guardian_romania", 'Guardian romania', 'https://www.theguardian.com/world/romania/rss'),
+    ("b1_news_local_beverly_weekly", 'Beverly Weekly', 'https://www.beverlyweekly.com/feeds/posts/default'),
+    ("b1_news_local_ka_wai_ola", 'Ka Wai Ola', 'https://kawaiola.news/feed/'),
+    ("b1_news_local_texas_reporter", 'Texas Reporter', 'https://texreporter.com/feed/'),
 ]]
 
 def _nvd_url(u):

@@ -511,11 +511,11 @@ SOURCES = [
     ("CISA KEV JSON", "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", f_cisa_kev),
     ("CISA Advisories RSS", "https://www.cisa.gov/cybersecurity-advisories/all.xml", f_cisa_adv),
     ("NASA EONET v3", "https://eonet.gsfc.nasa.gov/api/v3/events", f_eonet),
-    ("ReliefWeb RSS (disasters + updates)", "https://reliefweb.int/updates/rss.xml", f_reliefweb),
     ("Telegram public previews (t.me/s/: " + ", ".join(TG_CHANNELS + TG_EXTRA) + ")", "https://t.me/s/OSINTdefender", f_telegram),
 ]
 # Tested and not usable (recorded for transparency; see SOURCES.md)
 FAILED_SOURCES = [
+    ("ReliefWeb RSS (disasters + updates)", "https://reliefweb.int/updates/rss.xml", "2026-12-05: empty body (WAF) from Render egress for 2+ h while fine from other networks; replaced by UN News, WHO news, IFRC, ICRC, GDACS and EONET feeds"),
     ("CIDRAP site-wide RSS", "https://www.cidrap.umn.edu/rss.xml", "Reachable but stale (newest item 2022) - replaced by CIDRAP topic feeds"),
     ("ProMED RSS", "https://promedmail.org/feed/", "308 -> 404; no public RSS (ProMED moved to a subscription platform)"),
     ("ReliefWeb API v1", "https://api.reliefweb.int/v1/reports", "HTTP 410 Gone (v1 retired; v2 requires a registered appname) - RSS used instead"),
