@@ -161,5 +161,17 @@ class FixHomeLocOnSerializedItem(unittest.TestCase):
         self.assertIn("Bangladesh", d["loc"])
 
 
+class HeadlineFirst(unittest.TestCase):
+    def test_body_repeating_outlet_home_does_not_win(self):
+        import wire_timeline as WT
+        d = {"id": "h-c960635e5cef88", "h": "Gunmen kill at least 50 in central Nigerian villages", "loc": "Bangladesh", "src": ["Dhaka Tribune"],
+             "lat": None, "lon": None, "g": "as", "s": "Bangladesh - via Dhaka Tribune. Gindin Akwati recorded the highest toll", "d": ""}
+        for _ in range(40):
+            WT._fix_home_loc(d)
+            if d["loc"] != "Bangladesh": break
+            time.sleep(0.25)
+        self.assertEqual(d["loc"], "Nigeria")
+
+
 if __name__ == "__main__":
     unittest.main()
