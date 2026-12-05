@@ -98,5 +98,32 @@ class SeedingNoLongerSwallowsFreshStories(unittest.TestCase):
             self.assertEqual(out["seeded"], 3)
 
 
+class Dec5CardAndVisionRetry(unittest.TestCase):
+    def test_story_without_a_toll_gets_the_wire_rank_as_its_third_real_row(self):
+        import alert_card as AC
+        rows = AC.wire_rows({"h": "All hell broke loose as gunman opens fire near Bondi", "loc": "Sydney, New South Wales, Australia", "k": "crime", "r": 7}, 1796400000)
+        self.assertEqual([r[0] for r in rows], ["WHEN", "WHERE", "RANK"])
+        self.assertEqual(rows[1][1], "Sydney, Australia")
+        # below rank 7 nothing is invented
+        self.assertEqual(len(AC.wire_rows({"h": "Clashes in the capital", "loc": "Beirut, Lebanon", "k": "unrest", "r": 5}, 1796400000)), 2)
+
+    def test_dark_earth_detector(self):
+        import alert_card as AC
+        from PIL import Image
+        self.assertTrue(AC._dark_earth(Image.new("RGB", (2400, 1260), (3, 6, 12))))
+        self.assertFalse(AC._dark_earth(Image.new("RGB", (2400, 1260), (60, 60, 70))))
+
+    def test_vision_retries_a_transient_failure_before_giving_up(self):
+        calls = []
+        def fake(*a, **k):
+            calls.append(1)
+            if len(calls) < 3: raise RuntimeError("xAI HTTP 503")
+            return '{"score": 8}', 0.01
+        c = P.cfg({"X7_VISION": "1"}); st = P.new_state()
+        with mock.patch.object(P, "call_xai", fake), mock.patch.object(P, "_ai_ok", lambda c, st: True), mock.patch("time.sleep", lambda s: None):
+            v = P.vision_card(b"x", "story", c, st, None)
+        self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
