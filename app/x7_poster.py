@@ -959,20 +959,26 @@ def eligible(it, c):
 
 
 # ------------------------------------------------------------------ build one candidate post
-def vision_card(jpg, story_line, c, st, opener=None):
+VISION_BUDGET_S = 20  # Dec 5 2026 (t618u): card vision must fit the 60 s identification-to-post budget
+
+
+def vision_card(jpg, story_line, c, st, opener=None, deadline_s=VISION_BUDGET_S):
     """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises.
-    Dec 5 2026 (t602u): a transient xAI failure (timeout, 429/5xx, unparsable reply) used to cost the story its v6 card (Smyrna went out on the stock topic-catalog
-    image after one failed call). Retry up to 3 times with a short backoff; every failure and every skip is on stdout."""
+    Dec 5 2026 (t618u): one or two tries inside a 20 s deadline so a slow xAI call cannot miss the 60 s post window.
+    A timeout returns None; the caller posts an alert card on the deterministic gate and does not fall back to stock."""
     import alert_card as AC
     if not c["vision"]: return None
     if not _ai_ok(c, st):
-        _log_throttled("aibudget", "card vision skipped: no xAI key or the daily xAI budget is spent (X7_XAI_MAX_USD_DAY); with no verdict the card falls back to the topic-catalog image"); return None
+        _log_throttled("aibudget", "card vision skipped: no xAI key or the daily xAI budget is spent (X7_XAI_MAX_USD_DAY)"); return None
     msg = [{"role": "system", "content": AC.VISION_SYS},
            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
                                         {"type": "text", "text": "Story: " + story_line[:600]}]}]
-    for attempt in range(3):
+    t_end = time.time() + max(2, float(deadline_s or VISION_BUDGET_S))
+    attempt = 0
+    while time.time() < t_end and attempt < 2:
+        attempt += 1
         try:
-            out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
+            out, usd = call_xai(msg, c["vision_model"], timeout=max(2, t_end - time.time()), opener=opener, max_tokens=400)
             _ai_spend(st, usd)
             j = json.loads(out) or {}
             if not isinstance(j, dict): raise ValueError("verdict is not an object")
@@ -980,8 +986,7 @@ def vision_card(jpg, story_line, c, st, opener=None):
             return j
         except Exception as ex:
             STATUS["vision_fail"] += 1
-            _log(f"card vision failed (try {attempt + 1}/3): {type(ex).__name__} {str(ex)[:120]}")
-            if attempt < 2 and opener is None: time.sleep(4 * (attempt + 1))
+            _log(f"card vision failed (try {attempt}/2): {type(ex).__name__} {str(ex)[:120]}")
     return None
 
 
@@ -1004,13 +1009,19 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
         if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
     if jpg and not fail and not vetoes:
         verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
-        okv, whyv = AC.vision_ok(verdict)
-        if okv:
-            try: vis = float(verdict.get("score")) * 10.0
-            except Exception: vis = None
-        else: fail = "card QA: " + ", ".join(whyv)
+        if verdict is None:
+            # t618u: a slow or failed vision check must not drop a v6 card that already passed the local gate, and must not burn a stock image
+            out["reasons"].append("vision timed out or failed; posting the alert card on the deterministic gate")
+        else:
+            okv, whyv = AC.vision_ok(verdict)
+            if okv:
+                try: vis = float(verdict.get("score")) * 10.0
+                except Exception: vis = None
+            else:
+                fail = "card QA: " + ", ".join(whyv)
     conf = confidence(prog, vetoes, vis if not fail else None)
     if fail or not jpg:
+        # stock/topic-catalog fallback still needs a passing vision verdict (t618u: keep the bar for stock photos)
         jpg, meta = None, {"kind": "catalog_fallback", "reason": fail}
         out["card_fallback"] = fail
     out.update(image=jpg, image_meta=meta, vision=card_vision_for_gate(verdict), card=bool(jpg), old_image_meta={k: v for k, v in (old_meta or {}).items() if k != "sources"},
@@ -1410,8 +1421,10 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
         for _, nfs, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
             if sent_today(st, now) >= c["max_per_day"]:
                 _log_throttled("maxday", f"waiting: {sent_today(st, now)} posts today (cap {c['max_per_day']}); {len(cand)} candidate(s) unposted"); break
-            if live and now - last_post_ts(st) < c["min_gap_s"]:
-                _log_throttled("mingap", f"waiting: min gap {int(c['min_gap_s'])} s since the last post; {len(cand)} candidate(s), next {cand[0][2].get('id')}", 120); break
+            # t618u: a global min-gap would delay a new warning (different cluster) past the 60 s SLA. Same-event repeats are already
+            # held back by clustered(); only a very short burst pause (5 s) remains when live.
+            if live and now - last_post_ts(st) < min(5, int(c["min_gap_s"] or 0)):
+                _log_throttled("mingap", f"waiting: 5 s burst pause since the last post; {len(cand)} candidate(s), next {cand[0][2].get('id')}", 30); break
             gate_notes = []
             if c["require_deeplink"] and not deeplink_ready(c):
                 STATUS["waiting_deeplink"] += 1
@@ -1559,8 +1572,73 @@ def http_post(path, body):
 
 
 # ------------------------------------------------------------------ thread
+def offer(it, identified_at=None, env=None, opener=None, requests=None, now=None):
+    """Event-driven entry (t618u): post one rank 7+ story immediately, no 60 s poll wait and no map3 round-trip.
+    identified_at is when the scanner first had this story (defaults to its first-seen). Logs identify_to_post seconds and ALERT if over 60."""
+    t_id = identified_at or _iso_ts((it or {}).get("fs") or (it or {}).get("t")) or time.time()
+    now = time.time() if now is None else now
+    rec = {"id": (it or {}).get("id"), "decision": "skip", "posted": None, "elapsed_s": None, "reasons": []}
+    try:
+        c = cfg(env)
+        import eq_x_poster as X
+        kind, cr = X.creds(env)
+        live = bool(kind) and not c["dry_run"]
+        with _LK:
+            st = load_state(c["state"]) or new_state()
+        if not st.get("seeded"):
+            poll_once(items=[it] if it else [], env=env, now=now, opener=opener, requests=requests)
+            st = load_state(c["state"]) or st
+            # first boot seeds only stale / already-on-X and returns without posting; fall through for a fresh item
+        if not it or not it.get("id"):
+            rec["reasons"] = ["no item"]; rec["elapsed_s"] = time.time() - t_id; return rec
+        if any(k in st["keys"] for k in keys_of(it)):
+            rec["reasons"] = ["already seen"]; rec["elapsed_s"] = time.time() - t_id; return rec
+        if live:
+            on_x = x_recent_wire_ids(kind, cr, requests) or set()
+            if it.get("id") in on_x:
+                for k in keys_of(it): st["keys"][k] = int(now)
+                save_state(c["state"], st)
+                _log(f"skip {it.get('id')}: already on @BLKOUTNTW (manual or prior post)")
+                rec["reasons"] = ["already on X"]; rec["elapsed_s"] = time.time() - t_id; return rec
+        ok, why = eligible(it, c)
+        if not ok:
+            for k in keys_of(it): st["keys"][k] = int(now)
+            save_state(c["state"], st)
+            rec["reasons"] = [why or "not eligible"]; rec["elapsed_s"] = time.time() - t_id; return rec
+        out = poll_once(items=[it], env=env, now=now, opener=opener, requests=requests)
+        rec["decision"] = "posted" if out.get("posted") else ("dry" if out.get("dry") else ("held" if out.get("held") else "skip"))
+        rec["posted"] = (out.get("posted") or [None])[0]
+        rec["reasons"] = [out.get("error")] if out.get("error") else []
+    except Exception as ex:
+        rec["reasons"] = [f"{type(ex).__name__}: {ex}"[:200]]
+        _log("offer error " + rec["reasons"][0])
+    rec["elapsed_s"] = time.time() - t_id
+    over = rec["elapsed_s"] > 60
+    _log(f"latency {rec.get('id')} identify_to_post={rec['elapsed_s']:.1f}s decision={rec['decision']}"
+         + (" ALERT over 60s" if over else ""))
+    return rec
+
+
+def offer_fresh(identified_at=None, env=None, opener=None, requests=None):
+    """In-process handoff after a scanner cycle: fetch the live wire once (not map3) and offer every new rank 7+ immediately."""
+    c = cfg(env)
+    try:
+        items = fetch_wire(c, opener)
+    except Exception as ex:
+        _log(f"offer_fresh fetch_wire failed: {type(ex).__name__} {ex}"[:200])
+        return []
+    out = []
+    for it in items:
+        try:
+            if int(it.get("r") or 0) < c["min_rank"]: continue
+        except (TypeError, ValueError):
+            continue
+        out.append(offer(it, identified_at=identified_at or _iso_ts(it.get("fs") or it.get("t")), env=env, opener=opener, requests=requests))
+    return out
+
+
 def loop():
-    time.sleep(55)
+    time.sleep(2)
     c = cfg()
     _log(f"init enabled={c['enabled']} dry_run={c['dry_run']} gate={c['gate']} min_rank={c['min_rank']} require_s4={c['require_s4']} "
          f"require_deeplink={c['require_deeplink']} vision={c['vision']} max_per_day={c['max_per_day']} live={x7_live()}")
@@ -1584,6 +1662,15 @@ def loop():
 
 
 def start():
+    def _prewarm():
+        try:
+            import alert_card as AC  # fonts, palettes, imports
+            getattr(AC, "W", None)
+        except Exception:
+            pass
+    try: threading.Thread(target=_prewarm, name="x7-prewarm", daemon=True).start()
+    except Exception:
+        pass
     try: threading.Thread(target=loop, name="x7-poster", daemon=True).start()
     except Exception as ex: _log(f"could not start: {ex}")
 
