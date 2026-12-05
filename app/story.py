@@ -128,6 +128,16 @@ def _ledger(cid):
 def _hub_shape(cl):
     """Shape a hub-style cluster row (wire_hub.db, wire_depth or the ledger) like a blackout.db cluster + alerts."""
     cl = dict(cl)
+    try:   # Dec 5 2026 (Matt t602u): a stored place that is only the outlet's home market is re-checked against the story (hub db, feed-depth store and ledger alike)
+        import hub_place as _HPS
+        _l0 = next((l for l in _jl(cl.get("links")) if isinstance(l, dict)), {})
+        _s0 = str(_l0.get("source") or "")
+        if _s0 and _HPS.is_home_label(cl.get("location") or "", _s0):
+            _g = _HPS.locate(cl.get("title") or "", re.sub(r"^WHAT:\s*", "", cl.get("brief") or ""), "", _s0)
+            if _g and _g.get("label") and _g.get("how") not in ("source", "feed", "none", "global") and _g["label"] != cl.get("location"):
+                cl["location"] = _g["label"][:200]; cl["lat"], cl["lon"] = _g.get("lat"), _g.get("lon")
+    except Exception:
+        pass
     fams = [str(f) for f in _jl(cl.get("families")) if f]
     cl["families"] = ",".join(dict.fromkeys(fams))
     cl["hub"] = 1

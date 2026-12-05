@@ -501,6 +501,11 @@ def _depth_hist_items(days, limit=None, deadline=None, require_lat=True):
                         continue
                     if (not require_lat) and placed:
                         continue
+                try:     # Dec 5 2026 (Matt t602u): an outlet-home place is re-checked against the headline (map pin follows)
+                    import wire_timeline as _WTH
+                    _WTH._fix_home_loc(it)
+                except Exception:
+                    pass
                 yield it
             time.sleep(0.02)                  # the public node has one core: never hog it
             if (deadline and time.time() > deadline) or n >= limit:
