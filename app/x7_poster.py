@@ -65,6 +65,16 @@ def _log(msg):
     print("x7: " + msg, flush=True)
 
 
+_LOG_ONCE = {}
+
+
+def _log_throttled(key, msg, every_s=600):
+    """Dec 5 2026 (t602u): every silent skip/wait path in the poll loop says so on stdout (Render logs), at most once per key per `every_s`."""
+    t = time.time()
+    if t - _LOG_ONCE.get(key, 0) >= every_s:
+        _LOG_ONCE[key] = t; _log(msg)
+
+
 def _truthy(v, d="0"):
     return str(v if v is not None else d).strip().lower() in ("1", "true", "yes", "on")
 
@@ -929,22 +939,29 @@ def eligible(it, c):
 
 # ------------------------------------------------------------------ build one candidate post
 def vision_card(jpg, story_line, c, st, opener=None):
-    """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises."""
+    """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises.
+    Dec 5 2026 (t602u): a transient xAI failure (timeout, 429/5xx, unparsable reply) used to cost the story its v6 card (Smyrna went out on the stock topic-catalog
+    image after one failed call). Retry up to 3 times with a short backoff; every failure and every skip is on stdout."""
     import alert_card as AC
-    if not c["vision"] or not _ai_ok(c, st): return None
-    try:
-        msg = [{"role": "system", "content": AC.VISION_SYS},
-               {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
-                                            {"type": "text", "text": "Story: " + story_line[:600]}]}]
-        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
-        _ai_spend(st, usd)
-        j = json.loads(out) or {}
-        STATUS["vision_ok"] += 1
-        return j if isinstance(j, dict) else None
-    except Exception as ex:
-        STATUS["vision_fail"] += 1
-        _log(f"card vision failed: {type(ex).__name__} {str(ex)[:120]}")
-        return None
+    if not c["vision"]: return None
+    if not _ai_ok(c, st):
+        _log_throttled("aibudget", "card vision skipped: no xAI key or the daily xAI budget is spent (X7_XAI_MAX_USD_DAY); with no verdict the card falls back to the topic-catalog image"); return None
+    msg = [{"role": "system", "content": AC.VISION_SYS},
+           {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
+                                        {"type": "text", "text": "Story: " + story_line[:600]}]}]
+    for attempt in range(3):
+        try:
+            out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
+            _ai_spend(st, usd)
+            j = json.loads(out) or {}
+            if not isinstance(j, dict): raise ValueError("verdict is not an object")
+            STATUS["vision_ok"] += 1
+            return j
+        except Exception as ex:
+            STATUS["vision_fail"] += 1
+            _log(f"card vision failed (try {attempt + 1}/3): {type(ex).__name__} {str(ex)[:120]}")
+            if attempt < 2 and opener is None: time.sleep(4 * (attempt + 1))
+    return None
 
 
 def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None):
@@ -1343,24 +1360,30 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             ok, why = eligible(it, c)
             if not ok:
                 if why == "watch": STATUS["watch_dropped"] += 1
+                _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: not eligible ({why}): {str(it.get('h') or '')[:90]}")
                 for k in keys_of(it): st["keys"][k] = int(now)
                 out["skipped"] += 1; continue
             fs = _iso_ts(it.get("fs") or it.get("t"))
             if fs is None or (now - fs) / 60.0 > c["max_age_min"] or fs - now > 3600:
+                _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: age {'unknown' if fs is None else str(int((now - fs) / 60)) + ' min'} (cap {int(c['max_age_min'])}): {str(it.get('h') or '')[:90]}")
                 for k in keys_of(it): st["keys"][k] = int(now)
                 out["skipped"] += 1; continue
             cand.append((-int(it.get("r") or 0), -fs, it))
         cand.sort(key=lambda x: (x[0], x[1]))
         for _, nfs, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
-            if sent_today(st, now) >= c["max_per_day"]: break
-            if live and now - last_post_ts(st) < c["min_gap_s"]: break
+            if sent_today(st, now) >= c["max_per_day"]:
+                _log_throttled("maxday", f"waiting: {sent_today(st, now)} posts today (cap {c['max_per_day']}); {len(cand)} candidate(s) unposted"); break
+            if live and now - last_post_ts(st) < c["min_gap_s"]:
+                _log_throttled("mingap", f"waiting: min gap {int(c['min_gap_s'])} s since the last post; {len(cand)} candidate(s), next {cand[0][2].get('id')}", 120); break
             gate_notes = []
             if c["require_deeplink"] and not deeplink_ready(c):
                 STATUS["waiting_deeplink"] += 1
+                _log_throttled("deeplink", f"waiting: map deep link not live on {c['site']}/map; {len(cand)} candidate(s) held back")
                 if live: break                                      # not recorded: posts once the map deep link is live (while fresh)
                 gate_notes.append("live would wait: map deep link not live")
             if c["require_s4"] and not story_page_ready(c, it["id"]):
                 STATUS["waiting_cd82"] += 1
+                _log_throttled("s4:" + it["id"], f"waiting: /wire/{it['id']} does not serve the story layout (class s4) yet or did not load")
                 if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
                 gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
             b = build(it, c, st, opener, now)
@@ -1374,6 +1397,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                    "scores": b["scores"], "reasons": b["reasons"], "text": b["text"], "how": b.get("how"), "ws": b.get("ws"),
                    "image": {k: v for k, v in (b.get("image_meta") or {}).items() if k != "bbox"}}
             log_event(c, rec)
+            _log(f"decision {it['id']} [{it.get('k')} r{it.get('r')}] {b['decision']} conf {b['confidence']} img={(b.get('image_meta') or {}).get('kind') or ('none' if not b.get('image') else '?')} "
+                 f"reasons={'; '.join(b['reasons'])[:240]} vetoes={(b.get('scores') or {}).get('vetoes')}")
             if b["decision"] == "skip":
                 out["skipped"] += 1; STATUS["skipped"] += 1; continue
             cat_ok = bool(c.get("link_card")) and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
@@ -1399,6 +1424,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             pid = _publish_record(c, st, b, now, requests)
             if pid: out["posted"].append(pid)
         STATUS["posted_today"] = sent_today(st, now)
+        _log_throttled("beat", f"alive: {len(items)} rank {c['min_rank']}+ on the wire, {len(cand)} candidate(s) this poll, {out['skipped']} skipped, {STATUS['posted']} posted since boot, "
+                               f"{sent_today(st, now)} today, vision ok/fail {STATUS['vision_ok']}/{STATUS['vision_fail']}", 900)
         _prune(st, now); save_state(c["state"], st)
     except Exception as ex:
         out["error"] = f"{type(ex).__name__}: {ex}"[:300]; STATUS["errors"] += 1; STATUS["last_error"] = out["error"]
