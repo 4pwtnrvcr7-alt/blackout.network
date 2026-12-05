@@ -116,6 +116,15 @@ class Places(unittest.TestCase):
                           "Waters from Moriches Inlet NY to Montauk Point NY from 20 to 60 NM", 10))
         self.assertIsNotNone(r); self.assertEqual(r[8], "New York, USA")
 
+    def test_admin_region_labels(self):
+        for loc, h in (("Oyo State, Nigeria", "Gunmen kill three farmers in Oyo State"), ("Tuscany, Italy", "Floods force evacuations across Tuscany"),
+                       ("Ituri, DR Congo", "Militia attack kills 12 in Ituri province")):
+            r = self.row(item("ad", h, loc, 10))
+            self.assertIsNotNone(r, loc); self.assertEqual(r[11], "state")
+        self.assertIsNone(heat3.admin_of_label("Oyo State, Ghana"))        # admin and country disagree: no pin
+        self.assertIsNone(heat3.admin_of_label("Savannah, Ghana"))          # also Savannah, GA: ambiguous, no pin
+        self.assertIsNone(heat3.admin_of_label("Eastern Region, Uganda"))   # directional region name: no pin
+
     def test_washington_state_label(self):
         r = self.row(item("wa", "Crash cleared after blocking all lanes of US 395 SB near North Dragoon Drive", "Washington State, USA", 10))
         self.assertIsNotNone(r); self.assertEqual(r[8], "Washington, USA")

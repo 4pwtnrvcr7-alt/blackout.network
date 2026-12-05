@@ -171,6 +171,39 @@ def first_state(loc, title=""):
         return None
     return None
 
+_A1_TOP = {}
+_A1_AMBIG = {}
+_DIR_REGION = re.compile(r"^(?:Eastern|Western|Northern|Southern|Central|Upper|Lower|North|South|East|West)(?:\s+\w+)?\s+Region$", re.I)
+
+def admin_of_label(loc):
+    """CD-109: a state/province label the city gazetteer misses ("Oyo State, Nigeria", "Tuscany, Italy", "Ituri, DR Congo"): the admin-1
+    centre, only when the label's own last part is the same country the admin belongs to. (lat, lon, "state") or None."""
+    try:
+        import hub_place as HP, geo
+        parts = [p.strip() for p in (loc or "").split(",") if p.strip()]
+        if len(parts) != 2: return None
+        cc = heat3_geo._cc_of(parts[1])
+        h = HP.from_text(loc) or {}
+        if not cc or h.get("level") != "state" or h.get("cc") != cc or not h.get("a1"): return None
+        nm = re.sub(r"\s+(?:State|Province|Region|Oblast|Governorate|Department|District)$", "", parts[0], flags=re.I).strip()
+        if _DIR_REGION.match(parts[0]): return None        # "Eastern Region, Uganda": several countries have one; too weak to pin
+        if _A1_AMBIG.get(nm.lower()) is None:
+            _A1_AMBIG[nm.lower()] = {c[4] for c in geo.gaz().cities if (c[1] or "").lower() == nm.lower() and (c[6] or 0) >= 100000}
+        if _A1_AMBIG[nm.lower()] - {cc}: return None        # "Savannah, Ghana": also a large city elsewhere (Savannah, GA); never guess
+        r = geo.admin_centroid(a1=h["a1"])
+        if r and r.get("lat") is not None:
+            return (round(float(r["lat"]), 4), round(float(r["lon"]), 4), "state")
+        best = _A1_TOP.get(h["a1"], 0)
+        if best == 0:          # no stored label point for this admin: its most populous gazetteer town (memoised)
+            best = None
+            for c in geo.gaz().cities:
+                if c[5] == h["a1"] and (best is None or (c[6] or 0) > (best[6] or 0)): best = c
+            _A1_TOP[h["a1"]] = best
+        if not best: return None
+        return (round(float(best[2]), 4), round(float(best[3]), 4), "state")
+    except Exception:
+        return None
+
 def _headline_pin(it):
     tg = text_place(dict(it, loc=""))
     if not tg: return None
@@ -235,6 +268,7 @@ def _wire_row(it, seen, cut):
             if not g and (_is_us(loc, title) or _NWS_PROD.match(title)):
                 ts = title_state(title, loc) or first_state(loc, title)
                 if ts: g, loc = ts[:3], (ts[3] or loc)
+            if not g: g = admin_of_label(loc)
         if not g: return None
         lat, lon, prec = g
     if not wire_honest(lat, lon, prec, loc, title):
