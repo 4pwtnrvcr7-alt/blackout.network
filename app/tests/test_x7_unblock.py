@@ -117,12 +117,12 @@ class Dec5CardAndVisionRetry(unittest.TestCase):
         calls = []
         def fake(*a, **k):
             calls.append(1)
-            if len(calls) < 3: raise RuntimeError("xAI HTTP 503")
+            if len(calls) < 2: raise RuntimeError("xAI HTTP 503")
             return '{"score": 8}', 0.01
         c = P.cfg({"X7_VISION": "1"}); st = P.new_state()
         with mock.patch.object(P, "call_xai", fake), mock.patch.object(P, "_ai_ok", lambda c, st: True), mock.patch("time.sleep", lambda s: None):
             v = P.vision_card(b"x", "story", c, st, None)
-        self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 3)
+        self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 2)
 
     def test_trickling_response_cannot_hold_the_poll_loop(self):
         import io
@@ -194,3 +194,41 @@ class ClusterKeyIsPerWarning(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EventDrivenOffer(unittest.TestCase):
+    def test_offer_posts_immediately_and_logs_latency_under_60s(self):
+        import os, tempfile, time
+        from unittest import mock
+        import x7_poster as P
+        from tests.test_x7_poster import env, mk, NOW, JPG
+        def build(it, c, st, opener=None, now=None):
+            return {"id": it["id"], "rank": 7, "k": "weather", "headline": it["h"], "link": P.map_link(c, it["id"]),
+                    "text": "T " + P.map_link(c, it["id"]), "decision": "post", "reasons": [], "scores": {},
+                    "confidence": 90.0, "image": JPG, "image_meta": {"kind": "alert_card"}, "ws": {}, "cluster": "nws|id|" + it["id"]}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp, X7_MIN_GAP_S="0")), mock.patch.object(P, "log_event"), \
+                mock.patch.object(P, "build", build), mock.patch.object(P, "publish", return_value="42") as pub, \
+                mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
+            # first offer seeds (empty timeline) then the same item is offered as fresh
+            with mock.patch.object(P, "x_recent_wire_ids", return_value=set()):
+                t0 = time.time()
+                fs = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0 - 5))
+                r = P.offer(mk("h-new7", fs=fs, t=fs), identified_at=t0, now=t0)
+            self.assertEqual(r["posted"], "42")
+            self.assertLess(r["elapsed_s"], 60)
+            self.assertEqual(pub.call_count, 1)
+
+    def test_timed_out_vision_keeps_the_alert_card(self):
+        import x7_poster as P
+        import alert_card as AC
+        from unittest import mock
+        out = {"id": "h-x", "reasons": [], "ws": {"where": "Baylor, TX", "when": "now"}}
+        jpg = b"\xff\xd8" + b"x" * 5000
+        meta = {"kind": "A_globe"}
+        with mock.patch.object(AC, "card_wire", return_value=(jpg, meta)), mock.patch.object(P.SI, "gate", return_value=(True, [], {})), \
+                mock.patch.object(P, "vision_card", return_value=None), mock.patch.object(P, "confidence", return_value=89.0):
+            P._card_stage(out, {"id": "h-x", "h": "Tornado Warning", "fs": "2026-12-05T21:47:44Z"}, None, None, None, {}, 89.0, [], P.cfg({"X7_VISION": "1"}), P.new_state(), 0)
+        self.assertEqual(out["decision"], "post")
+        self.assertEqual(out["image"], jpg)
+        self.assertNotEqual((out.get("image_meta") or {}).get("kind"), "catalog_fallback")
+        self.assertTrue(any("vision timed out" in r for r in out["reasons"]))

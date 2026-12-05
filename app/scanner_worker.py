@@ -181,6 +181,14 @@ def cycle(scanner, geo):
     ST["cycles"] += 1
     print(f"worker cycle {ST['cycles']}: scan={ST['last_scan']} geo={ST['last_geo']} push={res} stories={ST['stories_pushed']} "
           f"rss={rss_mb()}MB total_s={round(time.time() - t0, 1)}", flush=True)
+    try:   # t618u: hand new rank 7+ stories to x7 in-process as soon as this cycle published them (no 60 s poll wait, no map3)
+        import x7_poster
+        t_id = time.time()
+        x7_out = x7_poster.offer_fresh(identified_at=t_id)
+        if x7_out:
+            print("x7 offer_fresh: " + ", ".join(f"{r.get('id')}={r.get('decision')} {r.get('elapsed_s')}s" for r in x7_out)[:300], flush=True)
+    except Exception as ex:
+        print(f"x7 offer_fresh: {ex}", flush=True)
 
 
 RETRY_MAX = int(os.environ.get("BN_WORKER_PUSH_RETRIES", "3"))   # Dec 2 2026 (CD-26): fast retries after a failed push
