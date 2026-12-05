@@ -128,5 +128,19 @@ class HomeLabelRelocate(unittest.TestCase):
         self.assertNotIn("Winnipeg", loc)
 
 
+class InCountryCue(unittest.TestCase):
+    """Dec 5 2026 (Matt t602u): a headline that says "in Ukraine" / "Nigerian villages" beats the outlet's home country."""
+    def test_headline_country_beats_outlet_home(self):
+        import hub_place as HP
+        self.assertEqual(HP.locate("Russia unleashes another dawn of terror in Ukraine: at least four dead", "", "", "Semana Colombia")["label"], "Ukraine")
+        self.assertEqual(HP.locate("Gunmen kill at least 50 in central Nigerian villages", "", "", "Dhaka Tribune")["label"], "Nigeria")
+
+    def test_state_and_city_names_are_not_countries(self):
+        import hub_place as HP
+        self.assertIsNone(HP._in_country_cue("Tourists in Georgia hurt"))
+        self.assertIsNone(HP._in_country_cue("Investors in Washington worry"))
+        self.assertIsNone(HP._in_country_cue("Man in Paris charged"))
+
+
 if __name__ == "__main__":
     unittest.main()
