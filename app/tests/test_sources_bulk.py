@@ -37,9 +37,18 @@ class Bulk(unittest.TestCase):
         out = B._items({"url": "https://news.example.fr/feed/", "site": "Ex", "cc": "FR"}, rows)
         titles = [o["title"] for o in out]
         self.assertTrue(any("Valencia" in t for t in titles)); self.assertFalse(any("cheesecake" in t.lower() for t in titles))
-        self.assertTrue(any("Inondations" in t for t in titles))
+        self.assertFalse(any("Inondations" in t for t in titles))   # multilingual path is off by default (BN_BULK_ML=0)
+        with mock.patch.object(B, "ML", ML), mock.patch.dict(B._TITLES if isinstance(B._TITLES, dict) else {}, {}):
+            B._TITLES.clear() if hasattr(B._TITLES, "clear") else None
+            out2 = B._items({"url": "https://news2.example.fr/feed/", "site": "Ex2", "cc": "FR"}, rows)
+            self.assertTrue(any("Inondations" in o["title"] for o in out2))
         json.dumps(out, default=str)
         for o in out: self.assertFalse(o["official"]); self.assertIn(o["category"], ("natural disaster",))
+
+    def test_sport_and_labour_strikes_are_noise(self):
+        rows = S.rss_items(rss(["Barnard Castle FC shine in win despite blackout", "York bus strikes: updated travel options", "Gunmen killed 3 villagers in attack in Ebonyi State"]))
+        titles = [o["title"] for o in B._items({"url": "https://ng.example.com/feed/", "site": "Ex3", "cc": "NG"}, rows)]
+        self.assertEqual(titles, ["Gunmen killed 3 villagers in attack in Ebonyi State"])
 
     def test_template_spam_across_domains_is_dropped(self):
         t = "A Nameless Hacker Stole My Therapy Notes and Now My Deepest Secrets Are Online Forever"

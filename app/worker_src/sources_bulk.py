@@ -19,6 +19,8 @@ try:
     import ml_classify as ML
 except Exception:   # never let the classifier take the scanner down
     ML = None
+if os.environ.get("BN_BULK_ML", "0") != "1":   # Dec 5 2026 dry run: multilingual keyword match was ~50% precise (sport, film, economy hits); off until it passes QA
+    ML = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIST = os.path.join(os.path.dirname(HERE), os.environ.get("BN_BULK_LIST", "bulk_feeds.jsonl"))   # main scanner: bulk_feeds.jsonl; shard worker: bulk_feeds_shard1.jsonl
@@ -45,7 +47,9 @@ THREAT = re.compile(r"\b(killed|dead|deaths?|died|casualt|injur|wounded|evacuat|
                     r"nuclear|radiation|chemical|spill|derail|ebola|marburg|h5n1|bird flu|cholera|mpox|measles|plague|hijack|warship|ceasefire|"
                     r"protest|crackdown|explosi|missing|rescue|collapsed|landslide|blaze|power cut)", re.I)
 NOISE = re.compile(r"\b(podcast|quiz|recipe|recipes|cheesecake|review|opinion|horoscope|crossword|in pictures|watch:|live blog|sport|football|soccer|cricket|nba|nfl|"
-                   r"oscar|celebrity|thesis|dissertation|seminar|lecture|webinar|conference|workshop|book|novel|album|concert|festival|fashion|gaming|game|games|movie|deals?|guide|hacks?|hackathon|tinder|eshop|trailer|season|episode|wedding)\b", re.I)
+                   r"oscar|celebrity|thesis|dissertation|seminar|lecture|webinar|conference|workshop|book|novel|album|concert|festival|fashion|gaming|game|games|movie|deals?|guide|hacks?|hackathon|tinder|eshop|trailer|season|episode|wedding|"
+                   r"wins?|won|beat|beats|team|teams|match|league|cup|coach|players?|goals?|derby|tournament|olympics?|transfer|tribute|christmas|charity|awards?|"
+                   r"selected|selection|anniversary|bus strikes?|rail strikes?|strike action|walkout|horror film|star wars|solar war|price war|trade war|culture war)\b", re.I)
 
 def enabled():
     return os.environ.get("BN_BULK", "1") != "0" and not os.path.exists(os.path.join(HERE, "sources_bulk_off")) and os.path.exists(LIST)
