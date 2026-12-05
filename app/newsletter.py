@@ -91,7 +91,7 @@ DEFAULTS = {
     "crime_max_age_hours": 72,
     "crime_wire_km": 40,
     "min_main_items": 3,
-    "min_brief_stories": 7,   # Matt t456u/t457u (Dec 3 2026): every Morning and Evening Brief carries at least 7 new stories; ensure_top_stories relaxes the gate in stages to get there
+    "min_brief_stories": 7,   # hard floor: a Morning/Evening Brief never sends with fewer than 7 new stories or with quiet filler. ensure_top_stories fills from the wire (rank 3+ first, then lower, deduped); qa_gate blocks a short or quiet send
     "max_main_items": 10,
     "max_notable_items": 3,
     "max_watchlist": 5,
@@ -1659,6 +1659,24 @@ def brief_story_count(issue):
     for f_ in issue.get("featured") or []: ids.add(f_.get("cluster_id") or id(f_))
     return len(ids)
 
+def brief_floor_blockers(issue, c=None):
+    """Hard floor (Matt, Dec 3–5 2026): a Morning or Evening Brief never goes out with quiet filler or fewer than
+    min_brief_stories (7) new stories. Returns blocker strings; empty means the issue may send (other QA still applies).
+    Set min_brief_stories to 0 only in tests that pin the strict gates."""
+    if (issue or {}).get("slot") not in ("morning", "evening"):
+        return []
+    c = c or cfg()
+    need = int(c.get("min_brief_stories") if c.get("min_brief_stories") is not None else 7)
+    if need <= 0:
+        return []
+    n = brief_story_count(issue)
+    out = []
+    if n < need:
+        out.append(f"brief has only {n} new stories (floor is {need}); will not send a short brief or quiet filler")
+    if issue.get("quiet") or n == 0:
+        out.append("quiet filler: no new stories; will not send")
+    return out
+
 def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), follows=(), ints=None):
     """Matt, Dec 3 2026 (t456u/t457u): 'We pulled over a thousand news stories today and you couldn't find 1?' ... 'at least 7 new ones each send'.
     Every Morning and Evening Brief carries at least min_brief_stories (7) new stories from its window. The strict gates run first (topic, rank
@@ -1672,7 +1690,10 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
       6  window widened to 48 h: desk notes rank 2+, scanner rank 3+
       7  window widened to 72 h: desk notes rank 2+, scanner rank 2+ (any source count)
       8  last resort, 72 h: also drops the story-page-brief requirement and the reader's topic filter
+      9  still short: wire stories over 7 days (rank 3+ first, then 2+, then rank 1+ in 72 h), still deduped
+      10 wire sweep, 7 days, rank 1+: drops the on-brief topic filter; story_gates still blocks off-topic (gaming etc.)
     Never a repeat of anything this reader already got, never an off-brief topic (story_gates), never a Quick-brief card before stage 8.
+    If the build is still short, qa_gate blocks the send (no quiet filler, no brief under 7 stories).
     Every relaxation is logged loudly (events table, newsletter log and stdout). -> [(cluster_id, rank, stage)]"""
     c = c or cfg()
     pool = issue.pop("_floor_pool", None) or {}
@@ -1698,10 +1719,10 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
     # scanner clusters (one read, 72 h, rank 2+)
     scan = []
     try:
-        S = src(); s0 = iso(at - timedelta(hours=72)); s1 = iso(at)
+        S = src(); s0 = iso(at - timedelta(hours=168)); s1 = iso(at)   # 7 d so later fill stages can reach the floor
         try:
-            rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=2 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
-                                ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 1500""", (s0, s1, s0, s1)).fetchall()
+            rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=1 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
+                                ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 2500""", (s0, s1, s0, s1)).fetchall()
             rows = _en_rows(rows)
             offi = {}
             ids = [r["cluster_id"] for r in rows]
@@ -1720,7 +1741,7 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
             try: on_brief_cache[k] = bool(_on_brief_row(r))
             except Exception: on_brief_cache[k] = False
         return on_brief_cache[k]
-    def stage_items(kind, min_rank, hours, confirmed, relax_interests):
+    def stage_items(kind, min_rank, hours, confirmed, relax_interests, skip_on_brief=False):
         if kind == "desk":
             # a note whose cluster is gone from the scanner has no rank: only the widest, lowest stages may use it
             out = [it for cid, it in desk.items() if cid not in stale and ((it.get("rank") is None and min_rank <= 2 and hours >= 48) or rk(it) >= min_rank) and fresh(it, hours)]
@@ -1730,7 +1751,16 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
             if int(r["rank"] or 0) < min_rank or r["cluster_id"] in stale: continue
             if confirmed and int(r["eff_families"] or 0) < 2 and not off: continue
             if not relax_interests and not allcats_ok(r, ints, follows): continue
-            if not on_brief(r): continue
+            if skip_on_brief:
+                try:
+                    import story_gates as SG
+                    item = {"cluster_id": r["cluster_id"], "title": r["title"] or "", "brief": r["brief"] or "",
+                            "category": r["category"] or "", "location": r["location"] or "", "rank": int(r["rank"] or 0)}
+                    if SG.selection_block_reason(item): continue
+                except Exception:
+                    pass
+            elif not on_brief(r):
+                continue
             t = parse_t(r["event_time"]) or parse_t(r["first_seen"])
             if t and (at - t).total_seconds() / 3600.0 > hours: continue
             out.append((r, off))
@@ -1740,14 +1770,20 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
               ("5 scanner R2+ confirmed 36h", "scan", 2, 36, True, True, False), ("6a desk notes R2+ 48h", "desk", 2, 48, False, True, False),
               ("6b scanner R3+ 48h", "scan", 3, 48, False, True, False), ("7a desk notes R2+ 72h", "desk", 2, 72, False, True, False),
               ("7b scanner R2+ 72h", "scan", 2, 72, False, True, False),
-              ("8 last resort: no story-page-brief or topic filter, 72h", "scan", 2, 72, False, False, True)]
+              ("8 last resort: no story-page-brief or topic filter, 72h", "scan", 2, 72, False, False, True),
+              # hard floor (Dec 5 2026): keep pulling real wire stories rather than send quiet filler or a short brief
+              ("9a scanner R3+ 7d, no confirm or page brief", "scan", 3, 168, False, False, False),
+              ("9b scanner R2+ 7d, no confirm or page brief", "scan", 2, 168, False, False, False),
+              ("9c scanner R1+ 72h, no confirm or page brief", "scan", 1, 72, False, False, False),
+              ("10 wire sweep: rank 1+ over 7d, on-brief topic filter off", "scan", 1, 168, False, False, True)]
     used_stages = []
     for name, kind, mr, hrs, conf, need_brief, last in STAGES:
         if brief_story_count(issue) >= need: break
-        if last:   # the last resort also lets desk notes in without the brief test (they have one by definition) and widens the reader's topics
-            cands = stage_items("desk", 2, hrs, False, True) + stage_items("scan", mr, hrs, False, True)
+        skip_ob = last  # only the final wire sweep drops the on-brief topic filter (story_gates still blocks off-topic)
+        if last:   # also lets desk notes in without the brief test (they have one by definition) and widens the reader's topics
+            cands = stage_items("desk", 2, hrs, False, True, skip_ob) + stage_items("scan", mr, hrs, False, True, skip_ob)
         else:
-            cands = stage_items(kind, mr, hrs, conf, False)
+            cands = stage_items(kind, mr, hrs, conf, False, skip_ob)
         took = 0
         for cand in cands:
             if brief_story_count(issue) >= need: break
@@ -3547,6 +3583,8 @@ def qa_gate(issue, subj, html_, text, c=None):
         r = QA.check(subj, html_, text, QA.sources_from_issue(issue), QA.titles_from_issue(issue))
         dup = QA.duplicate_events(issue)   # NL-DEDUPE-2: two items about one event fail the issue
         if dup: r = dict(r, ok=False, blockers=list(r["blockers"]) + dup)
+        floor = brief_floor_blockers(issue, c)
+        if floor: r = dict(r, ok=False, blockers=list(r["blockers"]) + floor)
     except Exception as ex:   # a broken gate must not silently pass: block, and say why
         r = {"ok": False, "blockers": [f"QA gate error: {type(ex).__name__}: {ex}"[:200]], "warnings": []}
     if r["warnings"]: log(f"QA gate warnings: {' | '.join(r['warnings'][:5])}"[:600], "qa")

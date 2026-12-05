@@ -270,14 +270,25 @@ def _km(a, b, c, d):
     p = math.pi / 180; x = 0.5 - math.cos((c - a) * p) / 2 + math.cos(a * p) * math.cos(c * p) * (1 - math.cos((d - b) * p)) / 2
     return 12742 * math.asin(math.sqrt(max(0, x)))
 def feed_for(lat, lon):
+    """Nearest crime feed whose bbox covers (lat, lon), within 45 km. Coerces lat/lon and bbox
+    numbers so a TEXT-typed sqlite value cannot TypeError against a float (Dec 5 2026)."""
     if lat is None or lon is None: return None
+    try:
+        lat, lon = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return None
     best = None
     for f in feeds():
         bb = f.get("bbox")
-        if not bb: continue
+        if not bb or len(bb) < 4: continue
+        try:
+            west, south, east, north = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
+            flat, flon = float(f["lat"]), float(f["lon"])
+        except (TypeError, ValueError, KeyError, IndexError):
+            continue
         pad = 0.01
-        if bb[0] - pad <= lon <= bb[2] + pad and bb[1] - pad <= lat <= bb[3] + pad:
-            d = _km(lat, lon, f["lat"], f["lon"])
+        if west - pad <= lon <= east + pad and south - pad <= lat <= north + pad:
+            d = _km(lat, lon, flat, flon)
             if d <= 45 and (best is None or d < best[0]): best = (d, f)
     return best[1] if best else None
 
