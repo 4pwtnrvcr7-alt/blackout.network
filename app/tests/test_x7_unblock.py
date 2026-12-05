@@ -43,6 +43,10 @@ class PinFallback(unittest.TestCase):
         lat, lon, why = P.pin_for({"h": "Fire breaks out in Chinese traffic tunnel, killing 22", "loc": "Winnipeg, Manitoba, Canada"})
         self.assertIsNone(lat); self.assertIn("conflicts", why)
 
+    def test_named_city_pins_even_in_a_huge_country(self):
+        lat, lon, src = P.pin_for({"h": "Gunman opens fire on Bondi Beach in Sydney", "loc": "Sydney, New South Wales, Australia"})
+        self.assertEqual(src, "centroid-city"); self.assertTrue(-35 < lat < -33 and 150 < lon < 152)
+
     def test_huge_countries_get_no_centroid(self):
         lat, lon, why = P.pin_for({"h": "Blizzard warning for St Lawrence Island", "loc": "St Lawrence Island, USA"})
         self.assertIsNone(lat); self.assertIn("too far", why)
