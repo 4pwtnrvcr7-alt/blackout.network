@@ -2775,7 +2775,7 @@ def bust_meta():
     with _LK: _M["t"] = 0
 
 _FR_LK = threading.Lock()
-_FR_BUDGET_S = float(os.environ.get("BN_FRESH_BUDGET_S", "4.5"))
+_FR_BUDGET_S = float(os.environ.get("BN_FRESH_BUDGET_S", "2.5"))     # Dec 5 2026: 4.5 s budget + a cold page() read made the first refresh after a deploy 8.5 s
 
 
 def _fresh_page(args):
@@ -2812,6 +2812,12 @@ def _fresh_page(args):
         return box["out"]
     if "err" in box and isinstance(box["err"], sqlite3.Error):
         return None
+    try:     # past the budget: the freshest copy already in memory, at once (any age; the rebuild running now lands in the cache for the next read)
+        hit = _PC["v"].get(key)
+        if hit is not None and (hit.get("items") or hit.get("end")):
+            return dict(_tag_out(hit), stale=1)
+    except Exception:
+        pass
     out = page(*args)
     try: out = dict(out, stale=1)
     except Exception: pass

@@ -1037,6 +1037,11 @@ def _hq_scrub(v):
         cols = v.get("cols") or COLS
         ix = {c: i for i, c in enumerate(cols)}
         hi = ix.get("h", 7); li = ix.get("loc", 8); ki = ix.get("k", 4); ci = ix.get("src", 9); si = ix.get("s", None)
+        la_i = ix.get("lat", 1); lo_i = ix.get("lon", 2); pr_i = ix.get("prec", None); gr_i = ix.get("g", None)
+        try:
+            import hub_place as _HPX
+        except Exception:
+            _HPX = None
         rows, changed = [], 0
         for row in v["rows"]:
             try:
@@ -1046,6 +1051,12 @@ def _hq_scrub(v):
                     h2 = _HG.full_memo(h, g(ki), g(li), g(ci), g(si))
                     if h2 and h2 != h:
                         row = list(row); row[hi] = h2; changed += 1
+                    if _HPX is not None and len(row) > max(li, la_i, lo_i):     # Dec 5 2026: the pin follows the headline (IODA place, outlet-home country)
+                        fx = _HPX.fix_row_place(row[hi], g(li), g(ci))
+                        if fx:
+                            row = list(row); row[li] = fx[0]; row[la_i] = fx[1]; row[lo_i] = fx[2]
+                            if pr_i is not None and len(row) > pr_i: row[pr_i] = "country"
+                            changed += 1
             except Exception:
                 pass
             rows.append(row)
