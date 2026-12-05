@@ -424,7 +424,7 @@ def f_emsc():
         if m < 4.5: continue
         lon, lat = f["geometry"]["coordinates"][:2]; depth = abs(f["geometry"]["coordinates"][2]) if len(f["geometry"]["coordinates"]) > 2 else None
         region = (p.get("flynn_region") or "").title(); auth = (p.get("auth") or "EMSC").upper()
-        out.append(S.item("EMSC", _AUTH_FAMILY.get(auth, "EMSC"), p.get("unid") or f.get("id"), f"EMSC: M{m:.1f} earthquake {region}",
+        out.append(S.item("EMSC", _AUTH_FAMILY.get(auth, "EMSC"), p.get("unid") or f.get("id"), (f"M{m:.1f} earthquake near {region}" if region else f"M{m:.1f} earthquake, location pending"),
                           "natural disaster", f"https://www.seismicportal.eu/eventdetails.html?unid={p.get('unid') or f.get('id')}",
                           S.parse_t(p.get("time")), lat, lon, region, _quake_base(m),
                           extra={"mag": m, "magtype": p.get("magtype"), "depth_km": depth, "author": auth}))
@@ -441,7 +441,7 @@ def f_geofon():
         m = float(tm.group(1))
         if m < 4.5: continue
         place = html.unescape(tm.group(2).strip())
-        out.append(S.item("GFZ GEOFON", "GFZ", gid.group(1), f"GEOFON: M{m:.1f} earthquake {place}", "natural disaster",
+        out.append(S.item("GFZ GEOFON", "GFZ", gid.group(1), f"M{m:.1f} earthquake near {place}", "natural disaster",
                           html.unescape(lk.group(1)) if lk else f"https://geofon.gfz.de/eqinfo/event.php?id={gid.group(1)}",
                           S.parse_t(dm.group(1) + "Z"), float(dm.group(2)), float(dm.group(3)), place, _quake_base(m),
                           extra={"mag": m, "depth_km": int(dm.group(4)), "status": {"A": "automatic", "M": "manual", "C": "confirmed"}.get(dm.group(5), dm.group(5))}))
@@ -461,7 +461,7 @@ def f_ingv():
         except ValueError: continue
         if m < 3.0: continue
         place = c[12].strip()
-        out.append(S.item("INGV", "INGV", c[0], f"INGV: M{m:.1f} earthquake {place}", "natural disaster",
+        out.append(S.item("INGV", "INGV", c[0], f"M{m:.1f} earthquake near {place}", "natural disaster",
                           f"https://terremoti.ingv.it/event/{c[0]}", S.parse_t(c[1] + "Z"), lat, lon, place, _small_quake_base(m),
                           extra={"mag": m, "magtype": c[9], "depth_km": depth}))
     return out
@@ -670,7 +670,7 @@ def f_afad():
         place = (e.get("location") or "").strip()
         prov = e.get("province"); loc = ", ".join(x for x in (e.get("district"), prov, e.get("country") or ("Türkiye" if prov else None)) if x) or place
         t = S.parse_t(e["date"] + "Z")   # AFAD API dates are UTC
-        out.append(S.item("AFAD Türkiye", "AFAD", e["eventID"], f"AFAD: M{m:.1f} earthquake {place}", "natural disaster",
+        out.append(S.item("AFAD Türkiye", "AFAD", e["eventID"], f"M{m:.1f} earthquake near {place}", "natural disaster",
                           f"https://deprem.afad.gov.tr/event-detail/{e['eventID']}", t, lat, lon, loc, _small_quake_base(m),
                           extra={"mag": m, "magtype": e.get("type"), "depth_km": float(e.get("depth") or 0)}))
     return out

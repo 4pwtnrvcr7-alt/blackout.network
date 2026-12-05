@@ -2761,6 +2761,50 @@ def bust_meta():
     """Forget the cached meta (totals) so the next read rebuilds it (realtime.py calls this at most every 2 minutes)."""
     with _LK: _M["t"] = 0
 
+_FR_LK = threading.Lock()
+_FR_BUDGET_S = float(os.environ.get("BN_FRESH_BUDGET_S", "4.5"))
+
+
+def _fresh_page(args):
+    """The refresh button's page: rebuilt from the database inside a budget, else the cached page. One rebuild at a time (a second tap while one is
+    running just reads the cache). Returns None when the caller should read the cache."""
+    key = _pkey(*args)
+    box, done = {}, threading.Event()
+
+    def run():
+        try:
+            try: _snap_refresh(block=False)
+            except Exception: pass
+            out = _tag_out(_pstore(key, _page_build(*args)))
+            _PA[key] = (args, time.time())
+            try: out["scan"] = pipeline_stats(force=True) if pipeline_on() else scan_stats()
+            except Exception: pass
+            box["out"] = out
+        except Exception as ex:
+            box["err"] = ex
+        finally:
+            done.set()
+            try: _FR_LK.release()
+            except Exception: pass
+
+    if not _FR_LK.acquire(blocking=False):
+        return None                      # a rebuild is already running: serve the cache
+    try:
+        threading.Thread(target=run, name="bn-wire-fresh", daemon=True).start()
+    except Exception:
+        try: _FR_LK.release()
+        except Exception: pass
+        return None
+    if done.wait(_FR_BUDGET_S) and "out" in box:
+        return box["out"]
+    if "err" in box and isinstance(box["err"], sqlite3.Error):
+        return None
+    out = page(*args)
+    try: out = dict(out, stale=1)
+    except Exception: pass
+    return out
+
+
 def bust_pages():
     """Drop cached Wire pages, the gate snapshot, and totals so the next list read is from the database."""
     with _PC_LK:
@@ -3668,16 +3712,20 @@ def handle_get(path, qs):
         cats = (g("cats", "") or "")[:200]
         regs = (g("regs", "") or "")[:200]
         time_win = (g("time", "") or "")[:16]
-        if g("fresh") == "1":   # the refresh button: drop caches, rebuild the gate snapshot, read the database
-            bust_pages()
-            _snap_refresh(block=True)
+        if g("fresh") == "1":   # the refresh button
+            # Dec 5 2026 (Matt 4:16 AM ET: "COULD NOT REACH THE SERVER" on /wire while a refresh ran): this branch used to bust every cached page, take
+            # the snapshot lock and rebuild the page on the request thread; with a scan running it took 45 s, the browser gave up at 8 s (twice) and
+            # showed the error. Now the rebuild runs in ONE background thread with a short budget; past the budget the request returns the freshest
+            # cached page at once (the rebuild lands in the cache for the next read). Never a 5xx or timeout for a refresh.
             _FRESH["t"] = time.time()
+            args = (before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
             try:
-                args = (before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
-                out = _tag_out(_pstore(_pkey(*args), _page_build(*args))); _PA[_pkey(*args)] = (args, time.time())
-                try: out["scan"] = pipeline_stats(force=True) if pipeline_on() else scan_stats()
-                except Exception: pass
-                return 200, out
+                out = _fresh_page(args)
+                if out is not None:
+                    return 200, out
+            except sqlite3.Error as ex:
+                pass
+            try: return 200, page(*args)
             except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}
         try: return 200, page(before, after, lim, q, g("bg") == "1", lat, lon, rmi, sev, cats, regs, time_win)
         except sqlite3.Error as ex: return 503, {"error": "database busy: " + str(ex)[:160]}

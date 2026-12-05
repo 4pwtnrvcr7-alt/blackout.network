@@ -652,7 +652,7 @@ def _c_emsc(src, b):
             continue                                   # North America: USGS reports these
         rank = 7 if m >= 6.5 else 6 if m >= 6 else 5 if m >= 5 else 3 if m >= 4 else 2
         uid = p.get("unid") or f.get("id")
-        out.append({"key": "emsc:" + str(uid), "title": "M %.1f - %s" % (m, reg or "location pending"),
+        out.append({"key": "emsc:" + str(uid), "title": ("M%.1f earthquake near %s" % (m, reg)) if reg else ("M%.1f earthquake, location pending" % m),   # Dec 5 2026: never "M 3.9 - Panama" (thin) or a bare feed name
                     "link": "https://www.seismicportal.eu/eventdetails.html?unid=%s" % uid, "pub": _when(p.get("time")),
                     "summary": "Magnitude %.1f earthquake, %s, depth %s km. Source: EMSC (European-Mediterranean Seismological Centre)." % (m, reg or "location pending", p.get("depth")),
                     "loc": reg, "lat": lat, "lon": lon, "rank": rank, "grp": None})
@@ -1499,18 +1499,19 @@ def backfill_places():
         with c:
             c.execute("CREATE TABLE IF NOT EXISTS hub_loc(cid TEXT PRIMARY KEY, v INTEGER, orig_loc TEXT, orig_lat REAL, orig_lon REAL, label TEXT, how TEXT, at REAL)")
         with c:   # Dec 4 2026: rows already placed by v3 with a real place cannot change in v4 -> mark them current in SQL, no Python pass over every row
-            c.execute("""UPDATE hub_loc SET v=? WHERE v >= 3 AND v < ? AND cid IN
+            # v5 (Dec 5 2026): rows placed from the outlet's home ("source") are re-checked; only rows placed from the story text are marked current
+            c.execute("""UPDATE hub_loc SET v=? WHERE v >= 3 AND v < ? AND COALESCE(how,'') NOT IN ('source', 'none', '') AND cid IN
                          (SELECT cluster_id FROM clusters WHERE cluster_id LIKE 'h-%' AND TRIM(COALESCE(location,'')) NOT IN ('', 'Not listed'))""",
                       (HP.VERSION, HP.VERSION))
-        rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links, h.v FROM clusters k
+        rows = c.execute("""SELECT k.cluster_id, k.title, k.brief, k.location, k.lat, k.lon, k.links, h.v, h.how FROM clusters k
                             LEFT JOIN hub_loc h ON h.cid = k.cluster_id WHERE k.cluster_id LIKE 'h-%' AND (h.v IS NULL OR h.v < ?)
-                            ORDER BY k.first_seen DESC""",
+                            ORDER BY k.first_seen DESC LIMIT 3000""",
                          (HP.VERSION,)).fetchall()
         done = []
         import location_tags as _LT
         bumped = []
-        for cid, title, brief, loc, lat, lon, links, hv in rows:
-            if hv is not None and hv >= 2 and (loc or "").strip() not in ("", "Not listed") and not (_LT.has_origin(title) or _LT.has_origin(brief)):
+        for cid, title, brief, loc, lat, lon, links, hv, hhow in rows:
+            if hv is not None and hv >= 2 and (loc or "").strip() not in ("", "Not listed") and (hhow or "") not in ("source", "none", "") and not (_LT.has_origin(title) or _LT.has_origin(brief)):
                 bumped.append(cid); continue          # already placed by v2 and no origin phrase: nothing can change, just mark it current (v4 re-locates rows with no place: datelines, AP states, body text)
             try: src = (json.loads(links or "[]") or [{}])[0].get("source") or ""
             except Exception: src = ""
@@ -1523,6 +1524,10 @@ def backfill_places():
             time.sleep(0.002)          # yield: this runs on the publisher thread beside live requests
             nl = g.get("label") or o_loc
             nla, nlo = (o_lat, o_lon) if o_lat is not None else (g.get("lat"), g.get("lon"))
+            if not g.get("label") and (hhow or "") == "source" and not (o_loc or "").strip():
+                nl, nla, nlo = "Not listed", None, None       # the outlet's home was the only reason for the old label; the story names no place
+            elif g.get("label") and (hhow or "") == "source" and g.get("how") != "feed" and o_lat is None:
+                nla, nlo = g.get("lat"), g.get("lon")          # never keep the coordinates of the outlet's old (wrong) label
             done.append((cid, o_loc, o_lat, o_lon, g, nl, nla, nlo))
         for i in range(0, len(bumped), 500):
             with c:

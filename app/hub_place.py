@@ -12,7 +12,8 @@ Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Cou
 import re, sqlite3, threading
 import geo
 
-VERSION = 4          # v4 (Dec 4 2026, Matt t527u/t528u): datelines (ROCHESTER, N.Y., Dec. 4 /PRNewswire/), AP state abbreviations and body text; published rows with no place are re-located
+VERSION = 5          # v4 (Dec 4 2026, Matt t527u/t528u): datelines (ROCHESTER, N.Y., Dec. 4 /PRNewswire/), AP state abbreviations and body text; published rows with no place are re-located
+                     # v5 (Dec 5 2026, Matt t602u): outlet-home labels are re-checked (a Chinese tunnel fire from a Winnipeg paper, a Kyiv strike from a Detroit station); published rows placed from the outlet are re-located
                      # v3 (Dec 2 2026): origin phrases ("are from Australia") are not places; published rows with one are re-located
 _LK = threading.RLock()
 
@@ -741,6 +742,13 @@ def from_text(text, home=None):
         return {"name": None, "cc": "US", "a1": "US.GA", "level": "state", "how": "text_georgia"}
     return hit
 
+def _same_big_city(ex, t):
+    try:
+        big = _scan(t, None, big_only=True)
+        return bool(big and big.get("cc") == ex.get("cc") and str(big.get("name") or "").lower() == str(ex.get("name") or "").lower())
+    except Exception:
+        return False
+
 def _from_text(text, home=None):
     if not (text or "").strip(): return None
     cs = _city_state(text, home)
@@ -749,7 +757,7 @@ def _from_text(text, home=None):
     ex = _extract(t, home)
     # an outlet in one country, a far-away town of the same name (Warrenton, South Africa for a Virginia station): only if the text names that country
     if ex and home and home.get("cc") and ex["cc"] != home["cc"] and ex["level"] == "city" and home.get("mode") in ("local", "state"):
-        if ex["cc"] not in _named_ccs(t): ex = None
+        if ex["cc"] not in _named_ccs(t) and not _same_big_city(ex, t): ex = None     # Dec 5 2026: "Russia pummels Kyiv" from a Detroit station is Kyiv (a 500k+ city with no rival), not Detroit
     if ex and ex["level"] == "city" and home and home.get("mode") in ("local", "state") and ex["cc"] == home.get("cc") and ex.get("a1") != home.get("a1"):
         # "Woodstock" from a Georgia station resolved to another state's town: the in-state town wins unless the text names that state
         named_st = {a.get("a1") for a in _states_named(t)}
@@ -840,7 +848,11 @@ _DEMO_INST = re.compile(
     r"(?<![A-Za-z])([A-Z][a-z]+)\s+(?:public\s+health\s+(?:institute|agency|authority|service|ministry)|health\s+ministry|ministry|government|parliament|police|"
     r"armed\s+forces|army|navy|air\s+force|military|authorities|national\s+(?:police|guard|bank|assembly)|central\s+bank|supreme\s+court|"
     r"constitutional\s+court|prime\s+minister|president|foreign\s+ministry|interior\s+ministry|defen[cs]e\s+ministry|embassy|capital|"
-    r"institute\s+of|data\s+protection\s+authority|tax\s+authority|customs|border\s+guard|coast\s+guard)\b")
+    r"institute\s+of|data\s+protection\s+authority|tax\s+authority|customs|border\s+guard|coast\s+guard|"
+    # Dec 5 2026 (Matt 4:16 AM ET: "Fire breaks out in Chinese traffic tunnel, killing 22" sat in Winnipeg because the feed was a Winnipeg paper's): a demonym in front of
+    # a place or piece of infrastructure ("Chinese traffic tunnel", "Indian highway", "Turkish province") is that country, and wins over the outlet's home.
+    r"(?:[a-z]+\s+)?(?:tunnel|bridge|highway|expressway|motorway|railway|province|city|village|town|port|airport|mine|factory|refinery|dam|"
+    r"coast|border|school|hospital|prison|market|stadium|embassy|capital|territory|region|island|waters|airspace))\b")
 _DEMO_SKIP = {"Chinese-speaking", "Russian-speaking", "English", "French-speaking"}
 _US_MIL = re.compile(r"\bDepartment of the (?:Air Force|Army|Navy)\b|\bU\.?S\.?\s+(?:Air Force|Army|Navy|Marine Corps|Space Force|Coast Guard)\b|\bSpace Force\b|\bMarine Corps\b")
 
