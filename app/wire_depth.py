@@ -151,7 +151,13 @@ def query(cats=None, regs=None, rng=None, cut=None, ct=None, cid=None, newer=Fal
         out = []
         for (j,) in c.execute(sql, a):
             try:
-                out.append(json.loads(j))
+                it = json.loads(j)
+                try:
+                    import wire_timeline as _WT
+                    _WT._fix_home_loc(it)      # Dec 5 2026 (Matt t602u): outlet-home place re-checked against the headline
+                except Exception:
+                    pass
+                out.append(it)
             except Exception:
                 pass
         return out
@@ -209,6 +215,15 @@ def story_row(cid):
         if not r or not r[0]:
             return None
         d = json.loads(r[0])
+        try:    # Dec 5 2026 (Matt t602u): a stored place that is only the outlet's home is re-checked against the story
+            import hub_place as _HP
+            src0 = ((json.loads(d.get("links") or "[]") if isinstance(d.get("links"), str) else (d.get("links") or [{}])) or [{}])[0].get("source") or ""
+            if _HP.is_home_label(d.get("location") or "", src0):
+                g = _HP.locate(d.get("title") or "", re.sub(r"^WHAT:\s*", "", d.get("brief") or ""), "", src0)
+                if g and g.get("label") and g.get("how") not in ("source", "feed", "none", "global"):
+                    d["location"] = g["label"][:200]; d["lat"], d["lon"] = g.get("lat"), g.get("lon")
+        except Exception:
+            pass
         out = {"high_at": None, "rising": 0, "mentions_3h": 0, "eff_families": 1, "pushed_at": None}
         out.update({k: v for k, v in d.items() if not k.startswith("_")})
         return out

@@ -12,7 +12,7 @@ Labels: "City, ST, USA" / "City, State, Country" / "City, Country" / "State, Cou
 import re, sqlite3, threading
 import geo
 
-VERSION = 5          # v4 (Dec 4 2026, Matt t527u/t528u): datelines (ROCHESTER, N.Y., Dec. 4 /PRNewswire/), AP state abbreviations and body text; published rows with no place are re-located
+VERSION = 6          # v6 (Dec 5 2026, t602u): headline-named country (in Ukraine, Nigerian villages) beats the outlet's home; rows placed from the outlet are re-checked. v4 (Dec 4 2026, Matt t527u/t528u): datelines (ROCHESTER, N.Y., Dec. 4 /PRNewswire/), AP state abbreviations and body text; published rows with no place are re-located
                      # v5 (Dec 5 2026, Matt t602u): outlet-home labels are re-checked (a Chinese tunnel fire from a Winnipeg paper, a Kyiv strike from a Detroit station); published rows placed from the outlet are re-located
                      # v3 (Dec 2 2026): origin phrases ("are from Australia") are not places; published rows with one are re-located
 _LK = threading.RLock()
