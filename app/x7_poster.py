@@ -1439,6 +1439,13 @@ def ledger_seed_from_x(c, kind, cr, requests=None, n=100, deadline_s=150):
                     with urllib.request.urlopen(urllib.request.Request(mu, headers={"User-Agent": UA}), timeout=15) as rr: body = rr.read(MAX_IMG)
                     items.append(ledger_entry(body, mu, story, "x_media"))
                 except Exception: pass
+            for x in ((t.get("entities") or {}).get("urls") or []):      # X's own copy of the link card image (what followers saw)
+                ims = [im for im in (x.get("images") or []) if isinstance(im, dict) and im.get("url") and int(im.get("width") or 0) >= 600]
+                for im in ims[:1]:
+                    try:
+                        with urllib.request.urlopen(urllib.request.Request(im["url"], headers={"User-Agent": UA}), timeout=15) as rr: body = rr.read(MAX_IMG)
+                        items.append(ledger_entry(body, "", story, "x_card_img"))
+                    except Exception: pass
             for sid in sids[:1]:
                 try:
                     req = urllib.request.Request(f"{c['site']}/wire/{sid}", headers={"User-Agent": TWITTERBOT_UA})
