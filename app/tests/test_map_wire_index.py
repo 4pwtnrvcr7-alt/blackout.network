@@ -27,7 +27,7 @@ class FakeWire:
 def reset():
     heat3._WX.update({"rows": {}, "top": "", "cursor": None, "full": False, "pass_ids": set(), "pass_t": 0.0, "t": 0.0, "ver": 0, "pages": 0,
                       "err": None, "ms": 0, "started": True, "missing": {}, "alert": None, "checks": 0})
-    heat3._SERVED.clear()
+    heat3._SERVED.clear(); heat3._MIX.clear(); heat3._WXS.clear(); heat3._WXR.update(ver=-1, rows=[])
 
 CITIES = ["Phoenix, AZ, USA", "Houston, TX, USA", "Tulsa, OK, USA", "Denver, CO, USA", "Miami, FL, USA"]
 

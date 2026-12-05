@@ -301,6 +301,8 @@ _WX = {"rows": {}, "top": "", "cursor": None, "full": False, "pass_ids": set(), 
        "err": None, "ms": 0, "started": False, "missing": {}, "alert": None, "checks": 0}
 _WX_LK = threading.Lock()
 _WX_EV = threading.Event()
+_WXS = {}                 # id -> (item signature, row) so an unchanged Wire item is not re-geocoded every pass
+WX_MIN_GAP_S = float(os.environ.get("BN_M3_WX_MIN_GAP", "5"))      # release-triggered passes at most this often
 
 def wire_released(ids=None):
     """wire_timeline._release() calls this when the hub publishes: the index re-reads the head of the Wire now, not on its next tick."""
@@ -325,7 +327,14 @@ def _wx_take(items, cut, seen_ids):
         iid = it.get("id")
         if not iid: continue
         seen_ids.add(iid)
-        r = _wire_row(it, set(), cut)
+        sig = (it.get("t"), it.get("h"), it.get("loc"), it.get("lat"), it.get("lon"), it.get("r"), it.get("k"), (it.get("s") or "")[:80])
+        prev = _WXS.get(iid)
+        if prev is not None and prev[0] == sig and (prev[1] is None or (prev[1][6] or "") >= cut):
+            r = prev[1]                       # unchanged Wire item: reuse its row (the head is re-read every release)
+        else:
+            r = _wire_row(it, set(), cut)
+            if len(_WXS) > 60000: _WXS.clear()
+            _WXS[iid] = (sig, r)
         if r is None:
             if rows.pop(iid, None) is not None: changed = True
             continue
@@ -394,10 +403,15 @@ def wire_index_step(deadline=None):
         with _WX_LK: _WX["ver"] += 1
     return changed
 
+_WXR = {"ver": -1, "rows": []}
+
 def wire_index_rows():
-    """Every located Wire story in the index (map3 rows), newest first."""
-    ti = COLS.index("t")
-    return sorted(list(_WX["rows"].values()), key=lambda r: r[ti] or "", reverse=True)
+    """Every located Wire story in the index (map3 rows), newest first. Re-sorted only when the index changed."""
+    ver = _WX["ver"]
+    if _WXR["ver"] != ver or not _WXR["rows"] and _WX["rows"]:
+        ti = COLS.index("t")
+        _WXR["rows"] = sorted(list(_WX["rows"].values()), key=lambda r: r[ti] or "", reverse=True); _WXR["ver"] = ver
+    return _WXR["rows"]
 
 def _wx_run():
     # boot: let the disk copy be served and the gazetteer warm first (CD-92 / t620u), then index
@@ -414,7 +428,8 @@ def _wx_run():
         except Exception as ex:
             print("heat3 wire index loop:", str(ex)[:160], flush=True)
         # keep back-filling quickly until the whole window is indexed, then wait for a release or the next tick
-        _WX_EV.wait(WX_FILL_GAP_S if not _WX["full"] else WX_EVERY_S)
+        time.sleep(WX_MIN_GAP_S if _WX["full"] else 0)
+        _WX_EV.wait(WX_FILL_GAP_S if not _WX["full"] else max(0.0, WX_EVERY_S - WX_MIN_GAP_S))
         _WX_EV.clear()
 
 def wire_index_start():
@@ -456,10 +471,17 @@ def sync_status():
 def _merge_index(rows, win):
     """Add every indexed Wire story inside the window that the map's own rows do not already carry (same id = same story)."""
     if not _WX["rows"]: return rows
+    key = (id(rows), len(rows), win, _WX["ver"], int(time.time() // 60))
+    hit = _MIX.get(win)
+    if hit and hit[0] == key: return hit[1]
     since = _since(win); ti = COLS.index("t")
     have = {r[0] for r in rows}
     add = [r for r in wire_index_rows() if r[0] not in have and (not since or (r[ti] or "") >= since)]
-    return (add + list(rows)) if add else rows
+    out = (add + list(rows)) if add else rows
+    _MIX[win] = (key, out)
+    return out
+
+_MIX = {}
 
 # The newest Wire stories for the map's live poll (?live=1&after=<iso>): one shared read of the top of the Wire at most every
 # LIVE_S seconds, whatever the number of open maps, so a story the hub just released is on every map within seconds.
