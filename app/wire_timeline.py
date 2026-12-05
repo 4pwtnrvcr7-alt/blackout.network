@@ -1234,6 +1234,19 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
             d["xu"] = _plain_xu(r["id"], h or title)
     except Exception:
         d["xu"] = ""
+    if d.get("loc") and d["loc"] != "Not listed" and _hub_row(r):
+        # Dec 5 2026 (Matt t602u): a Chinese tunnel fire was tagged Winnipeg because the Winnipeg Free Press carried it. A stored place that is only
+        # the outlet's own home market is re-checked against what the story says (cached, background thread, never on the request path).
+        try:
+            import hub_place as _HPH
+            if _HPH.is_home_label(d["loc"], raw_src0):
+                g_h = _derived_place("hl:" + str(r["id"]), title, [r["brief"] if "brief" in r.keys() else "", what, dek], raw_src0, d)
+                if g_h and g_h.get("label") and g_h.get("how") not in ("source", "feed", "none", "global") and g_h["label"] != d["loc"]:
+                    d["loc"] = g_h["label"]
+                    d["lat"], d["lon"] = g_h.get("lat"), g_h.get("lon")
+                    d["g"] = region_key(d["loc"], title, d["lat"], d["lon"])
+        except Exception:
+            pass
     if not d.get("loc") and (_hub_row(r) or d.get("g") == "gl"):
         # Dec 1 2026 (Matt pt94u): an unknown place reads "Not listed", never a fallback "Global" (a worldwide story still reads "Global")
         # Dec 4 2026 (Matt t527u/t528u): "Not listed" only when the headline, dek, dateline and body really name no place
