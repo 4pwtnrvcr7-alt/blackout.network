@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dec 5 2026 (t602u): why nothing posted to @BLKOUTNTW after #607, and the fixes. Offline: no network, nothing posts."""
-import os, sys, tempfile, unittest
+import os, sys, tempfile, time, unittest
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import x7_poster as P
@@ -96,6 +96,42 @@ class SeedingNoLongerSwallowsFreshStories(unittest.TestCase):
             with mock.patch.object(P, "x_recent_wire_ids", return_value=None):
                 out = P.poll_once(items=self.items(), env=self.env(tmp), now=self.NOW)
             self.assertEqual(out["seeded"], 3)
+
+
+class Dec5CardAndVisionRetry(unittest.TestCase):
+    def test_story_without_a_toll_gets_the_wire_rank_as_its_third_real_row(self):
+        import alert_card as AC
+        rows = AC.wire_rows({"h": "All hell broke loose as gunman opens fire near Bondi", "loc": "Sydney, New South Wales, Australia", "k": "crime", "r": 7}, 1796400000)
+        self.assertEqual([r[0] for r in rows], ["WHEN", "WHERE", "RANK"])
+        self.assertEqual(rows[1][1], "Sydney, Australia")
+        # below rank 7 nothing is invented
+        self.assertEqual(len(AC.wire_rows({"h": "Clashes in the capital", "loc": "Beirut, Lebanon", "k": "unrest", "r": 5}, 1796400000)), 2)
+
+    def test_dark_earth_detector(self):
+        import alert_card as AC
+        from PIL import Image
+        self.assertTrue(AC._dark_earth(Image.new("RGB", (2400, 1260), (3, 6, 12))))
+        self.assertFalse(AC._dark_earth(Image.new("RGB", (2400, 1260), (60, 60, 70))))
+
+    def test_vision_retries_a_transient_failure_before_giving_up(self):
+        calls = []
+        def fake(*a, **k):
+            calls.append(1)
+            if len(calls) < 3: raise RuntimeError("xAI HTTP 503")
+            return '{"score": 8}', 0.01
+        c = P.cfg({"X7_VISION": "1"}); st = P.new_state()
+        with mock.patch.object(P, "call_xai", fake), mock.patch.object(P, "_ai_ok", lambda c, st: True), mock.patch("time.sleep", lambda s: None):
+            v = P.vision_card(b"x", "story", c, st, None)
+        self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 3)
+
+    def test_trickling_response_cannot_hold_the_poll_loop(self):
+        import io
+        class Slow(io.BytesIO):
+            def read(self, n=-1):
+                time.sleep(0.02); return b"x" * 10
+        with self.assertRaises(TimeoutError):
+            P.read_deadline(Slow(), 10_000, total_s=0.1)
+        self.assertEqual(P.read_deadline(io.BytesIO(b'{"a":1}'), 100, 5), b'{"a":1}')
 
 
 if __name__ == "__main__":

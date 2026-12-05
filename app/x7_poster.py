@@ -65,6 +65,28 @@ def _log(msg):
     print("x7: " + msg, flush=True)
 
 
+def read_deadline(r, maxbytes, total_s=90):
+    """Read a response body with an overall deadline. A socket timeout only bounds each recv, so a server that trickles bytes (a CPU-starved web node, a stuck
+    proxy) could hold the poll loop for hours; the 8 h silence on Dec 5 2026 ended only when the web node restarted (t602u)."""
+    t0 = time.time(); buf = bytearray()
+    while len(buf) < maxbytes:
+        if time.time() - t0 > total_s: raise TimeoutError(f"response body took more than {total_s} s")
+        ch = r.read(min(65536, maxbytes - len(buf)))
+        if not ch: break
+        buf += ch
+    return bytes(buf)
+
+
+_LOG_ONCE = {}
+
+
+def _log_throttled(key, msg, every_s=600):
+    """Dec 5 2026 (t602u): every silent skip/wait path in the poll loop says so on stdout (Render logs), at most once per key per `every_s`."""
+    t = time.time()
+    if t - _LOG_ONCE.get(key, 0) >= every_s:
+        _LOG_ONCE[key] = t; _log(msg)
+
+
 def _truthy(v, d="0"):
     return str(v if v is not None else d).strip().lower() in ("1", "true", "yes", "on")
 
@@ -223,7 +245,7 @@ def alert_url(it):
 
 def fetch_json(url, accept="application/json", timeout=30, opener=None, ua=UA):
     req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": accept})
-    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: return json.loads(r.read(4_000_000))
+    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: return json.loads(read_deadline(r, 4_000_000, 90))
 
 
 def _clock(s):
@@ -511,7 +533,7 @@ def call_xai(messages, model, timeout=45, opener=None, json_mode=True, max_token
     req = urllib.request.Request(XAI_API + "/chat/completions", data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "blackout-x7/1.0"})
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: d = json.loads(r.read())
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as r: d = json.loads(read_deadline(r, 4_000_000, timeout + 30))
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"xAI HTTP {e.code}")
     u = d.get("usage") or {}
@@ -809,7 +831,7 @@ def node_call(c, path, payload, timeout=30):
     sig = hmac.new(sec.encode(), f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode(), hashlib.sha256).hexdigest()
     req = urllib.request.Request(c["node"] + path, data=body, method="POST",
                                  headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read() or b"{}")
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(read_deadline(r, 4_000_000, timeout + 30) or b"{}")
 
 
 def et_day(ts):
@@ -870,7 +892,7 @@ def _page_has(url, marker, ttl=600):
     ok = False
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; blackout-x7-gate/1.0)"})
-        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in r.read(3_000_000).decode("utf-8", "replace")
+        with urllib.request.urlopen(req, timeout=30) as r: ok = marker in read_deadline(r, 3_000_000, 60).decode("utf-8", "replace")
     except Exception:
         ok = False
     _GATE_CACHE[k] = (time.time(), ok)
@@ -900,7 +922,7 @@ def _map_js_has(c):
 def fetch_wire(c, opener=None):
     q = urllib.parse.urlencode({"limit": 200, "time": 1, "min_rank": c["min_rank"]})
     req = urllib.request.Request(c["node"] + "/api/wire_tl?" + q, headers={"User-Agent": UA, "Accept": "application/json"})
-    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(r.read())
+    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(read_deadline(r, 8_000_000, 90))
     return [it for it in (d.get("items") or []) if isinstance(it, dict) and it.get("id")]
 
 
@@ -929,22 +951,29 @@ def eligible(it, c):
 
 # ------------------------------------------------------------------ build one candidate post
 def vision_card(jpg, story_line, c, st, opener=None):
-    """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises."""
+    """Card QA by the vision model: {'score': 0-10, flags...} or None. Never raises.
+    Dec 5 2026 (t602u): a transient xAI failure (timeout, 429/5xx, unparsable reply) used to cost the story its v6 card (Smyrna went out on the stock topic-catalog
+    image after one failed call). Retry up to 3 times with a short backoff; every failure and every skip is on stdout."""
     import alert_card as AC
-    if not c["vision"] or not _ai_ok(c, st): return None
-    try:
-        msg = [{"role": "system", "content": AC.VISION_SYS},
-               {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
-                                            {"type": "text", "text": "Story: " + story_line[:600]}]}]
-        out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
-        _ai_spend(st, usd)
-        j = json.loads(out) or {}
-        STATUS["vision_ok"] += 1
-        return j if isinstance(j, dict) else None
-    except Exception as ex:
-        STATUS["vision_fail"] += 1
-        _log(f"card vision failed: {type(ex).__name__} {str(ex)[:120]}")
-        return None
+    if not c["vision"]: return None
+    if not _ai_ok(c, st):
+        _log_throttled("aibudget", "card vision skipped: no xAI key or the daily xAI budget is spent (X7_XAI_MAX_USD_DAY); with no verdict the card falls back to the topic-catalog image"); return None
+    msg = [{"role": "system", "content": AC.VISION_SYS},
+           {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode(), "detail": "high"}},
+                                        {"type": "text", "text": "Story: " + story_line[:600]}]}]
+    for attempt in range(3):
+        try:
+            out, usd = call_xai(msg, c["vision_model"], timeout=60, opener=opener, max_tokens=400)
+            _ai_spend(st, usd)
+            j = json.loads(out) or {}
+            if not isinstance(j, dict): raise ValueError("verdict is not an object")
+            STATUS["vision_ok"] += 1
+            return j
+        except Exception as ex:
+            STATUS["vision_fail"] += 1
+            _log(f"card vision failed (try {attempt + 1}/3): {type(ex).__name__} {str(ex)[:120]}")
+            if attempt < 2 and opener is None: time.sleep(4 * (attempt + 1))
+    return None
 
 
 def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None):
@@ -1161,7 +1190,7 @@ def node_post_raw(c, path, payload, timeout=60):
     req = urllib.request.Request(c["node"] + path, data=body, method="POST",
                                  headers={"X-BN-Ts": ts, "X-BN-Sig": sig, "User-Agent": UA, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(r.read() or b"{}")
+        with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, json.loads(read_deadline(r, 4_000_000, timeout + 30) or b"{}")
     except urllib.error.HTTPError as e:
         try: return e.code, json.loads(e.read() or b"{}")
         except ValueError: return e.code, {}
@@ -1306,6 +1335,7 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
         STATUS.update(enabled=c["enabled"], mode=("live-" + kind) if live else ("dry-run" if kind else "dry-run-no-creds"), gate=c["gate"])
         with _LK:
             st = load_state(c["state"]) or new_state()
+        STATUS["stage"] = "fetch_wire"
         if items is None: items = fetch_wire(c, opener)
         if not st.get("seeded"):
             # Dec 5 2026 (t602u): seed only what must not post (too old to post anyway, or already on X). Seeding every story swallowed the fresh ones on each
@@ -1343,27 +1373,35 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
             ok, why = eligible(it, c)
             if not ok:
                 if why == "watch": STATUS["watch_dropped"] += 1
+                _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: not eligible ({why}): {str(it.get('h') or '')[:90]}")
                 for k in keys_of(it): st["keys"][k] = int(now)
                 out["skipped"] += 1; continue
             fs = _iso_ts(it.get("fs") or it.get("t"))
             if fs is None or (now - fs) / 60.0 > c["max_age_min"] or fs - now > 3600:
+                _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: age {'unknown' if fs is None else str(int((now - fs) / 60)) + ' min'} (cap {int(c['max_age_min'])}): {str(it.get('h') or '')[:90]}")
                 for k in keys_of(it): st["keys"][k] = int(now)
                 out["skipped"] += 1; continue
             cand.append((-int(it.get("r") or 0), -fs, it))
         cand.sort(key=lambda x: (x[0], x[1]))
         for _, nfs, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
-            if sent_today(st, now) >= c["max_per_day"]: break
-            if live and now - last_post_ts(st) < c["min_gap_s"]: break
+            if sent_today(st, now) >= c["max_per_day"]:
+                _log_throttled("maxday", f"waiting: {sent_today(st, now)} posts today (cap {c['max_per_day']}); {len(cand)} candidate(s) unposted"); break
+            if live and now - last_post_ts(st) < c["min_gap_s"]:
+                _log_throttled("mingap", f"waiting: min gap {int(c['min_gap_s'])} s since the last post; {len(cand)} candidate(s), next {cand[0][2].get('id')}", 120); break
             gate_notes = []
             if c["require_deeplink"] and not deeplink_ready(c):
                 STATUS["waiting_deeplink"] += 1
+                _log_throttled("deeplink", f"waiting: map deep link not live on {c['site']}/map; {len(cand)} candidate(s) held back")
                 if live: break                                      # not recorded: posts once the map deep link is live (while fresh)
                 gate_notes.append("live would wait: map deep link not live")
             if c["require_s4"] and not story_page_ready(c, it["id"]):
                 STATUS["waiting_cd82"] += 1
+                _log_throttled("s4:" + it["id"], f"waiting: /wire/{it['id']} does not serve the story layout (class s4) yet or did not load")
                 if live: continue                                   # not recorded: posts once /wire/<id> serves the new layout (CD-82)
                 gate_notes.append("live would wait: /wire/<id> not on the new story layout (CD-82)")
+            STATUS["stage"] = "build " + str(it["id"])
             b = build(it, c, st, opener, now)
+            STATUS["stage"] = "decided " + str(it["id"])
             b["fs"] = -nfs
             b["reasons"] += gate_notes
             for k in keys_of(it): st["keys"][k] = int(now)
@@ -1374,6 +1412,8 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                    "scores": b["scores"], "reasons": b["reasons"], "text": b["text"], "how": b.get("how"), "ws": b.get("ws"),
                    "image": {k: v for k, v in (b.get("image_meta") or {}).items() if k != "bbox"}}
             log_event(c, rec)
+            _log(f"decision {it['id']} [{it.get('k')} r{it.get('r')}] {b['decision']} conf {b['confidence']} img={(b.get('image_meta') or {}).get('kind') or ('none' if not b.get('image') else '?')} "
+                 f"reasons={'; '.join(b['reasons'])[:240]} vetoes={(b.get('scores') or {}).get('vetoes')}")
             if b["decision"] == "skip":
                 out["skipped"] += 1; STATUS["skipped"] += 1; continue
             cat_ok = bool(c.get("link_card")) and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
@@ -1396,9 +1436,13 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
                         with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
                 except OSError: pass
                 continue
+            STATUS["stage"] = "publish " + str(it["id"])
             pid = _publish_record(c, st, b, now, requests)
             if pid: out["posted"].append(pid)
+        STATUS["stage"] = "idle"
         STATUS["posted_today"] = sent_today(st, now)
+        _log_throttled("beat", f"alive: {len(items)} rank {c['min_rank']}+ on the wire, {len(cand)} candidate(s) this poll, {out['skipped']} skipped, {STATUS['posted']} posted since boot, "
+                               f"{sent_today(st, now)} today, vision ok/fail {STATUS['vision_ok']}/{STATUS['vision_fail']}", 900)
         _prune(st, now); save_state(c["state"], st)
     except Exception as ex:
         out["error"] = f"{type(ex).__name__}: {ex}"[:300]; STATUS["errors"] += 1; STATUS["last_error"] = out["error"]
@@ -1496,11 +1540,21 @@ def loop():
     _log(f"init enabled={c['enabled']} dry_run={c['dry_run']} gate={c['gate']} min_rank={c['min_rank']} require_s4={c['require_s4']} "
          f"require_deeplink={c['require_deeplink']} vision={c['vision']} max_per_day={c['max_per_day']} live={x7_live()}")
     if not c["enabled"]: return
+    def _watch():
+        while True:
+            time.sleep(60)
+            t0 = STATUS.get("poll_started")
+            if t0 and time.time() - t0 > 300:
+                _log_throttled("stuck", f"poll running for {int((time.time() - t0) / 60)} min, stage: {STATUS.get('stage')}", 300)
+    try: threading.Thread(target=_watch, name="x7-watch", daemon=True).start()
+    except Exception: pass
     while True:
         try:
+            STATUS["poll_started"] = time.time()
             poll_once(); STATUS["polls"] += 1; STATUS["last_poll_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         except Exception:
             traceback.print_exc()
+        STATUS["poll_started"] = None
         time.sleep(cfg()["poll_s"])
 
 

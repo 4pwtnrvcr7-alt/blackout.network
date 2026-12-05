@@ -12,7 +12,7 @@ Imagery is public domain (NOAA/NASA via GIBS, IEM tiles of Census boundaries); p
 import base64, io, math, os, re, time, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 
-from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H, S = 1200, 630, 2
@@ -327,6 +327,20 @@ def bg_satellite(ring, when_utc=None, first_city=None, opener=None):
 
 
 # ------------------------------------------------------------------ A: night globe
+def _dark_earth(img):
+    """True when the earth under the card's text band is nearly black (mean luma of the visible globe, mid frame)."""
+    g = img.convert("L").resize((W // 8, H // 8))
+    box = g.crop((W // 8 // 6, 18, W // 8 * 5 // 6, 64))
+    return ImageStat.Stat(box).mean[0] < 17.0
+
+
+def _wms4326_layer(layer, lon0, lat0, lon1, lat1, w, h, opener=None):
+    q = {"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.1.1", "LAYERS": layer, "SRS": "EPSG:4326", "STYLES": "",
+         "BBOX": f"{lon0:.4f},{lat0:.4f},{lon1:.4f},{lat1:.4f}", "WIDTH": str(int(w)), "HEIGHT": str(int(h)), "FORMAT": "image/jpeg"}
+    url = GIBS4326 + "?" + urllib.parse.urlencode(q)
+    return Image.open(io.BytesIO(_get(url, timeout=60, opener=opener))).convert("RGB"), url
+
+
 def _wms4326_bm(lon0, lat0, lon1, lat1, w, h, opener=None):
     q = {"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.1.1", "LAYERS": "VIIRS_Black_Marble", "SRS": "EPSG:4326", "STYLES": "",
          "BBOX": f"{lon0:.4f},{lat0:.4f},{lon1:.4f},{lat1:.4f}", "WIDTH": str(int(w)), "HEIGHT": str(int(h)), "FORMAT": "image/jpeg"}
@@ -404,6 +418,18 @@ def bg_globe(lat, lon, opener=None, rings_km=None):
         img = Image.composite(dimg, img, dm)
     except Exception:
         pass
+    # Dec 5 2026 (t602u): over a dark region (Australia, the Sahara, open ocean) Black Marble is nearly empty, the card's bottom scrim then leaves a flat
+    # dark strip (the gate's letterbox check) and the globe shows nothing. Add real terrain: NASA Blue Marble shaded relief (public domain), cooled and dimmed.
+    srcs_relief = []
+    try:
+        if _dark_earth(img):
+            rel, ur = _wms4326_layer("BlueMarble_ShadedRelief_Bathymetry", *wide, 1800, min(max(256, int(1800 * (wide[3] - wide[1]) / (wide[2] - wide[0]))), 1800), opener)
+            rel = rel.resize((tw0, th0)) if rel.size != (tw0, th0) else rel
+            rimg = rel.transform((W * S, H * S), Image.MESH, _mesh(gl, wide, (tw0, th0)), Image.BICUBIC).convert("L")
+            terrain = ImageOps.colorize(rimg.point(lambda v: int(v * 0.34)), (0, 0, 0), (96, 128, 150))
+            img = ImageChops.screen(img, terrain); srcs_relief.append(ur)
+    except Exception:
+        pass
     # grade: tame the lights, cool the dark, limb darkening, atmosphere, space
     img = img.point(lambda v: int(255 * min(1.0, (v / 255) ** 1.25 * 1.05)))
     sm = Image.new("L", (W // 10, H // 10))
@@ -454,7 +480,8 @@ def bg_globe(lat, lon, opener=None, rings_km=None):
 
     def marks(d):
         return _place_labels(d, [c for c in cands if c is not first], lambda la, lo: gl.fwd(la, lo), first=first, avoid=avoid)
-    return img, marks, {"layout": "A_globe", "sources": [{"what": "NASA VIIRS Black Marble via NASA GIBS", "license": LIC_PD, "url": u, "time": "static"} for u in srcs]}
+    return img, marks, {"layout": "A_globe", "sources": [{"what": "NASA VIIRS Black Marble via NASA GIBS", "license": LIC_PD, "url": u, "time": "static"} for u in srcs] +
+                          [{"what": "NASA Blue Marble shaded relief via NASA GIBS", "license": LIC_PD, "url": u, "time": "static"} for u in srcs_relief]}
 
 
 def _dest(lat, lon, brg, dist_km):
@@ -522,6 +549,8 @@ def wire_rows(it, ts=None):
     rows = []
     if ts: rows.append(("WHEN", _et(ts) + " · reported"))
     loc = re.sub(r"\s+", " ", str(it.get("loc") or "")).strip(" ,")
+    if len(loc) > 28 and loc.count(",") >= 2:      # 'Sydney, New South Wales, Australia' does not fit the stat column: keep the place and the country
+        pp = [x.strip() for x in loc.split(",") if x.strip()]; loc = f"{pp[0]}, {pp[-1]}"
     if loc: rows.append(("WHERE", loc[:44]))
     txt = " ".join(str(it.get(k) or "") for k in ("h", "d", "s"))
     if it.get("k") == "quake" or re.search(r"\bM\s?\d\.\d\b.*earthquake|earthquake.*\bM\s?\d\.\d", txt, re.I):
@@ -540,6 +569,10 @@ def wire_rows(it, ts=None):
         if tolls:
             runs = [(tolls[0], RED_HI)] + [(" · " + t, WHITE) for t in tolls[1:2]]
             rows.append(("TOLL", runs))
+    if len(rows) < 3:        # a story with no toll / magnitude still gets the v6 card: the third row is the Wire's own rank (0-10), a real field, never a guess
+        try: r = int(it.get("r") or 0)
+        except (TypeError, ValueError): r = 0
+        if r >= 7: rows.append(("RANK", [(f"{r} of 10 · critical", RED_HI)]))
     return rows[:3]
 
 
