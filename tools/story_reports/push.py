@@ -6,12 +6,24 @@ Never calls render_sync cycle/once/loop, never packages or pushes a database, ne
 The rel path data/story_reports.json is already accepted by Render today (render_rules.SYNC_DIRS has "data"), so no Render
 config change is needed. Pushes when the file changed OR when Render's manifest lacks it / has another hash (a Render redeploy
 wipes pushed data; the next run restores it within one interval).
+Exit codes: 0 pushed or nothing to do; 1 transport/HTTP failure; 2 refused locally; 3 the server answered 200 but REFUSED the file
+(restore guard kept its live copy; the old script printed "pushed" anyway - Dec 4 2026). Callers (loop.sh, brief_gate --sync) treat non-zero as failed.
 usage: push.py [--src PATH] [--dry-run]
 """
 import argparse, json, os, sys, time
 BOX = "/workspace/blackout"                  # only render_sync.py / render_rules.py are imported from here (read-only use)
 REL = "data/story_reports.json"
 STATE = "/workspace/launch/story_reports/push.state"
+
+def check_response(seen, rel=REL):
+    """seen: [(http_code, body_bytes)] from the push POST(s). Returns a reason string when the server refused rel (or answered unreadably), else ''."""
+    if not seen: return ""
+    for code, body in seen:
+        try: d = json.loads(body or b"{}")
+        except Exception: return f"unreadable server response (HTTP {code})"
+        if rel in (d.get("refused") or []):
+            return str((d.get("refused_why") or {}).get(rel) or "server refused the file (restore guard); live copy kept")
+    return ""
 
 def main():
     ap = argparse.ArgumentParser()
@@ -36,8 +48,18 @@ def main():
     remote = (json.loads(body).get("files") or {}).get(REL)
     if remote == h: print(f"story_reports push: skip (Render has {h[:12]})"); return 0
     if a.dry_run: print(f"story_reports push: would push {REL} {h[:12]} (Render has {str(remote)[:12]})"); return 0
+    seen = []                                  # every /internal/sync/push response body, whatever render_sync version is in use
+    _req = cl.req
+    def _spy(method, path, body=b"", *args, **kw):
+        code, resp = _req(method, path, body, *args, **kw)
+        if method == "POST" and path == "/internal/sync/push": seen.append((code, resp))
+        return code, resp
+    cl.req = _spy
     sent, batches = R.push(cl, [(REL, a.src, h)], {})
     if not sent: print("story_reports push: push returned 0 files"); return 1
+    verdict = check_response(seen)
+    if verdict:
+        print(f"story_reports push: REFUSED by the server, NOT installed: {verdict}", file=sys.stderr); print(f"story_reports push: REFUSED ({verdict})"); return 3
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + ".tmp", "w") as f:
         json.dump({"sha256": h, "rel": REL, "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bytes": os.path.getsize(a.src)}, f)

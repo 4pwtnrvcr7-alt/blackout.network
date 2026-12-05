@@ -253,6 +253,8 @@ def verify_worker(h, method, path, body_sha):
     want = hmac.new(WORKER_SECRET.encode(), f"{ts}\n{method}\n{path}\n{body_sha}".encode(), hashlib.sha256).hexdigest()
     return (True, "") if hmac.compare_digest(want, sig) else (False, "bad signature")
 
+REFUSED_WHY = {}              # Dec 4 2026: rel -> why the last push refused it (REJECTED: ...); echoed in the /internal/sync/push response
+
 def _install(rel, tmp_path, kind):
     dest = os.path.join(BASE, rel)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -316,22 +318,29 @@ def _apply_tar(tmp, source="push", worker=False):
                     refused.append(m.name)
                     SYNC["restored"] = True   # the live list was kept; do not leave the scheduler waiting on a skipped restore
                     continue
-            if m.name == "data/story_reports.json":   # Dec 4 2026: never let an empty briefs file overwrite a non-empty one
+            if m.name in ("data/story_reports.json", "newsletter_analysis.json"):   # Dec 4 2026: empty/older/truncated files never replace a good one; a newer one wins even with fewer notes
                 try:
-                    import story_reports_persist as _SRP
+                    if m.name == "newsletter_analysis.json":
+                        import nl_analysis_persist as _SRP
+                    else:
+                        import story_reports_persist as _SRP
                     _ok, _why = _SRP.should_restore(os.path.join(BASE, m.name), dtmp)
-                    print("story_reports.json restore: " + _why, flush=True)
+                    print(os.path.basename(m.name) + " restore: " + _why, flush=True)
                     if not _ok:
                         try: os.unlink(dtmp)
                         except FileNotFoundError: pass
                         refused.append(m.name)
+                        REFUSED_WHY[m.name] = _why   # returned to the pusher so render_sync / push.py can fail loudly instead of saying "pushed"
                         continue
                 except Exception:
                     traceback.print_exc()
             _install(m.name, dtmp, kind)
-            if m.name == "data/story_reports.json":
+            if m.name in ("data/story_reports.json", "newsletter_analysis.json"):
                 try:
-                    import story_reports_persist as _SRP
+                    if m.name == "newsletter_analysis.json":
+                        import nl_analysis_persist as _SRP
+                    else:
+                        import story_reports_persist as _SRP
                     _SRP.save_once()
                 except Exception:
                     traceback.print_exc()
@@ -366,13 +375,13 @@ def handle_push(h):
             _refresh_state()
             try: _rt().after_sync(done)
             except Exception: traceback.print_exc()
-            return 200, {"status": "ok", "installed": len(done), "refused": refused[:50], "boot_id": BOOT_ID}
+            return 200, {"status": "ok", "installed": len(done), "refused": refused[:50], "refused_why": {k: REFUSED_WHY.get(k, "refused") for k in refused[:50]}, "boot_id": BOOT_ID}
         if meta.get("restore_done"): SYNC["restored"] = True
         SYNC.update(last_push=time.time(), pushes=SYNC["pushes"] + 1, files=SYNC["files"] + len(done))
         _refresh_state()
         try: _rt().after_sync(done)        # Nov 21 2026 (pt1688u): re-apply realtime deltas the upload raced past, push new items to browsers
         except Exception: traceback.print_exc()
-        return 200, {"status": "ok", "installed": len(done), "refused": refused[:50], "boot_id": BOOT_ID}
+        return 200, {"status": "ok", "installed": len(done), "refused": refused[:50], "refused_why": {k: REFUSED_WHY.get(k, "refused") for k in refused[:50]}, "boot_id": BOOT_ID}
     except Exception as ex:
         SYNC["last_error"] = str(ex)[:300]; traceback.print_exc(); return 500, {"error": str(ex)[:300]}
     finally:
@@ -870,6 +879,11 @@ def _handoff():
         try:
             import story_reports_persist as _SRP
             _SRP.save_once()
+        except Exception:
+            traceback.print_exc()
+        try:
+            import nl_analysis_persist as _NAP
+            _NAP.save_once()
         except Exception:
             traceback.print_exc()
         if state == "gave_up" and (HANDOFF.get("peer_boot") or _handoff_timeout_detail(detail)):
@@ -1380,6 +1394,15 @@ if __name__ == "__main__":
         import story_reports_persist as _SRP
         if _SRP.restore_on_boot():
             rel = _SRP.REL
+            with _mlock:
+                MAN[rel] = _sha(os.path.join(BASE, rel))
+                _save_manifest()
+    except Exception:
+        traceback.print_exc()
+    try:   # Dec 4 2026 (evening): newsletter_analysis.json (analyst notes) was wiped by the 6:07 PM deploy; same disk copy + same empty-file rule
+        import nl_analysis_persist as _NAP
+        if _NAP.restore_on_boot():
+            rel = _NAP.REL
             with _mlock:
                 MAN[rel] = _sha(os.path.join(BASE, rel))
                 _save_manifest()
