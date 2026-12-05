@@ -119,7 +119,7 @@ class Dec5CardAndVisionRetry(unittest.TestCase):
             calls.append(1)
             if len(calls) < 2: raise RuntimeError("xAI HTTP 503")
             return '{"score": 8}', 0.01
-        c = P.cfg({"X7_VISION": "1"}); st = P.new_state()
+        c = P.cfg({"X7_VISION": "1", "X7_LEDGER": "0"}); st = P.new_state()
         with mock.patch.object(P, "call_xai", fake), mock.patch.object(P, "_ai_ok", lambda c, st: True), mock.patch("time.sleep", lambda s: None):
             v = P.vision_card(b"x", "story", c, st, None)
         self.assertEqual(v, {"score": 8}); self.assertEqual(len(calls), 2)
@@ -227,7 +227,7 @@ class EventDrivenOffer(unittest.TestCase):
         meta = {"kind": "A_globe"}
         with mock.patch.object(AC, "card_wire", return_value=(jpg, meta)), mock.patch.object(P.SI, "gate", return_value=(True, [], {})), \
                 mock.patch.object(P, "vision_card", return_value=None), mock.patch.object(P, "confidence", return_value=89.0):
-            P._card_stage(out, {"id": "h-x", "h": "Tornado Warning", "fs": "2026-12-05T21:47:44Z"}, None, None, None, {}, 89.0, [], P.cfg({"X7_VISION": "1"}), P.new_state(), 0)
+            P._card_stage(out, {"id": "h-x", "h": "Tornado Warning", "fs": "2026-12-05T21:47:44Z"}, None, None, None, {}, 89.0, [], P.cfg({"X7_VISION": "1", "X7_LEDGER": "0"}), P.new_state(), 0)
         self.assertEqual(out["decision"], "post")
         self.assertEqual(out["image"], jpg)
         self.assertNotEqual((out.get("image_meta") or {}).get("kind"), "catalog_fallback")

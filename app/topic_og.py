@@ -249,14 +249,41 @@ def story_image_url(story_id: str | None, category: str | None = None,
     topic = resolve_topic(category, title)
     if not topic or variant_count(topic) <= 0:
         topic = "other"
+    url = None; alts = []
     try:   # Dec 4 2026 (Matt pt424u): subcategory art first (flood never gets the wildfire card); legacy topic card otherwise
         import topic_sub
         hit = topic_sub.pick(story_id, topic, _classify_title(title))
         if hit:
-            return topic_sub.image_url(topic, hit[0], hit[1])
+            url = topic_sub.image_url(topic, hit[0], hit[1])
+            alts += [topic_sub.image_url(topic, hit[0], v) for v in range(1, len(topic_sub.files(topic, hit[0])) + 1)]
     except Exception:
         pass
-    return image_url(topic, pick_variant(story_id, topic))
+    url = url or image_url(topic, pick_variant(story_id, topic))
+    alts += [image_url(topic, v) for v in range(1, variant_count(topic) + 1)]
+    return _unique_share(story_id, url, alts)
+
+
+EXHAUSTED = {"n": 0, "last": None}
+
+
+def _unique_share(story_id, url, alts=()):
+    """Dec 5 2026 (Matt t615u): no catalog image is ever on two stories' share cards. The first story to show a catalog image claims it in
+    the image ledger (/var/data/image_ledger.db, the same ledger the X poster checks); a later story takes the next unclaimed image of its
+    topic. A rank 7+ story's own x7 card (story_image, above) always wins. When every image of the topic is claimed the preferred one is
+    returned and counted in EXHAUSTED (the scanner's card check still refuses to post a repeated image)."""
+    if not story_id:
+        return url
+    try:
+        import image_ledger
+        if image_ledger.claim_url(url, str(story_id)):
+            return url
+        for u in alts:
+            if u != url and image_ledger.claim_url(u, str(story_id)):
+                return u
+        EXHAUSTED["n"] += 1; EXHAUSTED["last"] = str(story_id)
+    except Exception:
+        pass
+    return url
 
 
 def is_banned_share_url(url: str | None) -> bool:
