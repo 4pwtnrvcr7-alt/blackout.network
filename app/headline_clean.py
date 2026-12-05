@@ -359,6 +359,10 @@ def final_gate(t, location=None, sources=None):
         loc = str(location or "").strip()
         if loc.lower() in ("not listed", "global", "unknown"):
             loc = ""
+        t = HG.tidy(t)                       # Dec 5 2026: empty list entries ("Aruba, , Brazil"), IODA "Unknown Region in X, X"
+        nq = HG.normalize_quake(t, loc, "")  # every quake source reads "M# earthquake near Place"
+        if nq:
+            return nq
         why = HG.why_bad(t, loc, "")
         if not why:
             return t

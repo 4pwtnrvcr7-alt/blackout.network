@@ -244,6 +244,13 @@ def classify(text, default="other"):
 
 def item(source, family, nid, title, category, url, etime, lat=None, lon=None, location=None,
          base=10, official=True, extra=None):
+    try:     # Dec 5 2026 (Matt t602u): every quake source reads "M# earthquake near Place"; feed list/label defects are tidied at ingest
+        import headline_gate as _HG
+        title = _HG.tidy(title)
+        if (extra or {}).get("mag") is not None:
+            title = _HG.normalize_quake(title, location or "", source) or title
+    except Exception:
+        pass
     return dict(id=hashlib.sha1(f"{source}|{nid}".encode()).hexdigest()[:16], source=source, family=family,
                 title=(title or "")[:400], category=category, source_url=url, event_time=iso(etime) if etime else None,
                 lat=lat, lon=lon, location=location, base=max(0, min(100, int(base))), official=1 if official else 0,
@@ -568,7 +575,14 @@ def item_t(x):
     """Time an item counts at for clustering: its own event_time, else first_seen (never None-and-skip the window)."""
     return parse_t(x.get("event_time")) or parse_t(x.get("first_seen"))
 
+_IODA_PLACE = re.compile(r"^\s*(.+?):\s*internet outage\b", re.I)
+def _ioda_place(x):
+    m = _IODA_PLACE.match(x.get("title") or "") if "IODA" in (x.get("source") or "") + (x.get("family") or "") else None
+    return re.sub(r"[^a-z0-9]+", " ", m.group(1).lower()).strip() if m else None
+
 def matches(n, o):
+    pn, po = _ioda_place(n), _ioda_place(o)
+    if pn and po and pn != po: return False      # Dec 5 2026: two IODA outages in different places are never one story (Guam + Ismailia, Egypt)
     if n["category"] != o["category"] and jacc(n["title"], o["title"]) < 0.6: return False
     tn, to = item_t(n), item_t(o)
     if tn and to and abs((tn - to).total_seconds()) > WINDOW_H * 3600: return False
@@ -686,7 +700,7 @@ def rebuild_cluster(c, cid):
     watch = 1 if conf == "Low" else 0
     # suppression: rank 0-1 non-official items (local trivia / no threat signal) are stored but excluded from the watchlist and feed
     if rank <= 1 and not official: watch = 2
-    geo = next((r for r in rows if r["lat"] is not None), None)
+    geo = top if top["lat"] is not None else next((r for r in rows if r["lat"] is not None), None)   # Dec 5 2026: the pin belongs to the member the title and place come from
     links, seen = [], set()
     for r in rows:
         if r["source_url"] and r["source_url"] not in seen:

@@ -12,7 +12,7 @@ import re
 
 MIN_WORDS = 5
 
-_AGENCY = re.compile(r"^(?:INGV|JMA|EMSC|USGS|GFZ|GDACS|GEOFON|HANS|IODA|PTWC|NEIC|IMO|BMKG|PHIVOLCS|PAGASA|SWPC|EONET|GeoNet|MeteoAlarm|LastQuake)\s*:\s*", re.I)
+_AGENCY = re.compile(r"^(?:INGV|JMA|EMSC|USGS|GFZ|GDACS|GEOFON|HANS|IODA|PTWC|NEIC|IMO|BMKG|PHIVOLCS|PAGASA|SWPC|EONET|GeoNet|MeteoAlarm|LastQuake|AFAD|CSN|CWA|GNS|BMKG)\s*:\s*", re.I)
 _WORD = re.compile(r"[A-Za-z0-9\u00C0-\u024F][A-Za-z0-9\u00C0-\u024F'’./-]*")
 _QUAKE = re.compile(r"^\s*M\s*(\d+(?:\.\d+)?)\s*(?:[-–—]\s*|\s+)?(earthquakes?|quakes?)?\b\s*(.*)$", re.I)
 _QUAKE_OK = re.compile(r"\bM\s?\d+(?:\.\d+)?\s+(?:earthquake|quake)\s+(?:near|in|off|of|offshore|\d+\s*km|south|north|east|west|southeast|southwest|northeast|northwest)\b.{3,}", re.I)
@@ -102,6 +102,87 @@ def ok(title, loc="", src=""):
     return not why_bad(title, loc, src)
 
 
+# ---------------------------------------------------------------------------------------------- tidy + quake format (Dec 5 2026, Matt t602u)
+_DIRW = (r"(?:north|south|east|west|northeast|northwest|southeast|southwest|north-east|north-west|south-east|south-west|"
+         r"northern|southern|eastern|western|central)")
+_LOWER_WORDS = {"of", "the", "and", "off", "in", "on", "to", "de", "del", "la", "le"}
+
+
+def tidy(t):
+    """Defects a feed leaves inside a title: an empty list entry ("Aruba, , Brazil"), a stray comma before ':' or ')', and an IODA
+    "Unknown Region in X, X" label. Never trims or shortens a real headline."""
+    s = str(t or "")
+    if not s:
+        return s
+    s = re.sub(r"\bUnknown Region in ([^,:]+?),\s*\1(?=\s*[:,]|\s|$)", r"\1", s, flags=re.I)
+    s = re.sub(r"\bUnknown Region in\s+", "", s, flags=re.I)
+    s = re.sub(r",(?:\s*,)+", ",", s)
+    s = re.sub(r"\s+,", ",", s)
+    s = re.sub(r",\s*(?=[:)\]])", "", s)
+    s = re.sub(r"^[,\s]+", "", s)
+    s = re.sub(r"\s{2,}", " ", s)
+    return s.strip() if s != str(t) else s
+
+
+def clean_region(reg):
+    """EMSC/GEOFON region names carry a direction or "Near" prefix: "Near East Coast Of Kamchatka" -> "East Coast of Kamchatka",
+    "South Of Kermadec Islands" -> "Kermadec Islands", "Southeast Of Easter Island" -> "Easter Island". "Near Islands" (Aleutians) stays."""
+    r = re.sub(r"\s+", " ", str(reg or "")).strip(" ,-")
+    r = re.sub(r"^near\s+(?!islands\b)(?:the\s+)?", "", r, flags=re.I)
+    r = re.sub(r"^" + _DIRW + r"(?:\s+part)?\s+of\s+(?:the\s+)?", "", r, flags=re.I)
+    r = re.sub(r"^\d+(?:\.\d+)?\s*km(?:\s+" + _DIRW + r"(?:-" + _DIRW + r")?|\s+[NESW]{1,3})?\s+of\s+", "", r, flags=re.I)
+    r = re.sub(r"^within\s+\d+(?:\.\d+)?\s*km\s+of\s+", "", r, flags=re.I)
+    r = re.sub(r"^adjacent sea of\s+", "", r, flags=re.I)
+    r = re.sub(r"(?<=\s)(Of|The|And|In|On|To)(?=\s)", lambda m: m.group(1).lower(), r)
+    return r[:1].upper() + r[1:] if r else r
+
+
+_QK_A = re.compile(r"^M\s?(\d+(?:\.\d+)?)\s*[-\u2013\u2014]\s*(.+)$")                                   # USGS "M 5.0 - 7 km WNW of Tonosi, Panama"
+_QK_B = re.compile(r"^M\s?(\d+(?:\.\d+)?)\s+(?:earthquake|quake)\b\s*[-\u2013\u2014:,]?\s*(.*)$", re.I)     # EMSC/AFAD/GeoNet/JMA "M4.0 quake 35 km ... (MMI 3)"
+_QK_TAIL = re.compile(r"\s*(?:\((?:MMI|depth|max)[^)]*\)|,\s*max seismic intensity\s*\S+|\(depth[^)]*\))\s*$", re.I)
+
+
+def quake_where(rest):
+    """The place phrase after "M# earthquake ": "near Tonosi, Panama", "northwest of the Kuril Islands", "in Mexico", "off the coast of Oregon".
+    A direction prefix ("South Of X", "Southeast of X") keeps its direction in lower case; "Near", a distance ("35 km north-east of X"), "Adjacent Sea of" and
+    a doubled "near Near" are stripped; anything else gets "near". Returns '' when there is no place."""
+    r = re.sub(r"\s+", " ", str(rest or "")).strip(" ,-")
+    r = re.sub(r"^(?:near|in)\s+(?=near\s+(?!islands\b))", "", r, flags=re.I)        # "near Near East Coast ..." -> "Near East Coast ..."
+    r = re.sub(r"^(?:in\s+)(?=" + _DIRW + r"\s+of\s)", "", r, flags=re.I)
+    if re.match(r"^(?:off|offshore)\b", r, re.I):
+        return r
+    m = re.match(r"^(?:near\s+)?(" + _DIRW + r"(?:-" + _DIRW + r")?)\s+of\s+(the\s+)?(.+)$", r, re.I)
+    if m and not re.match(r"^(?:coast|part|side|shore)\b", m.group(3), re.I):
+        return "%s of %s%s" % (m.group(1).lower(), (m.group(2) or "").lower(), clean_region(m.group(3)))
+    if re.match(r"^in\s+\S", r, re.I):
+        return "in " + clean_region(r[3:])
+    r = re.sub(r"^near\s+(?!islands\b)", "", r, flags=re.I)
+    place = clean_region(r)
+    return ("near " + place) if place else ""
+
+
+def normalize_quake(title, loc="", src="", force=False):
+    """'M# earthquake near Place' for every quake source (USGS, GeoNet, JMA, AFAD, EMSC, GEOFON, INGV ...). Returns the rewritten title, or '' when the
+    title is not a magnitude-led quake headline, is already in a good form ("near X", "in X", "off X", "northwest of X"), or no place can be read.
+    Idempotent. The place keeps its country when the row's location has one. Never trims a real place."""
+    t = _AGENCY.sub("", str(title or "").strip()).strip()
+    m = _QK_B.match(t) or _QK_A.match(t)
+    if not m:
+        return ""
+    mag, rest = m.group(1), (m.group(2) or "").strip()
+    for _ in range(2):
+        rest = _QK_TAIL.sub("", rest).strip(" ,-")
+    lp = _loc_parts(loc)
+    where = quake_where(rest)
+    if (not where or re.search(r"location pending|unknown", where, re.I)) and lp:
+        where = "near " + (clean_region(lp[0]) if len(lp) == 1 else ", ".join([clean_region(lp[0])] + lp[1:]))
+    if not where:
+        return ""
+    if "," not in where and len(lp) >= 2 and _norm(lp[-1]) and _norm(lp[-1]) not in _norm(where) and not re.match(r"^(?:off|offshore)\b", where):
+        where = f"{where}, {lp[-1]}"
+    return f"M{mag} earthquake {where}"
+
+
 # ---------------------------------------------------------------------------------------------- the rebuild
 _OUTLET_TAIL = re.compile(r"\s+(?:briefings?(?: and statements?)?|press releases?|press|news(?: releases?)?|statements?|newsroom|media centre|media center)\s*$", re.I)
 _KIND_LEAD = {   # kind -> what happened, when all we know is that something did, and where
@@ -165,7 +246,10 @@ def _volcano(t):
 
 def full(title, kind="", loc="", src="", summary=""):
     """The headline to show. A good one comes back untouched; a bare/thin one is rebuilt into a full headline."""
-    raw = str(title or "").strip()
+    raw = tidy(str(title or "").strip())
+    nq = normalize_quake(raw, loc, src)
+    if nq:
+        return nq
     if not why_bad(raw, loc, src):
         return _AGENCY.sub("", raw).strip() or raw       # a feed prefix ("EMSC: ...") is not part of the headline
     t = _AGENCY.sub("", raw).strip()
