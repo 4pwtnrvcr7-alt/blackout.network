@@ -67,11 +67,18 @@ def _polite_get(url, timeout):
 def _fetch_one(url):
     try:
         if "adsb.lol" in url:
+            # 2026-12-05 CD-108: adsb.lol answers 429 to Render's shared egress IP (61 s per cycle, 2+ h dead). adsb.fi's open API serves the same
+            # readsb v2 JSON (same path), so it is tried first and adsb.lol second. Same data, documented public endpoints, spaced requests.
+            fi = url.replace("https://api.adsb.lol/v2/", "https://opendata.adsb.fi/api/v2/")
             with _ADSB_LK:
-                gap = ADSB_MIN_GAP_S - (time.time() - _ADSB_LAST[0])
-                if gap > 0: time.sleep(gap)
-                try: return ("ok", _polite_get(url, TIMEOUT))
-                finally: _ADSB_LAST[0] = time.time()
+                last = None
+                for u in (fi, url):
+                    gap = ADSB_MIN_GAP_S - (time.time() - _ADSB_LAST[0])
+                    if gap > 0: time.sleep(gap)
+                    try: return ("ok", _polite_get(u, TIMEOUT))
+                    except Exception as ex: last = ex
+                    finally: _ADSB_LAST[0] = time.time()
+                raise last
         if "celestrak.org" in url:
             return ("ok", _polite_get(url, 30))        # CelesTrak connects slowly from some clouds; data changes every ~2 h
         return ("ok", _polite_get(url, 35 if "treasury.gov" in url else TIMEOUT))
