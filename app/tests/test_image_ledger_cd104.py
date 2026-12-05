@@ -68,14 +68,18 @@ class Store(unittest.TestCase):
         code, r = IL.handle({"kind": "check", "url": "", "sha": "", "dh": dh, "ph": ph, "story": "h-2"})
         self.assertEqual(r["dup"]["story"], "h-1")
 
-    def test_wire_share_second_story_gets_its_own_card(self):
+    def test_wire_share_second_story_gets_the_next_unclaimed_image(self):
         import topic_og
         u = "https://blackout.network/og/topic/weather/tornado/03.jpg?v=20261202"
-        self.assertEqual(topic_og._unique_share("h-smyrna", u), u)
-        alt = topic_og._unique_share("h-baylor", u)
-        self.assertNotEqual(alt, u)
-        self.assertIn("/og/wire/h-baylor.png", alt)
-        self.assertEqual(topic_og._unique_share("h-smyrna", u), u)       # stable for the owner
+        alts = [f"https://blackout.network/og/topic/weather/tornado/0{i}.jpg?v=20261202" for i in (1, 2, 3)]
+        self.assertEqual(topic_og._unique_share("h-smyrna", u, alts), u)
+        a = topic_og._unique_share("h-baylor", u, alts)
+        self.assertNotEqual(a, u); self.assertIn("/tornado/01.jpg", a)
+        self.assertEqual(topic_og._unique_share("h-smyrna", u, alts), u)         # stable for the owner
+        self.assertEqual(topic_og._unique_share("h-baylor", u, alts), a)
+        self.assertIn("/tornado/02.jpg", topic_og._unique_share("h-c", u, alts))
+        n0 = topic_og.EXHAUSTED["n"]; topic_og._unique_share("h-d", u, alts)
+        self.assertEqual(topic_og.EXHAUSTED["n"], n0 + 1)
 
 
 class PosterLedger(unittest.TestCase):

@@ -1624,6 +1624,8 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
             log_event(c, rec)
             _log(f"decision {it['id']} [{it.get('k')} r{it.get('r')}] {b['decision']} conf {b['confidence']} img={(b.get('image_meta') or {}).get('kind') or ('none' if not b.get('image') else '?')} "
                  f"reasons={'; '.join(b['reasons'])[:240]} vetoes={(b.get('scores') or {}).get('vetoes')}")
+            if b["decision"] != "post" and live:
+                _register_card_async(c, b)                     # t615u: a manual share of this story gets its own unique card, never catalog stock
             if b["decision"] == "skip":
                 out["skipped"] += 1; STATUS["skipped"] += 1; continue
             cat_ok = bool(c.get("link_card")) and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
@@ -1715,6 +1717,29 @@ def _publish_record(c, st, b, now, requests=None):
     finally:
         save_state(c["state"], st)
     return None
+
+
+def _register_card_async(c, b):
+    """t615u: put a rank 7+ story's gated, unique v6 card on its /wire/<id> page even when x7 does not post it (clustered, held, Matt posting
+    it himself), so the share card is that story's own image, not a repeated topic-catalog photo. Background thread: never delays a post."""
+    jpg = b.get("image"); meta = b.get("image_meta") or {}
+    if not (isinstance(jpg, (bytes, bytearray)) and meta.get("kind") == "alert_card" and SI.gate_on()): return
+    def _go():
+        try:
+            ok, why, _m = SI.gate(jpg, meta, b.get("vision"))
+            if not ok: return
+            sha = hashlib.sha256(jpg).hexdigest()
+            payload = {"kind": "image", "id": b["id"], "sha": sha, "jpg_b64": base64.b64encode(jpg).decode(), "alt": str(b.get("headline") or "")[:200],
+                       "credits": [{"what": x.get("what"), "license": x.get("license"), "url": x.get("url")} for x in (meta.get("sources") or []) if isinstance(x, dict)],
+                       "meta": {k: v for k, v in meta.items() if k in ("source_w", "source_h", "third_party", "upscaled", "kind")}, "image_kind": "alert_card"}
+            code, r = node_post_raw(c, "/internal/x7/image", payload)
+            if code == 200 and r.get("sha") == sha:
+                ledger_add(c, [ledger_entry(jpg, f"/og/story/{b['id']}.jpg", b["id"], "x7_card_page")])
+                _log(f"card {b['id']}: registered as the story page share card ({b.get('decision')})")
+        except Exception as ex:
+            _log(f"card {b.get('id')}: page registration failed {type(ex).__name__} {str(ex)[:80]}")
+    try: threading.Thread(target=_go, name="x7-card-page", daemon=True).start()
+    except Exception: pass
 
 
 def _latency(c, b, pid):
