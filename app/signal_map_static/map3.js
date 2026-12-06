@@ -35,7 +35,7 @@
   var HOME = function () { return { center: [-40, 30], zoom: gz(), pitch: 0, bearing: 0 }; };
   var JUMP = { na: [[-100, 40], 2.6], la: [[-62, -14], 2.5], eu: [[14, 50], 3.2], me: [[44, 29], 3.6], af: [[20, 3], 2.6], as: [[100, 28], 2.4], oc: [[145, -26], 2.9] };
 
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c]; }); }
   function band(r) { return r >= 7 ? "high" : r >= 4 ? "elev" : "calm"; }
   function bandC(r) { return sevC(r); }
   function et(iso) { var t = Date.parse(iso); if (!isFinite(t)) return ""; try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(t)) + " ET"; } catch (e) { return ""; } }
@@ -794,14 +794,28 @@
     var cut = timeCut();
     var tgt = null;
     if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
-    if (tgt && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
+    if (tgt && !(pipeFly.id && tgt.id === pipeFly.id) && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
     added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
     added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa, h: o.h, loc: o.loc }); });
     setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
   }
+  /* CD-116 (Matt t26u, Dec 6 2026): when the Wire pushes a story (ticker reaches "Pushing to Wire", then the pin lands) the globe flies to THAT pin,
+     opens its card, holds ~6 s, then zooms back out and resumes rotation. Independent of the Live Follow switch; never hijacks a touching/dragging
+     user. Kill switch: window.BN_M3_PIPEFLY = 0 (or localStorage bn_m3_pipefly = "0"). */
+  var pipeFly = { id: "" };
+  function pipeFlyOff() { try { return W.BN_M3_PIPEFLY === 0 || localStorage.getItem("bn_m3_pipefly") === "0"; } catch (e) { return W.BN_M3_PIPEFLY === 0; } }
+  function pipeFlyGo(id, n) {
+    if (pipeFly.id !== id) return;
+    var o = byId[id];
+    if (!o) { if (n < 16) { if (n === 2 || n === 6 || n === 10) liveWire(); setTimeout(function () { pipeFlyGo(id, n + 1); }, 1000); } else pipeFly.id = ""; return; }
+    pipeFly.id = "";
+    if ((NS && NS.down > 0) || Date.now() - lastInt < 3500 || !pass(o, null, timeCut())) return;   /* user is on the map, or filtered it out: leave it alone */
+    followTo(o, true);
+  }
+  function pipeFlyArm(id) { if (!id || pipeFlyOff()) return; pipeFly.id = id; setTimeout(function () { pipeFlyGo(id, 0); }, 400); }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
-  function followTo(o) {
-    if (!ready || !map || !st.follow || storyHold) return;
+  function followTo(o, force) {
+    if (!ready || !map || (!st.follow && !force) || storyHold) return;
     if (typeof critBusyUntil !== "undefined" && Date.now() < critBusyUntil) return;   /* the critical alert owns the camera until it has flown to its pin */
     if (W.BNCrit && W.BNCrit.active && W.BNCrit.active()) return;
     lastInt = Date.now(); hideTip(); lastFollowed = { id: o.id, lat: o.lat, lon: o.lon, loc: o.loc, at: Date.now() };
@@ -818,7 +832,9 @@
       if (tok !== followTok || !map) return;
       followLog.push({ id: o.id, flyAt: Math.round(performance.now()), dur: FLY_MS });
       map.flyTo({ center: [o.lon, o.lat], zoom: z, pitch: st.northLock ? 0 : map.getPitch(), bearing: 0, duration: FLY_MS, essential: true });
-      map.once("moveend", function () { if (tok !== followTok) return; followLog.push({ id: o.id, endAt: Math.round(performance.now()) }); MA.stopGlide(); openFollowed(); });
+      map.once("moveend", function () { if (tok !== followTok) return; followLog.push({ id: o.id, endAt: Math.round(performance.now()) }); MA.stopGlide(); openFollowed();
+        if (force) { try { ripple(o); } catch (e) {} var tEnd = Date.now();   /* CD-116: hold a few seconds, then close the card and zoom back out so the idle rotation resumes (not if the user touched the map meanwhile) */
+          setTimeout(function () { if (tok !== followTok || lastInt > tEnd || (NS && NS.down > 0)) return; try { closeCard(); lastInt = 0; map.easeTo({ zoom: Math.min(map.getZoom(), HOME().zoom), pitch: 0, duration: 1800, essential: true }); } catch (e) {} }, +W.BN_M3_PIPEFLY_HOLD || 6500); } });
     }, LEAD_MS);
   }
   var followTok = 0, followLog = [], LEAD_MS = 420, FLY_MS = 2600;
@@ -1541,7 +1557,7 @@
     fetch("/api/wire_tl/pipe?_=" + Date.now(), { credentials: "same-origin", cache: "no-store", signal: ac ? ac.signal : undefined }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
       if (s && s.stage && s.stage !== "off") { hbInfo.ok++; hbOkAt = Date.now(); hbInfo.at = hbOkAt; hbPaint(s);
         /* a story was just released by the hub: the map re-reads at once so its pin drops in (and Auto-follow flies to it) */
-        if (hbSeq != null && s.seq > hbSeq && s.last_id) { liveWire(); setTimeout(liveWire, 4500); load(false); }
+        if (hbSeq != null && s.seq > hbSeq && s.last_id) { pipeFlyArm(s.last_id); liveWire(); setTimeout(liveWire, 1500); setTimeout(liveWire, 4500); load(false); }
         hbSeq = s.seq; }
       else if (s && s.stage === "off") { $("m3_hb").hidden = true; d.body.classList.add("m3-nohb"); }
     }).catch(function () {}).then(function () { clearTimeout(kill); hbT = setTimeout(hbPoll, hbScan ? 800 : 1200); }); }
