@@ -948,8 +948,17 @@ def _map_js_has(c):
 def fetch_wire(c, opener=None):
     q = urllib.parse.urlencode({"limit": 200, "time": 1, "min_rank": c["min_rank"]})
     req = urllib.request.Request(c["node"] + "/api/wire_tl?" + q, headers={"User-Agent": UA, "Accept": "application/json"})
-    with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(read_deadline(r, 8_000_000, 90))
-    return [it for it in (d.get("items") or []) if isinstance(it, dict) and it.get("id")]
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=60) as r: d = json.loads(read_deadline(r, 8_000_000, 90))
+    except Exception as ex:
+        # t622u: a web deploy (502) or a 500 must not blank the candidate list: keep working from the last good answer for WIRE_STALE_S
+        if _WIRE_LAST["items"] and time.time() - _WIRE_LAST["t"] < WIRE_STALE_S:
+            _log_throttled("wirestale", f"wire fetch failed ({type(ex).__name__} {str(ex)[:60]}); using the last good answer from {int(time.time() - _WIRE_LAST['t'])} s ago", 60)
+            return list(_WIRE_LAST["items"])
+        raise
+    items = [it for it in (d.get("items") or []) if isinstance(it, dict) and it.get("id")]
+    _WIRE_LAST.update(t=time.time(), items=items)
+    return items
 
 
 def _iso_ts(v):
@@ -1009,7 +1018,10 @@ def vision_card(jpg, story_line, c, st, opener=None, deadline_s=VISION_BUDGET_S)
 
 def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None):
     """t570u: build the v6 CRITICAL ALERT card at post time, QA it (deterministic gate + vision >= 7/10). A card that fails falls back to the story's
-    topic-catalog card (the /wire page's default og:image, checked at publish time), never to a weak image. Text vetoes still skip/hold as before."""
+    topic-catalog card (the /wire page's default og:image, checked at publish time), never to a weak image. Text vetoes still skip/hold as before.
+    t622u: (1) a card that fails the local gate or the vision QA is rebuilt on a different unique base (up to CARD_REGEN_MAX times, inside the time budget)
+    before any fallback; (2) our own generated card that PASSED those checks is not held by vision/programmatic disagreement (79 hold, Dec 5 7:37 PM ET):
+    the 80% image-match bar stays for stock and catalog photos only."""
     import alert_card as AC
     jpg = meta = None; fail = None; verdict = None; vis = None
     try:
@@ -1020,26 +1032,50 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
             jpg, meta = AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
     except Exception as ex:
         fail = f"card not built: {str(ex)[:120]}"
-    if jpg and not fail:
-        jpg, meta, why_dup = _unique_card(jpg, meta, it, pk, city, now, c, opener)
-        if why_dup: fail = why_dup
-    if jpg and SI.gate_on():
-        g_ok, g_why, g_m = SI.gate(jpg, meta)
-        out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
-        if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
-    if jpg and not fail and not vetoes:
-        verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
-        if verdict is None:
-            # t618u: a slow or failed vision check must not drop a v6 card that already passed the local gate, and must not burn a stock image
-            out["reasons"].append("vision timed out or failed; posting the alert card on the deterministic gate")
-        else:
-            okv, whyv = AC.vision_ok(verdict)
-            if okv:
-                try: vis = float(verdict.get("score")) * 10.0
-                except Exception: vis = None
+    t_end = time.time() + CARD_REGEN_BUDGET_S
+    regen = 0
+    while True:
+        verdict = vis = None
+        if jpg and not fail:
+            jpg, meta, why_dup = _unique_card(jpg, meta, it, pk, city, now, c, opener)
+            if why_dup: fail = why_dup
+        if jpg and not fail and SI.gate_on():
+            g_ok, g_why, g_m = SI.gate(jpg, meta)
+            out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
+            if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
+        if jpg and not fail and not vetoes:
+            verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener,
+                                  deadline_s=max(4.0, min(VISION_BUDGET_S, t_end - time.time())) if regen else VISION_BUDGET_S)
+            if verdict is None:
+                # t618u: a slow or failed vision check must not drop a v6 card that already passed the local gate, and must not burn a stock image
+                if "vision timed out or failed; posting the alert card on the deterministic gate" not in out["reasons"]:
+                    out["reasons"].append("vision timed out or failed; posting the alert card on the deterministic gate")
             else:
-                fail = "card QA: " + ", ".join(whyv)
-    conf = confidence(prog, vetoes, vis if not fail else None)
+                okv, whyv = AC.vision_ok(verdict)
+                if okv:
+                    try: vis = float(verdict.get("score")) * 10.0
+                    except Exception: vis = None
+                else:
+                    fail = "card QA: " + ", ".join(whyv)
+        # an unusable card (gate, vision QA, build error) is regenerated on a different base and re-checked; a text veto or a time-out is not
+        if (not fail) or vetoes or regen >= CARD_REGEN_MAX or time.time() >= t_end or not re.match(r"card (QA|image gate|not built)", fail or ""):
+            break
+        regen += 1
+        _log(f"card {it.get('id')}: {fail}; rebuilding on a different base ({regen}/{CARD_REGEN_MAX})")
+        out["reasons"].append(f"card rebuilt ({regen}): {fail}")
+        try:
+            jpg, meta = _alt_card(it, pk, city, now, opener, regen)
+            fail = None
+            meta = dict(meta or {}, regen=regen)
+        except Exception as ex:
+            fail = f"card not built: {str(ex)[:120]}"; jpg = None; break
+    own = bool(jpg) and not fail
+    if own:
+        # our own card, passed the local gate (and the vision QA when it answered): confidence is the programmatic score of the facts; vision
+        # disagreement with it no longer caps a v6 card at 79
+        conf = 0.0 if vetoes else round(float(prog), 1)
+    else:
+        conf = confidence(prog, vetoes, None)
     if fail or not jpg:
         # stock/topic-catalog fallback still needs a passing vision verdict (t618u: keep the bar for stock photos)
         jpg, meta = None, {"kind": "catalog_fallback", "reason": fail}
@@ -1054,6 +1090,35 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
 
 
 CARD_JITTER = ((0.0, 0.0), (0.45, 0.0), (-0.45, 0.35), (0.0, -0.6))
+CARD_REGEN_MAX = 2          # t622u: a card that fails its quality gate is rebuilt on a different base this many times
+CARD_REGEN_BUDGET_S = 22    # ...and only while this many seconds of card work remain, so the 60 s identify-to-post budget holds
+
+
+def _alt_card(it, pk, city, now, opener, i):
+    """One alert card on a different unique base (an earlier satellite frame for an NWS polygon, a shifted globe centre for a pinned story)."""
+    import alert_card as AC
+    if pk and pk.get("ring"):
+        st_full = US_ST.get((pk.get("states") or [""])[0], "")
+        return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now - 1800 * i, timezone.utc), st_full=st_full, opener=opener)
+    dy, dx = CARD_JITTER[i % len(CARD_JITTER)]
+    it2 = dict(it, lat=float(it["lat"]) + dy, lon=float(it["lon"]) + dx)
+    return AC.card_wire(it2, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+
+
+_TRANSIENT_RE = re.compile(r"HTTP Error 5\d\d|HTTP 5\d\d|web node (5\d\d|0)\b|timed out|TimeoutError|URLError|Connection|RemoteDisconnected|IncompleteRead|SSLError|"
+                           r"Bad Gateway|Service Unavailable|Gateway Time|page check failed|fetch as Twitterbot failed|share image fetch failed|"
+                           r"not registered on the story page: (?!web node 4)", re.I)
+
+
+def transient_web(why):
+    """t622u: True when a story-page / web-node check failed because the WEB is down or slow (a deploy 502, a 500, a timeout), not because the card is bad.
+    Such a post is never blocked: it is retried every poll until /wire/<id> answers 200, or the story/warning is too old."""
+    return bool(why) and bool(_TRANSIENT_RE.search(str(why)))
+
+
+_PENDING = {}               # story id -> built post waiting for the web to come back (memory only; a scanner restart re-evaluates the fresh story)
+_WIRE_LAST = {"t": 0.0, "items": []}   # last good /api/wire_tl answer: a web outage must not blank the candidate list
+WIRE_STALE_S = 600
 
 
 def _unique_card(jpg, meta, it, pk, city, now, c, opener=None):
@@ -1066,13 +1131,7 @@ def _unique_card(jpg, meta, it, pk, city, now, c, opener=None):
     _log(f"card {sid}: background repeats {dup.get('why')} of {dup.get('story')}; rebuilding on a fresh base")
     for i in range(1, len(CARD_JITTER)):
         try:
-            if pk and pk.get("ring"):
-                st_full = US_ST.get((pk.get("states") or [""])[0], "")
-                j2, m2 = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now - 1800 * i, timezone.utc), st_full=st_full, opener=opener)
-            else:
-                dy, dx = CARD_JITTER[i]
-                it2 = dict(it, lat=float(it["lat"]) + dy, lon=float(it["lon"]) + dx)
-                j2, m2 = AC.card_wire(it2, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+            j2, m2 = _alt_card(it, pk, city, now, opener, i)
         except Exception:
             continue
         if not ledger_dup(c, "", j2, sid):
@@ -1102,6 +1161,7 @@ def build(it, c, st, opener=None, now=None):
             if ex and off: ex -= (1 if off.group(1) == "+" else -1) * (int(off.group(2)) * 3600 + int(off.group(3)) * 60)
             if ex and now > ex:
                 out.update(decision="skip", reasons=["warning already expired"]); return out
+            if ex: out["exp_ts"] = ex
         pack_text = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
         if pk:
             text, ws, tags, city, extra = compose_nws(it, pk, c, st, link, opener)
@@ -1275,12 +1335,12 @@ def page_serves_image(c, sid, sha, opener=None):
     want = f"/og/story/{sid}.jpg?v={s10}"
     try:
         req = urllib.request.Request(f"{c['site']}/wire/{sid}?x7v={s10}", headers={"User-Agent": UA, "Accept": "text/html"})
-        with (opener or urllib.request.urlopen)(req, timeout=30) as r: page = r.read(3_000_000).decode("utf-8", "replace")
+        with (opener or urllib.request.urlopen)(req, timeout=10) as r: page = r.read(3_000_000).decode("utf-8", "replace")
         og = re.search(r'<meta property="og:image" content="([^"]+)"', page); tw = re.search(r'<meta name="twitter:image" content="([^"]+)"', page)
         if not (og and tw and og.group(1).endswith(want) and tw.group(1).endswith(want)): return False, "page og:image / twitter:image is not the registered image"
         if f'class="s4-himg" src="{want}"' not in page: return False, "page hero is not the registered image"
         req = urllib.request.Request(f"{c['site']}{want}", headers={"User-Agent": UA})
-        with (opener or urllib.request.urlopen)(req, timeout=30) as r: body = r.read(MAX_IMG)
+        with (opener or urllib.request.urlopen)(req, timeout=10) as r: body = r.read(MAX_IMG)
         if hashlib.sha256(body).hexdigest() != sha: return False, "served image differs from the registered image"
         return True, ""
     except Exception as ex:
@@ -1304,7 +1364,7 @@ def ensure_story_image(c, b, opener=None, sleep=time.sleep):
     last = "unknown"
     for i in range(3):
         try:
-            code, r = node_post_raw(c, "/internal/x7/image", payload)
+            code, r = node_post_raw(c, "/internal/x7/image", payload, timeout=20)
             if code == 200 and r.get("sha") == sha: break
             if code in (400, 422): return f"web node refused the image ({code}): {'; '.join(r.get('reasons') or [r.get('error') or ''])[:160]}"
             last = f"web node {code}"
@@ -1313,10 +1373,13 @@ def ensure_story_image(c, b, opener=None, sleep=time.sleep):
         sleep(2)
     else:
         return "image not registered on the story page: " + last
-    for i in range(8):                                                    # CD-104: ~2 s polls, ~16 s cap
+    t_end = time.time() + 20                                              # CD-104 / t622u: ~2 s polls inside a hard 20 s cap (a hanging web must not hold the poll lock)
+    for i in range(10):
         okp, why = page_serves_image(c, b["id"], sha, opener)
         if okp: return ""
-        last = why; sleep(2)
+        last = why
+        if time.time() + 2 >= t_end: break
+        sleep(2)
     return "story page does not serve the image: " + last
 
 
@@ -1328,7 +1391,7 @@ def card_ready(c, link, sha=None, opener=None):
     when sha is given, else the page's topic-catalog card - never the lowercase-b logo); else the reason the post must not go out."""
     try:
         req = urllib.request.Request(link, headers={"User-Agent": TWITTERBOT_UA, "Accept": "text/html"})
-        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+        with (opener or urllib.request.urlopen)(req, timeout=10) as r:
             if r.status != 200: return f"page HTTP {r.status}"
             page = r.read(3_000_000).decode("utf-8", "replace")
     except Exception as ex:
@@ -1343,7 +1406,7 @@ def card_ready(c, link, sha=None, opener=None):
     try:
         u = img if img.startswith("http") else c["site"] + img
         req = urllib.request.Request(u, headers={"User-Agent": TWITTERBOT_UA})
-        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+        with (opener or urllib.request.urlopen)(req, timeout=10) as r:
             ct = r.headers.get("Content-Type", ""); body = r.read(MAX_IMG)
         if not ct.startswith("image/"): return f"share image is {ct[:30]}"
         from PIL import Image as _I
@@ -1569,6 +1632,8 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
             pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True,
                                                     "headline": h.get("headline"), "image_meta": {"sources": h.get("sources") or [], "kind": h.get("image_kind") or ""}}, now, requests)
             if pid: out["posted"].append(pid)
+        # 1b) t622u: posts that waited for the web (deploy 502 / story page 500) go first
+        _retry_pending(c, st, live, out, requests)
         # 2) new stories
         for hid, h in list(st["holds"].items()):
             if h["status"] == "open" and now > h["exp"]:
@@ -1681,6 +1746,7 @@ def _publish_record(c, st, b, now, requests=None):
     catalog = (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
     if SI.gate_on() and not catalog:
         bad = ensure_story_image(c, b)
+        if bad and transient_web(bad) and _defer_for_web(c, b, now, bad): return None
         if bad:
             st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
             log_event(c, {"event": "blocked_by_image_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
@@ -1690,6 +1756,7 @@ def _publish_record(c, st, b, now, requests=None):
     if c.get("link_card"):
         urls = _URL_ANY.findall(b.get("text") or "")
         bad = card_ready(c, urls[0] if urls else "", None if catalog else hashlib.sha256(b["image"]).hexdigest())
+        if bad and transient_web(bad) and _defer_for_web(c, b, now, bad): return None
         if bad:
             st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
             log_event(c, {"event": "blocked_by_card_check", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
@@ -1724,6 +1791,51 @@ def _publish_record(c, st, b, now, requests=None):
     finally:
         save_state(c["state"], st)
     return None
+
+
+def _defer_for_web(c, b, now, why):
+    """t622u: the story page / web node is down or erroring (deploy 502, 500, timeout). The post is NOT blocked and NOT recorded as handled: it waits in _PENDING
+    and the poll loop retries it every ~15 s (page polled every ~2 s) until /wire/<id> is 200, then posts with the /wire link. ALERT once past the 60 s budget.
+    Returns False when it must not wait (story or warning too old: the normal hard gate then blocks it)."""
+    t = time.time()
+    if (b.get("exp_ts") and t > b["exp_ts"]) or hard_gate(c, dict(b, image=b.get("image") or b""), t) in ("story too old",):
+        return False
+    b["_retry"] = True
+    if not b.get("_deferred_at"):
+        b["_deferred_at"] = t
+        _log(f"deferred {b['id']}: web not ready ({str(why)[:100]}); retrying until /wire/{b['id']} is 200 (card is built and held in memory)")
+    fs = b.get("fs") if isinstance(b.get("fs"), (int, float)) else None
+    if fs is not None and t - fs > c.get("budget_s", 60) and not b.get("_alerted"):
+        b["_alerted"] = True
+        _log(f"ALERT over 60s: {b['id']} identified {t - fs:.0f}s ago and still waiting for the web ({str(why)[:80]})")
+        try: log_event(c, {"event": "latency_alert", "id": b["id"], "stage": "web outage", "identify_to_now_s": round(t - fs, 1)})
+        except Exception: pass
+    _PENDING[b["id"]] = b
+    while len(_PENDING) > 12: _PENDING.pop(next(iter(_PENDING)), None)
+    return True
+
+
+def _retry_pending(c, st, live, out, requests=None):
+    """t622u: retry every post that waited for the web; runs first in each poll (and after each scanner-cycle offer)."""
+    if not live: return
+    for sid, b in list(_PENDING.items()):
+        _PENDING.pop(sid, None)
+        t = time.time()
+        if b.get("exp_ts") and t > b["exp_ts"]:
+            _log(f"pending {sid}: its warning expired while the web was down; not posting"); continue
+        okp, waited, tries = wait_story_page(c, sid, t + 10)
+        if not okp:
+            _PENDING[sid] = b
+            if b.get("fs") is not None and t - b["fs"] > c.get("budget_s", 60) and not b.get("_alerted"):
+                b["_alerted"] = True; _log(f"ALERT over 60s: {sid} still waiting for /wire/{sid} to return 200 ({t - b['fs']:.0f}s since identified)")
+            continue
+        b["_retry"] = False
+        pid = _publish_record(c, st, b, time.time(), requests)
+        if b.get("_retry"): continue                   # still not ready: _defer_for_web put it back
+        if pid:
+            out["posted"].append(pid)
+            _log(f"pending {sid}: posted {pid} after the web came back ({b.get('_deferred_at') and int(time.time() - b['_deferred_at'])} s deferred)")
+            if b.get("cluster"): st["clusters"][b["cluster"]] = int(t)
 
 
 def _register_card_async(c, b):
