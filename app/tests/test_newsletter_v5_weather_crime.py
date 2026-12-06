@@ -1,4 +1,4 @@
-import os, sys, unittest
+import unittest.mock, os, sys, unittest
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["NEWSLETTER_SECRET"] = "x" * 40
@@ -91,8 +91,10 @@ class Sections(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(os.path.dirname(V4.__file__), "theme_static", "media", im["name"] + ".b64")))
                 self.assertIn(im["license"], ("Public domain", "CC0", "CC BY 2.0", "CC BY 3.0", "CC BY 4.0")); self.assertTrue(im["page"].startswith("https://commons.wikimedia.org/"))
     def test_weather_local_has_verdict_tiles_strip(self):
+        import nl_images
         w = wx(); iss = dict(self.issue, weather=w)
-        html = "".join(V4._weather(iss, {"base_url": "https://blackout.network"}))
+        with unittest.mock.patch.object(nl_images, "SEEDED", set()), unittest.mock.patch("image_ledger.owner", lambda u: None), unittest.mock.patch("image_ledger.find_dup", lambda **k: None):
+            html = "".join(V4._weather(iss, {"base_url": "https://blackout.network"}))   # an unused catalog photo; pre-ledger ones are retired (nl_images.SEEDED)
         self.assertIn("No major storms headed your way in the next 24 hours.", html)
         for lab in ("TEMPERATURE", "CHANCE OF RAIN", "WIND", "HUMIDITY"): self.assertIn(lab, html)
         self.assertIn("/nlwx/", html); self.assertIn("/bnt/media/nl", html)

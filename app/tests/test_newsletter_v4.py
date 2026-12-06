@@ -3,6 +3,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import newsletter_v4 as V4
 
 class V4Tests(unittest.TestCase):
+    def setUp(self):   # topic-matching tests, not pre-ledger history (nl_images.SEEDED): a fresh ledger with nothing used
+        import tempfile, nl_images, image_ledger, unittest.mock as um
+        self._t = tempfile.TemporaryDirectory(); image_ledger._DB.clear()
+        self._p = [um.patch.dict(os.environ, {"BN_IMAGE_LEDGER": os.path.join(self._t.name, "l.db")}), um.patch.object(nl_images, "SEEDED", set())]
+        for p in self._p: p.start()
+    def tearDown(self):
+        import image_ledger
+        for p in self._p: p.stop()
+        image_ledger._DB.clear(); self._t.cleanup()
     def test_flag(self):
         os.environ.pop("BN_NL_V4", None); self.assertTrue(V4.on({}))
         os.environ["BN_NL_V4"] = "0"; self.assertFalse(V4.on({})); os.environ.pop("BN_NL_V4", None)

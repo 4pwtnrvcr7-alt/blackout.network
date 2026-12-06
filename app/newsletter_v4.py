@@ -69,25 +69,31 @@ def lead_text(it):
     return " ".join(str(it.get(k) or "") for k in ("display_title", "title", "what")) if it else ""
 
 def pick(topic, issue, c, lead=None):
-    """Divider image for one topic in this issue: rotates through the topic's pool one step per issue, so an image never comes
-    back until the whole pool has cycled. For the hazards topic the photo must match the lead story's hazard (quake photo for a
-    quake, never a hurricane); with no matching photo the site's Earth-from-orbit still is used. -> {"src","alt"} or None."""
+    """Divider image for one topic in this issue. Unique forever (Matt pt647u, Dec 5 2026: one lab photo ran about 10 times): nl_images.choose takes
+    the lead story's own /og/card/<id>.jpg, else a catalog photo the image ledger does not hold, else nothing. For the hazards topic a catalog
+    photo must match the lead story's hazard (quake photo for a quake, never a hurricane); with none the Earth-from-orbit still is the only
+    catalog candidate, and once used it is gone for good. -> {"src","alt"} or None (no image)."""
+    import nl_images as NI
     P = pool().get(topic) or pool().get("world") or []
+    hero = False
     if topic == "hazards":
         kind = hazard_kind(lead_text(lead)) if lead is not None else None
         P = [im for im in P if im.get("kind") == kind] if kind else []
-        if not P: return HERO_STILL(c)
+        if not P: P = [{"name": "planet-d.jpg"}]; hero = True
     if not P: return None
-    im = P[issue_no(issue) % len(P)]
+    base = V2._base(c)
+    try: im = NI.choose(issue, f"divider:{topic}", base, P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    except Exception: im = None   # the picture helper must never break a send: no image
+    if not im: return None
     try:
-        if os.path.isdir(os.path.dirname(LOG)):
+        if os.path.isdir(os.path.dirname(LOG)) and im.get("name"):
             import json
             lg = json.load(open(LOG)) if os.path.exists(LOG) else {}
             lg.setdefault(str(issue_no(issue)), {})[topic] = im["name"]
             json.dump(lg, open(LOG, "w"), indent=1)
     except Exception:
         pass
-    return {"src": f"{V2._base(c)}/bnt/media/{im['name']}", "alt": "", "kind": "divider", "credit": None}
+    return {"src": im["src"], "alt": "Earth from orbit" if hero and im.get("name") else "", "kind": "divider", "credit": None}
 
 def _divider(topic, issue, c, first=False, url=None, lead=None):
     im = pick(topic, issue, c, lead=lead)
@@ -312,11 +318,14 @@ def sec_pool():
             _SPOOL = {}
     return _SPOOL
 
-def sec_pick(kind, issue, c):
+def sec_pick(kind, issue, c, lead=None):
+    """Section-header photo (weather / crime): the same one-use rule as the dividers (nl_images). -> URL or None (no photo)."""
+    import nl_images as NI
     P = sec_pool().get(kind) or sec_pool().get("clouds") or []
     if not P: return None
-    im = P[issue_no(issue) % len(P)]
-    return f"{V2._base(c)}/bnt/media/{im['name']}"
+    try: im = NI.choose(issue, f"section:{kind}", V2._base(c), P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    except Exception: im = None
+    return im["src"] if im else None
 
 def _gap(px): return f'<tr><td style="font-size:0;line-height:{px}px;height:{px}px">&nbsp;</td></tr>'
 
@@ -464,7 +473,7 @@ def _crime_rates(rt):
     return out
 
 def _crime_items(cr, c, N, at=None):
-    """Up to 5 real incident rows, newest first, only from the last cr["fresh_hours"] (72 h; newsletter._subscriber_crime already
+    """Up to 5 real incident rows, newest first, only from the last cr["fresh_hours"] (24 h, widened to 48 h only to reach the 3-story floor; newsletter._subscriber_crime already
     filters, this is the second check). Matt t187u, Dec 1 2026: Nov 9-22 headlines went out as "Crime near you"; never again."""
     from datetime import datetime, timezone
     try:
@@ -480,9 +489,10 @@ def _crime_items(cr, c, N, at=None):
         except Exception: age = 999
         if age > float(cr.get("fresh_hours") or 72) or age < -0.5: continue
         meta = f'{E(_d(x.get("date")))} &middot; {E(x.get("place") or "")} &middot; {E(x.get("source") or "")}'.replace(" &middot;  &middot;", " &middot;")
-        rows.append((age > 48, age > 24 * 7, age, dict(x, url=url, meta=meta)))
-    rows.sort(key=lambda r: (r[0], r[1], r[2]))
-    return [r[3] for r in rows][:5]
+        tier = {"local": 0, "region": 1, "national": 2, "world": 3}.get(x.get("tier"), 0)
+        rows.append((tier, age > 48, age > 24 * 7, age, dict(x, url=url, meta=meta)))
+    rows.sort(key=lambda r: r[:4])   # the subscriber's own area first, then the region, the country, the world; newest first inside a tier
+    return [r[4] for r in rows][:5]
 
 def _crime(issue, c, N):
     cr = issue["crime"]
