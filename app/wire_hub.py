@@ -432,7 +432,8 @@ def _reject(title, cat, rank, hosts, official, source_name=""):
         pass
     dedicated = (cat or "").lower() in ("obituary", "patent", "patents", "financial", "space weather",
                                         "spiritual/religious", "people", "ufo/uap", "political")
-    if not official and not dedicated:
+    strict_exempt = (cat or "").lower() in ("obituary", "patent", "patents", "financial", "space weather", "spiritual/religious", "people")   # CD-111 v2: political and ufo/uap beats go through the strict gate too
+    if not official and not strict_exempt:
         # Dec 5 2026 (CD-111, Matt): off-topic stories and false category tags never publish; anything unsure does not publish
         try:
             import wire_strict as WSX

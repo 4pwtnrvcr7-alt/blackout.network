@@ -25,23 +25,23 @@ def on():
 # ---------------------------------------------------------------- exempt official / structured sources
 _STRUCT_SRC = re.compile(
     r"weather\.gov|\bNWS\b|NOAA|seismicportal|USGS|GDACS|EMSC|GeoNet|GEOFON|GFZ|VAAC|SIGMET|MeteoAlarm|IODA|\bJMA\b|BMKG|INGV|AFAD|"
-    r"\bCSN\b|\bSPC\b|EONET|FEMA|tsunami|\bCDC\b|RansomLook|volcan|Seattle Fire|SFPD|Dallas PD|check-for-flooding|GovInfo|"
+    r"\bCSN\b|\bSPC\b|EONET|FEMA|tsunami|\bCDC\b|RansomLook|volcan|Seattle Fire|SFPD|Dallas PD|police dispatch|DataSF|check-for-flooding|GovInfo|"
     r"NIFC|WFIGS|State Dept|Federal Reserve|Federal Register|\bCISA\b|\bKEV\b|\bNVD\b|\bWHO\b|ECDC|ReliefWeb|SWPC|space weather|Met Office|BOM\b|Bureau of Meteorology|"
     r"Environment Agency|Flood warnings|NHC|National Hurricane|FAA\b|NTSB|White House|State Department", re.I)
 _OFFICIAL_HOST = re.compile(
     r"(^|\.)(weather\.gov|usgs\.gov|fema\.gov|noaa\.gov|who\.int|nist\.gov|cisa\.gov|gdacs\.org|cyber\.gc\.ca|geonet\.org\.nz|seismicportal\.eu|"
     r"gfz\.de|gfz-potsdam\.de|sismologia\.cl|check-for-flooding\.service\.gov\.uk|meteo\.dz|ecdc\.europa\.eu|emsc-csem\.org|jma\.go\.jp|"
     r"ncsc\.gov\.uk|cert\.europa\.eu|ready\.gov|nhc\.noaa\.gov|tsunami\.gov|volcano\.si\.edu|metoffice\.gov\.uk|bom\.gov\.au|dwd\.de|"
-    r"meteoalarm\.org|reliefweb\.int|gunviolencearchive\.org|msrc\.microsoft\.com|whitehouse\.gov|state\.gov|defense\.gov|treasury\.gov|"
-    r"justice\.gov|dhs\.gov|va\.gov|ustr\.gov|federalregister\.gov|congress\.gov|senate\.gov|house\.gov|speaker\.gov|supremecourt\.gov|sec\.gov|"
-    r"af\.mil|marines\.mil|spaceforce\.mil|navy\.mil|army\.mil|odni\.gov|dvidshub\.net|nasa\.gov|seattle\.gov|faa\.gov|ntsb\.gov|"
-    r"pm\.gc\.ca|pm\.gov\.au|gov\.uk|governo\.it|gov\.br|gov\.za|president\.go\.ke|beehive\.govt\.nz|setkab\.go\.id|un\.org|europa\.eu|"
-    r"ioda\.inetintel\.cc\.gatech\.edu|inetintel\.cc\.gatech\.edu|cidrap\.umn\.edu|ransomlook\.io|afad\.gov\.tr|ingv\.it|bmkg\.go\.id|csn\.uchile\.cl)$", re.I)
+    r"meteoalarm\.org|reliefweb\.int|gunviolencearchive\.org|msrc\.microsoft\.com|nasa\.gov|seattle\.gov|faa\.gov|ntsb\.gov|"
+    r"ioda\.inetintel\.cc\.gatech\.edu|inetintel\.cc\.gatech\.edu|ransomlook\.io|afad\.gov\.tr|ingv\.it|bmkg\.go\.id|csn\.uchile\.cl)$", re.I)
+# Dec 5 2026 (CD-111 v2): government PRESS-RELEASE hosts (whitehouse.gov, gov.uk, army.mil, dvidshub.net, va.gov, europa.eu, un.org, gov.za, ...) and
+# news outlets (cidrap.umn.edu) are not event feeds: "New medal to recognise magistrates" or "Quick takes" must pass the same gate as any outlet.
 _OPINION_SRC = re.compile(r"\bopinion\s*[|:/\-–—]|\b(?:editorial|letters?|commentary|columns?|columnists?|blog|podcast|horoscope|dear abby|gossip)\b", re.I)
 
 
 # ---------------------------------------------------------------- neutralize collisions (names / figures of speech that contain a threat word)
 _NEUTRAL = re.compile(
+    r"\bwhat\s+killed\s+(?:her|his|their|my|the)\b.{0,30}\b(?:career|campaign|bid|hopes|chances|deal|bill|momentum)\b|\band\s+a\s+storm\b|"
     r"\bstorm\s+(?:drains?|water|sewers?|chaser|chasers|shelters?)\b|\bflood\s+of\s+(?:AI|new|bad|complaints|calls|emails|messages|applications|content|memes|cash|money|requests|tributes|support|orders|interest)\w*|"
     r"\b(?:fire|brain|twitter|social[- ]media|media|political|perfect)\s*storm\b|\bstorm\s+(?:of|over|in a)\b|\bstorm\s+clouds\b|"
     r"\b(?:political|electoral|cultural|economic|financial|social|ratings)\s+(?:earthquake|bomb|bombshell|tsunami|firestorm|meltdown|explosion|war|battle|blackout)\b|"
@@ -69,7 +69,7 @@ _FORMAT = re.compile(
     r"^\s*(?:letters?|opinion|editorial|commentary|analysis|explainer|column|dear abby|ask amy|ask the|insight|perspective|review|recap|live updates?)\s*[:|\-–—]|"
     r"^\s*(?-i:(?!(?:[A-Z]+ )*(?:ALERT|NEWS|UPDATE|UPDATES|BREAKING|WATCH|WARNING|ADVISORY|TRAFFIC|WEATHER|CRIME|LIVE|EXCLUSIVE|DEVELOPING|URGENT|HAPPENING|REPLAY|VIDEO)\b)(?:[A-Z][A-Z.'’\-]{2,} [A-Z][A-Z.'’\-]{2,}(?: [A-Z][A-Z.'’\-]{2,}){0,2}|[A-Z][A-Z.'’\-]{6,}):\s)|\s[—–-]\s*(?-i:[A-Z][A-Z .'’\-]{5,}$)|"
     r"\bdear abby\b|\bask amy\b|\bwhat to (?:know|expect|watch)\b|\bhere(?:'s| is| are) (?:what|why|how|the)\b|\beverything you need to know\b|\bexplained\b|"
-    r"\b(?:opinion|analysis|editorial|commentary|op-ed|essay|column|podcast|newsletter|interview|q&a|in pictures|photos?|photo gallery|video|watch|listen|livestream|live blog)\s*[:|]|"
+    r"\b(?:opinion|analysis|editorial|commentary|op-ed|essay|column|podcast|newsletter|interview|talk|q&a|in pictures|photos?|photo gallery|video|watch|listen|livestream|live blog)\s*[:|]|"
     r"!\s*$|\b(?:you won't believe|shocking|heartbreaking|heartbroken|hilarious|adorable|viral|goes viral|trending)\b|"
     r"^\s*(?:top|best|worst)\s+\d+\b|^\s*(?:these|this|here|meet|inside|look|a look|all sides|the (?:real|hidden|untold))\b|\b(?:ten|\d+)\s+(?:questions|reasons|lessons|facts)\b|\b(?:is|are) becoming\b|\brecord number of\b|\bfigures show\b|\bstatistics\b|\b\d+\s+(?:things|ways|reasons|tips|signs|best)\b|\bhow to\b|\bwhat it means\b|\bthe (?:truth|prophecy|secret|story|case|shame|legacy|rise|fall|mystery) (?:of|behind|about)\b|"
     r"\barchive\b|\b(?:sunny solution|word of the year|a look back|looking back|year in review|through the years|remembered|remembers|reflects?|reflection|prophecy|legendary|iconic|rocked by|only two left|close calls?|almost died|private diary|diary revealed)\b", re.I)
@@ -102,8 +102,8 @@ _SOFT = re.compile(
     r"warns? of|warning of|fears? of|could|may|might|plans to|aims? to|seeks? to|bids? to|looks? to|hopes? to|"
     r"stockpil\w+|prepar\w+|readiness|resilien\w+|capacity|strengthen\w*|boost\w*|improv\w+|promote\w*|empower\w*|reform\w*|"
     r"reduced?|relief for|property tax|compensation|insurance|insurer|liabilit\w+|scooter owner|policy voids|fake insurance|"
-    r"hold flood drill|flood control bill|rivalry|spills onto|podium|governor rivalry|gofundme|mourns|fire safety|safety (?:education|week|tips|campaign)|education|will (?:guard|deploy|patrol)|advocates?|memory|memories|pearl harbor|world war|wwii|ww2|ww3|d-day|new jail|counter terror)\b", re.I)
-_SOFT_OVERRIDE = re.compile(r"\b(?:mauled|to death|riots?|rioters?|protesters?|clash\w*|tear gas|killed|kills|dead|dies|died|death toll|fatal\w*|injur\w+|wounded|shot|stabb\w*|murder\w*|arrest\w*|charged|crash\w*|explosions?|blasts?|hostages?|kidnap\w*|abduct\w*|evacuat\w+|missing|trapped|rescued|bushfires?|wildfires?|blizzard|hurricane|typhoon|cyclone|tornado|earthquake|ransomware|breach\w*|outbreak|cyber-?attacks?|hacked?|offline|exploit\w*|vulnerab\w+|flaws?|attacked|shelling|bombed|bombing|gunm[ae]n|massacre|casualt\w+|shootings?|stabbed|explosives?|arson\w*)\b", re.I)
+    r"hold flood drill|flood control bill|rivalry|spills onto|podium|governor rivalry|gofundme|mourns|fire safety|safety (?:education|week|tips|campaign)|education|will (?:guard|deploy|patrol)|advocates?|advocacy|warn(?:s|ed|ing)? (?:about|against)|caution|disburse\w*|memory|memories|pearl harbor|world war|wwii|ww2|ww3|d-day|new jail|counter terror)\b", re.I)
+_SOFT_OVERRIDE = re.compile(r"\b(?:sentenced (?:to|for)|convicted of|jailed (?:for|\d+)|pleaded (?:guilty|no)|indicted (?:on|for)|executed|smuggl\w+|(?:red|orange) alert|overflow\w*|mauled|to death|riots?|rioters?|protesters?|clash\w*|tear gas|killed|kills|dead|dies|died|death toll|fatal\w*|injur\w+|wounded|shot|stabb\w*|murder\w*|arrest\w*|charged|crash\w*|explosions?|blasts?|hostages?|kidnap\w*|abduct\w*|evacuat\w+|missing|trapped|rescued|bushfires?|wildfires?|blizzard|hurricane|typhoon|cyclone|tornado|earthquake|ransomware|breach\w*|outbreak|cyber-?attacks?|hacked?|offline|exploit\w*|vulnerab\w+|flaws?|attacked|shelling|bombed|bombing|gunm[ae]n|massacre|casualt\w+|shootings?|stabbed|explosives?|arson\w*)\b", re.I)
 # aftermath / soft words that do NOT block when an incident verb is also present (checked separately in _incident_ok)
 
 # ---------------------------------------------------------------- per-category evidence (headline only; every test is on the neutralized title)
@@ -126,18 +126,18 @@ _WX_IMPACT = re.compile(
     r"slam\w*|swamp\w*|inundat\w*|submerg\w*|overflow\w*|red alert|state of emergency|disaster)\b", re.I)
 _FORECAST = re.compile(r"\b(?:forecasts?|chance of|quiet weather|drying out|what to expect|first alert|weather (?:update|outlook|tonight|today)|sunny|warm weekend|warm(?:s|ing)? up|cool(?:s|ing)? down|outlook|soggy|mild|temps?)\b", re.I)
 _WRECK_CORE = re.compile(
-    r"\b(?:crash(?:es|ed)?|collisions?|collided|derail\w*|capsiz\w+|sank|sinks|sinking|ran aground|plane|aircraft|helicopter|jet|train|bus|ferry|boat|ship|vessel|"
+    r"\b(?:accidents?|construction site|workplace|crane|scaffold\w*|drill rod|crash(?:es|ed)?|collisions?|collided|derail\w*|capsiz\w+|sank|sinks|sinking|ran aground|plane|aircraft|helicopter|jet|train|bus|ferry|boat|ship|vessel|"
     r"truck|lorry|trucks|suv|van|minibus|tractor|rickshaw|highway|expressway|crushed|car|vehicle|driver|motorcycle|motorist|cyclist|pedestrian|scooter|collaps\w+|explosions?|blasts?|gas leak|chemical|spill|blaze|tunnel|bridge|dam\b|mine|"
     r"building|factory|plant|refinery|pipeline|ran over|run over|struck by|hit by|hit-and-run|plunge\w*|overturn\w*|burst|blown up)\b", re.I)
 _CRIME_STRONG = re.compile(
-    r"\b(?:arrest\w*|charged|charges|indict\w+|sentenced|convicted|pleads? guilty|pleaded guilty|found guilty|jailed|manhunt|suspects?|wanted|killed|kills|shot|shoots|shooting|"
+    r"\b(?:ends? in blood|(?:was|were|been) executed|(?:US|U\.S\.|state) executed|carries? out (?:the )?(?:lawful )?sentence|escape\w* (?:from )?(?:prison|jail)|search for (?:the )?(?:ex-|escaped|fugitive)\w*|arrest\w*|charged|charges|indict\w+|sentenced|convicted|pleads? guilty|pleaded guilty|found guilty|jailed|manhunt|suspects?|wanted|killed|kills|shot|shoots|shooting|"
     r"stabb\w*|murder\w*|homicide|manslaughter|robber\w*|robbed|burglar\w*|assault\w*|kidnap\w*|abduct\w*|rape\w*|sexual abuse|abused|traffick\w+|fraud\w*|scam\w*|smuggl\w+|seiz\w+|"
     r"raid(?:s|ed)?|gunm[ae]n|carjack\w*|arson|beaten|beats|slain|massacre|hostages?|extort\w*|bribery|embezzl\w+|laundering|poach\w+|"
     r"fir\b|police|cops|detained|custody|deport\w+|ICE\b|fugitive|inmate|prison riot|escap\w+|"
     r"found dead|bod(?:y|ies) (?:found|discovered|recovered)|body of|remains (?:found|discovered)|death investigation|suspicious death|homicide investigation|reward|crime stoppers|accused of|intoxicated|dui|drunk driv\w+|amber alert|missing child|sentences|jail|prison|judge|trial|sentenc\w+|remand\w*|bail|verdict|killing|killings|killer|convict\w+|explosives?|explosive devices?|weapons?|gun parts|firearms?|discharged|missing|aangehouden|overval\w*|arson\w*|shootings?|attack(?:s|ed)?|locked up|injured|thugs?|brawl|home invasion|pipe bomb|bomb threats?|bomb|lockdown|swat|standoff|hit-and-run|overdose\w*|dealer\w*|drugs?|fentanyl|cocaine|"
     r"gang\w*|sniper|threatened|threats?|stalk\w+|harass\w+|trespass\w*|vandal\w*|looting|looted|graffiti|hate crime|swastika|antisemit\w+|bomb scare)\b", re.I)
 _THEFT = re.compile(r"\b(?:stolen|theft|thieves|steal|steals|stole)\b", re.I)
-_THEFT_SERIOUS = re.compile(r"\b(?:police|arrest\w*|suspects?|charged|jewel\w*|cash|\$\s?\d|£\s?\d|€\s?\d|rs\.?\s?\d|million|billion|vehicles?|cars?|trucks?|armed|gun|ring|gang|burglar\w*|robber\w*|catalytic|cattle|copper|cable|crypto)\b", re.I)
+_THEFT_SERIOUS = re.compile(r"\b(?:statues?|monuments?|sculptures?|plaques?|bronze|transformers?|manholes?|police|arrest\w*|suspects?|charged|jewel\w*|cash|\$\s?\d|£\s?\d|€\s?\d|rs\.?\s?\d|million|billion|vehicles?|cars?|trucks?|armed|gun|ring|gang|burglar\w*|robber\w*|catalytic|cattle|copper|cable|crypto)\b", re.I)
 _QUIRKY = re.compile(r"\b(?:gnomes?|garden ornaments?|roundabout|dumped in bins|leaving residents|tabby|kitten|puppy|cat stuck|stuck in (?:a )?(?:tree|drain)|sneaks under|horse rescued|septic tank|goat|alpaca|alligators?|rescues? (?:a |an )?(?:dog|cat|puppy|kitten|horse|cow|deer)|llama|pumpkin|snowman|santa (?:claus|hats?|run|sleigh|parade|visits?)|nativity|inflatable|k-?9|police dog|storm drain|stuck in a|owl|deer|elk|rhino|whale|dolphin|seal pup|squirrel|raccoon)\b", re.I)
 _WAR = re.compile(
     r"\b(?:bomb\w*|tankers?|seafarers?|sailors?|merchant (?:ship|vessel)s?|friendly fire|f-?16s?|projectiles?|rockets?|f-?16s?|downed|russia|russians?|ukrainian|iranian|israeli|houthis?|idf|us forces|u\.s\. forces|iranian|palestinian|gaza|kyiv|kharkiv|zaporizhzhia|sloviansk|donetsk|odesa|lebanon|yemen|sudan|syria|hormuz|"
@@ -146,10 +146,10 @@ _WAR = re.compile(
     r"strikes? (?:on|in|near|kill\w*|hit|target\w*)|attacks? (?:on|in|near|kill\w*|hit|target\w*|a mine|by)|ballistic|nuclear|sanctions|hostages?|annex\w*|occupation|killed in (?:gaza|ukraine|lebanon|syria|sudan|yemen|iran))\b", re.I)
 _WAR_KIN = re.compile(r"\b(?:airstrikes?|air strikes?|missiles?|drones?|shell(?:ing|ed)|artillery|bomb\w*|rockets?|gunm[ae]n|militants?|terrorists?|ceasefire|offensive|invasion|attacked|downs?|downed|shot down|intercept\w*|casualt\w+|killed|fatalities)\b", re.I)
 _WAR_HARM = re.compile(r"\b(?:killed|kills|dead|dies|died|injur\w+|wounded|casualt\w+|massacre|hostages?|abduct\w*|kidnap\w*|fatalit\w+|destroyed|missing)\b", re.I)
-_WAR_ACT = re.compile(r"\b(?:strike|strikes|struck|attack|attacks|attacked|killed|kills|hit|hits|shelled|shelling|bombed|bombing|destroyed|downed|shot down|intercept\w*|advance\w*|captur\w+|seiz\w+|invade\w*|launch(?:es|ed)?|fired|fires|wounded|dead|dies|casualt\w+|offensive|ceasefire|truce|blockade)\b", re.I)
+_WAR_ACT = re.compile(r"\b(?:downing|strike|strikes|struck|attack|attacks|attacked|killed|kills|hit|hits|shelled|shelling|bombed|bombing|destroyed|downed|shot down|intercept\w*|advance\w*|captur\w+|seiz\w+|invade\w*|launch(?:es|ed)?|fired|fires|wounded|dead|dies|casualt\w+|offensive|ceasefire|truce|blockade)\b", re.I)
 _CYBER_CORE = re.compile(r"\b(?:cyber-?attacks?|cyber attacks?|cyber incident|cyber breach|ransomware|data breach|data leak|breached|breach|hackers?|hacked?|hacking|hacks\b|malware|phishing|vulnerabilit\w+|zero-?day|ddos|spyware|botnet|infostealer|leaked data|stolen data|encryption|backdoor|cve-\d+)\b", re.I)
 _CYBER_REAL = re.compile(
-    r"\b(?:hit|hits|suffers?|suffered|struck|targets?|targeted|disrupt\w*|knocked|offline|taken offline|breach(?:ed|es)?|leak(?:ed|s)?|steal\w*|stole|stolen|exploit\w*|compromis\w+|"
+    r"\b(?:cyber-?attacks?|cyber attacks?|cyber incident|hit|hits|suffers?|suffered|struck|targets?|targeted|disrupt\w*|knocked|offline|taken offline|breach(?:ed|es)?|leak(?:ed|s)?|steal\w*|stole|stolen|exploit\w*|compromis\w+|"
     r"ransomware|expos\w+|vulnerabilit\w+|zero-?day|attack\w*|claims?|discloses?|confirms?|patch\w*|ddos|infect\w+|malware|backdoor|campaign|hackers?)\b", re.I)
 _CYBER_PREVENT = re.compile(r"\b(?:warnings? of|warns? of|fears? of|must|should|needs? to|preparedness|prepar\w+|attractive target|considers?|strategy|stockpil\w+|ready for|lagging|calls? for|urges?|expert|consultant|founder|secure|strengthen\w*)\b", re.I)
 _DISEASE_CORE = re.compile(r"\b(?:outbreaks?|epidemics?|pandemic|measles|ebola|cholera|mpox|monkeypox|new cases|case count|cases of|flu cases|bird flu|h5n1|avian flu|dengue|malaria|polio|tuberculosis|covid|flu|salmonella|listeria|e\. ?coli|scabies|meningitis|hepatitis|rabies|anthrax|plague|virus|infections?|contaminat\w+|(?:food|product|cakes?|meat|cheese|milk|salad|produce|eggs?) recalls?)\b", re.I)
@@ -185,7 +185,7 @@ _FIRE_INC = re.compile(r"\b(?:(?:house|home|apartment|building|warehouse|commerc
 
 _POLICE_CTX = re.compile(r"\b(?:police|officers?|deputies|sheriff\w*|swat|kpd|nypd|lapd|court|judge|sentence[sd]?|jailed|prosecutors?|arrest\w*|warrants?)\b", re.I)
 _MIL_CTX = re.compile(r"\b(?:russian?|ukrain\w+|military|army|troops|soldiers?|israel\w*|iran\w*|houthis?|hamas|hezbollah|idf|nato|missiles?|airstrikes?|war|gaza|rsf|pakistan\w*|taliban|junta|separatists?|insurgents?|militants?|terroris\w+|cartel\w*|hostages?|gunmen)\b", re.I)
-_HARD = re.compile(r"\b(?:sues?|sued|lawsuit|compensation|insurer|insurance polic\w+|liabilit\w+|tribunal|MACT|fish fry|fundrais\w+|gofundme|donat\w+|vigils?|candlelight|funeral expenses|farewell|laid to rest|last respects|burial|campaigns? for|petitions?|tougher penalt\w+|unveils?|showcases?|new data|data shows?|report finds|survey|audience|woke|antifa|is (?:right|wrong) to|then (?:he |she )?(?:gets|got) arrested|then (?:faced|fined|hit|realis\w+|realiz\w+)|picking up the pieces|trauma that|sleepless|reparations?|wants|fire hall|revenue|backs|holding up|delays? in|morning brief|evening brief|daily brief|newsletter|speaks? (?:for|out|exclusively)|live on tv|goes viral|talks? (?:about )?wildfire|makers|manufacturers?|race to build|home-grown|the full story|the lessons?|annually|unacceptable|statement by the)\b|^the full story|\b(?:congressm[ae]n|senator|mayor|governor)\b.{0,25}\btalks?\b|\bhelp fund\b|\bSh\d+bn\b", re.I)
+_HARD = re.compile(r"\b(?:news brief|news roundup|news wrap|news digest|top stories|morning brief|evening brief|morning briefing|evening briefing|bulletin|\w+ talk\s*:|to prevent (?:recurring|future|further|more)|stricter (?:enforcement|rules|laws|penalties)|(?:experts?|analysts?|professors?|activists?) (?:advocates?|urges?|calls?)|became a hero|was proven|baseless|propaganda|exit door|chair under threat|response will be (?:greater|stronger)|massacre (?:site|memorial|museum|anniversary)|in doubt|establishes? (?:an? )?(?:\w+ )?(?:group|commission|task force|committee|mechanism)|cost of \w+:|disbursement|delivery of homes|(?:slams?|hits out at|lashes out at|blasts|takes? a dig at|mocks?|taunts?)\s+(?:the\s+)?(?:cong\w*|bjp|aap|tmc|opposition|govt|government|centre|pm|modi|trump|biden|democrats?|republicans?|labou?r|tories|minister|mps?|mlas?|leaders?|party)|rejects? (?:\w+[\u2019']s |the )?claims?|(?:after|since|following) (?:the )?(?:january|february|march|april|may|june|july|august|september|october|november) (?:\w+ )?(?:attack|shooting|fire|incident|killings?)|sues?|sued|lawsuit|compensation|insurer|insurance polic\w+|liabilit\w+|tribunal|MACT|fish fry|fundrais\w+|gofundme|donat\w+|vigils?|candlelight|funeral expenses|farewell|laid to rest|last respects|burial|campaigns? for|petitions?|tougher penalt\w+|unveils?|showcases?|new data|data shows?|report finds|survey|audience|woke|antifa|is (?:right|wrong) to|then (?:he |she )?(?:gets|got) arrested|then (?:faced|fined|hit|realis\w+|realiz\w+)|picking up the pieces|trauma that|sleepless|reparations?|wants|fire hall|revenue|backs|holding up|delays? in|morning brief|evening brief|daily brief|newsletter|speaks? (?:for|out|exclusively)|live on tv|goes viral|talks? (?:about )?wildfire|makers|manufacturers?|race to build|home-grown|the full story|the lessons?|annually|unacceptable|statement by the)\b|^the full story|\b(?:congressm[ae]n|senator|mayor|governor)\b.{0,25}\btalks?\b|\bhelp fund\b|\bSh\d+bn\b", re.I)
 _HAZ_EVT = re.compile(r"\b(?:flood\w*|storms?|wildfires?|bushfires?|tornado\w*|hurricane|typhoon|cyclone|blizzard|landslides?|mudslides?)\b", re.I)
 _HAZ_CUE = re.compile(r"\b(?:amid|after|due to|during|hit by|hits|swamp\w*|cut off|stranded|rescued|rescues?|evacuat\w+|evacuees?|killed|dead|died|injur\w+|damage\w*|submerged|closed|escape\w*|washed|inundat\w*|displac\w+|victims?|trapped|destroy\w*|knocked out|outages?)\b", re.I)
 _HAZ_FUTURE = re.compile(r"\b(?:expected|could|may|might|will|threat|risk|concerns?|prepare\w*|ahead of|forecast\w*|drill|funding|appeals?)\b", re.I)
@@ -200,7 +200,51 @@ def hazard_incident(t):
 
 
 _ANIMAL = re.compile(r"\b(?:animals?|elephants?|rhinos?|lions?|deer|wolf|wolves|cats?|dogs?|tigers?|cubs?|leopards?|alligators?|crocodiles?|monkeys?|bears?|horses?|cattle|cows?|birds?|puppy|puppies|kittens?|wildlife)\b", re.I)
-_HUMAN = re.compile(r"\b(?:man|woman|men|women|child|children|boys?|girls?|people|persons?|teen\w*|police|officers?|deputies|owners?|residents?|workers?|farmers?|hikers?|swimmers?|drivers?|passengers?|victims?|babies|baby|mother|father|couple|family|arrest\w*|charged|suspects?|sitter|sheriff|dead|injured|accused|shoot\w*|stabb\w*|shot|uncle|aunt|niece|nephew|brother|sister|grandmother|grandfather|intruder|inmate|prisoner|wife|husband|son|daughter|mom|dad|killed|dies|died)\b", re.I)
+_HUMAN = re.compile(r"\b(?:man|woman|men|women|child|children|boys?|girls?|people|persons?|teen\w*|police|officers?|deputies|owners?|residents?|workers?|farmers?|hikers?|swimmers?|drivers?|passengers?|victims?|babies|baby|mother|father|couple|family|arrest\w*|charged|suspects?|sitter|sheriff|accused|shoot\w*|stabb\w*|shot|uncle|aunt|niece|nephew|brother|sister|grandmother|grandfather|intruder|inmate|prisoner|wife|husband|son|daughter|mom|dad)\b", re.I)
+
+
+# Dec 5 2026 (CD-111 v2): a concrete violent / legal / hazard incident outranks the sport, entertainment and lifestyle vetoes
+# ("Career criminal accused of shooting rapper inside NYC barbershop", "South African golfer jailed 40 years for smuggling cannabis").
+_INC_VIOL = re.compile(r"\b(?:shot (?:dead|and killed|to death)|shooting|shootings|shoots|stabb(?:ed|ing)|stabs|murder(?:ed|s)?|homicides?|slain|gunmen|gunman|gunfire|kidnapp?(?:ed|ing)|abduct(?:ed|ion)|"
+                       r"(?:killed|kills|dead|dies|died|injured|wounded|hospitali[sz]ed)\b)", re.I)
+_INC_LEGAL = re.compile(r"\b(?:(?:qualified|aggravated|felony|first-degree|second-degree|attempted) (?:homicide|murder)|homicide (?:case|trial|investigation)|murder (?:trial|charges?|case|suspect)|arrested|charged with|charged after|accused of|sentenced|jailed|convicted|indicted|pleads? guilty|pleaded guilty|manhunt|cyber-?attack|ransomware|data breach)\b", re.I)
+_INC_VICTIM = re.compile(r"\b(?:man|woman|men|women|boy|girl|child|children|teen\w*|people|police|cops|officers?|deputies|suspect|victims?|driver|passengers?|residents?|worker|workers|inside|outside|bar|club|barbershop|home|house|school|street|mall|store|shop|attack)\b", re.I)
+_SPORT_FIG = re.compile(r"\b(?:shooting (?:guard|percentage|touch|stroke|slump|woes|struggles)|killed it|dead in the water|dead heat|dies down|die-hard|killing spree of (?:goals|points)|shot clock)\b", re.I)
+
+
+def incident(t):
+    """A concrete violent, legal or cyber incident with a human or place context (not a figure of speech from sport)."""
+    if _SPORT_FIG.search(t):
+        return False
+    return bool((_INC_LEGAL.search(t)) or (_INC_VIOL.search(t) and _INC_VICTIM.search(t)))
+
+
+_ARMED = re.compile(r"\b(?:bandits?|insurgents?|militants?|terroris\w+|jihadists?|rebels?|massacre|bloodbath|hostages?|herders|paramilitar\w+|(?:plateau|benue|zamfara|kaduna|borno|katsina|kwara|niger state|southern kaduna)\b.{0,20}\b(?:attacks?|killings?|violence)|"
+                    r"attacks?\s+(?:at|on|in)\s+(?:a |the )?(?:\w+ )?(?:mine|base|checkpoint|camp|convoy|village|villages|army post|military)|troops|soldiers?|frontline)\b", re.I)
+_ANIMAL_ATTACK = re.compile(r"\b(?:tigers?|lions?|lioness(?:es)?|leopards?|bears?|sharks?|crocodiles?|alligators?|snakes?|wolf|wolves|elephants?|hippos?|cane corsos?|pit ?bulls?|bull|buffalo|cobras?)\b.{0,60}\b(?:kill\w*|mauled?|attack\w*|bit|bitten|dies|died|death|fatal\w*|search operation|missing|escap\w+)\b|"
+                            r"\b(?:kill\w*|mauled?|attack\w*|bitten|death|fatal\w*)\b.{0,60}\b(?:by|from|of) (?:a |an |the |\d+ |two |three |four )?(?:tigers?|lions?|leopards?|bears?|sharks?|crocodiles?|alligators?|snakes?|wolf|wolves|elephants?|dogs?|cane corsos?)\b", re.I)
+_VEH_FIRE = re.compile(r"\b(?:truck|car|bus|vehicle|tanker|lorry|van|tram|train|trailer|motorcycle|moped)\b.{0,40}\b(?:fire|blaze|burn\w*|flames)\b|\b(?:fire|blaze)\b.{0,30}\b(?:truck|car|bus|vehicle|tanker|lorry|van|tunnel|highway|expressway|spillway|bridge)\b", re.I)
+_ROAD_ACC = re.compile(r"\b(?:road|traffic|rail|train|industrial|work(?:place)?|construction|non-?combat\w*|training|mining|aviation|plane|boat|hit-and-run) (?:accidents?|crash\w*|collisions?)\b|\bhit-and-run\b|\baccident\b", re.I)
+_FUGITIVE = re.compile(r"\b(?:fugitive|manhunt|on the run|escape\w* (?:from )?(?:prison|jail|custody)|(?:prison|jail) (?:break|escape)|escaped (?:prisoner|inmate|convict)s?|search(?:ing)? for (?:the |an? )?(?:\w+ )?ex-\w+|cinematic escape)\b", re.I)
+
+
+def _prefer(t, key):
+    """The category a headline clearly belongs to when its stored one is a known misfile (None = no strong opinion)."""
+    if re.search(r"\bexecut(?:ed|es|ion)\b.{0,60}\b(?:terrorist|killer|murderer|inmate|prisoner|convicted|condemned|psychiatrist|ex-\w+)\b|\b(?:US|U\.S\.|state) executed\b|\bcarries? out (?:the )?(?:lawful )?sentence\b", t, re.I):
+        return "crime"
+    if _ANIMAL_ATTACK.search(t) and not _ROAD_ACC.search(t) and (_HUMAN.search(t) or re.search(r"\b(?:shark|tiger|lion\w*|leopard|bear|crocodile|alligator|elephant)\b.{0,30}\battack", t, re.I)):
+        return "hazard"
+    if _VEH_FIRE.search(t) and (_HARM.search(t) or re.search(r"\b(?:tunnel|highway|expressway|traffic|lane|closure|closed|spillway|bridge)\b", t, re.I)):
+        return "wreck"
+    if _ROAD_ACC.search(t) and _HARM.search(t) and not _ARMED.search(t):
+        return "wreck"
+    if _ARMED.search(t) and (_HARM.search(t) or _WAR_ACT.search(t)) and not _POLICE_CTX.search(t):
+        return "conflict"
+    if _HAZ_MISC.search(t) and not _WX_CORE.search(t) and not _FIRE_INC.search(t) and not _POLICE_CTX.search(t):
+        return "hazard"
+    if _FUGITIVE.search(t) and not _WAR.search(re.sub(r"terroris\w+", "", t, flags=re.I)):
+        return "crime"
+    return None
 
 
 def ok_for(key, t, rank=0):
@@ -224,7 +268,7 @@ def ok_for(key, t, rank=0):
     if k == "wreck":
         if not _WRECK_CORE.search(t):
             return False
-        return bool(_HARM.search(t) or re.search(r"\b(?:crash\w*|collision|collided|derail\w*|capsiz\w+|sank|sinks|ran aground|explosions?|blasts?|gas leak|spill|collaps\w+|plunge\w*|overturn\w*|blaze|burst|(?:catch(?:es)?|caught) fire|on fire)\b", t, re.I))
+        return bool(_HARM.search(t) or re.search(r"\b(?:crash\w*|collision|collided|derail\w*|capsiz\w+|sank|sinks|ran aground|explosions?|blasts?|gas leak|spill|collaps\w+|plunge\w*|overturn\w*|blaze|burst|(?:catch(?:es)?|caught) fire|on fire)\b", t, re.I) or _VEH_FIRE.search(t))
     if k == "crime":
         if not _CRIME_STRONG.search(t) and not (_THEFT.search(t) and _THEFT_SERIOUS.search(t)):
             return False
@@ -289,7 +333,9 @@ def _verdict(title, key, rank, src_flag):
     raw = re.sub(r"^\s*(?:video|watch|replay|photos?|live|live updates?|breaking|update|updated|just in|developing)\s*[:|\-–—]\s*", "", _n(title), flags=re.I)
     _q = re.match(r"^\s*[\u2018'\u201c\"][^\u2019'\u201d\"]{3,120}[\u2019'\u201d\"]:?\s*(.+)$", raw)
     if _q and (_CRIME_STRONG.search(_q.group(1)) or _HARM.search(_q.group(1))):
-        raw = _q.group(1)          # a quote lead-in ('I am not X:') does not hide a real court/crime/incident headline
+        raw = re.sub(r"^(?:this|it|that) (?:was|is) (?:the |a |an )?", "", _q.group(1), flags=re.I)   # a quote lead-in ('I am not X:', '"They are shooting at him": this was the kidnapping of ...') does not hide a real court/crime/incident headline
+    # "... : 5 things to know Saturday" / "| What to know" is a roundup tag on a real headline, not a feature
+    raw = re.sub(r"\s*[:|\-\u2013\u2014]\s*(?:\d+|five|four|three|six|seven|ten) (?:things|stories|takeaways|key points|facts)(?: to know| you need to know)?(?: (?:today|tonight|tomorrow|this (?:morning|evening|weekend)|monday|tuesday|wednesday|thursday|friday|saturday|sunday))?\s*$", "", raw, flags=re.I)
     t = _n(neutralize(raw))
     if not raw:
         return (False, key, "empty headline")
@@ -308,22 +354,32 @@ def _verdict(title, key, rank, src_flag):
     _sport_death = bool(re.search(r"\b(?:boxer|fighter|wrestler|player|athlete|runner|jockey|cyclist|rider|swimmer|diver|footballer|goalkeeper)\b.{0,40}\b(?:dies|died|dead|killed|death)\b", t, re.I))
     if _sport_death:
         return (True, key if key in ("deaths", "crime", "wreck") else "deaths", None)
-    if _ENT.search(t) and not _VIOLENT_RESCUE.search(t) and not (key == "deaths" and obit):
+    inc = incident(t)
+    if _ENT.search(t) and not inc and not _VIOLENT_RESCUE.search(t) and not (key == "deaths" and obit):
         return (False, key, "sport / entertainment / lifestyle")
-    if _ENT.search(t) and _VIOLENT_RESCUE.search(t) and not re.search(r"\b(?:arrested|charged|indicted|shot|stabbed|murdered|slain|killed|riot\w*|clash\w*|bomb\w*|hostage\w*|kidnap\w*|abduct\w*|evacuat\w+|stampede|assault\w*|rape\w*|gunman|gunmen|gunfire|tear gas|injured|wounded)\b", t, re.I):
+    if _ENT.search(t) and _VIOLENT_RESCUE.search(t) and not inc and not re.search(r"\b(?:arrested|charged|indicted|shot|stabbed|murdered|slain|killed|riot\w*|clash\w*|bomb\w*|hostage\w*|kidnap\w*|abduct\w*|evacuat\w+|stampede|assault\w*|rape\w*|gunman|gunmen|gunfire|tear gas|injured|wounded)\b", t, re.I):
         return (False, key, "sport / entertainment / lifestyle")
-    if _SPORT_CTX.search(t) and not _STRONG_HARM.search(t) and key not in ("politics", "markets"):
+    if _SPORT_CTX.search(t) and not inc and not _STRONG_HARM.search(t) and key not in ("politics", "markets"):
         return (False, key, "sport / entertainment / lifestyle")
     if rank >= 7:
         return (True, key if key else "other", None)
-    if _SOFT.search(t) and not _SOFT_OVERRIDE.search(t) and key != "politics":
+    _ts = re.sub(r"\b(?:could|may|might)\b", " ", t, flags=re.I) if key == "uap" else t     # "Government could hold records on egg-shaped UFO" is UAP news, not a plan
+    _pol = key == "politics" or (key in ("other", "") and _POL_ACTOR.search(t) and _POL_ACT.search(t) and not _GOSSIP.search(t))   # a legislature / head of state acting is political news even when the feed gave no tag
+    if _SOFT.search(_ts) and not _SOFT_OVERRIDE.search(t) and not _pol:
         return (False, key, "soft story (policy, ceremony, promotion, aftermath, warning-of or plan)")
     if key == "deaths" and obit:
         return (True, "deaths", None)
     if obit and not _incident_text(t):
         return (True, "deaths", None)
+    pref = _prefer(t, key)
+    if pref and key not in ("quake", "cyber", "disease", "markets", "deaths", "uap", "space"):
+        return (True, pref, None)        # each _prefer rule carries its own evidence (a real incident of that kind)
     if key and key not in ("other", "") and ok_for(key, t, rank):
         return (True, key, None)
+    if key in ("politics", "scandal", "faith", "people") and (inc or re.search(r"\b(?:vandal\w*|booked for|set ablaze|torched)\b", t, re.I)):
+        for k in ("crime", "unrest", "wreck", "hazard", "weather", "conflict"):
+            if ok_for(k, t, rank):
+                return (True, k, None)
     if key in ("politics", "scandal", "faith", "people", "markets", "uap", "space", "deaths"):
         return (False, key, "no concrete incident of its category in the headline")
     for k in _ORDER:
@@ -367,7 +423,7 @@ def is_english(title):
         toks = re.findall(r"[^\W\d_]+", (title or "").lower())
         en = sum(1 for x in toks if x in _T._EN)
         fw = sum(1 for x in toks if x in _T._ALLFW)
-        if fw >= 2 or (en <= 1 and len(toks) >= 5):
+        if fw >= 2:           # Dec 5 2026 (CD-111 v2): the old "<= 1 English stopword" rule sent plain English headlines ("Driver shot twice on SR 167, suspect sought") past the gate
             return False
     except Exception:
         pass

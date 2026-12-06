@@ -1367,6 +1367,7 @@ def geo_ready():
 def hq_warm_rows(rows, cols=None):
     """Fill the place-fix memo for these rows (full compute, never on a request thread). Never raises; returns the row count looked at."""
     try:
+        _strict_scrub({"cols": cols or COLS, "rows": rows})      # fill the strict-gate memo here, off the request thread
         once = _hq_scrub({"cols": cols or COLS, "rows": rows}, cold=True)
         _hq_scrub(once, cold=True)      # payload() scrubs twice (the answer, then the window rows): the second pass sees the already-fixed place
         return len(rows or [])
@@ -1430,6 +1431,103 @@ def _hq_scrub(v, cold=None):
         return v
 
 
+_SS = {}      # story id -> ((headline, key, rank, source), hide)   memo of the strict-gate verdict per map row
+
+
+def _strict_scrub(v):
+    """Dec 5 2026 (CD-111 v2, Matt: 0 off-topic on the map). The Wire hides off-topic stories at read time (wire_timeline._strict_hide), but the map's
+    producers (heat_all rows, last_good disk copy, stored history, map-only pins, the merged index) never went through that hook, so sports, opinion
+    and feature items stayed on the map. Every map3 answer now drops the rows the strict gate (wire_strict) rejects: a row that is a Wire story gets
+    the exact Wire verdict (same function, same cache); a map-only row is judged on its own headline, key, rank, source and link host. Anything the
+    gate cannot judge (no English headline yet) is kept, like the Wire. BN_MAP_STRICT=0 turns it off."""
+    if not v or not v.get("rows") or os.environ.get("BN_MAP_STRICT", "1") == "0":
+        return v
+    try:
+        import wire_strict as WSX
+        if not WSX.on():
+            return v
+        cols = v.get("cols") or COLS
+        ix = {c: i for i, c in enumerate(cols)}
+        ii, hi, ki, ri, ci, ui = ix.get("id", 0), ix.get("h", 7), ix.get("k", 4), ix.get("r", 3), ix.get("src", 9), ix.get("u", 10)
+        rows = v["rows"]
+        todo = []
+        for row in rows:
+            try:
+                cid = row[ii]; sig = (row[hi], row[ki], row[ri], row[ci])
+                e = _SS.get(cid)
+                if e is None or e[0] != sig:
+                    todo.append(row)
+            except Exception:
+                pass
+        if todo:
+            WT = _wt()
+            dbrows = {}
+            if WT is not None:
+                try:
+                    c = WT._ro(WT.DB)
+                    try:
+                        ids = [r[ii] for r in todo]
+                        for k in range(0, len(ids), 400):
+                            q = ids[k:k + 400]
+                            for r in c.execute(f"SELECT {WT._LIVE_COLS} FROM clusters WHERE cluster_id IN ({','.join('?' * len(q))})", q):
+                                dbrows[r["id"]] = r
+                    finally:
+                        c.close()
+                except Exception:
+                    dbrows = {}
+            if len(_SS) > 60000:
+                _SS.clear()
+            for row in todo:
+                try:
+                    cid = row[ii]; sig = (row[hi], row[ki], row[ri], row[ci])
+                    db = dbrows.get(cid)
+                    if db is not None and WT is not None:
+                        hide = bool(WT._strict_hide(db))
+                    else:
+                        title = row[hi] or ""
+                        hide = False
+                        okj = True
+                        try:
+                            if not WSX.is_english(title):
+                                import wire_translate as _TR
+                                tr = _TR.cached("en", title)
+                                if not tr or not tr[0] or not WSX.is_english(tr[0]):
+                                    okj = False
+                                else:
+                                    title = tr[0]
+                        except Exception:
+                            pass
+                        if okj:
+                            m = re.match(r"^https?://([^/]+)", row[ui] or "") if len(row) > ui else None
+                            ok, _k, _why = WSX.verdict(title, "", WT._cat_key_base(row[ki], title, False) if WT is not None else row[ki],
+                                                       int(row[ri] or 0), [row[ci]] if row[ci] else [], [m.group(1).lower()] if m else [])
+                            hide = not ok
+                    _SS[cid] = (sig, hide)
+                except Exception:
+                    pass
+        keep = []
+        for row in rows:
+            try:
+                e = _SS.get(row[ii])
+                if e is not None and e[1]:
+                    continue
+            except Exception:
+                pass
+            keep.append(row)
+        if len(keep) == len(rows):
+            return v
+        out = dict(v)
+        out["rows"] = keep
+        return out
+    except Exception:
+        return v
+
+
+def _scrub(v, cold=None):
+    """strict gate first (drops off-topic rows), then the headline gate (count in == count out)."""
+    return _hq_scrub(_strict_scrub(v), cold)
+
+
 def payload(qs=None):
     """GET /api/signal/map3
          (none)     located rows now: the local Wire plus, on the preview, the last 7 days backfilled from the live site (heat3_hist)
@@ -1439,7 +1537,7 @@ def payload(qs=None):
     qs = qs or {}
     wire_index_start()
     if _first(qs, "sync"): return sync_status()
-    if _first(qs, "live"): return _hq_scrub(live(qs))
+    if _first(qs, "live"): return _scrub(live(qs))
     ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
     if ids:
         try:
@@ -1447,11 +1545,11 @@ def payload(qs=None):
             rows, _ = map_pins.filter_heat_rows(heat_all.rows_for(ids), heat_all.COLS)
             out = convert({"cols": heat_all.COLS, "rows": rows, "generated": heat_all._iso(heat_all._now())})
             out.pop("counts", None); out.pop("rule", None)
-            return _hq_scrub(out)      # the card's own read (ids=) gets the same headline clean-up as the bulk feed
+            return _scrub(out)      # the card's own read (ids=) gets the same headline clean-up as the bulk feed
         except Exception as ex:
             return {"cols": COLS, "rows": [], "error": str(ex)[:160]}
     v, older = _cold_serve(qs) or _current(qs)
-    v = _hq_scrub(v)
+    v = _scrub(v)
     try:
         import heat3_cache
     except Exception:
@@ -1464,7 +1562,7 @@ def payload(qs=None):
         st = H.status() if H else {}
         ix = {c: i for i, c in enumerate(COLS)}
         rows = []
-        for r in (older or []):
+        for r in (_strict_scrub({"cols": COLS, "rows": older or []})["rows"]):
             r = list(r); r[ix["s"]] = ""; r[ix["fs"]] = ""
             rows.append(r)
         done = (not H) or st.get("recent", 0) > 0 or st.get("err") is not None
@@ -1478,7 +1576,7 @@ def payload(qs=None):
     elif win == "24h": hist_kick()
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
     rows = _merge_index(rows, win)        # CD-109: every located Wire story indexed since the last base build is on the map now, not in 10 min
-    rows = _hq_scrub({"cols": v["cols"], "rows": rows})["rows"]
+    rows = _scrub({"cols": v["cols"], "rows": rows})["rows"]     # CD-111 v2: history, merged-index and last_good rows pass the strict gate too
     _note_served(win, rows)       # history rows merged in by window_rows get the same headline gate
     hx = info.get("history")
     # still reading, refreshing, or shallower than the window (a 36 h pool must not be remembered as a finished 7 d / 30 d / All)
