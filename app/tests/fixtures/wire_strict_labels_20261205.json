@@ -3238,6 +3238,33 @@
 "hosts": [
 "www.nzherald.co.nz"
 ]
+},
+{
+"h": "Head Start could soon see major changes under White House proposal",
+"k": "politics",
+"r": 3,
+"src": [
+"CBS News"
+],
+"hosts": []
+},
+{
+"h": "'Severely emaciated' dog dies after weeks of neglect",
+"k": "deaths",
+"r": 3,
+"src": [
+"WalesOnline"
+],
+"hosts": []
+},
+{
+"h": "Injured elephant with 8 bullet wounds dies in Teknaf forest",
+"k": "crime",
+"r": 3,
+"src": [
+"Dhaka Tribune"
+],
+"hosts": []
 }
 ],
 "incidents": [

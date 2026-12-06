@@ -237,6 +237,14 @@ class HandLabelled20261205(unittest.TestCase):
         for t in ("Nathan Lyon hammered as Australia take control in Adelaide", "Former Prime Minister Brown backs new medal to recognise magistrates",
                   "Volunteers pack Christmas boxes for veterans"):
             self.assertTrue(W.is_english(t), t)
+        for t in ("Ukraine strikes key Russian explosives factory, ammunition depot, General Staff confirms",
+                  "Orlando weather: Warm weekend ahead, river flooding remains major concern",
+                  "Alessandra Rojo de la Vega alerts for fire in Santa Mar\u00eda Insurgentes winery",
+                  "Abelardo De La Espriella issues a warning to the Clan del Golfo after a military operation"):
+            self.assertTrue(W.is_english(t), t)        # telegraphic English and Spanish names are English headlines
+        for t in ("Se registra incendio en el mercado de la ciudad", "Une explosion dans une usine de Lyon fait trois morts",
+                  "T\u00f6dlicher Unfall auf der A7 bei Hamburg", "Vijf gemaskerde criminelen overvallen koppel in garage en rukken sieraden af"):
+            self.assertFalse(W.is_english(t), t)       # foreign headlines wait for their English translation
 
     def test_government_press_release_hosts_are_not_exempt(self):
         t = "New medal to recognise magistrates and judges for long service"

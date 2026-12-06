@@ -415,16 +415,24 @@ def verdict(title, summary="", key="", rank=0, sources=(), hosts=()):
 
 
 def is_english(title):
-    """False for a headline that is not in English (judged on its English translation instead); lenient when unsure."""
+    """False for a headline that is not in English (judged on its English translation instead); lenient when unsure.
+    Dec 5 2026 (CD-111 v2): the translation engine's detector answers "auto" ("let the engine decide") for any long, telegraphic English headline with
+    few function words ("Ukraine strikes key Russian explosives factory, ammunition depot, General Staff confirms"), and the old "foreign function words >= 2"
+    rule fired on Spanish names ("Rojo de la Vega", "Clan del Golfo"); 17 live English headlines skipped the gate that way. A Latin-script headline is
+    English unless foreign function words outnumber the English ones."""
     try:
+        import re as _re
         import wire_translate as _T
-        if _T.detect(title) != "en":
-            return False
-        toks = re.findall(r"[^\W\d_]+", (title or "").lower())
+        d = _T.detect(title)
+        toks = _re.findall(r"[^\W\d_]+", (title or "").lower())
         en = sum(1 for x in toks if x in _T._EN)
         fw = sum(1 for x in toks if x in _T._ALLFW)
-        if fw >= 2:           # Dec 5 2026 (CD-111 v2): the old "<= 1 English stopword" rule sent plain English headlines ("Driver shot twice on SR 167, suspect sought") past the gate
-            return False
+        if d == "en":
+            return not (fw >= 2 and fw > en)
+        if d == "auto":
+            diac = sum(1 for x in toks if _re.search(r"[^\x00-\x7f]", x))
+            return fw <= 1 and diac <= 0.2 * max(1, len(toks))
+        return False
     except Exception:
         pass
     return True
