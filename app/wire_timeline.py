@@ -1736,7 +1736,8 @@ def _page_build(before=None, after=None, limit=100, q="", bg=False, lat=None, lo
     more = len(acc) > limit
     rows = acc[:limit]
     # Do not warm share cards on the list path: photo work was stalling each page 5–7s.
-    items = [it for it in (_item(r, a, warm_budget=[0]) for r, a in rows) if it and not _hq_hide(it)]
+    # Dec 5 2026 (CD-111 v6): load-older and search pages skipped _item_junk, so a station self-promo rebuilt by _gate_h lingered on /wire
+    items = [it for it in (_item(r, a, warm_budget=[0]) for r, a in rows) if it and not _item_junk(it)]
     if newer:
         items.reverse()
     edge = (items[0] if newer else items[-1]) if items else None
