@@ -82,7 +82,8 @@ def pick(topic, issue, c, lead=None):
         if not P: P = [{"name": "planet-d.jpg"}]; hero = True
     if not P: return None
     base = V2._base(c)
-    im = NI.choose(issue, f"divider:{topic}", base, P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    try: im = NI.choose(issue, f"divider:{topic}", base, P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    except Exception: im = None   # the picture helper must never break a send: no image
     if not im: return None
     try:
         if os.path.isdir(os.path.dirname(LOG)) and im.get("name"):
@@ -322,7 +323,8 @@ def sec_pick(kind, issue, c, lead=None):
     import nl_images as NI
     P = sec_pool().get(kind) or sec_pool().get("clouds") or []
     if not P: return None
-    im = NI.choose(issue, f"section:{kind}", V2._base(c), P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    try: im = NI.choose(issue, f"section:{kind}", V2._base(c), P, cid=(lead or {}).get("cluster_id"), title=(lead or {}).get("title"), start=issue_no(issue) % len(P))
+    except Exception: im = None
     return im["src"] if im else None
 
 def _gap(px): return f'<tr><td style="font-size:0;line-height:{px}px;height:{px}px">&nbsp;</td></tr>'
