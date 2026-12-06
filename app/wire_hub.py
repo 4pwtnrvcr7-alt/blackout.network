@@ -848,7 +848,7 @@ SRC_CAP = int(os.environ.get("BN_HUB_SRC_CAP", "8") or 0)
 # country mini-feeds (every >= 600 s) cannot starve the existing catalog. BN_HUB_BATCH still
 # defaults to 12 (Matt t140u: larger pools starved /api/wire_tl on the 1c-2g plan).
 # BN_HUB_SLOW_SLOTS=0 restores the old "first 12 of the sorted due list" behaviour.
-HUB_BATCH = int(os.environ.get("BN_HUB_BATCH", "12") or 12)
+HUB_BATCH = int(os.environ.get("BN_HUB_BATCH", "24") or 24)   # Dec 6 2026 (CD-115): 12 -> 24; 1,086 feeds at 180-900 s need ~3 fetches/s, 12 per cycle gave ~0.5/s
 HUB_SLOW_SLOTS = int(os.environ.get("BN_HUB_SLOW_SLOTS", "4") or 0)
 _CRIT_IDS = {"nws", "usgs", "emsc", "tsunami", "seattlefire", "swpc_alerts"}
 
@@ -877,9 +877,24 @@ def select_due_batch(due, next_map, batch=None, slow_slots=None):
                 break
     return out[:batch]
 
+# Dec 6 2026 (CD-115, Matt-approved volume plan step 1): row-by-row SELECTs of big tables release and re-take the GIL once per row
+# (sqlite3_step). On the busy 1-core web node (15+ threads) each re-take waits ~5 ms, so loading hub_seen (~100k+ keys) row by row
+# took 15-20 min after every web boot (cpu_prof: bn-wire-hub parked in _seen_set at 2% CPU) and the hub published nothing meanwhile.
+# _rows1 returns the same rows from ONE sqlite step (json_group_array), so the GIL is taken once. Kill switch: BN_HUB_FAST_ROWS=0.
+def _rows1(c, inner_sql, ncols, params=()):
+    """Rows of `inner_sql` (columns aliased c0..c{ncols-1}) as a list of tuples, fetched in a single sqlite step."""
+    if os.environ.get("BN_HUB_FAST_ROWS", "1") != "0":
+        try:
+            cols = ",".join("c%d" % i for i in range(ncols))
+            r = c.execute("SELECT json_group_array(json_array(%s)) FROM (%s)" % (cols, inner_sql), params).fetchone()
+            return [tuple(x) for x in json.loads(r[0] if r and r[0] else "[]")]
+        except (sqlite3.Error, ValueError):
+            pass
+    return [tuple(x) for x in c.execute(inner_sql, params).fetchall()]
+
 def _seen_set(c):
     if _SEEN["set"] is None:
-        _SEEN["set"] = {r[0] for r in c.execute("SELECT k FROM hub_seen")}
+        _SEEN["set"] = {r[0] for r in _rows1(c, "SELECT k AS c0 FROM hub_seen", 1)}
     return _SEEN["set"]
 
 def _ingest_source(src, c, now, recent, res):
@@ -1051,8 +1066,8 @@ def _mac_recent(now):
         if os.path.exists(MAC_DB):
             k = sqlite3.connect(f"file:{MAC_DB}?mode=ro", uri=True, timeout=5)
             try:
-                for cid, title, fs in k.execute("SELECT cluster_id, title, first_seen FROM clusters WHERE watchlist IN (0,1) AND first_seen >= ? "
-                                                "ORDER BY first_seen DESC LIMIT 5000", (_iso(now - 12 * 3600),)):
+                for cid, title, fs in _rows1(k, "SELECT cluster_id AS c0, title AS c1, first_seen AS c2 FROM clusters WHERE watchlist IN (0,1) AND first_seen >= ? "
+                                                "ORDER BY first_seen DESC LIMIT 5000", 3, (_iso(now - 12 * 3600),)):
                     try: at = datetime.fromisoformat(str(fs).replace("Z", "+00:00")).timestamp()
                     except Exception: at = now
                     rows.append({"cid": cid, "at": at, "toks": _toks(title), "hosts": [], "grp": None, "mac": True})
@@ -1109,7 +1124,7 @@ def ingest_cycle(now=None, sources=None):
               text=_beat_text(_src_beat(srcs[0]) if srcs else "seismic", True),
               done=0, total=len(srcs), p=0.10)
     t_f = time.time()
-    with ThreadPoolExecutor(3) as ex:
+    with ThreadPoolExecutor(max(1, int(os.environ.get("BN_HUB_FETCH_WORKERS", "6") or 6))) as ex:   # CD-115: 3 -> 6 (network wait, not CPU)
         for s, res, err in ex.map(fetch_only, srcs):
             fetched[s["id"]] = (s, res, err)
     ST["fetch_s"] = round(time.time() - t_f, 1)
@@ -1121,7 +1136,7 @@ def ingest_cycle(now=None, sources=None):
     try:
         ST["empty_hub"] = (len(_SEEN["set"]) if _SEEN["set"] is not None else c.execute("SELECT COUNT(*) FROM hub_seen").fetchone()[0]) == 0
         recent = []
-        for cid, at, toks, hosts, grp in c.execute("SELECT cid, at, toks, hosts, grp FROM hub_recent WHERE at > ?", (now - 12 * 3600,)):
+        for cid, at, toks, hosts, grp in _rows1(c, "SELECT cid AS c0, at AS c1, toks AS c2, hosts AS c3, grp AS c4 FROM hub_recent WHERE at > ?", 5, (now - 12 * 3600,)):
             recent.append({"cid": cid, "at": at, "toks": json.loads(toks or "[]"), "hosts": json.loads(hosts or "[]"), "grp": grp})
         recent += _mac_recent(now)
         t_parse = time.time()
