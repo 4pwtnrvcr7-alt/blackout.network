@@ -1905,6 +1905,25 @@ def _item_junk_raw(d):
             return True
     except Exception:
         pass
+    try:   # Dec 5 2026 (CD-111 v5): last-good / pool rows are already-built; judge the served headline so a station self-promo cannot linger
+        import wire_strict as _WSXJ
+        if _WSXJ.on():
+            k = (d.get("k") or "").lower()
+            if k not in ("deaths", "markets", "space", "faith", "people"):
+                srcs = d.get("src") or []
+                if isinstance(srcs, str):
+                    srcs = [srcs]
+                hosts = []
+                for l in d.get("l") or []:
+                    u = (l or {}).get("u") or ""
+                    m = re.match(r"^https?://([^/]+)", u)
+                    if m:
+                        hosts.append(m.group(1).lower())
+                ok, _nk, _why = _WSXJ.verdict(d.get("h") or "", "", k, int(d.get("r") or 0), srcs, hosts)
+                if not ok:
+                    return True
+    except Exception:
+        pass
     try:
         if clerical_junk(d.get("h") or "", " ".join([str(d.get("s") or ""), str(d.get("d") or "")])):
             return True

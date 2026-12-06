@@ -333,6 +333,42 @@ def _incident_text(t):
     return bool(_HARM.search(t) or _CRIME_STRONG.search(t) or _WX_IMPACT.search(t) or _WAR_ACT.search(t))
 
 
+# Station self-promotion of its own show / podcast / program is not a news incident
+# (e.g. "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA"). A real incident
+# in the same headline (killed, shot, crash, ...) is not treated as a promo.
+_PROMO_ACT = re.compile(
+    r"^\s*(?P<left>.{2,80}?)\s+(?:publishes|presents|launches|premieres|debuts)\s+(?P<right>.+?)\s*$",
+    re.I,
+)
+_PROMO_SHOW = re.compile(
+    r"\b(?:talks|podcasts?|(?:tv\s+)?specials?|(?:tv\s+)?programs?|(?:tv\s+)?shows?)\b",
+    re.I,
+)
+_PROMO_SHOW_EXCEPT = re.compile(
+    r"\b(?:special|specials)\s+(?:report|coverage|election|forces|session|counsel|ops|operation|prosecutor|master)\b",
+    re.I,
+)
+_BRAND_STOP = {"the", "a", "an", "and", "of", "in", "on", "for", "to", "its", "own", "new", "at", "by"}
+
+def _brand_toks(s):
+    return {t.lower() for t in re.findall(r"[A-Za-z]+|\d+", s or "") if t.lower() not in _BRAND_STOP and (t.isdigit() or len(t) >= 2)}
+
+def station_self_promo(t):
+    """True when a station is advertising its own show, podcast or program."""
+    if not t or _PROMO_SHOW_EXCEPT.search(t):
+        return False
+    m = _PROMO_ACT.search(re.sub(r"\s+", " ", t).strip())
+    if not m or not _PROMO_SHOW.search(m.group("right")):
+        return False
+    if incident(t) or _STRONG_HARM.search(t):
+        return False
+    left, right_head = _brand_toks(m.group("left")), _brand_toks(re.split(r"\s*,\s*", m.group("right"), maxsplit=1)[0])
+    share = left & right_head
+    if not share:
+        return False
+    return bool({x for x in share if not x.isdigit()}) or len(share) >= 2
+
+
 @lru_cache(maxsize=20000)
 def _verdict(title, key, rank, src_flag):
     raw = re.sub(r"^\s*(?:video|watch|replay|photos?|live|live updates?|breaking|update|updated|just in|developing)\s*[:|\-–—]\s*", "", _n(title), flags=re.I)
@@ -346,6 +382,8 @@ def _verdict(title, key, rank, src_flag):
         return (False, key, "empty headline")
     if src_flag == 2:
         return (False, key, "opinion / lifestyle source")
+    if station_self_promo(raw) or station_self_promo(t):
+        return (False, key, "station self-promotion of its own show, podcast or program")
     haz_inc = hazard_incident(t)
     if not haz_inc and _QUIRKY.search(raw) and not re.search(r"\b(?:killed|kills|mauled|dead|dies|died|arrest\w*|charged|attack(?:ed|s)?|shoot\w*|shot|injur\w+|stabb\w*|hospitali[sz]ed|crash\w*|robb\w+|kidnap\w*)\b", raw, re.I):
         return (False, key, "oddity / animal / human-interest item")
