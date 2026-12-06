@@ -21,9 +21,10 @@ Rules (tests/test_x7_poster.py):
   * Tornado / other WATCHES are never posted (a watch is not a rank 7 event). Quakes and UAP are judged by the same gates since Dec 4 2026 (eq_x_poster / ufo_x_poster are retired; X7_EXCLUDE_KINDS restores a split).
   * Image: free public-domain imagery only (x7_image): NEXRAD + GOES-East + Black Marble + the NWS polygon for warnings; a NASA Black
     Marble map card for other located stories. Scored 0-100 (place .30, event .25, recency .15, quality .20, license/safety .10) with
-    hard vetoes; an optional xAI vision check must agree within 15 points. >= X7_GATE (80) posts on its own. Below it NOTHING posts:
-    the operator gets a HOLD email (via the web node's newsletter Resend sender) with the draft, the image, the scores and Approve / Skip links
-    (signed, single use, expire after X7_HOLD_TTL_MIN). Approve opens a confirm page; only its POST button queues the post.
+    hard vetoes. NO HOLD EMAIL EXISTS (Matt pt667u, Dec 6 2026, R-061): the poster only ever posts a verified image or skips quietly (log line, no email).
+    Place-driven threats (weather/NWS, quake, fire, flood, outage, conflict) always use the generated labeled map card; it is verified when it renders with the
+    right place and passes the image gate + card QA. Other stories use a free-licence photo that x7_photo verified against the story (subject, event type,
+    place, licence, not a duplicate), else a map card at an exact pin, else a verified topic-catalog card, else they skip.
   * One post per event cluster (same category + event + state within X7_CLUSTER_MIN), daily cap, min gap, write-ahead state, one post per
     story ever, first boot seeds everything as seen (no backlog flood).
   * CD-82 gate: with X7_REQUIRE_S4=1 (default) a story is only posted when its /wire/<id> page already serves the new story layout.
@@ -32,9 +33,9 @@ Rules (tests/test_x7_poster.py):
 
 Env: X7_ENABLED (0) | X7_DRY_RUN (0) | X7_GATE (80) | X7_MIN_RANK (7) | X7_MAX_PER_DAY (24) | X7_MIN_GAP_S (300) | X7_POLL_S (60) |
 X7_MAX_AGE_MIN (90, capped at 120) | X7_CLUSTER_MIN (60) | X7_REQUIRE_S4 (1) | X7_REQUIRE_DEEPLINK (1) | X7_VISION (1) | X7_MODEL (grok-4.3) |
-X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | X7_DRY_HOLD_MAIL (0: a dry run logs holds, no email) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
+X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_PHOTO_SEARCH (1) | X7_NONPLACE_MAP (1) | X7_STATE | X7_NODE (BN_WORKER_NODE_URL) |
 X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
-Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
+Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs node calls)."""
 import base64, hashlib, hmac, html, io, json, math, os, re, threading, time, traceback, unicodedata, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
@@ -69,7 +70,6 @@ STATUS = {"enabled": None, "mode": None, "gate": None, "polls": 0, "posted": 0, 
           "clustered": 0, "watch_dropped": 0, "waiting_cd82": 0, "waiting_deeplink": 0, "approved": 0, "hold_skipped": 0, "vision_ok": 0,
           "vision_fail": 0, "errors": 0, "last_poll_utc": None, "last_post_utc": None, "last_post_id": None, "last_error": None, "seeded": None}
 _LK = threading.Lock()
-IMG_CACHE = {}          # hold token -> jpeg bytes (served at /x7/img/<token>.jpg while the hold is open)
 
 
 def _log(msg):
@@ -114,7 +114,7 @@ def cfg(env=None):
             "cluster_min": f("X7_CLUSTER_MIN", "60"), "require_s4": _truthy(e.get("X7_REQUIRE_S4"), "1"),
             "require_deeplink": _truthy(e.get("X7_REQUIRE_DEEPLINK"), "1"), "vision": _truthy(e.get("X7_VISION"), "1"),
             "model": (e.get("X7_MODEL") or "grok-4.3").strip(), "vision_model": (e.get("X7_VISION_MODEL") or "grok-4.3").strip(),
-            "xai_max_usd": f("X7_XAI_MAX_USD_DAY", "1.00"), "hold_ttl_min": f("X7_HOLD_TTL_MIN", "45"),
+            "xai_max_usd": f("X7_XAI_MAX_USD_DAY", "1.00"), "photo": _truthy(e.get("X7_PHOTO_SEARCH"), "1"),
             "state": e.get("X7_STATE") or os.path.join(st_dir, "x7_state.json"),
             "node": (e.get("X7_NODE") or e.get("BN_WORKER_NODE_URL") or "https://blackout.network").rstrip("/"),
             "public": (e.get("X7_PUBLIC_URL") or "https://blackout-scanner.onrender.com").rstrip("/"),
@@ -1027,79 +1027,242 @@ def vision_card(jpg, story_line, c, st, opener=None, deadline_s=VISION_BUDGET_S)
     return None
 
 
-def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None, pre_card=None):
-    """t570u: build the v6 CRITICAL ALERT card at post time, QA it (deterministic gate + vision >= 7/10). A card that fails falls back to the story's
-    topic-catalog card (the /wire page's default og:image, checked at publish time), never to a weak image. Text vetoes still skip/hold as before.
-    t622u: (1) a card that fails the local gate or the vision QA is rebuilt on a different unique base (up to CARD_REGEN_MAX times, inside the time budget)
-    before any fallback; (2) our own generated card that PASSED those checks is not held by vision/programmatic disagreement (79 hold, Dec 5 7:37 PM ET):
-    the 80% image-match bar stays for stock and catalog photos only."""
-    import alert_card as AC
-    jpg = meta = None; fail = None; verdict = None; vis = None
+PLACE_KINDS = {"weather", "quake", "hazard", "infra", "conflict"}
+_PLACE_HEAD = re.compile(r"\b(?:earthquake|tsunami|volcan\w*|eruption|wildfire|brush fire|flood\w*|power outage|without power|missile|air ?strikes?|drone (?:strike|attack)|tornado|hurricane|typhoon|cyclone)\b", re.I)
+_RADAR_VETO = re.compile(r"no radar echo|radar frame older", re.I)
+PHOTO_WAIT_S = 22.0         # the photo search + verification runs while the text is composed; this is the most the card stage waits for it
+
+
+def place_driven(it, pk=None):
+    """R-061: place-driven threats (NWS warnings, quake, fire, flood, outage, conflict) always use the generated labeled map card; they never hold and never
+    need a photo. Everything else looks for a verified photo first."""
+    if pk: return True
+    return it.get("k") in PLACE_KINDS or bool(_PLACE_HEAD.search(str(it.get("h") or "")))
+
+
+def score_place_card(it, pk, now, vis):
+    """Confidence of OUR OWN map card for a place-driven alert, from the facts the card shows: the polygon or pin, the specific event, how fresh the alert is, and
+    the card's own QA. The radar/GOES evidence score judges a radar composite, not this card, so it must not veto it (Mooringsport 79, R-061)."""
+    place = 98 if (pk and pk.get("ring")) else (92 if it.get("lat") is not None else 80)
+    fs = _iso_ts(it.get("fs") or it.get("t")) or now
+    age = max(0.0, (now - fs) / 60.0)
+    s = {"place": place, "event": 90, "recency": 96 if age <= 30 else 88 if age <= 60 else 75 if age <= 90 else 60, "quality": 90 if vis is not None else 85, "license": 100}
+    return round(sum(s[k] * WEIGHTS[k] for k in WEIGHTS), 1)
+
+
+def _nonplace_map_ok(out, c=None):
+    """A non-place story may fall back to a map card only at an exact place (its own pin, or a named city): never a state/country centroid."""
+    return _truthy(os.environ.get("X7_NONPLACE_MAP"), "1") and out.get("pin_src") in ("pin", "centroid-city")
+
+
+def _http_bytes(url, timeout=15, maxb=9_000_000, opener=None):
+    req = urllib.request.Request(url, headers={"User-Agent": "BLACKOUTNETWORK-x7/1.0 (https://blackout.network/; hello@blackout.network)"})
+    with (opener or urllib.request.urlopen)(req, timeout=timeout) as r:
+        return read_deadline(r, maxb, timeout + 10)
+
+
+def _photo_vision(c, st, opener=None):
+    import x7_photo as XP
+    def vision(body, line):
+        if not c["vision"] or not _ai_ok(c, st): return None
+        msg = [{"role": "system", "content": XP._VERIFY_SYS},
+               {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(body).decode(), "detail": "high"}},
+                                            {"type": "text", "text": "Story: " + line[:700]}]}]
+        out, usd = call_xai(msg, c["vision_model"], timeout=25, opener=opener, max_tokens=400)
+        _ai_spend(st, usd)
+        j = json.loads(out)
+        return j if isinstance(j, dict) else None
+    return vision
+
+
+def _photo_card(it, c, st, opener=None, now=None):
+    """R-061: find and VERIFY a free-licence photo for a non-place story and compose the v6 card on it. -> {"jpg","meta","log"} or None. Never raises, never posts.
+    Verified = free licence + vision says subject, event type and place match, nothing contradicts, no watermark/credit/person/gore, confidence >= 85, not a repeat."""
+    import x7_photo as XP, alert_card as AC
+    log = []
     try:
-        if pk and pk.get("ring"):
-            if pre_card is not None: jpg, meta = pre_card.result(timeout=90)      # t623u: rendered concurrently with the text and the radar frame
-            else:
-                st_full = US_ST.get((pk.get("states") or [""])[0], "")
-                jpg, meta = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
-        else:
-            jpg, meta = AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+        t0 = time.time()
+        cands = XP.search(it)
+        log.append(f"{len(cands)} free-licence candidate(s) in {time.time() - t0:.1f}s")
+        if not cands: return {"jpg": None, "meta": None, "log": log}
+        sid = it.get("id")
+        cand, body, v, vlog = XP.pick(it, cands, _photo_vision(c, st, opener), lambda u: _http_bytes(u), lambda u, b: ledger_dup(c, u or "", b, sid))
+        log += vlog
+        if not cand: return {"jpg": None, "meta": None, "log": log}
+        bg = XP.cover_crop(body)
+        from PIL import Image
+        src_w = Image.open(io.BytesIO(body)).size[0]
+        ts = _iso_ts(it.get("fs") or it.get("t")) or (now or time.time())
+        rows = AC.wire_rows(it, ts); head = AC.wire_head(it)
+        if len(rows) < 3: raise AC.CardError(f"only {len(rows)} real stats")
+        with _RENDER_LK:
+            img, info = AC.compose(bg, head, rows, None)
+        jpg = AC.jpeg(img)
+        flat = [(l, v2 if isinstance(v2, str) else "".join(t for t, _ in v2)) for l, v2 in rows]
+        meta = {"kind": "alert_card", "card": AC.VERSION, "layout": "C_photo", "headline": head, "stats": flat, "bytes": len(jpg), "w": AC.W, "h": AC.H, "third_party": True,
+                "source_w": src_w, "photo_orig": cand.get("orig") or cand.get("url"), "photo_conf": float(v.get("confidence") or 0), "photo_src": cand.get("src"), "photo_title": cand.get("title"),
+                "sources": [{"what": f"Photo: {cand.get('title')}" + (f", {cand.get('credit')}" if cand.get("credit") else ""), "license": cand.get("license"),
+                             "url": cand.get("page") or cand.get("orig")}], **info}
+        return {"jpg": jpg, "meta": meta, "log": log, "orig": cand.get("orig") or cand.get("url")}
     except Exception as ex:
-        fail = f"card not built: {str(ex)[:120]}"
-    t_end = time.time() + CARD_REGEN_BUDGET_S
-    regen = 0
-    while True:
-        verdict = vis = None
-        if jpg and not fail:
-            jpg, meta, why_dup = _unique_card(jpg, meta, it, pk, city, now, c, opener)
-            if why_dup: fail = why_dup
-        if jpg and not fail and SI.gate_on():
-            g_ok, g_why, g_m = SI.gate(jpg, meta)
-            out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
-            if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
-        if jpg and not fail and not vetoes:
-            verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener,
-                                  deadline_s=max(4.0, min(VISION_BUDGET_S, t_end - time.time())) if regen else VISION_BUDGET_S)
-            if verdict is None:
-                # t618u: a slow or failed vision check must not drop a v6 card that already passed the local gate, and must not burn a stock image
-                if "vision timed out or failed; posting the alert card on the deterministic gate" not in out["reasons"]:
-                    out["reasons"].append("vision timed out or failed; posting the alert card on the deterministic gate")
-            else:
-                okv, whyv = AC.vision_ok(verdict)
-                if okv:
-                    try: vis = float(verdict.get("score")) * 10.0
-                    except Exception: vis = None
+        log.append(f"photo stage error {type(ex).__name__}: {str(ex)[:100]}")
+        return {"jpg": None, "meta": None, "log": log}
+
+
+def _page_card_image(c, link, opener=None):
+    """(image url, bytes) of the twitter:image the story page serves, as Twitterbot sees it."""
+    req = urllib.request.Request(link, headers={"User-Agent": TWITTERBOT_UA, "Accept": "text/html"})
+    with (opener or urllib.request.urlopen)(req, timeout=10) as r:
+        page = r.read(3_000_000).decode("utf-8", "replace")
+    ti = re.search(r'<meta name="twitter:image" content="([^"]+)"', page) or re.search(r'<meta property="og:image" content="([^"]+)"', page)
+    if not ti: raise ValueError("page has no twitter:image")
+    img = html.unescape(ti.group(1))
+    if re.search(r"share-logo|logo-1200|/favicon|apple-touch", img, re.I): raise ValueError("share image is the logo")
+    u = img if img.startswith("http") else c["site"] + img
+    return u, _http_bytes(u, 10, MAX_IMG, opener)
+
+
+def _catalog_verified(it, out, c, st, opener=None):
+    """R-061: the story page's topic-catalog card used to post unseen (conf 85). It now posts only when we have LOOKED at it: quality gate, a vision check that it
+    honestly illustrates this story (score >= 85, no watermark/credit/caption), and it is not a repeat of any used image. (ok, why)."""
+    try:
+        u, body = _page_card_image(c, out["link"], opener)
+        meta = {"kind": "catalog_fallback", "third_party": True}
+        if SI.gate_on():
+            ok, why, _m = SI.gate(body, dict(meta, source_w=None))
+            if not ok: return False, "catalog card image gate: " + "; ".join(why[:3])
+        sc, prob, verdict = vision_check(body, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener)
+        if verdict is None or sc is None: return False, "catalog card not verifiable (vision unavailable)"
+        if sc < 85: return False, f"catalog card does not clearly illustrate the story (vision {sc:g})"
+        if SI.gate_on():
+            ok, why, _m = SI.gate(body, meta, verdict)
+            if not ok: return False, "catalog card vision gate: " + "; ".join(why[:3])
+        dup = ledger_dup(c, u, body, it.get("id"))
+        if dup: return False, f"catalog card repeats a used image ({dup.get('why')})"
+        return True, ""
+    except Exception as ex:
+        return False, f"catalog card check failed: {type(ex).__name__} {str(ex)[:80]}"
+
+
+def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None, pre_card=None, pre_photo=None):
+    """R-061 (Dec 6 2026): the poster never HOLDs and never emails. A story ends here as POST (a verified image) or SKIP (quietly, with the reason in the log).
+    Place-driven threats (NWS warning, quake, fire, flood, outage, conflict): the generated labeled map card; verified = it rendered with the right place and passed
+    the image gate + card QA (+ a unique base); never held by a radar/GOES evidence score or by vision-vs-score disagreement.
+    Other stories: (1) a free-licence photo x7_photo verified against the story, (2) a map card at an EXACT pin, (3) the topic-catalog card only after we verified it,
+    (4) otherwise skip. (A chart card for markets/crypto does not exist in x7 yet, so no chart rung.)
+    t570u/t622u/t623u history: card built at post time and QA'd (gate + vision >= 7/10); a failing card is rebuilt on a different unique base inside the time budget."""
+    import alert_card as AC
+    place = place_driven(it, pk)
+    sid = it.get("id")
+    if place and vetoes:
+        vetoes = [v for v in vetoes if not _RADAR_VETO.search(v)]      # radar evidence judges the radar composite, not the map card that posts
+    mode = "map"; jpg = meta = None; fail = None
+    if not place and c.get("photo") and pre_photo is not None and not vetoes:
+        try: ph = pre_photo.result(timeout=PHOTO_WAIT_S)
+        except Exception as ex: ph = {"jpg": None, "log": [f"photo stage {type(ex).__name__}"]}
+        out["photo_log"] = (ph or {}).get("log")
+        if ph and ph.get("jpg"): jpg, meta, mode = ph["jpg"], ph["meta"], "photo"
+        else: out["reasons"].append("no verified photo: " + "; ".join(((ph or {}).get("log") or ["none"])[-3:])[:200])
+    if mode == "map" and not place and not _nonplace_map_ok(out):
+        fail = "card not built: no verified photo and no exact place for a map card"
+
+    def build_map():
+        if pre_card is not None: return pre_card.result(timeout=90)          # t623u: rendered concurrently with the text and the radar frame
+        if pk and pk.get("ring"):
+            st_full = US_ST.get((pk.get("states") or [""])[0], "")
+            return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
+        return AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+
+    if mode == "map" and not fail:
+        try: jpg, meta = build_map()
+        except Exception as ex: fail = f"card not built: {str(ex)[:120]}"
+
+    def qa(jpg, meta, fail, mode):
+        t_end = time.time() + CARD_REGEN_BUDGET_S
+        regen = 0
+        while True:
+            verdict = vis = None
+            if jpg and not fail:
+                if mode == "photo":
+                    dup = ledger_dup(c, "", jpg, sid)
+                    if dup: fail = f"card image gate: repeats a used image ({dup.get('why')})"
                 else:
-                    fail = "card QA: " + ", ".join(whyv)
-        # an unusable card (gate, vision QA, build error) is regenerated on a different base and re-checked; a text veto or a time-out is not
-        if (not fail) or vetoes or regen >= CARD_REGEN_MAX or time.time() >= t_end or not re.match(r"card (QA|image gate|not built)", fail or ""):
-            break
-        regen += 1
-        _log(f"card {it.get('id')}: {fail}; rebuilding on a different base ({regen}/{CARD_REGEN_MAX})")
-        out["reasons"].append(f"card rebuilt ({regen}): {fail}")
-        try:
-            jpg, meta = _alt_card(it, pk, city, now, opener, regen)
+                    jpg, meta, why_dup = _unique_card(jpg, meta, it, pk, city, now, c, opener)
+                    if why_dup: fail = why_dup
+            if jpg and not fail and SI.gate_on():
+                g_ok, g_why, g_m = SI.gate(jpg, meta, card_vision_for_gate(verdict) if (mode == "photo" and verdict) else None)
+                out["image_gate"] = {"ok": g_ok, "reasons": g_why, "metrics": g_m}
+                # a photo card is third-party material: its gate verdict needs the card QA below, so only the card-level (non-vision) reasons fail here
+                g_why2 = [w for w in g_why if not w.startswith("third-party photo needs")] if mode == "photo" else g_why
+                if g_why2: fail = "card image gate: " + "; ".join(g_why2[:3])
+            if jpg and not fail and not vetoes:
+                verdict = vision_card(jpg, f"{it.get('h')} | {out['ws'].get('where')} | {out['ws'].get('when')}", c, st, opener,
+                                      deadline_s=max(4.0, min(VISION_BUDGET_S, t_end - time.time())) if regen else VISION_BUDGET_S)
+                if verdict is None:
+                    if mode == "photo": fail = "card QA: vision unavailable for a third-party photo"       # a photo needs a vision verdict, never the bare gate
+                    elif "vision timed out or failed; posting the alert card on the deterministic gate" not in out["reasons"]:
+                        out["reasons"].append("vision timed out or failed; posting the alert card on the deterministic gate")
+                else:
+                    okv, whyv = AC.vision_ok(verdict)
+                    if okv:
+                        try: vis = float(verdict.get("score")) * 10.0
+                        except Exception: vis = None
+                        if mode == "photo" and SI.gate_on():
+                            g_ok, g_why, _gm = SI.gate(jpg, meta, card_vision_for_gate(verdict))
+                            if not g_ok: fail = "card image gate: " + "; ".join(g_why[:3])
+                    else:
+                        fail = "card QA: " + ", ".join(whyv)
+            if (not fail) or vetoes or mode == "photo" or regen >= CARD_REGEN_MAX or time.time() >= t_end or not re.match(r"card (QA|image gate|not built)", fail or ""):
+                return jpg, meta, fail, verdict, vis
+            regen += 1
+            _log(f"card {sid}: {fail}; rebuilding on a different base ({regen}/{CARD_REGEN_MAX})")
+            out["reasons"].append(f"card rebuilt ({regen}): {fail}")
+            try:
+                jpg, meta = _alt_card(it, pk, city, now, opener, regen)
+                fail = None
+                meta = dict(meta or {}, regen=regen)
+            except Exception as ex:
+                return None, meta, f"card not built: {str(ex)[:120]}", verdict, vis
+
+    verdict = vis = None
+    if jpg and not fail:
+        jpg, meta, fail, verdict, vis = qa(jpg, meta, fail, mode)
+    if mode == "photo" and (fail or not jpg):
+        out["reasons"].append(f"photo card unusable ({fail}); falling back")
+        mode = "map"; jpg = meta = None
+        if _nonplace_map_ok(out):
             fail = None
-            meta = dict(meta or {}, regen=regen)
-        except Exception as ex:
-            fail = f"card not built: {str(ex)[:120]}"; jpg = None; break
+            try: jpg, meta = build_map()
+            except Exception as ex: fail = f"card not built: {str(ex)[:120]}"
+            if jpg and not fail: jpg, meta, fail, verdict, vis = qa(jpg, meta, fail, mode)
+        else:
+            fail = "card not built: no verified photo and no exact place for a map card"
     own = bool(jpg) and not fail
+    how = ""
     if own:
-        # our own card, passed the local gate (and the vision QA when it answered): confidence is the programmatic score of the facts; vision
-        # disagreement with it no longer caps a v6 card at 79
-        conf = 0.0 if vetoes else round(float(prog), 1)
+        if mode == "photo": conf, how = round(float(meta.get("photo_conf") or 0), 1), "photo"
+        elif place: conf, how = score_place_card(it, pk, now, vis), "map card"
+        else: conf, how = round(float(prog), 1), "map card at exact pin"
+        if vetoes: conf = 0.0
     else:
         conf = confidence(prog, vetoes, None)
-    if fail or not jpg:
-        # stock/topic-catalog fallback still needs a passing vision verdict (t618u: keep the bar for stock photos)
+    cat = False
+    if not own and not vetoes and c.get("link_card"):
+        ok_c, why_c = _catalog_verified(it, out, c, st, opener)
+        if ok_c: cat, conf, how = True, 85.0, "topic-catalog card (verified)"
+        else: out["reasons"].append("catalog card not used: " + why_c)
+    if not own and not cat:
         jpg, meta = None, {"kind": "catalog_fallback", "reason": fail}
         out["card_fallback"] = fail
+    elif cat:
+        jpg, meta = None, {"kind": "catalog_fallback", "reason": fail, "verified": True}
+        out["card_fallback"] = fail
+    post_ok = (own or cat) and not vetoes and (conf >= c["gate"] or (own and place))
     out.update(image=jpg, image_meta=meta, vision=card_vision_for_gate(verdict), card=bool(jpg), old_image_meta={k: v for k, v in (old_meta or {}).items() if k != "sources"},
-               scores={"programmatic": prog, "vision": vis, "vetoes": vetoes}, confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+               scores={"programmatic": prog, "vision": vis, "vetoes": vetoes}, confidence=conf, decision="post" if post_ok else "skip", verified=how if post_ok else "")
     if vetoes: out["reasons"] += vetoes
-    if fail: out["reasons"].append("fallback to topic-catalog card: " + fail)
-    if conf < c["gate"] and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
-    if out["decision"] == "hold" and not jpg:            # nothing to show an operator: skip rather than hold
-        out["decision"] = "skip"
+    if fail and not cat: out["reasons"].append("no verified image: " + fail)
+    if own and not post_ok and not vetoes: out["reasons"].append(f"confidence {conf} < {c['gate']}")
 
 
 CARD_JITTER = ((0.0, 0.0), (0.45, 0.0), (-0.45, 0.35), (0.0, -0.6))
@@ -1208,6 +1371,13 @@ def _nws_card(pk, city, now, opener=None):
         return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
 
 
+def _wire_card(it, now, opener=None):
+    """The v6 card for a pinned (non-NWS) story, rendered ahead of the card stage so a photo that does not verify costs no extra time."""
+    import alert_card as AC
+    with _RENDER_LK:
+        return AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+
+
 def _radar_card(pk, city, now, opener=None):
     """The NEXRAD + GOES composite for an NWS polygon (scoring input and the old fallback image); same arguments build() always passed."""
     import x7_image as XI
@@ -1230,7 +1400,7 @@ def build(it, c, st, opener=None, now=None):
     """Everything short of publishing: text, image, scores, decision. Returns a dict (never raises)."""
     now = time.time() if now is None else now
     sid = it["id"]; link = post_link(c, it)
-    out = {"id": sid, "rank": it.get("r"), "k": it.get("k"), "headline": it.get("h"), "link": link, "text": "", "decision": "hold", "reasons": [],
+    out = {"id": sid, "rank": it.get("r"), "k": it.get("k"), "headline": it.get("h"), "link": link, "text": "", "decision": "skip", "reasons": [],
            "scores": {}, "confidence": 0.0, "image": None, "image_meta": {}, "ws": {}, "how": ""}
     try:
         au = alert_url(it)
@@ -1249,7 +1419,7 @@ def build(it, c, st, opener=None, now=None):
                 out.update(decision="skip", reasons=["warning already expired"]); return out
             if ex: out["exp_ts"] = ex
         pack_text = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
-        f_radar = f_card = None
+        f_radar = f_card = f_photo = None
         if pk and pk["ring"]:
             # t623u: the v6 card (the image that posts) and the radar frame (scoring input) do not depend on the text: render them (up to render_concurrency() at a time) while the text is
             # composed (SPC outlook + WHY clause) instead of after it (~35 s serial)
@@ -1282,6 +1452,10 @@ def build(it, c, st, opener=None, now=None):
             if plat is None:
                 out["reasons"].append("no pin and no safe place: " + str(psrc)); out["decision"] = "skip"; return out
             it = dict(it, lat=plat, lon=plon); out["pin_src"] = psrc
+            if c["card"] and c.get("photo") and not place_driven(it):
+                f_photo = pool().submit(_photo_card, it, c, st, opener, now)        # R-061: search + verify a free-licence photo while the text is composed
+            if c["card"] and (place_driven(it) or _nonplace_map_ok(out)):
+                f_card = pool().submit(_wire_card, it, now, opener)                 # the map card renders while the text/photo work runs (only where a map card may post)
             if c["card"]:
                 jpg, meta = None, {}
                 prog, sc, vetoes = score_card(it, psrc, now)
@@ -1296,7 +1470,7 @@ def build(it, c, st, opener=None, now=None):
         missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
         if missing: vetoes = list(vetoes) + ["missing W: " + ",".join(missing)]
         if c["card"]:
-            _card_stage(out, it, pk, locals().get("city"), jpg, meta, prog, vetoes, c, st, now, opener, pre_card=f_card)
+            _card_stage(out, it, pk, locals().get("city"), jpg, meta, prog, vetoes, c, st, now, opener, pre_card=f_card, pre_photo=f_photo)
             return out
         # t519u: the image must look wonderful or nothing posts. Deterministic quality gate first (size, aspect, sharpness, upscale, JPEG, bars, placeholder),
         # then the strict vision verdict (watermark, stray text, credit text, caption, letterbox, blur, artifacts). A failure is a SKIP (no HOLD email, no fallback image).
@@ -1314,69 +1488,21 @@ def build(it, c, st, opener=None, now=None):
                 if not g_ok: img_fail = ["image gate: " + w for w in g_why]
         conf = confidence(prog, vetoes, vis)
         out.update(image=jpg, image_meta=meta, vision=verdict, scores={"programmatic": prog, "parts": sc, "vision": vis, "vision_notes": vprob, "vetoes": vetoes},
-                   confidence=conf, decision="post" if conf >= c["gate"] else "hold")
+                   confidence=conf, decision="post" if conf >= c["gate"] else "skip")
         if img_fail:
             out.update(decision="skip", confidence=0.0); out["reasons"] += img_fail; out["image_rejected"] = True
         if vetoes: out["reasons"] += vetoes
         if conf < c["gate"] and not vetoes and not img_fail: out["reasons"].append(f"confidence {conf} < {c['gate']}")
     except Exception as ex:
-        out["reasons"].append(f"build error {type(ex).__name__}: {str(ex)[:160]}"); out["decision"] = "hold"
+        out["reasons"].append(f"build error {type(ex).__name__}: {str(ex)[:160]}"); out["decision"] = "skip"
         traceback.print_exc()
     return out
 
 
-# ------------------------------------------------------------------ HOLD flow
-def _tok_sig(hid, action, exp):
-    return hmac.new(_secret().encode(), f"x7|{hid}|{action}|{exp}".encode(), hashlib.sha256).hexdigest()[:32]
-
-
-def hold_links(c, hid, exp):
-    q = lambda a: f"{c['public']}/x7/decide?h={hid}&a={a}&e={exp}&s={_tok_sig(hid, a, exp)}"
-    return q("approve"), q("skip")
-
-
-def open_hold(c, st, b, now):
-    hid = hashlib.sha256(f"{b['id']}|{now}".encode()).hexdigest()[:20]
-    exp = int(now + c["hold_ttl_min"] * 60)
-    ap, sk = hold_links(c, hid, exp)
-    if b.get("image"): IMG_CACHE[hid] = b["image"]
-    st["holds"][hid] = {"id": b["id"], "text": b["text"], "exp": exp, "status": "open", "ts": int(now), "confidence": b["confidence"],
-                        "reasons": b["reasons"][:8], "headline": b["headline"], "rank": b["rank"], "fs": b.get("fs"),
-                        "sources": (b.get("image_meta") or {}).get("sources", []), "image_kind": (b.get("image_meta") or {}).get("kind") or ""}
-    payload = {"kind": "hold", "hold": {"hid": hid, "id": b["id"], "rank": b["rank"], "headline": b["headline"], "text": b["text"],
-                                         "confidence": b["confidence"], "reasons": b["reasons"][:8], "scores": b["scores"],
-                                         "image_url": f"{c['public']}/x7/img/{hid}.jpg", "approve": ap, "skip": sk,
-                                         "expires_et": et_label(exp), "story": f"{c['site']}/wire/{b['id']}", "map": b["link"],
-                                         "sources": (b.get("image_meta") or {}).get("sources", [])}}
-    try:
-        r = node_call(c, "/internal/x7/event", payload)
-        st["holds"][hid]["mail"] = r.get("mail")
-    except Exception as ex:
-        st["holds"][hid]["mail"] = f"error {str(ex)[:80]}"
-    return hid
-
-
+# ------------------------------------------------------------------ HOLD flow (retired, R-061)
 def decide(hid, action, exp, sig, now=None, env=None):
-    """Called by the scanner's HTTP POST /x7/decide. Returns (http code, message)."""
-    now = time.time() if now is None else now
-    c = cfg(env)
-    if len(_secret()) < 32: return 503, "not configured"
-    try: exp = int(exp)
-    except (TypeError, ValueError): return 400, "bad link"
-    if action not in ("approve", "skip") or not hmac.compare_digest(_tok_sig(hid, action, exp), str(sig or "")): return 403, "bad link"
-    if now > exp: return 410, "This hold expired, so nothing was posted."
-    with _LK:
-        st = load_state(c["state"]) or new_state()
-        h = st["holds"].get(hid)
-        if not h: return 404, "Unknown or already handled hold."
-        if h["status"] != "open": return 409, f"Already {h['status']}."
-        if action == "skip":
-            h["status"] = "skipped"; STATUS["hold_skipped"] += 1
-        else:
-            h["status"] = "approved"; st.setdefault("queue", []).append({"hid": hid, "id": h["id"], "text": h["text"], "ts": int(now)}); STATUS["approved"] += 1
-        save_state(c["state"], st)
-    log_event(c, {"event": "hold_" + h["status"], "id": h["id"], "hid": hid})
-    return 200, ("Approved. It posts within a minute." if action == "approve" else "Skipped. Nothing will post.")
+    """R-061: holds are retired (no email is ever sent, so no live link exists). An old link in someone's inbox answers 410 and does nothing."""
+    return 410, "Hold approvals are retired. The poster only posts a verified image, so nothing was posted from this link."
 
 
 # ------------------------------------------------------------------ publishing
@@ -1753,23 +1879,12 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                         _log(f"skip {it.get('id')} [{it.get('k')} r{it.get('r')}]: already on @BLKOUTNTW (manual or prior post)")
                 if n_x:
                     save_state(c["state"], st)
-        # 1) approved holds first
-        for q in list(st.get("queue") or []):
-            st["queue"].remove(q)
-            h = st["holds"].get(q["hid"]) or {}
-            jpg = IMG_CACHE.pop(q["hid"], None)
-            if not jpg: log_event(c, {"event": "approved_but_image_gone", "id": q["id"]}); continue
-            if not live:
-                _log(f"DRY RUN approved {q['id']}:\n{q['text']}"); out["dry"].append(q["text"]); continue
-            pid = _publish_record(c, st, {"id": q["id"], "rank": h.get("rank"), "fs": h.get("fs") or h.get("ts"), "text": q["text"], "image": jpg, "confidence": h.get("confidence"), "approved": True,
-                                                    "headline": h.get("headline"), "image_meta": {"sources": h.get("sources") or [], "kind": h.get("image_kind") or ""}}, now, requests)
-            if pid: out["posted"].append(pid)
+        # 1) R-061: the HOLD / approve queue is retired. A queue left in an old state file is dropped, never posted.
+        if st.get("queue"):
+            log_event(c, {"event": "retired_hold_queue_dropped", "n": len(st["queue"])}); st["queue"] = []
         # 1b) t622u: posts that waited for the web (deploy 502 / story page 500) go first
         _retry_pending(c, st, live, out, requests)
         # 2) new stories
-        for hid, h in list(st["holds"].items()):
-            if h["status"] == "open" and now > h["exp"]:
-                h["status"] = "expired"; IMG_CACHE.pop(hid, None); log_event(c, {"event": "hold_expired", "id": h["id"], "hid": hid})
         cand = []
         for it in items:
             if any(k in st["keys"] for k in keys_of(it)): continue
@@ -1835,25 +1950,23 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
             ck = b.get("cluster") or cluster_key(it)
             if b["decision"] != "skip" and clustered(st, ck, now, c["cluster_min"]):
                 b["decision"] = "skip"; b["reasons"].append("clustered:" + ck); STATUS["clustered"] += 1
-            rec = {"event": "decision", "id": it["id"], "rank": it.get("r"), "k": it.get("k"), "decision": b["decision"], "confidence": b["confidence"],
+            rec = {"event": "decision", "id": it["id"], "rank": it.get("r"), "k": it.get("k"), "decision": b["decision"], "confidence": b["confidence"], "verified": b.get("verified") or "", "photo": b.get("photo_log"),
                    "scores": b["scores"], "reasons": b["reasons"], "text": b["text"], "how": b.get("how"), "ws": b.get("ws"),
                    "image": {k: v for k, v in (b.get("image_meta") or {}).items() if k != "bbox"}}
             log_event(c, rec)
             _log(f"decision {it['id']} [{it.get('k')} r{it.get('r')}] {b['decision']} conf {b['confidence']} img={(b.get('image_meta') or {}).get('kind') or ('none' if not b.get('image') else '?')} "
-                 f"reasons={'; '.join(b['reasons'])[:240]} vetoes={(b.get('scores') or {}).get('vetoes')}")
+                 f"verified={b.get('verified') or '-'} reasons={'; '.join(b['reasons'])[:240]} vetoes={(b.get('scores') or {}).get('vetoes')}")
             if b["decision"] != "post" and live:
                 _register_card_async(c, b)                     # t615u: a manual share of this story gets its own unique card, never catalog stock
             if b["decision"] == "skip":
                 out["skipped"] += 1; STATUS["skipped"] += 1; continue
             cat_ok = bool(c.get("link_card")) and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
-            if b["decision"] == "hold" or not (b.get("image") or cat_ok) or not b["text"]:
-                if b["text"] and b.get("image") and not live and not _truthy(os.environ.get("X7_DRY_HOLD_MAIL"), "0"):
-                    _log(f"DRY RUN would HOLD {it['id']} conf {b['confidence']} ({'; '.join(b['reasons'])[:200]}):\n{b['text']}")
-                    out["held"].append(it["id"]); STATUS["held"] += 1                       # dry run: logged only, no email
-                elif b["text"] and b.get("image"):
-                    open_hold(c, st, b, now); out["held"].append(it["id"]); STATUS["held"] += 1
-                else:
-                    out["skipped"] += 1; STATUS["skipped"] += 1
+            if b["decision"] != "post" or not (b.get("image") or cat_ok) or not b["text"]:
+                # R-061: no verified image (or no text): skip quietly. A log line and a decision record, never an email.
+                _log(f"skip {it['id']} [{it.get('k')} r{it.get('r')}]: no verified image or text ({'; '.join(b['reasons'])[:200]})"
+                     + (" ALERT: a place-driven rank 7+ alert was NOT posted (no map card could be built)" if place_driven(it) and b["text"] else ""))
+                log_event(c, {"event": "skip_unverified", "id": it["id"], "reasons": b["reasons"][:6]})
+                out["skipped"] += 1; STATUS["skipped"] += 1
                 continue
             if not live:
                 st["clusters"][ck] = int(now)
@@ -1963,6 +2076,8 @@ def _publish_record(c, st, b, now, requests=None, prep=None):
             ent = []
             if b.get("image"): ent.append(ledger_entry(b["image"], f"/og/story/{b['id']}.jpg", b["id"], "x7_card"))
             if seen: ent.append(ledger_entry(seen[1], seen[0], b["id"], "x7_share"))
+            po = (b.get("image_meta") or {}).get("photo_orig")
+            if po: ent.append(ledger_entry(None, po, b["id"], "x7_photo_src"))        # R-061: the source photo itself is never used again
             if ent: ledger_add(c, ent)
         except Exception as ex:
             _log(f"ledger add failed {type(ex).__name__} {str(ex)[:80]}")
@@ -2087,28 +2202,14 @@ def _prune(st, now):
 # ------------------------------------------------------------------ HTTP (mounted by scanner_worker.H)
 def http_get(path, qs):
     """(code, content_type, body bytes) or None when the path is not ours."""
-    if path.startswith("/x7/img/") and path.endswith(".jpg"):
-        b = IMG_CACHE.get(path[len("/x7/img/"):-4])
-        return (200, "image/jpeg", b) if b else (404, "text/plain", b"gone")
-    if path == "/x7/decide":
-        g = lambda k: (qs.get(k) or [""])[0]
-        hid, a, e, s = g("h"), g("a"), g("e"), g("s")
-        if not re.fullmatch(r"[0-9a-f]{20}", hid or "") or a not in ("approve", "skip"): return 400, "text/plain", b"bad link"
-        label = "Approve and post" if a == "approve" else "Skip this post"
-        page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>BLACKOUT.NETWORK hold</title>"
-                f"<body style='background:#0b0d12;color:#f2f4f8;font:16px system-ui;padding:24px'><h2>BLACKOUT.NETWORK rank 7+ hold</h2>"
-                f"<p>Confirm below. Opening this page does nothing on its own.</p><form method=post action='/x7/decide'>"
-                + "".join(f"<input type=hidden name={k} value='{html.escape(v)}'>" for k, v in (("h", hid), ("a", a), ("e", e), ("s", s)))
-                + f"<button style='font:600 18px system-ui;padding:14px 22px;border-radius:999px;border:1px solid #fff;background:none;color:#fff'>{label}</button></form>")
-        return 200, "text/html; charset=utf-8", page.encode()
+    if path.startswith("/x7/img/") or path == "/x7/decide":
+        return 410, "text/plain", b"retired: x7 no longer holds posts for approval"            # R-061: old hold links and hold images are gone
     return None
 
 
 def http_post(path, body):
     if path != "/x7/decide": return None
-    q = urllib.parse.parse_qs((body or b"").decode("utf-8", "replace"))
-    g = lambda k: (q.get(k) or [""])[0]
-    code, msg = decide(g("h"), g("a"), g("e"), g("s"))
+    code, msg = decide("", "", 0, "")
     page = f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='background:#0b0d12;color:#f2f4f8;font:17px system-ui;padding:24px'><p>{html.escape(msg)}</p>"
     return code, "text/html; charset=utf-8", page.encode()
 
