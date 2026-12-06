@@ -1,0 +1,206 @@
+"""Dec 5 2026 (Matt pt647u + 'crime story was old' + 'only one story'): the newsletter's pictures are unique forever (persistent image ledger), every story is new by
+the SOURCE's own date (no re-ingested old items, nothing an earlier brief carried), and every brief carries 3-5 new crime stories (local first) next to the
+7-story total floor. Offline. Run: cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_nl_unique_fresh_crime -v"""
+import json, os, re, sqlite3, sys, tempfile, types, unittest
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests.test_nl_dec3_min7 import N, V4, SCHEMA, AT, iso, TOPICS, SR   # shares the temp newsletter env of that module
+import image_ledger as IL, nl_images as NI
+
+SUB = {"id": None, "frequency": "twice", "interests": '["all"]', "loc_label": "Sanford, FL", "loc_kind": "city", "loc_cc": "US",
+       "loc_lat": 28.80, "loc_lon": -81.27, "crime_brief": 1}
+
+
+class _Ledger(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); IL._DB.clear()
+        self.env = mock.patch.dict(os.environ, {"BN_IMAGE_LEDGER": os.path.join(self.tmp.name, "l.db")}); self.env.start()
+        NI._HASH.clear(); self.seeded = mock.patch.object(NI, "SEEDED", set()); self.seeded.start()
+        self.sd = mock.patch.dict(NI._SEEDED_DB, {"done": False}); self.sd.start()
+    def tearDown(self):
+        self.seeded.stop(); self.sd.stop()
+        IL._DB.clear(); self.env.stop(); self.tmp.cleanup()
+    def issue(self, slot="morning", day=6):
+        return {"end": datetime(2026, 12, day, 12, 0, tzinfo=timezone.utc), "slot": slot}
+
+
+class UniqueImages(_Ledger):
+    POOL = [{"name": "nlhealf-d.jpg"}, {"name": "nlheale-d.jpg"}, {"name": "nlheald-d.jpg"}]
+    def hashes(self, table):
+        return mock.patch.object(NI, "_file_hashes", lambda name: table[name])
+    def test_story_card_comes_first_and_catalog_is_not_touched(self):
+        og = types.SimpleNamespace(url=lambda cid, title=None: f"https://blackout.network/og/card/{cid}.jpg?v=lite1-ab")
+        with mock.patch.dict(sys.modules, {"og_lite": og}), self.hashes({"nlhealf-d.jpg": ("a", 1, 2)}):
+            out = NI.choose(self.issue(), "divider:health", "https://blackout.network", self.POOL[:1], cid="0123456789abcdef", title="T")
+        self.assertEqual(out["kind"], "story_card"); self.assertIn("/og/card/0123456789abcdef.jpg", out["src"])
+    def test_a_story_card_another_story_already_has_is_refused(self):
+        IL.add("/og/card/0123456789abcdef.jpg", "", "someone-else", None, None, "wire_lite")
+        og = types.SimpleNamespace(url=lambda cid, title=None: f"https://blackout.network/og/card/{cid}.jpg?v=1")
+        with mock.patch.dict(sys.modules, {"og_lite": og}), self.hashes({n["name"]: (n["name"], i * 1000 + 7, i * 1000 + 9) for i, n in enumerate(self.POOL)}):
+            out = NI.choose(self.issue(), "divider:health", "https://blackout.network", self.POOL, cid="0123456789abcdef", title="T")
+        self.assertEqual(out["kind"], "catalog")
+    def test_ledger_held_and_near_duplicate_photos_are_skipped_and_exhaustion_is_no_image(self):
+        far = lambda i: (0xFFFF0000FFFF0000 >> (i * 11)) ^ (i * 0x0F0F0F0F0F0F)
+        table = {"nlhealf-d.jpg": ("s1", far(1), far(1)), "nlheale-d.jpg": ("s2", far(2), far(2)), "nlheald-d.jpg": ("s3", far(3), far(3))}
+        with self.hashes(table), mock.patch.dict(sys.modules, {"og_lite": None}):
+            IL.add("/bnt/media/nlhealf-d.jpg", "s1", "x7:old-story", *table["nlhealf-d.jpg"][1:], "x7")     # the lab-worker photo was used before
+            IL.add("", "s3-different-bytes", "wire:other", table["nlheald-d.jpg"][1], table["nlheald-d.jpg"][2], "x7")   # a near-duplicate of the 3rd
+            a = NI.choose(self.issue(), "divider:health", "https://blackout.network", self.POOL, start=0)
+            self.assertEqual(a["name"], "nlheale-d.jpg")                                                    # skipped the used one and the near-duplicate
+            IL.add("/bnt/media/nlheale-d.jpg", "s2", "wire:z", *table["nlheale-d.jpg"][1:], "x7")
+            b = NI.choose(self.issue(day=7), "divider:health", "https://blackout.network", self.POOL, start=0)
+            self.assertIsNone(b)                                                                            # nothing unused: no image, never a repeat
+    def test_render_never_writes_commit_records_after_send_and_next_brief_never_repeats(self):
+        table = {n["name"]: (n["name"], (i + 1) * 0x1111111111111111 & 0xFFFFFFFFFFFFFFFF, (i + 1) * 0x0707070707070707) for i, n in enumerate(self.POOL)}
+        with self.hashes(table), mock.patch.dict(sys.modules, {"og_lite": None}):
+            i1 = self.issue(); a = NI.choose(i1, "divider:health", "https://blackout.network", self.POOL)
+            self.assertEqual(IL.count(), 0)                                                                 # rendering alone records nothing
+            with NI.DryRun(): self.assertEqual(NI.commit(i1), 0); self.assertEqual(IL.count(), 0)          # a dry run never writes
+            self.assertEqual(NI.commit(i1), 1); self.assertEqual(IL.count(), 1)
+            again = NI.choose(self.issue(), "divider:health", "https://blackout.network", self.POOL)       # same brief, another subscriber: the same picture
+            self.assertEqual(again["src"], a["src"])
+            nxt = NI.choose(self.issue("evening"), "divider:health", "https://blackout.network", self.POOL)  # the next brief: a different one
+            self.assertNotEqual(nxt["src"], a["src"])
+    def test_pre_ledger_catalog_is_treated_as_used_and_seeded_once(self):
+        self.seeded.stop(); self.addCleanup(self.seeded.start)
+        full = NI._load_seeded(); self.assertIn("nlhealf-d.jpg", full); self.assertIn("planet-d.jpg", full)   # the lab-worker photo + the Earth still
+        self.assertTrue(all(os.path.exists(os.path.join(os.path.dirname(NI.__file__), "theme_static", "media", n + ".b64")) for n in full))
+        with mock.patch.object(NI, "SEEDED", full), mock.patch.dict(sys.modules, {"og_lite": None}):
+            with NI.DryRun(): self.assertEqual(NI.ensure_seed(), 0); self.assertEqual(IL.count(), 0)   # a dry run never writes
+            iss = self.issue()
+            self.assertIsNone(NI.choose(iss, "divider:health", "https://blackout.network", [{"name": "nlhealf-d.jpg"}, {"name": "nlheala-d.jpg"}]))
+            self.assertEqual(IL.count(), len(full))                                                      # the first real pick seeded the ledger once
+            self.assertEqual(NI.ensure_seed(), 0)
+            self.assertIsNotNone(IL.owner("https://blackout.network/bnt/media/nlhealf-d.jpg"))
+    def test_two_slots_in_one_brief_never_share_a_picture(self):
+        table = {n["name"]: (n["name"], (i + 1) * 0x1111111111111111 & 0xFFFFFFFFFFFFFFFF, (i + 1) * 0x0707070707070707) for i, n in enumerate(self.POOL)}
+        with self.hashes(table), mock.patch.dict(sys.modules, {"og_lite": None}):
+            iss = self.issue()
+            a = NI.choose(iss, "divider:health", "https://blackout.network", self.POOL); b = NI.choose(iss, "divider:war", "https://blackout.network", self.POOL)
+        self.assertNotEqual(a["src"], b["src"])
+    def test_v4_pick_and_sections_use_the_unique_rule(self):
+        C = {"base_url": "https://blackout.network"}
+        with mock.patch.dict(sys.modules, {"og_lite": None}):
+            iss = self.issue(); first = V4.pick("health", iss, C)
+            self.assertTrue(first["src"].rsplit("/", 1)[1].startswith("nlheal"))
+            # every health photo claimed elsewhere -> no divider image at all
+            for im in V4.pool()["health"]:
+                IL.add(f"/bnt/media/{im['name']}", "", f"wire:{im['name']}", None, None, "x7")
+            self.assertIsNone(V4.pick("health", self.issue("evening"), C))
+            # unmatched hazard: the Earth still, once; then none
+            h1 = V4.pick("hazards", self.issue(), C, lead={"title": "Flood waters rise in Spain"}); self.assertTrue(h1["src"].endswith("planet-d.jpg"))
+            NI.commit(self.issue()) if False else IL.add("/bnt/media/planet-d.jpg", "", "nl:2026-12-06@morning:divider:hazards", None, None, "newsletter_seed")
+            self.assertIsNone(V4.pick("hazards", self.issue("evening"), C, lead={"title": "Flood waters rise in Spain"}))
+
+
+def _row(c, cid, title, cat, loc, lat, lon, event_h, seen_h, rank=3, eff=2):
+    ev, fs = iso(AT - timedelta(hours=event_h)), iso(AT - timedelta(hours=seen_h))
+    c.execute("INSERT INTO clusters(cluster_id,title,category,location,lat,lon,event_time,first_seen,updated,score,confidence,n_items,n_families,families,links,watchlist,brief,high_at,rising,mentions_3h,eff_families,rank) "
+              "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (cid, title, cat, loc, lat, lon, ev, fs, fs, 40, "", 3, eff, "[]", "[]", 0, "", fs, 0, 0, eff, rank))
+
+
+class CrimeFloor(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp(prefix="nlcrime_"); self.src = os.path.join(d, "src.db")
+        self.p = mock.patch.dict(N.P, {"src": self.src, "db": os.path.join(d, "nl.db"), "log": os.path.join(d, "nl.log")}); self.p.start()
+        self.pp = [mock.patch("newsletter_wx.for_sub", lambda sub, c=None: None), mock.patch("crime.brief_for", return_value=None)]
+        for x in self.pp: x.start()
+        self.c = sqlite3.connect(self.src); self.c.executescript(SCHEMA)
+    def tearDown(self):
+        self.c.close(); self.p.stop()
+        for x in self.pp: x.stop()
+    def crime(self, cid, title, loc, lat, lon, event_h=3, seen_h=2, rank=3):
+        _row(self.c, cid, title, "crime", loc, lat, lon, event_h, seen_h, rank); self.c.commit()
+
+    def seed(self):
+        self.crime("c-sanford", "Sanford police arrest a man after an armed robbery at a downtown gas station", "Sanford, FL", 28.80, -81.27, 4, 3)
+        self.crime("c-miami", "Miami detectives investigate a shooting that left two people wounded overnight", "Miami, FL", 25.77, -80.19, 5, 4, 4)
+        self.crime("c-ohio", "Columbus police say a teenager was killed in a drive-by shooting on the east side", "Columbus, OH", None, None, 6, 5, 5)
+        self.crime("c-texas", "Houston deputies search for suspects after a bank robbery turned into a car chase", "Houston, TX", None, None, 7, 6, 4)
+        self.crime("c-paris", "Paris prosecutors open a murder inquiry after a stabbing near the Gare du Nord", "Paris, France", None, None, 8, 7, 6)
+
+    def test_floor_is_three_to_five_local_first_then_region_then_country(self):
+        self.seed()
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        tiers = [x["tier"] for x in cr["items"]]
+        self.assertGreaterEqual(len(cr["items"]), 3); self.assertLessEqual(len(cr["items"]), 5)
+        self.assertEqual(tiers[0], "local"); self.assertEqual(tiers[1], "region"); self.assertEqual(tiers[2], "national")
+        self.assertEqual(cr["items"][0]["cluster_id"], "c-sanford")
+    def test_no_more_than_five_and_extra_world_stories_do_not_pad_past_the_floor(self):
+        self.seed()
+        for i in range(6): self.crime(f"c-x{i}", f"Chicago police investigate shooting number {i} on the south side overnight", "Chicago, IL", None, None, 3, 2, 3)
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        self.assertEqual(len(cr["items"]), 3)    # local + region + national reached the floor; the rest of the wire does not pad it
+    def test_a_re_ingested_old_item_is_not_new(self):
+        # first_seen two hours ago, but the source dated it 5 days ago
+        self.crime("c-old", "Sanford police announce an arrest in a robbery that happened last week", "Sanford, FL", 28.80, -81.27, event_h=120, seen_h=2)
+        self.assertEqual(N._wire_crime_pool(AT, 24), []); self.assertEqual(N._wire_crime_pool(AT, 48), [])
+        self.assertIsNone(N._subscriber_crime(SUB, at=AT, c=N.cfg()))
+    def test_stories_an_earlier_brief_carried_are_never_repeated(self):
+        self.seed()
+        hist = {"c-sanford": {"sent_at": AT - timedelta(hours=12), "rank": 3, "kind": "new", "section": "crime"}}
+        with mock.patch.object(N, "_history", lambda sid, at, c: (hist, [N.norm_title("Miami detectives investigate a shooting that left two people wounded overnight")])):
+            cr = N._subscriber_crime(dict(SUB, id=9), at=AT, c=N.cfg())
+        ids = [x["cluster_id"] for x in cr["items"]]
+        self.assertNotIn("c-sanford", ids); self.assertNotIn("c-miami", ids); self.assertIn("c-ohio", ids)
+    def test_widens_to_48h_only_when_short_and_never_past_it(self):
+        self.crime("c-a", "Sanford deputies arrest two men after a burglary at a storage facility", "Sanford, FL", 28.80, -81.27, 30, 29)
+        self.crime("c-b", "Orlando police investigate a deadly shooting outside a downtown nightclub", "Orlando, FL", 28.54, -81.38, 40, 39)
+        self.crime("c-c", "Tampa detectives identify a suspect in a string of armed convenience store robberies", "Tampa, FL", None, None, 47, 46)
+        self.crime("c-d", "Atlanta police say a man was stabbed outside a bar early Sunday", "Atlanta, GA", None, None, 60, 59)
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        self.assertEqual({x["cluster_id"] for x in cr["items"]}, {"c-a", "c-b", "c-c"})
+        for x in cr["items"]: self.assertLessEqual(N._crime_age_h(x, AT), 48)
+    def test_global_block_for_a_reader_without_an_area_also_reaches_three(self):
+        self.seed()
+        cr = N._global_crime({"end": AT, "main": []}, dict(SUB, loc_label="", loc_lat=None, loc_lon=None, loc_cc=""), AT, N.cfg())
+        self.assertGreaterEqual(len(cr["items"]), 3); self.assertLessEqual(len(cr["items"]), 5)
+    def test_crime_stories_are_recorded_as_sent_and_then_excluded(self):
+        self.seed()
+        cr = N._subscriber_crime(dict(SUB, id=1), at=AT, c=N.cfg())
+        k = N.db()
+        try:
+            k.execute("INSERT INTO subscribers(id,email,status,frequency,confirmed_at) VALUES(1,'a@b.c','confirmed','twice',?)", (iso(AT - timedelta(days=9)),))
+            N.record_crime_sent(k, 77, 1, {"crime": cr}, AT); k.commit()
+            hist, titles = N._history(1, AT + timedelta(hours=12), N.cfg())
+        finally: k.close()
+        for x in cr["items"]: self.assertIn(x["cluster_id"], hist)
+        nxt = N._subscriber_crime(dict(SUB, id=1), at=AT + timedelta(hours=12), c=N.cfg())
+        got = {x["cluster_id"] for x in (nxt or {}).get("items") or []}
+        self.assertFalse(got & {x["cluster_id"] for x in cr["items"]})
+
+    def test_v4_renders_the_crime_stories_local_first(self):
+        self.seed()
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        rows = V4._crime_items(cr, {"base_url": "https://blackout.network"}, N, at=AT)
+        self.assertEqual([x["cluster_id"] for x in rows][:2], ["c-sanford", "c-miami"]); self.assertEqual(len(rows), len(cr["items"]))
+
+
+class FreshStories(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.mkdtemp(prefix="nlfresh_"); self.src = os.path.join(d, "src.db")
+        self.p = mock.patch.dict(N.P, {"src": self.src, "db": os.path.join(d, "nl.db"), "log": os.path.join(d, "nl.log")}); self.p.start()
+        self.pp = [mock.patch("newsletter_wx.for_sub", lambda sub, c=None: None), mock.patch.dict(os.environ, {"NEWSLETTER_ANALYSIS_JSON": os.path.join(d, "none.json")})]
+        for x in self.pp: x.start()
+        self.c = sqlite3.connect(self.src); self.c.executescript(SCHEMA)
+    def tearDown(self):
+        self.c.close(); self.p.stop()
+        for x in self.pp: x.stop()
+    def test_re_ingested_old_stories_never_enter_the_brief_even_to_reach_seven(self):
+        for i, t in enumerate(TOPICS): _row(self.c, f"n{i:03d}", t, "war/conflict", "Somewhere", None, None, 5 + i * 0.3, 4)       # 12 new stories
+        for i in range(5): _row(self.c, f"o{i:03d}", f"Old story number {i} about the conflict resurfaces in a new feed", "war/conflict", "Somewhere", None, None, 24 * (3 + i), 2, rank=6)
+        self.c.commit()
+        with mock.patch.object(SR, "reports", lambda: {"notes": {}, "alias": {}, "newsletter_hold": []}):
+            iss = N.build_issue({"id": None, "frequency": "twice", "interests": '["all"]'}, at=AT, slot="evening", c=N.cfg())
+        ids = [it["cluster_id"] for sec in ("main", "notable", "politics", "updates", "developing", "near") for it in iss.get(sec) or []]
+        self.assertFalse([i for i in ids if i.startswith("o")], ids)
+        self.assertGreaterEqual(N.brief_story_count(iss), 7)
+        for sec in ("main", "notable", "politics", "developing"):
+            for it in iss.get(sec) or []: self.assertLessEqual((AT - N._event_time(it)).total_seconds() / 3600, 24)
+    def test_default_new_cap_is_24h(self):
+        self.assertEqual(N.cfg()["new_max_age_hours"], 24); self.assertEqual(N.cfg()["crime_min_items"], 3); self.assertEqual(N.cfg()["crime_max_items"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

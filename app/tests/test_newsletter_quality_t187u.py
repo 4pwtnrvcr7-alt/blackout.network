@@ -17,7 +17,7 @@ ET5 = timezone(timedelta(hours=-5))
 AT = datetime(2026, 12, 2, 0, 0, tzinfo=UTC)          # Dec 1 2026, 7 PM ET (the brief Matt reviewed)
 TMP = tempfile.mkdtemp(prefix="nl_t187u_")
 
-EBOLA7 = ("eeeeeeeeeeeeee07", "Ebola deaths top 6,000 in DR Congo as vaccine enters new phase of testing", "disease", "DR Congo", 7, 30)   # Dec 2: was 5 * 24; a multi-day-old event no longer reaches a brief (story_max_age_hours 36)
+EBOLA7 = ("eeeeeeeeeeeeee07", "Ebola deaths top 6,000 in DR Congo as vaccine enters new phase of testing", "disease", "DR Congo", 7, 20)   # Dec 2: was 5 * 24; a multi-day-old event no longer reaches a brief (story_max_age_hours 36)
 EBOLA4 = ("eeeeeeeeeeeeee04", "Congo's Bundibugyo Ebola outbreak passes 12,000 confirmed cases and 6,000 deaths as vaccine trials begin",
           "disease", "Democratic Republic of the Congo", 4, 2)
 KYIV6 = ("eeeeeeeeeeeeee61", "Russia keeps hitting Kyiv with combined bomber, ballistic missile and drone strikes", "war/conflict", "Kyiv, Ukraine", 6, 3)
@@ -219,7 +219,7 @@ class CrimeRecency(_NL):
         with mock.patch("crime.brief_for", return_value=_brief(STALE + fresh)):
             cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
         self.assertEqual([x["title"] for x in cr["items"]], [fresh[0][0], fresh[1][0]])
-        self.assertEqual(cr["fresh_hours"], 72)
+        self.assertEqual(cr["fresh_hours"], 24)   # Dec 5 2026: new crime only, dated by the source within 24 h
 
     def test_live_wire_crime_near_the_reader_is_used(self):
         N = self.N
@@ -228,7 +228,9 @@ class CrimeRecency(_NL):
         _src(N.P["src"], [row, far])
         with mock.patch("crime.brief_for", return_value=_brief(STALE)):
             cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
-        self.assertEqual([x.get("cluster_id") for x in cr["items"]], [row[0]])
+        self.assertEqual(cr["items"][0].get("cluster_id"), row[0])                      # the reader's own area first
+        self.assertEqual(cr["items"][0].get("tier"), "local")
+        self.assertEqual([x.get("tier") for x in cr["items"][1:]], ["region"])          # Dec 5 2026: the floor tops up from the region, labelled
 
     def test_v4_rows_drop_anything_older_than_the_window(self):
         import newsletter as N, newsletter_v4 as V4

@@ -526,7 +526,7 @@ class Notes(unittest.TestCase):
 
     def test_older_noted_cluster_is_a_full_card(self):
         c = sqlite3.connect(NL.P["src"])
-        old = (AT - timedelta(hours=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = (AT - timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
         seen = (AT - timedelta(hours=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
         c.execute("""INSERT INTO clusters(cluster_id,title,category,location,lat,lon,event_time,first_seen,updated,score,confidence,
                      n_items,n_families,families,links,watchlist,brief,high_at,rising,mentions_3h,eff_families,rank)
