@@ -1,4 +1,5 @@
 """Dec 4 2026: the last good 24 h map rows live on the persistent disk, so the first /map request after a deploy is served at once."""
+from unittest import mock
 import json, os, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import heat3
@@ -13,6 +14,7 @@ def rowv(i, t=None):
 class Disk(unittest.TestCase):
     def setUp(self):
         import signal_map
+        _p = mock.patch.dict(os.environ, {"BN_WIRE_STRICT": "0", "BN_MAP_STRICT": "0"}); _p.start(); self.addCleanup(_p.stop)   # synthetic headlines: the strict gate has its own tests (test_wire_strict)
         self.sm = signal_map; self.orig = (signal_map.heat_payload, heat3.convert, heat3.wire_fill)
         self.dir = tempfile.mkdtemp(); self.path = os.path.join(self.dir, "map3", "last_good.json")
         os.environ["BN_MAP3_DISK"] = self.path; os.environ.pop("BN_M3_DISK", None); os.environ.pop("BN_M3_SWR", None)
