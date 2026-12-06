@@ -568,7 +568,11 @@ def restore_on_boot():
         if restored:
             STATE["pulled"] = True
         sync_newsletter(conn, path)
-        push_blobs(conn)
+        # Dec 5 2026 (t620u): the blob push (sqlite backup + sha256 of every durable file, ~5-10 s) no longer delays the port: the 30 s worker's
+        # first flush_all pushes the same files right after boot. BN_PG_BOOT_PUSH_BLOBS=1 restores the push in the boot path. The newsletter
+        # itself is still compared and synced above, before anything is served.
+        if os.environ.get("BN_PG_BOOT_PUSH_BLOBS", "0") == "1":
+            push_blobs(conn)
         st = pg_newsletter_stats(conn)
         STATE["on"] = True
         STATE["newsletter_rows"] = st["rows"]

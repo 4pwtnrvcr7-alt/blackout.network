@@ -597,6 +597,7 @@ def _hx_run():
     try:
         rows, scanned, ms = hist_build()
         ti = COLS.index("t")
+        if _GEO.is_set(): hq_warm_rows(rows)      # place fixes memoised here, off the request path, before the new history is swapped in
         ready_t = time.time()
         if getattr(hist_build, "_depth_miss", False) or (not hist_covers(rows, HIST_DAYS)):
             ready_t = ready_t - HX_TTL + 45          # depth was not ready or the pass is still shallower than HIST_DAYS; retry soon
@@ -948,6 +949,7 @@ def _build_base(body, H, hv, hour, heat3_cache):
         except Exception as ex: print("heat3 seed merge:", str(ex)[:160], flush=True)
     if v.get("seeded"): v["warming"] = False
     if H: v["hist"] = {k: x for k, x in H.status().items() if k in ("recent", "older", "seed", "t", "err")}
+    if _GEO.is_set(): hq_warm_rows(v["rows"], v.get("cols"))      # same: new rows' place fixes are computed in this background build
     tok = "%x-%x-%d" % (id(body) & 0xffffff, hv, hour)
     v["v"] = tok
     with _LK:
@@ -1026,12 +1028,44 @@ def display_headline(h):
     return h
 
 
-def _hq_scrub(v):
+# Dec 5 2026 (t620u, map3 empty ~10 min after the 4:44 PM deploy): _hq_scrub runs hub_place.fix_row_place over every row of every map3 answer,
+# and a cold process pays the offline gazetteer load + the small-places database build inside the FIRST request (6 s on an idle 8-core box,
+# 200-440 s on the shared Render core while ~15 background threads run), so the disk copy installed at boot was not answered until it finished.
+# Until the gazetteer is warm, the request path only APPLIES fixes already memoised (never computes one); bn-geo-warm (render_app) loads
+# the gazetteer, fills the memo for the disk copy and the stored history, then marks it ready. BN_M3_HQ_COLD=1 restores the old behaviour.
+_GEO = threading.Event()
+def geo_ready():
+    return _GEO.is_set() or os.environ.get("BN_M3_HQ_COLD", "0") == "1"
+
+def hq_warm_rows(rows, cols=None):
+    """Fill the place-fix memo for these rows (full compute, never on a request thread). Never raises; returns the row count looked at."""
+    try:
+        once = _hq_scrub({"cols": cols or COLS, "rows": rows}, cold=True)
+        _hq_scrub(once, cold=True)      # payload() scrubs twice (the answer, then the window rows): the second pass sees the already-fixed place
+        return len(rows or [])
+    except Exception as ex:
+        print("heat3 hq warm:", str(ex)[:120], flush=True); return 0
+
+def hq_warm_all():
+    """The disk copy (or the built rows) and the stored history, then ready. Called once by bn-geo-warm after the gazetteer is loaded."""
+    t0 = time.time(); n = 0
+    try:
+        with _LK: cur = _C.get("v")
+        if cur and cur.get("rows"): n += hq_warm_rows(cur["rows"], cur.get("cols"))
+        if not _HXD["tried"]: _hx_disk_prime()
+        hx = hist_state()
+        if hx.get("rows"): n += hq_warm_rows(hx["rows"])
+    except Exception as ex: print("heat3 hq warm all:", str(ex)[:120], flush=True)
+    _GEO.set()
+    print("heat3 hq warm: %d rows in %.1f s; place fixes are live" % (n, time.time() - t0), flush=True)
+
+def _hq_scrub(v, cold=None):
     """Dec 4 2026 (Matt): nothing is held, dropped or trimmed. The headline gate (headline_gate.py) runs over every row of a map3 body, including
     last-good disk copies, history rows and ?live=1 rows: a headline that is only a place, a source, a bare alert label ("Yellow Advisory") or a
     thin fragment is rebuilt into a full one from the row's kind, location, source and summary. Count in == count out."""
     if not v or not v.get("rows"):
         return v
+    cold_ok = geo_ready() if cold is None else bool(cold)
     try:
         import headline_gate as _HG
         cols = v.get("cols") or COLS
@@ -1052,7 +1086,7 @@ def _hq_scrub(v):
                     if h2 and h2 != h:
                         row = list(row); row[hi] = h2; changed += 1
                     if _HPX is not None and len(row) > max(li, la_i, lo_i):     # Dec 5 2026: the pin follows the headline (IODA place, outlet-home country)
-                        fx = _HPX.fix_row_place(row[hi], g(li), g(ci))
+                        fx = _HPX.fix_row_place(row[hi], g(li), g(ci), memo_only=not cold_ok)
                         if fx:
                             row = list(row); row[li] = fx[0]; row[la_i] = fx[1]; row[lo_i] = fx[2]
                             if pr_i is not None and len(row) > pr_i: row[pr_i] = "country"
