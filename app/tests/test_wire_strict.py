@@ -161,6 +161,17 @@ class ReadTimeAndIngest(unittest.TestCase):
         c.execute("INSERT INTO t VALUES (?,?,?,?,?,1)", (cid, title, cat, rank, json.dumps([{"url": "https://example.com/a", "source": source}])))
         return c.execute("SELECT * FROM t").fetchone()
 
+    def test_hide_judges_the_rebuilt_headline(self):
+        import wire_timeline as WT
+        row = self._row("s-20", "Elk illegally killed in Payson, Arizona", "Crime", 4, "FOX 10 Phoenix")
+        self.assertFalse(WT._strict_hide(row))
+        orig = WT._gate_h
+        WT._gate_h = lambda h, k, loc, src, s: "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA"
+        try:
+            self.assertTrue(WT._strict_hide(self._row("s-21", "Elk illegally killed in Payson, Arizona", "Crime", 4, "FOX 10 Phoenix")))
+        finally:
+            WT._gate_h = orig
+
     def test_read_time_hide(self):
         import wire_timeline as WT
         self.assertTrue(WT._strict_hide(self._row("s-1", "More than 150 garden gnomes stolen from Derbyshire roundabout", "Crime", 3, "Times of India")))

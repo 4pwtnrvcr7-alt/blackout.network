@@ -843,6 +843,13 @@ def _strict_hide(r):
                 hosts.append(m.group(1).lower())
         k = _cat_key_base(raw_cat, title, False)
         ok, _nk, _why = WSX.verdict(title, "", k, int(rank or 0), srcs, hosts)
+        if ok:   # the headline gate may rebuild a thin headline at serve time ("<source> publishes <label>, <place>"): judge the text that is actually served
+            try:
+                h2 = _gate_h(title, k, (r["location"] if "location" in keys else "") or "", srcs[0] if srcs else "", "")
+                if h2 and h2 != title:
+                    ok, _nk, _why = WSX.verdict(h2, "", k, int(rank or 0), srcs, hosts)
+            except Exception:
+                pass
         hide = not ok
         if len(_SXH) > 30000:
             _SXH.clear()
@@ -3860,6 +3867,12 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
     except Exception:
         pass
     _fix_home_loc(d)
+    try:     # CD-111 v3: the category check ran on the original-language title; re-run it on the English text that is served
+        if d and d.get("o") and not archive and d.get("h"):
+            import wire_strict as _WSX3
+            d["k"] = _WSX3.fix_key(d["h"], d.get("k") or "")
+    except Exception:
+        pass
     try:     # the English translation of a bare label is still a bare label: gate the text that is actually served
         if d and d.get("h"):
             d["h"] = _gate_h(d["h"], d.get("k"), d.get("loc"), (d.get("src") or [""])[0] if isinstance(d.get("src"), list) else d.get("src"), d.get("s") or d.get("d"))
