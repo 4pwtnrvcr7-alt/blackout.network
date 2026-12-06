@@ -35,7 +35,7 @@
   var HOME = function () { return { center: [-40, 30], zoom: gz(), pitch: 0, bearing: 0 }; };
   var JUMP = { na: [[-100, 40], 2.6], la: [[-62, -14], 2.5], eu: [[14, 50], 3.2], me: [[44, 29], 3.6], af: [[20, 3], 2.6], as: [[100, 28], 2.4], oc: [[145, -26], 2.9] };
 
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[c]; }); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "\x26amp;", "<": "\x26lt;", ">": "\x26gt;", '"': "\x26quot;", "'": "\x26#39;" }[c]; }); }
   function band(r) { return r >= 7 ? "high" : r >= 4 ? "elev" : "calm"; }
   function bandC(r) { return sevC(r); }
   function et(iso) { var t = Date.parse(iso); if (!isFinite(t)) return ""; try { return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(t)) + " ET"; } catch (e) { return ""; } }
