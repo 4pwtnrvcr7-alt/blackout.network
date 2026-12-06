@@ -174,11 +174,129 @@ class ReadTimeAndIngest(unittest.TestCase):
         self.assertEqual(WT.cat_key("conflict", t, False), "crime")
         self.assertEqual(WT.cat_key("conflict", t, True), WT._cat_key_base("conflict", t, True))
 
+    def test_item_key_gets_the_strict_gate_last_word(self):
+        import wire_timeline as WT
+        t = "Three killed as SUV crushed between two container trucks on Pune-Nashik highway"
+        self.assertEqual(WT.cat_key("conflict", t, False), "wreck")
+
+    def test_political_and_uap_beats_are_not_exempt_at_read_time(self):
+        import wire_timeline as WT
+        self.assertTrue(WT._strict_hide(self._row("s-5", "Letter: why I will not vote for the mayor again", "Political", 3, "Some Outlet")))
+        self.assertTrue(WT._strict_hide(self._row("s-6", "Are the New Jersey drones back?", "UFO/UAP", 3, "Some Outlet")))
+        self.assertFalse(WT._strict_hide(self._row("s-7", "Marlyne Barrett, 'Chicago Med' actress, dies at 48", "Obituary", 3, "Some Outlet")))
+
     def test_ingest_gate(self):
         import wire_hub as H
         why = H._reject("More than 150 garden gnomes stolen from Derbyshire roundabout and dumped in bins", "Crime", 3, ["timesofindia.indiatimes.com"], False, "Times of India")
         self.assertTrue(why)
         self.assertIsNone(H._reject("Two killed in head-on crash near Zimmerman, Minn. as car crosses median", "Wreck", 4, ["startribune.com"], False, "Star Tribune"))
+
+
+class HandLabelled20261205(unittest.TestCase):
+    """The Dec 5 2026 second-pass audit: 286 hand-labelled leaks stay hidden, 14 hand-labelled gate false positives (real incidents) show,
+    and 89 stories carry the category a person would give them. Fixture: fixtures/wire_strict_labels_20261205.json."""
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "wire_strict_labels_20261205.json"), encoding="utf-8") as f:
+            cls.D = json.load(f)
+
+    def _v(self, x):
+        return W.verdict(x["h"], "", x["k"], x["r"], x["src"], x["hosts"])
+
+    def test_every_hand_labelled_leak_stays_hidden(self):
+        bad = [x["h"] for x in self.D["leaks"] if self._v(x)[0]]
+        self.assertEqual(bad, [])
+
+    def test_every_hand_labelled_real_incident_shows(self):
+        for x in self.D["incidents"]:
+            ok, nk, why = self._v(x)
+            self.assertTrue(ok, (x["h"], why))
+            self.assertIn(nk, x["keys"], x["h"])
+
+    def test_retags(self):
+        for x in self.D["retags"]:
+            ok, nk, why = self._v(x)
+            if not x["keys"]:
+                self.assertFalse(ok, x["h"])
+            else:
+                self.assertTrue(ok, (x["h"], why))
+                self.assertIn(nk, x["keys"], x["h"])
+
+    def test_incident_outranks_sport_entertainment_lifestyle(self):
+        for t in ("Career criminal accused of shooting rapper inside NYC barbershop: cops",
+                  "Man stabbed outside Premier League stadium after match, police say",
+                  "NFL player arrested after crash that killed two",
+                  "Actor charged with assault after bar fight in Los Angeles"):
+            self.assertTrue(W.verdict(t, "", "crime", 3, ["Some Outlet"], [])[0], t)
+        for t in ("NBA: Warriors shooting woes continue in loss to Lakers", "Chiefs dead in the water after 3rd straight loss",
+                  "Rapper announces new album and tour dates", "Golfer wins by 3 shots at the Masters"):
+            self.assertFalse(W.verdict(t, "", "crime", 3, ["Some Outlet"], [])[0], t)
+
+    def test_plain_english_headlines_are_judged(self):
+        # the old "<= 1 English stopword" rule called these foreign, so they skipped the gate and leaked
+        for t in ("Nathan Lyon hammered as Australia take control in Adelaide", "Former Prime Minister Brown backs new medal to recognise magistrates",
+                  "Volunteers pack Christmas boxes for veterans"):
+            self.assertTrue(W.is_english(t), t)
+
+    def test_government_press_release_hosts_are_not_exempt(self):
+        t = "New medal to recognise magistrates and judges for long service"
+        self.assertFalse(W.verdict(t, "", "politics", 3, ["GOV.UK"], ["www.gov.uk"])[0])
+        self.assertTrue(W.verdict("Tornado Warning issued for Harris County", "", "weather", 5, ["NWS Houston"], ["api.weather.gov"])[0])
+        self.assertTrue(W.verdict("SFPD dispatch: Person with a gun reported in Potrero Hill, San Francisco", "", "crime", 3, ["SFPD dispatch"], [])[0])
+
+    def test_political_and_uap_beats_are_gated(self):
+        for t, k in (("Letter: why I will not vote for the mayor again", "politics"), ("Are the New Jersey drones back?", "uap"),
+                     ("When a call for help became a lifeline", "politics")):
+            self.assertFalse(W.verdict(t, "", k, 3, ["Some Outlet"], [])[0], t)
+        self.assertTrue(W.verdict("Senate passes bill to fund government through January", "", "politics", 3, ["Some Outlet"], [])[0])
+        self.assertTrue(W.verdict("Government could hold records on bizarre egg-shaped UFO, lawmaker says", "", "uap", 3, ["Some Outlet"], [])[0])
+
+    def test_animal_attacks_are_hazards_and_animal_only_items_hide(self):
+        self.assertEqual(W.verdict("Lioness kills woman working at mango orchard in Gujarat village, captured", "", "crime", 3, [], [])[1], "hazard")
+        self.assertFalse(W.verdict("Female tiger cub killed in suspected territorial conflict in Nagarjunasagar Tiger Reserve", "", "conflict", 3, [], [])[0])
+        self.assertEqual(W.verdict("Alligator sneaks under truck to escape Florida flooding", "", "weather", 3, [], [])[1], "weather")
+
+    def test_vehicle_fire_and_road_accident_are_wrecks(self):
+        self.assertEqual(W.fix_key("At least 22 dead after a truck catches fire inside a tunnel in China", "other"), "wreck")
+        self.assertEqual(W.fix_key("Kyrgyz citizen dies, another seriously injured in road accident in South Korea", "wreck"), "wreck")
+        self.assertEqual(W.fix_key("Woman, baby escape fire at Spring Lake Apartments", "hazard"), "hazard")
+
+
+class MapScrub(unittest.TestCase):
+    def _row(self, cid, h, k="crime", r=3, src="Some Outlet", u="https://example.com/a"):
+        import heat3
+        row = {c: "" for c in heat3.COLS}
+        row.update(id=cid, lat=28.8, lon=-81.3, r=r, k=k, g="", t="2026-12-05T20:00:00Z", h=h, loc="Sanford, FL", src=src, u=u, prec="exact", fs="", s="")
+        return [row[c] for c in heat3.COLS]
+
+    def test_off_topic_rows_leave_the_map_and_real_incidents_stay(self):
+        import heat3
+        keep = [self._row("m-1", "Two killed in head-on crash near Zimmerman, Minn.", "wreck"),
+                self._row("m-2", "Alligator found under truck in downtown Sanford amid Lake Monroe flooding", "weather"),
+                self._row("m-3", "Career criminal accused of shooting rapper inside NYC barbershop: cops"),
+                self._row("m-4", "M3.1 earthquake near Stanton, Texas", "quake", 2, "earthquake.usgs.gov", "https://earthquake.usgs.gov/x")]
+        drop = [self._row("m-5", "Marchand on fire, Douglass dominant as records set in Beijing pool", "crime"),
+                self._row("m-6", "More than 150 garden gnomes stolen from Derbyshire roundabout", "crime"),
+                self._row("m-7", "Why I will not move to Florida", "crime")]
+        out = heat3._strict_scrub({"cols": heat3.COLS, "rows": keep + drop})
+        self.assertEqual([r[0] for r in out["rows"]], ["m-1", "m-2", "m-3", "m-4"])
+        again = heat3._strict_scrub(out)           # nothing to drop: the same body comes back
+        self.assertIs(again, out)
+
+    def test_kill_switch(self):
+        import heat3
+        body = {"cols": heat3.COLS, "rows": [self._row("m-9", "More than 150 garden gnomes stolen from Derbyshire roundabout", "crime")]}
+        os.environ["BN_MAP_STRICT"] = "0"
+        try:
+            self.assertIs(heat3._strict_scrub(body), body)
+        finally:
+            os.environ.pop("BN_MAP_STRICT", None)
+        self.assertEqual(heat3._strict_scrub(body)["rows"], [])
+
+    def test_scrub_keeps_headline_gate_counts(self):
+        import heat3
+        body = {"cols": heat3.COLS, "rows": [self._row("m-1", "Two killed in head-on crash near Zimmerman, Minn.", "wreck")]}
+        self.assertEqual(len(heat3._scrub(body)["rows"]), 1)
 
 
 if __name__ == "__main__":
