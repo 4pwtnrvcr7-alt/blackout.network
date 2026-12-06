@@ -50,3 +50,23 @@ class HeatAllSourceCoords(unittest.TestCase):
         base = heat_all._place_base(item, None)
         self.assertEqual(base["how"], "source coordinates")
         self.assertEqual(base["place"], "South Indian Ocean")
+
+
+class RelabelExistingHeatRow(unittest.TestCase):
+    def test_convert_rewrites_headline_place(self):
+        import heat3
+        title = "Green notification for tropical cyclone BERTRAND-27. Population affected by Category 1 (120 km/h) wind speeds or higher is 0"
+        body = {"cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "src", "url", "cc", "tier"],
+                "rows": [["c1", -4.93, 85.59, 3, "hazard", "2026-12-03T06:00:00Z", title, title, "point", "GDACS", "https://www.gdacs.org/", "", "exact"]],
+                "coverage": {"total": 1}, "window_days": 7}
+        out = heat3.convert(body)
+        self.assertEqual(len(out["rows"]), 1)
+        self.assertEqual(out["rows"][0][8], "South Indian Ocean")
+
+    def test_place_base_rewrites_stored_geo_headline(self):
+        import heat_all
+        title = "Green notification for tropical cyclone BERTRAND-27. Population affected by Category 1 is 0"
+        item = {"lat": -4.93, "lon": 85.59, "loc": "", "title": title, "id": "g"}
+        g = {"located": 1, "lat": -4.93, "lon": 85.59, "precision": "point", "place": title, "country": "", "confidence": "high"}
+        base = heat_all._place_base(item, g)
+        self.assertEqual(base["place"], "South Indian Ocean")

@@ -597,6 +597,10 @@ def convert(body):
     for r in keep:
         rid, title, place = gv(r, "id"), gv(r, "title") or "", gv(r, "place") or ""
         lat, lon = round(float(gv(r, "lat")), 4), round(float(gv(r, "lon")), 4)
+        if heat3_geo.headline_as_place(place, title):
+            lab = heat3_geo.point_label(lat, lon, place, title)
+            if lab:
+                place = lab
         s, raw_cat = br.get(rid, ("", ""))
         arch = bool(gv(r, "arch"))
         k = "other"; g = "gl"
