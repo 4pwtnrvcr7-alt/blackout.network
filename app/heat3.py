@@ -137,6 +137,111 @@ def title_state(title, loc):
     except Exception:
         return None
 
+_TP = {}
+_TP_HOW_OK = ("city_state", "city", "county", "state", "country", "dateline", "cue", "admin", "word")
+_TP_HOW_NO = ("source", "feed", "none", "global", "region")
+
+_NWS_PROD = re.compile(r"^(?:[A-Z][A-Za-z]+\s){1,4}(?:Watch|Warning|Advisory|Statement)\s+for\s+(?:Waters|Lake|[\d]+\s+count)")     # NWS marine / multi-county products
+_US_CODE_TOK = re.compile(r"(?<![A-Za-z])([A-Z]{2})(?![A-Za-z])")
+
+def first_state(loc, title=""):
+    """CD-109: a US label that names several states or a marine zone ("22 counties in Eastern and Northwest Arkansas and Missouri, USA",
+    "Waters from Sandy Hook NJ to Manasquan Inlet NJ", "Washington State, USA"): the first state it names, as (lat, lon, "state", label).
+    Full state names match on word boundaries; two-letter codes only as standalone capitals."""
+    try:
+        import hub_place as HP, geo
+        st = HP._us_states()
+        for text in (loc or "", title or ""):
+            hits = []
+            low = text.lower()
+            for k, code in st.items():
+                if len(k) <= 2 or not code.startswith("US."): continue
+                m = re.search(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])", low)
+                if m: hits.append((m.start(), code))
+            for m in _US_CODE_TOK.finditer(text):
+                code = st.get(m.group(1).lower())
+                if code and code.startswith("US.") and m.group(1) not in ("US", "NM"): hits.append((m.start(), code))     # "NM" in marine zones is nautical miles
+            if hits:
+                a1 = sorted(hits)[0][1]
+                r = heat3_geo._admin_us(a1)
+                if not r: continue
+                nm = (geo.gaz().admin1.get(a1) or {}).get("name") or ""
+                return (r[0], r[1], "state", (nm + ", USA") if nm else "")
+    except Exception:
+        return None
+    return None
+
+_A1_TOP = {}
+_A1_AMBIG = {}
+_DIR_REGION = re.compile(r"^(?:Eastern|Western|Northern|Southern|Central|Upper|Lower|North|South|East|West)(?:\s+\w+)?\s+Region$", re.I)
+
+def admin_of_label(loc):
+    """CD-109: a state/province label the city gazetteer misses ("Oyo State, Nigeria", "Tuscany, Italy", "Ituri, DR Congo"): the admin-1
+    centre, only when the label's own last part is the same country the admin belongs to. (lat, lon, "state") or None."""
+    try:
+        import hub_place as HP, geo
+        parts = [p.strip() for p in (loc or "").split(",") if p.strip()]
+        if len(parts) != 2: return None
+        cc = heat3_geo._cc_of(parts[1])
+        h = HP.from_text(loc) or {}
+        if not cc or h.get("level") != "state" or h.get("cc") != cc or not h.get("a1"): return None
+        nm = re.sub(r"\s+(?:State|Province|Region|Oblast|Governorate|Department|District)$", "", parts[0], flags=re.I).strip()
+        if _DIR_REGION.match(parts[0]): return None        # "Eastern Region, Uganda": several countries have one; too weak to pin
+        if _A1_AMBIG.get(nm.lower()) is None:
+            _A1_AMBIG[nm.lower()] = {c[4] for c in geo.gaz().cities if (c[1] or "").lower() == nm.lower() and (c[6] or 0) >= 100000}
+        if _A1_AMBIG[nm.lower()] - {cc}: return None        # "Savannah, Ghana": also a large city elsewhere (Savannah, GA); never guess
+        r = geo.admin_centroid(a1=h["a1"])
+        if r and r.get("lat") is not None:
+            return (round(float(r["lat"]), 4), round(float(r["lon"]), 4), "state")
+        best = _A1_TOP.get(h["a1"], 0)
+        if best == 0:          # no stored label point for this admin: its most populous gazetteer town (memoised)
+            best = None
+            for c in geo.gaz().cities:
+                if c[5] == h["a1"] and (best is None or (c[6] or 0) > (best[6] or 0)): best = c
+            _A1_TOP[h["a1"]] = best
+        if not best: return None
+        return (round(float(best[2]), 4), round(float(best[3]), 4), "state")
+    except Exception:
+        return None
+
+def _headline_pin(it):
+    tg = text_place(dict(it, loc=""))
+    if not tg: return None
+    lab, la, lo = tg
+    title = it.get("h") or ""
+    if la is not None and lo is not None: g = (la, lo, "city")
+    else:
+        try: g = heat3_geo.resolve(lab)
+        except Exception: g = None
+    if not g: return None
+    la, lo, pr = g
+    if not wire_honest(la, lo, pr, lab, title): return None
+    return (la, lo, pr, lab)
+
+def text_place(it):
+    """CD-109 (Dec 5 2026, Matt t642u: "Every single story the wire puts out must go in the map. Only unless there is no location."):
+    (label, lat, lon) for a Wire item with no place label whose headline or summary names a real place, else None. Uses the Wire's own
+    strict word-boundary geotagger (hub_place.locate_headline_first): the outlet's home town, "Global" and bare regions never count.
+    Memoised per (id, headline, summary)."""
+    title = it.get("h") or ""
+    summ = it.get("s") or ""
+    src = it.get("src") or []
+    src = src[0] if isinstance(src, list) and src else (src if isinstance(src, str) else "")
+    key = (it.get("id") or "", title, summ[:300])
+    if key in _TP: return _TP[key]
+    out = None
+    try:
+        import hub_place as HP
+        g = HP.locate_headline_first(title, summ, src) or {}
+        lab = (g.get("label") or "").strip()
+        if lab and g.get("how") not in _TP_HOW_NO and not GENERIC.match(lab) and lab.lower() != "not listed":
+            out = (lab, g.get("lat"), g.get("lon"))
+    except Exception:
+        out = None
+    if len(_TP) > 20000: _TP.clear()
+    _TP[key] = out
+    return out
+
 def _wire_row(it, seen, cut):
     """One /wire item -> a map3 row, or None. The Wire's own lat/lon win; a hub story that only carries a place label
     ("Phoenix, AZ, USA", "Ekiti State, Nigeria", "Japan") is placed with the offline gazetteer (heat3_geo, memoised per label).
@@ -144,7 +249,10 @@ def _wire_row(it, seen, cut):
     iid, t = it.get("id"), it.get("t") or ""
     if not iid or iid in seen or t < cut: return None
     lat, lon, loc, title = it.get("lat"), it.get("lon"), (it.get("loc") or ""), (it.get("h") or "")
-    if not loc or GENERIC.match(loc) or loc.strip().lower() == "not listed": return None
+    if not loc or GENERIC.match(loc) or loc.strip().lower() == "not listed":
+        tg = text_place(it)          # CD-109 (Matt t642u): a Wire story whose place is only in its headline or summary still goes on the map
+        if not tg: return None
+        loc, lat, lon = tg
     parts = [x.strip() for x in loc.split(",") if x.strip()]
     first = (parts[0] if parts else "").lower()
     prec = ("county" if re.search(r"\b(county|parish|borough)\b", first) else "state" if len(parts) == 2 and parts[1].lower() in ("usa", "united states")
@@ -157,16 +265,23 @@ def _wire_row(it, seen, cut):
             g = None
         if not g:
             g = heat3_geo.named_water(loc)
-            if not g and _is_us(loc, title):
-                ts = title_state(title, loc)
+            if not g and (_is_us(loc, title) or _NWS_PROD.match(title)):
+                ts = title_state(title, loc) or first_state(loc, title)
                 if ts: g, loc = ts[:3], (ts[3] or loc)
+            if not g: g = admin_of_label(loc)
         if not g: return None
         lat, lon, prec = g
     if not wire_honest(lat, lon, prec, loc, title):
         # the pin contradicts the state the headline names (NYC pin, "NJ shootings"): the story is still located, at the state the headline names
         ts = title_state(title, loc) if _is_us(loc, title) else None
-        if not ts or not ts[3] or not located(ts[0], ts[1], "approx", "state", ts[3], title): return None
-        lat, lon, prec, loc = ts
+        if not ts or not ts[3] or not located(ts[0], ts[1], "approx", "state", ts[3], title):
+            # CD-109: the pin disagrees with the headline ("Perak shelters 338 evacuees" pinned at Kuala Lumpur): place it where the
+            # headline/summary says (strict word-boundary geotagger), and only if that place passes the same checks
+            hp = _headline_pin(it)
+            if not hp: return None
+            lat, lon, prec, loc = hp
+        else:
+            lat, lon, prec, loc = ts
     ls = it.get("l") or []
     src = it.get("src") or []
     try: rk = max(0, min(10, int(it.get("r") or 0)))
@@ -203,6 +318,204 @@ def wire_fill_hi(known, days=None, pages=6, deadline=None):
     Papua riots all rank 7 and were missing). Rank 7+ is rare and the point of the severity filter, so the Wire's own high-rank pages
     (sev=hi, same public gate) are read separately, as far back as the history horizon."""
     return wire_fill(known, days or HIST_DAYS, pages, sev="hi", deadline=deadline)
+
+# ---- CD-109 (Dec 5 2026, Matt t642u: "The map is still not syncing with the wire. Every single story the wire puts out must go in the map.
+# Only unless there is no location.") Measured on live at 5:45 PM ET: 284 of the 1,768 /wire stories of the last 24 h had a place and were not
+# on the map; 243 of them sat past the 1,000th newest Wire item, the most wire_fill ever read (4 pages x 250). The map now keeps its own
+# index of EVERY located Wire story in the last WX_DAYS days, read from the same wire_timeline.page() as /wire: a background thread re-reads
+# the head of the Wire after every hub release (wire_released) and at least every WX_EVERY_S s, and back-fills the rest of the window in
+# small slices (WX_SLICE pages, then yields), so a story is on the map within one cycle and no page-count cap exists any more.
+WX_DAYS = int(os.environ.get("BN_M3_WX_DAYS", "7"))
+WX_EVERY_S = float(os.environ.get("BN_M3_WX_EVERY", "30"))
+WX_SLICE = int(os.environ.get("BN_M3_WX_SLICE", "3"))
+WX_FILL_GAP_S = float(os.environ.get("BN_M3_WX_GAP", "2"))           # pause between back-fill slices (one web core)
+WX_FULL_EVERY_S = float(os.environ.get("BN_M3_WX_FULL", "3600"))      # a full re-read of the window drops rows the Wire no longer shows
+WX_PAGE = 250
+_WX = {"rows": {}, "top": "", "cursor": None, "full": False, "pass_ids": set(), "pass_t": 0.0, "t": 0.0, "ver": 0, "pages": 0,
+       "err": None, "ms": 0, "started": False, "missing": {}, "alert": None, "checks": 0}
+_WX_LK = threading.Lock()
+_WX_EV = threading.Event()
+_WXS = {}                 # id -> (item signature, row) so an unchanged Wire item is not re-geocoded every pass
+WX_MIN_GAP_S = float(os.environ.get("BN_M3_WX_MIN_GAP", "5"))      # release-triggered passes at most this often
+
+def wire_released(ids=None):
+    """wire_timeline._release() calls this when the hub publishes: the index re-reads the head of the Wire now, not on its next tick."""
+    _WX_EV.set()
+
+def _wx_page(before):
+    WT = _wt()
+    if WT is None: return None
+    args = (before, None, WX_PAGE, "", False, None, None, None, None, None, None, None)
+    pg = WT.page(*args)
+    if before:
+        # an older page is read once per pass: do not leave it on the Wire's warm list (it would be rebuilt every 8-20 s for 3 min)
+        try: WT._PA.pop(WT._pkey(*args), None)
+        except Exception: pass
+    return pg
+
+def _wx_take(items, cut, seen_ids):
+    """Fold one Wire page into the index. Returns (oldest t on the page, changed)."""
+    changed = False
+    rows = _WX["rows"]
+    for it in items:
+        iid = it.get("id")
+        if not iid: continue
+        seen_ids.add(iid)
+        sig = (it.get("t"), it.get("h"), it.get("loc"), it.get("lat"), it.get("lon"), it.get("r"), it.get("k"), (it.get("s") or "")[:80])
+        prev = _WXS.get(iid)
+        if prev is not None and prev[0] == sig and (prev[1] is None or (prev[1][6] or "") >= cut):
+            r = prev[1]                       # unchanged Wire item: reuse its row (the head is re-read every release)
+        else:
+            r = _wire_row(it, set(), cut)
+            if len(_WXS) > 60000: _WXS.clear()
+            _WXS[iid] = (sig, r)
+        if r is None:
+            if rows.pop(iid, None) is not None: changed = True
+            continue
+        if rows.get(iid) != r:
+            rows[iid] = r; changed = True
+    return (items[-1].get("t") or "") if items else "", changed
+
+def wire_index_step(deadline=None):
+    """One pass: the head of the Wire down to the last pass's newest story (minus LIVE_SLACK_S), then up to WX_SLICE pages of back-fill."""
+    if _wt() is None: return False
+    t0 = time.time(); cut = _iso_ago(WX_DAYS); changed = False; pages = 0
+    try:
+        now = time.time()
+        if _WX["full"] and now - _WX["pass_t"] > WX_FULL_EVERY_S:
+            _WX["full"], _WX["cursor"], _WX["pass_ids"], _WX["pass_t"] = False, None, set(), now
+        if not _WX["pass_t"]: _WX["pass_t"] = now
+        # head
+        stop = ""
+        if _WX["top"]:
+            try: stop = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(calendar.timegm(time.strptime(_WX["top"][:19] + "Z", "%Y-%m-%dT%H:%M:%SZ")) - LIVE_SLACK_S))
+            except ValueError: stop = ""
+        before, newtop = None, ""
+        for _ in range(40):
+            pg = _wx_page(before); pages += 1
+            items = (pg or {}).get("items") or []
+            if not items: break
+            newtop = newtop or (items[0].get("t") or "")
+            last_t, ch = _wx_take(items, cut, _WX["pass_ids"]); changed |= ch
+            if not stop or last_t < stop or last_t < cut or (pg or {}).get("end"): break
+            before = (pg or {}).get("next") or (last_t + "|" + (items[-1].get("id") or ""))
+            if deadline and time.time() > deadline: break
+        if newtop: _WX["top"] = max(_WX["top"], newtop)
+        head_next = (before if before else ((pg or {}).get("next") if items else None)) if newtop else None
+        if newtop and not head_next and (pg or {}).get("end"): _WX["full"] = True         # the whole window fit on the head pages
+        # back-fill toward the end of the window
+        if not _WX["full"]:
+            before = _WX["cursor"] or head_next
+            for _ in range(WX_SLICE if head_next or _WX["cursor"] else 0):      # the Wire answered nothing at the top: not ready, never "full"
+                if deadline and time.time() > deadline: break
+                pg = _wx_page(before); pages += 1
+                items = (pg or {}).get("items") or []
+                if not items:
+                    _WX["full"] = True; break
+                last_t, ch = _wx_take(items, cut, _WX["pass_ids"]); changed |= ch
+                before = (pg or {}).get("next") or (last_t + "|" + (items[-1].get("id") or ""))
+                if last_t < cut or (pg or {}).get("end"):
+                    _WX["full"] = True; break
+            _WX["cursor"] = None if _WX["full"] else before
+            if _WX["full"]:
+                # a finished full pass: drop rows the Wire no longer shows
+                gone = [k for k in _WX["rows"] if k not in _WX["pass_ids"]]
+                for k in gone: _WX["rows"].pop(k, None)
+                changed |= bool(gone)
+                _WX["pass_ids"], _WX["pass_t"] = set(), time.time()
+        # drop rows that aged out of the window
+        ti = COLS.index("t")
+        old = [k for k, r in _WX["rows"].items() if (r[ti] or "") < cut]
+        for k in old: _WX["rows"].pop(k, None)
+        changed |= bool(old)
+        _WX["err"] = None
+    except Exception as ex:
+        _WX["err"] = str(ex)[:160]
+        print("heat3 wire index:", _WX["err"], flush=True)
+    _WX["pages"] += pages; _WX["t"] = time.time(); _WX["ms"] = int((time.time() - t0) * 1000)
+    if changed:
+        with _WX_LK: _WX["ver"] += 1
+    return changed
+
+_WXR = {"ver": -1, "rows": []}
+
+def wire_index_rows():
+    """Every located Wire story in the index (map3 rows), newest first. Re-sorted only when the index changed."""
+    ver = _WX["ver"]
+    if _WXR["ver"] != ver or not _WXR["rows"] and _WX["rows"]:
+        ti = COLS.index("t")
+        _WXR["rows"] = sorted(list(_WX["rows"].values()), key=lambda r: r[ti] or "", reverse=True); _WXR["ver"] = ver
+    return _WXR["rows"]
+
+def _wx_run():
+    # boot: let the disk copy be served and the gazetteer warm first (CD-92 / t620u), then index
+    d = float(os.environ.get("BN_M3_WX_DELAY", "60")); end = time.time() + d + 240
+    time.sleep(d)
+    while time.time() < end:
+        g = globals().get("_GEO")
+        if g is None or g.is_set(): break
+        time.sleep(2)
+    while True:
+        try:
+            wire_index_step(deadline=time.time() + 20)
+            sync_check()
+        except Exception as ex:
+            print("heat3 wire index loop:", str(ex)[:160], flush=True)
+        # keep back-filling quickly until the whole window is indexed, then wait for a release or the next tick
+        time.sleep(WX_MIN_GAP_S if _WX["full"] else 0)
+        _WX_EV.wait(WX_FILL_GAP_S if not _WX["full"] else max(0.0, WX_EVERY_S - WX_MIN_GAP_S))
+        _WX_EV.clear()
+
+def wire_index_start():
+    if _WX["started"] or os.environ.get("BN_M3_WX", "1") == "0": return False
+    _WX["started"] = True
+    threading.Thread(target=_wx_run, name="m3-wire-idx", daemon=True).start()
+    return True
+
+# ---- served-vs-Wire sync check: a located Wire story that is not in what /api/signal/map3 served for more than one cycle is an ALERT.
+_SERVED = {}        # win -> (t, ids)
+SYNC_GRACE_S = float(os.environ.get("BN_M3_SYNC_GRACE", "120"))
+
+def _note_served(win, rows):
+    try: _SERVED[win] = (time.time(), frozenset(r[0] for r in rows))
+    except Exception: pass
+
+def sync_check(now=None):
+    """Compare the index (every located Wire story) with the ids the last 24 h map3 answer carried. A story first seen by the index more than
+    SYNC_GRACE_S ago and still not served on two checks in a row logs 'ALERT map-sync' with the count and up to 10 ids."""
+    now = now or time.time()
+    sv = _SERVED.get("24h")
+    if not sv or now - sv[0] > 600 or not _WX["full"]: return None
+    ti = COLS.index("t"); day = _iso_ago(1)
+    miss = _WX["missing"]; cur = {}
+    for iid, r in _WX["rows"].items():
+        if (r[ti] or "") < day or iid in sv[1]: continue
+        cur[iid] = miss.get(iid) or now
+    _WX["missing"] = cur; _WX["checks"] += 1
+    late = sorted(k for k, t in cur.items() if now - t > SYNC_GRACE_S)
+    _WX["alert"] = {"n": len(late), "ids": late[:10], "t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))} if late else None
+    if late: print("ALERT map-sync: %d located Wire stories missing from the map for more than %d s: %s" % (len(late), SYNC_GRACE_S, ",".join(late[:10])), flush=True)
+    return _WX["alert"]
+
+def sync_status():
+    return {"indexed": len(_WX["rows"]), "full": _WX["full"], "pages_read": _WX["pages"], "last_ms": _WX["ms"], "err": _WX["err"],
+            "index_t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_WX["t"])) if _WX["t"] else None,
+            "missing_now": len(_WX["missing"]), "alert": _WX["alert"], "checks": _WX["checks"]}
+
+def _merge_index(rows, win):
+    """Add every indexed Wire story inside the window that the map's own rows do not already carry (same id = same story)."""
+    if not _WX["rows"]: return rows
+    key = (id(rows), len(rows), win, _WX["ver"], int(time.time() // 60))
+    hit = _MIX.get(win)
+    if hit and hit[0] == key: return hit[1]
+    since = _since(win); ti = COLS.index("t")
+    have = {r[0] for r in rows}
+    add = [r for r in wire_index_rows() if r[0] not in have and (not since or (r[ti] or "") >= since)]
+    out = (add + list(rows)) if add else rows
+    _MIX[win] = (key, out)
+    return out
+
+_MIX = {}
 
 # The newest Wire stories for the map's live poll (?live=1&after=<iso>): one shared read of the top of the Wire at most every
 # LIVE_S seconds, whatever the number of open maps, so a story the hub just released is on every map within seconds.
@@ -379,7 +692,9 @@ HX_TTL = float(os.environ.get("BN_M3_HIST_TTL", "900"))
 HX_IDLE_S = 1800                # a stale history is only rebuilt while someone has asked for 7 d / 30 d / All in the last 30 min
 HX_BUDGET_S = float(os.environ.get("BN_M3_HIST_BUDGET", "100"))        # wall-clock cap for one build (newest rows first)
 HX_SCAN = int(os.environ.get("BN_M3_HIST_SCAN", "40000"))               # stored rows read per build, newest first
-CAPS = {"24h": 5000, "7d": int(os.environ.get("BN_M3_CAP_7D", "8000")), "30d": int(os.environ.get("BN_M3_CAP_30D", "12000")), "all": int(os.environ.get("BN_M3_CAP_ALL", "15000"))}
+# CD-109: caps sit above the Wire's own volume (7,137 live stories on Dec 5), so a located Wire story is never capped off the map
+CAPS = {"24h": int(os.environ.get("BN_M3_CAP_24H", "20000")), "7d": int(os.environ.get("BN_M3_CAP_7D", "20000")),
+        "30d": int(os.environ.get("BN_M3_CAP_30D", "20000")), "all": int(os.environ.get("BN_M3_CAP_ALL", "20000"))}
 HX_GEO = int(os.environ.get("BN_M3_HIST_GEO", "400"))      # label-only depth rows geocoded per history pass (1-core budget)
 _HX = {"rows": [], "t": 0.0, "used": 0.0, "ver": 0, "building": False, "ok": False, "err": None, "ms": 0, "scanned": 0, "oldest": "", "newest": ""}
 _HX_LK = threading.Lock()
@@ -931,7 +1246,12 @@ def _build_base(body, H, hv, hour, heat3_cache):
     v["warming"] = body.get("source") != "wire" or len(body.get("rows") or []) < 400      # t180u/t181u: the fallback feed, or a Wire still filling after a deploy, is "warming up", not "0 signals"
     try:
         cut24 = _iso_ago(1); ti = COLS.index("t")
-        extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
+        wire_index_start()
+        if _WX["full"] and _WX["rows"]:       # CD-109: the index already holds every located Wire story of the window (no 1,000-item cap)
+            known = {r[0] for r in v["rows"]}
+            extra = [r for r in wire_index_rows() if r[0] not in known]
+        else:
+            extra = wire_fill({r[0] for r in v["rows"]})          # t215u/t216u: every located Wire story, always (was: only below 300 in 24 h)
         try: extra = extra + wire_fill_hi({r[0] for r in v["rows"]} | {r[0] for r in extra}, deadline=time.time() + 12)      # every rank 7+ story the Wire shows, not only the newest ~12 h
         except Exception as ex: print("heat3 wire_fill_hi failed:", str(ex)[:160], flush=True)
         if extra:
@@ -1110,6 +1430,8 @@ def payload(qs=None):
          ?v=<token> the same body, or {"same": true, "v": token} when nothing changed (the 15 s re-read costs a few bytes)
          ?ids=a,b   rows for just these story ids (the realtime stream announced them)"""
     qs = qs or {}
+    wire_index_start()
+    if _first(qs, "sync"): return sync_status()
     if _first(qs, "live"): return _hq_scrub(live(qs))
     ids = [i for i in re.split(r"[,\s]+", (qs.get("ids") or [""])[0])[:60] if re.fullmatch(r"[A-Za-z0-9_\-:.]{1,64}", i or "")]
     if ids:
@@ -1148,7 +1470,9 @@ def payload(qs=None):
     if win not in ("1h", "6h", "24h"): hist_kick(use=True)
     elif win == "24h": hist_kick()
     rows, info = window_rows(v["rows"], v["cols"], win, (_C.get("older") or []) if win in ("30d", "all") else None)
-    rows = _hq_scrub({"cols": v["cols"], "rows": rows})["rows"]       # history rows merged in by window_rows get the same headline gate
+    rows = _merge_index(rows, win)        # CD-109: every located Wire story indexed since the last base build is on the map now, not in 10 min
+    rows = _hq_scrub({"cols": v["cols"], "rows": rows})["rows"]
+    _note_served(win, rows)       # history rows merged in by window_rows get the same headline gate
     hx = info.get("history")
     # still reading, refreshing, or shallower than the window (a 36 h pool must not be remembered as a finished 7 d / 30 d / All)
     partial = hist_partial(hx, win, rows, COLS)

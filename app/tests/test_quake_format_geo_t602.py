@@ -111,7 +111,13 @@ class RowPlace(unittest.TestCase):
         row = ["ae129547294449a4", 30.6043, 32.2722, 3, "infra", "af", "2026-12-05T20:49:28Z", "Guam: internet outage, 0.5 h (IODA)", "Ismailia, Ismailia Governorate, Egypt",
                "IODA internet outages", "", "city", "", ""]
         row = (row + [""] * len(cols))[:len(cols)]
-        out = heat3._hq_scrub({"cols": cols, "rows": [row]})["rows"][0]
+        g = getattr(heat3, "_GEO", None)          # #639: before geo-warm the request path applies only stored fixes; this test checks the warm path
+        was = g.is_set() if g is not None else None
+        if g is not None: g.set()
+        try:
+            out = heat3._hq_scrub({"cols": cols, "rows": [row]})["rows"][0]
+        finally:
+            if g is not None and not was: g.clear()
         ix = {c: i for i, c in enumerate(cols)}
         self.assertEqual(out[ix["loc"]], "Guam")
         self.assertLess(abs(out[ix["lon"]] - 144.7), 1.0)
