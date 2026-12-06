@@ -288,6 +288,38 @@ class CrimeFloorGate(unittest.TestCase):
         iss["crime"] = {"items": []}
         self.assertFalse(any("crime section" in b for b in N.brief_floor_blockers(iss, N.cfg())))  # readers who did not opt in are unchanged
 
+class CrimeTitleAndExpiredAlerts(unittest.TestCase):
+    def test_a_crime_story_must_read_as_a_crime(self):
+        ok = ["12-year-old DeLand boy dies after accidental shooting at Deltona home, deputies say", "Death investigation underway in Wesley Chapel",
+              "Sanford police arrest a man after an armed robbery at a downtown gas station", "Suspect charged after house fire was set on purpose, deputies say",
+              "Two men arrested after a deadly crash was linked to a DUI"]
+        bad = ["Multiple cats killed in Spring Hill house fire", "Crash on I-4 closes two lanes near Lake Mary", "Storm damage reported across Seminole County",
+               "Garden gnome festival returns to Orlando this weekend"]
+        for t in ok: self.assertTrue(N._crime_title_ok(t), t)
+        for t in bad: self.assertFalse(N._crime_title_ok(t), t)
+    def test_wire_pool_drops_a_crime_tagged_house_fire(self):
+        d = tempfile.mkdtemp(prefix="nlcrime2_"); src = os.path.join(d, "src.db")
+        with mock.patch.dict(N.P, {"src": src, "db": os.path.join(d, "nl.db"), "log": os.path.join(d, "nl.log")}):
+            c = sqlite3.connect(src); c.executescript(SCHEMA)
+            from tests.test_nl_unique_fresh_crime import _row
+            _row(c, "c-cats", "Multiple cats killed in Spring Hill house fire", "crime", "Spring Hill, FL", 28.4, -82.5, 3, 2, 3)
+            _row(c, "c-ok", "Hernando deputies arrest a man after an armed robbery at a Spring Hill store", "crime", "Spring Hill, FL", 28.4, -82.5, 3, 2, 3)
+            c.commit(); c.close(); N._POOL_CACHE.clear()
+            ids = {x["cluster_id"] for x in N._wire_crime_pool(AT, 12)}
+        self.assertEqual(ids, {"c-ok"})
+    def test_expired_nws_warning_is_detected_and_a_live_one_is_not(self):
+        t = "Tornado Warning issued December 5 at 3:08PM CST until December 5 at 4:15PM CST by NWS Shreveport LA"
+        self.assertTrue(N._alert_expired(t, datetime(2026, 12, 6, 2, 41, tzinfo=timezone.utc)))     # 4:15 PM CST = 22:15 UTC, ended hours ago
+        self.assertFalse(N._alert_expired(t, datetime(2026, 12, 5, 21, 30, tzinfo=timezone.utc)))   # 3:30 PM CST: still in force
+        self.assertFalse(N._alert_expired("Fort Hood shooter executed in same place he killed 13 people", AT))
+        self.assertTrue(N._alert_expired("Winter Weather Advisory in effect until 6:00 AM EST by NWS Buffalo", datetime(2026, 12, 6, 14, 0, tzinfo=timezone.utc)))
+    def test_recency_floor_drops_an_expired_warning_card(self):
+        issue = {"end": datetime(2026, 12, 6, 2, 41, tzinfo=timezone.utc), "main": [
+            {"cluster_id": "w1", "title": "Tornado Warning issued December 5 at 3:08PM CST until December 5 at 4:15PM CST by NWS Shreveport LA", "when": datetime(2026, 12, 5, 21, 10, tzinfo=timezone.utc)},
+            {"cluster_id": "n1", "title": "More than 30 killed in attacks in central Nigeria", "when": datetime(2026, 12, 5, 11, 34, tzinfo=timezone.utc)}]}
+        dropped = N.apply_recency_floor(issue, N.cfg())
+        self.assertEqual([d[1] for d in dropped], ["w1"]); self.assertEqual([x["cluster_id"] for x in issue["main"]], ["n1"])
+
 class ProbeLedgerCheck(_Ledger):
     def test_reports_a_picture_the_ledger_already_holds_and_never_writes(self):
         IL.add("https://blackout.network/bnt/media/a.jpg", "sha-a", "x7:1", 1234, 5678, "x7")
