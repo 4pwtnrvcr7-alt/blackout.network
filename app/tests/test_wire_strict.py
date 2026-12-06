@@ -291,6 +291,12 @@ class MapScrub(unittest.TestCase):
         again = heat3._strict_scrub(out)           # nothing to drop: the same body comes back
         self.assertIs(again, out)
 
+    def test_map_rows_carry_the_category_the_headline_supports(self):
+        import heat3
+        body = {"cols": heat3.COLS, "rows": [self._row("m-20", "Three killed as SUV crushed between two container trucks on Pune-Nashik highway", "conflict")]}
+        out = heat3._scrub(body)
+        self.assertEqual(out["rows"][0][heat3.COLS.index("k")], "wreck")
+
     def test_kill_switch(self):
         import heat3
         body = {"cols": heat3.COLS, "rows": [self._row("m-9", "More than 150 garden gnomes stolen from Derbyshire roundabout", "crime")]}
