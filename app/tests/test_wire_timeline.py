@@ -551,6 +551,14 @@ class ArchiveWire(unittest.TestCase):
         finally:
             W._public_row, W.DB, W.HDB, W.ADB_PATH = sv; W._M["t"] = 0
 
+class PageBuildJunk(unittest.TestCase):
+    def test_page_build_filters_served_headlines_with_item_junk(self):
+        """Dec 5 2026 (CD-111 v6): /wire 24h load-older and /api/wire_tl?q= went through _page_build, which only ran _hq_hide. A station self-promo (h-4c39a8eef72a25) rebuilt by _gate_h stayed live after the v5 veto. _item_junk already includes _hq_hide."""
+        import inspect
+        src = inspect.getsource(W._page_build)
+        self.assertIn("not _item_junk(it)", src)
+        self.assertNotIn("not _hq_hide(it)", src)
+
 class MajorAlertGlow(unittest.TestCase):
     """Rank 7 is Major (scoring.RANKS / RN); 7-10 already use .rh and the hi filter. Visual: a subtle analog lamp."""
     @classmethod
