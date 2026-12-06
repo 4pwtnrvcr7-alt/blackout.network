@@ -153,6 +153,7 @@
     o.r = Math.max(0, Math.min(10, +o.r || 0)); o.k = TL[o.k] ? o.k : "other"; o.g = RL[o.g] && o.g !== "gl" ? o.g : regLL(o.lat, o.lon);
     o.approx = /^(country|state|admin1|province)$/i.test(o.prec || "") ? 1 : 0;
     o.ts = Date.parse(o.t) || 0; o.nw = isNew ? Date.now() : 0;
+    if (firstLoad && liveInfo.polls > 1) o.addedAt = Date.now();   /* CD-116c: when this pin reached the map after the first paint (the push-fly below keys on it) */
     o.hay = ((o.h || "") + " " + (o.s || "") + " " + (o.loc || "") + " " + (o.src || "") + " " + (TL[o.k] || "")).toLowerCase();
     byId[o.id] = o; rows.push(o); rowsRev++; return o;
   }
@@ -342,7 +343,7 @@
         maplibreLogo: false, renderWorldCopies: true, fadeDuration: 200, maxPitch: 60, hash: false, dragRotate: true, pitchWithRotate: true, touchPitch: true,
         canvasContextAttributes: { antialias: true } });
     } catch (e) { $("m3_count").textContent = "The map could not start in this browser (WebGL is off)."; veil(false); return; }
-    W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, klog: function () { return keyLog; },
+    W.__m3x = { sound: function () { return !MA.muted(); }, follow: function () { return st.follow; }, live: function () { return liveInfo; }, card: function () { var c = $("m3_card"); return { acc: c.classList.contains("m3-acc"), col: c.classList.contains("m3-col"), hidden: c.hidden, h: Math.round(c.getBoundingClientRect().height) }; }, audio: function () { return MA.info(); }, alog: function () { return MA.log; }, flog: function () { return followLog; }, pf: function () { return pf; }, klog: function () { return keyLog; },
       theme: function (t) { if (t) setTheme(t); return st.theme; }, santa: function () { return santaInfo(); }, hb: function () { return hbInfo; }, lead: LEAD_MS, fly: FLY_MS };
     W.__m3 = { map: function () { return map; }, pins: function () { var n = 0, f = [].concat(map.querySourceFeatures("pts"), map.querySourceFeatures("fresh")), seen = {}; f.forEach(function (x) { var p = x.properties || {}; if (p.cluster) { var k = "c" + p.cluster_id; if (!seen[k]) { seen[k] = 1; n += p.point_count || 0; } } else { var j = "p" + p.id; if (!seen[j]) { seen[j] = 1; n++; } } }); return n; }, shownIds: function () { return shown.map(function (o) { return o.id; }); }, allRows: function () { return rows.map(function (o) { return { id: o.id, r: o.r, k: o.k, g: o.g, ts: o.ts, lat: o.lat, lon: o.lon }; }); }, setTime: setTime, empty: function () { var e = $("m3_empty"); return { hidden: !e || e.hidden, msg: e ? $("m3_empty_msg").textContent : "", hint: e ? $("m3_empty_hint").textContent : "" }; }, rows: function () { return shown.length; }, inject: function (o) { return injectNew(o); }, state: function () { return st; }, all: function () { return rows.length; }, landed: function () { return landedLog; }, lastFollow: function () { return lastFollowed; }, crit: function (rk) { return W.bnCritTest(rk == null ? 8 : rk); }, sun: function (dt) { var x = sunPos(dt || new Date()); return { lat: x.dec * 180 / Math.PI, lon: x.lon }; }, frameSun: frameSun, poleCol: poleCol, lv: function () { layerVis(); }, card: function (id) { var o = (id && byId[id]) || shown[0]; if (o) openCard([o], 0); return o ? o.id : null; }, snap: function () { return snapUsed; }, warming: function () { return warming; }, rad: function (lat, lon, mi) { st.loc = { lat: +lat, lon: +lon, label: "QA" }; if (mi) st.rad = +mi; drawRad(true); return { lat: +lat, lon: +lon, rad: st.rad }; } };   /* QA hook */
     ldSet(0.18, "Loading map");
@@ -794,8 +795,7 @@
     var cut = timeCut();
     var tgt = null;
     if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
-    if (tgt && !(pipeFly.id && tgt.id === pipeFly.id) && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
-    if (!tgt) tgt = landFly(added, cut);
+    if (tgt && pipeFlyOff() && !(pipeFly.id && tgt.id === pipeFly.id) && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
     added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
     added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa, h: o.h, loc: o.loc }); });
     setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
@@ -815,18 +815,42 @@
   }
   /* a finger counts as down only while the last map touch is recent (iOS can drop a pointerup, which would otherwise freeze every flight) */
   function pipeTouching() { var q = Date.now() - lastInt; return q < 3500 || (!!NS && NS.down > 0 && q < 15000); }
-  /* Dec 6 2026 (t30u): a pushed story only becomes a pin when the Wire serves it (often 1-3 minutes after the ticker says Pushed, in batches), far past
-     the 16 s the pipe-id wait allows. So every NEW pin that lands from the live read also flies the globe there (newest of the batch), whatever the Live Follow switch says. */
-  function landFly(added, cut) {
-    if (pipeFlyOff() || !ready || !map || storyHold || st.follow || pipeTouching()) return null;
-    var best = null, now = Date.now();
-    added.forEach(function (o) { if (o.nw && now - (Date.parse(o.fs || o.t) || 0) < 45 * 60000 && pass(o, null, cut) && (!best || o.ts >= best.ts)) best = o; });
-    if (!best) return null;
-    if (pipeFly.id === best.id) pipeFly.id = "";
-    if (typeof critWill === "function" && critWill({ id: best.id, r: best.r, fs: best.fs || best.t, t: best.t })) return null;
-    followTo(best, true); return best;
+  /* CD-116c (Dec 6 2026, t30u x3): every pin that reaches the map after the first paint gets ONE flight: globe flies to it, its card opens, holds ~6.5 s, zooms back
+     out and the idle spin resumes. A pushed story becomes a pin 20 s to a few minutes after the ticker says Pushed, so this keys on the pin arriving, not on the ticker.
+     It does not go through followTo (Live Follow switch, story-link hold, audio and alert guards all live there); only a finger on the map, the kill switch or a
+     hidden tab stop it. window.__m3x.pf() shows the last decisions. Kill switch: window.BN_M3_PIPEFLY = 0 (or localStorage bn_m3_pipefly = "0"). */
+  var pf = { busyUntil: 0, log: [], n: 0 };
+  function pfLog(a, b) { pf.log.push([Date.now() % 1e6, a, b || ""]); if (pf.log.length > 30) pf.log.shift(); }
+  function pushFlyDo(o) {
+    var z = o.approx ? 4.5 : (small() ? 6.5 : 7.5), tok = ++followTok, tEnd = 0;
+    pf.n++; pf.busyUntil = Date.now() + 2600 + 6500 + 3000; pfLog("fly", o.id);
+    lastInt = Date.now(); try { hideTip(); } catch (e) {}
+    try { MA.stopGlide(); } catch (e) {}
+    function open() { if (tok !== followTok) return; try { ripple(o); } catch (e) {} openCard([o], 0); tEnd = Date.now(); pfLog("card", o.id);
+      setTimeout(function () { if (tok !== followTok || lastInt > tEnd || (NS && NS.down > 0)) { pfLog("noreturn"); return; }
+        try { closeCard(); lastInt = 0; map.easeTo({ zoom: Math.min(map.getZoom(), HOME().zoom), pitch: 0, duration: 1800, essential: true }); pfLog("return"); } catch (e) {} }, +W.BN_M3_PIPEFLY_HOLD || 6500); }
+    if (reduce) { map.jumpTo({ center: [o.lon, o.lat], zoom: z }); open(); return; }
+    try { MA.followIn(2600); } catch (e) {}
+    map.flyTo({ center: [o.lon, o.lat], zoom: Math.max(map.getZoom(), z), pitch: 0, bearing: 0, duration: 2600, essential: true });
+    var fin = false; function once() { if (fin) return; fin = true; open(); }
+    map.once("moveend", once); setTimeout(once, 3800);
   }
-  function pipeFlyArm(id) { if (!id || pipeFlyOff()) return; pipeFly.id = id; setTimeout(function () { pipeFlyGo(id, 0); }, 400); }
+  function pushFlyTick() {
+    if (pipeFlyOff() || !ready || !map || !firstLoad || d.hidden) return;
+    var now = Date.now(); if (now < pf.busyUntil) return;
+    var cut = timeCut(), cand = [], best = null;
+    for (var i = rows.length - 1; i >= 0 && i > rows.length - 400; i--) { var o = rows[i];
+      if (o.addedAt && !o.pfDone && now - o.addedAt < 120000 && (Date.parse(o.fs || o.t) || 0) > now - 3 * 3600000) cand.push(o); }
+    if (!cand.length) return;
+    cand.forEach(function (o) { if (pass(o, null, cut) && (!best || o.addedAt >= best.addedAt)) best = o; });
+    if (!best) { cand.forEach(function (o) { if (now - o.addedAt > 20000) o.pfDone = 1; }); return; }
+    if (pipeTouching()) { if (!pf.waitLogged) { pf.waitLogged = 1; pfLog("wait-touch"); } return; }
+    pf.waitLogged = 0; cand.forEach(function (o) { o.pfDone = 1; });
+    if (typeof critWill === "function" && critWill({ id: best.id, r: best.r, fs: best.fs || best.t, t: best.t })) { pfLog("crit-owns", best.id); return; }
+    try { pushFlyDo(best); } catch (e) { pfLog("err", String(e && e.message || e).slice(0, 80)); }
+  }
+  setInterval(pushFlyTick, 1500);
+  function pipeFlyArm(id) { /* CD-116c: superseded by pushFlyTick (the pin arriving is the trigger) */ }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
   function followTo(o, force) {
     if (!ready || !map || (!st.follow && !force) || storyHold) return;
