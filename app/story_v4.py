@@ -1543,14 +1543,25 @@ if(ar){var figs=[].slice.call(ar.querySelectorAll(".s4-ph")),cnt=D.getElementByI
 var maps=[].slice.call(D.querySelectorAll(".s4-map"));if(!maps.length)return;
 function style(){var lbl="rgba(240,240,250,",halo="rgba(5,6,10,.92)",F=["Noto Sans Regular"],FB=["Noto Sans Bold"],nm=["coalesce",["get","name:en"],["get","name_en"],["get","name"]];
  return{version:8,glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",sources:{omt:{type:"vector",url:"https://tiles.openfreemap.org/planet"}},layers:[
- {id:"bg",type:"background",paint:{"background-color":"#151a27"}},
- {id:"water",type:"fill",source:"omt","source-layer":"water",paint:{"fill-color":"#04060b"}},
+ {id:"bg",type:"background",paint:{"background-color":"#1c2232"}},
+ {id:"water",type:"fill",source:"omt","source-layer":"water",paint:{"fill-color":"#0a1322"}},
+ {id:"coast",type:"line",source:"omt","source-layer":"water",paint:{"line-color":"rgba(160,190,230,.35)","line-width":["interpolate",["linear"],["zoom"],3,.4,10,1.1]}},
  {id:"landuse",type:"fill",source:"omt","source-layer":"landuse",minzoom:9,filter:["match",["get","class"],["residential","commercial","industrial","retail"],true,false],paint:{"fill-color":"#171c29","fill-opacity":.6}},
  {id:"road-major",type:"line",source:"omt","source-layer":"transportation",minzoom:5,filter:["match",["get","class"],["motorway","trunk","primary"],true,false],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"rgba(240,240,250,.13)","line-width":["interpolate",["linear"],["zoom"],5,.3,10,1.2,16,7]}},
  {id:"admin-state",type:"line",source:"omt","source-layer":"boundary",minzoom:2.5,filter:["all",["==",["get","admin_level"],4],["!=",["get","maritime"],1]],paint:{"line-color":"rgba(240,240,250,.16)","line-width":1,"line-dasharray":[3,2]}},
  {id:"admin-country",type:"line",source:"omt","source-layer":"boundary",filter:["all",["==",["get","admin_level"],2],["!=",["get","maritime"],1]],paint:{"line-color":"rgba(240,240,250,.3)","line-width":1.2}},
  {id:"lbl-state",type:"symbol",source:"omt","source-layer":"place",minzoom:4,maxzoom:8,filter:["==",["get","class"],"state"],layout:{"text-field":nm,"text-font":F,"text-transform":"uppercase","text-letter-spacing":.22,"text-size":10},paint:{"text-color":lbl+".34)","text-halo-color":halo,"text-halo-width":1}},
- {id:"lbl-city",type:"symbol",source:"omt","source-layer":"place",minzoom:4,filter:["match",["get","class"],["city","town"],true,false],layout:{"text-field":nm,"text-font":F,"text-size":["interpolate",["linear"],["zoom"],4,10,10,13.5],"text-max-width":8,"symbol-sort-key":["coalesce",["get","rank"],20]},paint:{"text-color":lbl+".7)","text-halo-color":halo,"text-halo-width":1.3}}]}}
+ {id:"lbl-water",type:"symbol",source:"omt","source-layer":"water_name",filter:["match",["get","class"],["ocean","sea","bay","lake","strait","gulf"],true,false],layout:{"text-field":nm,"text-font":F,"text-size":11,"text-letter-spacing":.12,"text-max-width":8},paint:{"text-color":"rgba(150,180,220,.6)","text-halo-color":halo,"text-halo-width":1}},
+ {id:"lbl-country",type:"symbol",source:"omt","source-layer":"place",maxzoom:7,filter:["==",["get","class"],"country"],layout:{"text-field":nm,"text-font":FB,"text-size":11,"text-transform":"uppercase","text-letter-spacing":.18,"text-max-width":8},paint:{"text-color":lbl+".55)","text-halo-color":halo,"text-halo-width":1.2}},
+ {id:"lbl-island",type:"symbol",source:"omt","source-layer":"place",minzoom:3,filter:["match",["get","class"],["island","archipelago"],true,false],layout:{"text-field":nm,"text-font":F,"text-size":10.5,"text-max-width":8},paint:{"text-color":lbl+".55)","text-halo-color":halo,"text-halo-width":1.2}},
+ {id:"lbl-village",type:"symbol",source:"omt","source-layer":"place",minzoom:4,filter:["match",["get","class"],["village"],true,false],layout:{"text-field":nm,"text-font":F,"text-size":10.5,"text-max-width":8},paint:{"text-color":lbl+".55)","text-halo-color":halo,"text-halo-width":1.2}},
+ {id:"lbl-city",type:"symbol",source:"omt","source-layer":"place",minzoom:3,filter:["match",["get","class"],["city","town"],true,false],layout:{"text-field":nm,"text-font":F,"text-size":["interpolate",["linear"],["zoom"],4,10,10,13.5],"text-max-width":8,"symbol-sort-key":["coalesce",["get","rank"],20]},paint:{"text-color":lbl+".75)","text-halo-color":halo,"text-halo-width":1.3}}]}}
+/* CD-110 (Matt 7:14 PM ET Dec 5): a pin offshore or in open country showed only the dot on black (all water or no label in a zoom 8.6 frame).
+   After the first render, zoom out until real place labels are around the pin (at least LBL_MIN, never past zoom 2). */
+var LBL_IDS=["lbl-city","lbl-village","lbl-island","lbl-country","lbl-water"],LBL_MIN=2;
+function nLbl(m){try{return m.queryRenderedFeatures({layers:LBL_IDS}).length}catch(e){return LBL_MIN}}
+function fitLabels(m,done){var tries=0;(function step(){if(nLbl(m)>=LBL_MIN||m.getZoom()<=2.05||tries++>10){done&&done();return}
+ m.once("idle",step);m.jumpTo({zoom:Math.max(2,m.getZoom()-1.2)})})()}
 function load(cb){if(W.maplibregl)return cb();var l=D.createElement("link");l.rel="stylesheet";l.href="/api/signal/maplibre-gl.css";D.head.appendChild(l);
  var s=D.createElement("script");s.src="/api/signal/maplibre-gl.js";s.onload=cb;D.head.appendChild(s)}
 function bbox(g){var b=[180,90,-180,-90];(function w(c){if(typeof c[0]==="number"){b[0]=Math.min(b[0],c[0]);b[1]=Math.min(b[1],c[1]);b[2]=Math.max(b[2],c[0]);b[3]=Math.max(b[3],c[1])}else c.forEach(w)})(g.coordinates);return b}
@@ -1569,7 +1580,7 @@ function make(el){var lat=parseFloat(el.getAttribute("data-lat")),lon=parseFloat
    var cam=null;try{cam=m.cameraForBounds([[b[0],b[1]],[b[2],b[3]]],{padding:pad,maxZoom:9})}catch(e){}
    if(cam){m.jumpTo({center:cam.center,zoom:RM?cam.zoom:cam.zoom+.6});if(!RM)m.easeTo({center:cam.center,zoom:cam.zoom,duration:3800,easing:function(t){return 1-Math.pow(1-t,3)}})}}
   else if(!isNaN(lat)){var d=D.createElement("div");d.className=(prec==="state"?"s4-area":"s4-pin")+(hotm?" hot":"");new maplibregl.Marker({element:d}).setLngLat([lon,lat]).addTo(m);
-   if(!RM)m.easeTo({zoom:m.getZoom()+.4,duration:14000})}
+   m.once("idle",function(){fitLabels(m,null)})}
  })}
 var mo="IntersectionObserver" in W?new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){mo.unobserve(x.target);load(function(){try{make(x.target)}catch(e){}})}})},{rootMargin:"300px"}):null;
 maps.forEach(function(el){if(mo)mo.observe(el);else load(function(){make(el)})});
