@@ -31,6 +31,7 @@ ROUTES = {
     "/api/solar_quake": "solar_quake",   # Solar–Earthquake Correlation Lab (t242), precomputed by tools/solar_quake_build.py
     "/api/heatmap": "heatmap",
     "/api/rt": "realtime",           # Nov 21 2026 (pt1688u): live Wire + map stream: /api/rt/stream (SSE), /since, /status, /client.js
+    "/og/card": "og_lite",          # Dec 5 2026 (Matt t615u, CD-109): per-story lightweight 1200x630 share card for /wire/<id>, ledger-checked; ahead of /og
     "/og/share": "share_card",       # Nov 25 2026: unique 1200x675 cards for the Post on X buttons (ahead of /og; falls back to share_cards.card_png)
     "/og/story": "story_image",     # Dec 4 2026 (t519u/t520u): the rank 7+ story's own x7 image (same bytes as the X post) as share card + page hero; ahead of /og
     "/og/topic": "topic_og",        # Dec 2 2026 (Matt t360u-t363u): 1200x630 approved topic catalog JPEGs for /wire story share cards (ahead of /og)

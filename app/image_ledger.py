@@ -118,6 +118,8 @@ def add(url="", sha="", story="", dh=None, ph=None, src=""):
             if k:
                 con.execute("INSERT OR IGNORE INTO img(url, sha, story, dh, ph, src, ts) VALUES(?,?,?,?,?,?,?)",
                             (k, sha or "", story or "", _s64(dh), _s64(ph), src or "", int(time.time())))
+                if dh is not None:      # a claim made before the bytes existed (claim_url) gets its hashes now
+                    con.execute("UPDATE img SET sha=?, dh=?, ph=?, src=? WHERE url=? AND story=? AND dh IS NULL", (sha or "", _s64(dh), _s64(ph), src or "", k, story or ""))
             else:
                 if sha and con.execute("SELECT 1 FROM img WHERE sha=? AND story=?", (sha, story or "")).fetchone(): return True
                 con.execute("INSERT INTO img(url, sha, story, dh, ph, src, ts) VALUES('',?,?,?,?,?,?)",
