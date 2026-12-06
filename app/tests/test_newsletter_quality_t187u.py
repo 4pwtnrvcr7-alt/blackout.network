@@ -116,7 +116,8 @@ class RankFloorAndOrder(_NL):
         self.assertTrue(ranks and min(ranks) >= 5, ranks)
         for cid in (POLAND3[0], GRAIN2[0], HWANG3[0]):
             self.assertNotIn(cid, [it["cluster_id"] for it in self._cards(issue)])
-        self.assertTrue({c for _, c, _ in issue["floored"]} >= {POLAND3[0], GRAIN2[0]}, issue["floored"])   # (Hwang may go earlier, story gates)
+        gone = {c for _, c, _ in issue["floored"]} | {c for _, c, _ in issue.get("stale") or []}   # floored by rank, or already out as not new (Dec 5 24 h gate)
+        self.assertIn(POLAND3[0], gone, (issue["floored"], issue.get("stale")))   # (Hwang may go earlier, story gates)
         for sec in ("main", "politics", "notable", "updates", "developing"):
             rs = [it["rank"] for it in issue.get(sec) or []]
             self.assertEqual(rs, sorted(rs, reverse=True), sec)
@@ -214,12 +215,13 @@ class CrimeRecency(_NL):
     def test_only_fresh_items_are_kept_newest_first(self):
         N = self.N
         fresh = [("Deputies arrest Sanford man after armed robbery at gas station", "2026-12-01T09:15-05:00"),
-                 ("Lake Mary police investigate overnight shooting", "2026-11-30T23:40-05:00")]
+                 ("Lake Mary police investigate overnight shooting", "2026-12-01T08:40-05:00")]
+        older = [("Longwood police investigate a late-night shooting at an apartment complex", "2026-11-30T23:40-05:00")]   # 19 h old: outside the 12 h window
         _src(N.P["src"], [])
-        with mock.patch("crime.brief_for", return_value=_brief(STALE + fresh)):
+        with mock.patch("crime.brief_for", return_value=_brief(STALE + older + fresh)):
             cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
         self.assertEqual([x["title"] for x in cr["items"]], [fresh[0][0], fresh[1][0]])
-        self.assertEqual(cr["fresh_hours"], 24)   # Dec 5 2026: new crime only, dated by the source within 24 h
+        self.assertEqual(cr["fresh_hours"], 12)   # Dec 5 2026: new crime only, dated by the source inside the brief's 12 h window
 
     def test_live_wire_crime_near_the_reader_is_used(self):
         N = self.N

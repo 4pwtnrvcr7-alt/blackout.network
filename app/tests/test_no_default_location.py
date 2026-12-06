@@ -307,7 +307,7 @@ class NoLocationNewsletterIssue(unittest.TestCase):
         self.assertIn("interests", src[src.find("def preview_issue"):src.find("def preview_issue")+800])
         # test_send only writes a location when the caller supplied one
         self.assertIn('if d.get("location"):', src)
-        self.assertIn("_subscriber_crime(sub, at=at, c=c)", src)
+        self.assertIn("_subscriber_crime(sub, at=at, c=c, issue=issue)", src)   # Dec 5: also passes the brief so the crime block never repeats a card
         v2 = Path(APP, "newsletter_v2.py").read_text(encoding="utf-8")
         # v2 only draws the crime block from issue["crime"], never a hardcoded place
         self.assertIn('if issue.get("crime"):', v2)
