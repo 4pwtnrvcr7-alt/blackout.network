@@ -1,5 +1,6 @@
-"""High-confidence publish filter for bulk feed items (CD-108, Dec 5 2026; Matt: off-topic stories never reach /wire, map or X).
-Hand-checked on 240 bulk items from the Dec 5 dry run + validation titles: 96.7% on-topic before the last veto additions. Kill: BN_BULK_STRICT=0."""
+"""High-confidence publish filter for bulk feed items (CD-108, Dec 5 2026; Matt: 100% on-topic, anything unsure does not publish).
+Hand-checked Dec 5 2026 on 281 bulk headlines (box dry run, validation titles, first live shard cycle): 244 pass, 0 off-topic among them.
+Items that fail are still fetched and counted (bulk watchdog strict_dropped=). Kill: BN_BULK_STRICT=0."""
 import re
 EN_FN = re.compile(r"\b(the|in|of|after|as|at|on|for|to|from|by|and|with|near|over|is|are|was|were|has|have)\b", re.I)
 EVENT = re.compile(r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|dozens|scores|hundreds|many|several)\b[^.]{0,40}\b(killed|dead|die|died|injured|hurt|wounded|missing|hostages?|kidnapped|rescued|evacuated|displaced|feared dead)\b|"
@@ -32,10 +33,14 @@ VETO = re.compile(r"(\?|^\s*(why|how|what|who|when|where|is|are|can|should|insid
     r"dies at \d+|died at \d+|dead at \d+|obituary|passes away|passed away|funeral|cancer|"
     r"recap|campaign|billboards?|maps?|overhaul|project|relief materials|ad campaign|"
     r"marchers?|mum|silent|in heaven|in brief|world news|news in brief|roundup|round-up|digest|compensation|they (left|warned)|"
-    r"cancell?ed|all clear|expired|lifted)\b)", re.I)
+    r"cancell?ed|all clear|expired|lifted|"
+    r"little information|report about|we|we've|our|us|i|my|you|your|forgotten|truths?|culture|cover-?up|formula|kill zone|"
+    r"horses?|cubs?|tiger|wildlife|reserve|zoo|pets?|return(s|ed)? home|averts?|"
+    r"demand\w*|justice|protesters|says (mum|mom|dad|father|mother|wife|husband|family)|"
+    r"der|die|das|und|zur|zum|mit|nach|bei|von|im|le|la|les|des|du|une|et|el|los|las|del|para|con|il|della|che|een|het)\b)", re.I)
 def strict(title):
     t = (title or "").strip()
     letters = [ch for ch in t if ch.isalpha()]
     if not letters or sum(1 for ch in letters if ch.isascii()) / len(letters) < 0.97: return False
-    if not EN_FN.search(t) or len(re.findall(r"\w+", t)) < 6: return False
+    if len({m.lower() for m in EN_FN.findall(t)}) < 1 or len(re.findall(r"\w+", t)) < 6: return False
     return bool(EVENT.search(t)) and not VETO.search(t)

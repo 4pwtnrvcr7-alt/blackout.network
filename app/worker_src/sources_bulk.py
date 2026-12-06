@@ -43,6 +43,7 @@ MAXAGE_D = 2
 PER_HOST = 2
 ST = {"started": False, "configured": 0, "cycles": 0, "last": {}}
 _BUF, _SEEN, _COND, _TITLES, _GRAMDOM = deque(maxlen=20000), {}, {}, set(), {}
+_SD = [0, []]   # strict-filter drops this cycle: count, sample titles
 _LK = threading.Lock(); _HOSTSEM = {}
 
 THREAT = re.compile(r"\b(killed|dead|deaths?|died|casualt|injur|wounded|evacuat|missile|airstrike|strikes?|attack|shelling|drone|troops|invasion|war\b|"
@@ -120,7 +121,11 @@ def _items(feed, rows):
         en = bool(THREAT.search(title))                                    # English incident headline (same rails as the wide-net news feeds)
         mcat = None if en or ML is None else ML.classify(title, desc)      # else: multilingual incident keywords (es, fr, de, ru, ar, zh, ja, ...)
         if not en and not mcat: continue
-        if STRICT_ON and (STRICT is None or not STRICT.strict(title)): continue   # only high-confidence incident headlines publish
+        if STRICT_ON and (STRICT is None or not STRICT.strict(title)):   # only high-confidence incident headlines publish; the rest is logged
+            with _LK:
+                _SD[0] += 1
+                if len(_SD[1]) < 8: _SD[1].append(title[:90])
+            continue
         nt = re.sub(r"[^a-z0-9 ]", "", title.lower())[:90]
         with _LK:
             if nt in _TITLES: continue                                     # same headline from another feed this cycle
@@ -139,7 +144,7 @@ def _items(feed, rows):
 
 def _cycle(feeds):
     if len(_TITLES) > 60000: _TITLES.clear()
-    _GRAMDOM.clear()
+    _GRAMDOM.clear(); _SD[0] = 0; _SD[1].clear()
     t0 = time.monotonic(); ok = fail = n_items = 0; fails = {}
     with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="bulk") as ex:
         for feed, good, res in ex.map(_one, feeds):
@@ -150,9 +155,10 @@ def _cycle(feeds):
                 fail += 1; fails[res.split(":")[0]] = fails.get(res.split(":")[0], 0) + 1
     el = round(time.monotonic() - t0, 1)
     ST["cycles"] += 1
-    ST["last"] = {"configured": len(feeds), "fetched": ok + fail, "ok": ok, "fail": fail, "new_items": n_items, "cycle_s": el, "fail_kinds": fails}
+    ST["last"] = {"configured": len(feeds), "fetched": ok + fail, "ok": ok, "fail": fail, "new_items": n_items, "cycle_s": el, "fail_kinds": fails,
+                  "strict_dropped": _SD[0], "strict_dropped_sample": list(_SD[1])}
     print(f"bulk watchdog: configured={len(feeds)} fetched={ok + fail} ok={ok} fail={fail} new_items={n_items} cycle_s={el} "
-          f"fail_kinds={dict(sorted(fails.items(), key=lambda kv: -kv[1])[:6])}", flush=True)
+          f"fail_kinds={dict(sorted(fails.items(), key=lambda kv: -kv[1])[:6])} strict_dropped={_SD[0]} sample={_SD[1][:5]}", flush=True)
     if ok + fail < len(feeds): print(f"ALERT bulk watchdog: fetched {ok + fail} < configured {len(feeds)}", flush=True)
     if el > CYCLE_S: print(f"ALERT bulk watchdog: cycle {el}s exceeds {CYCLE_S}s", flush=True)
 

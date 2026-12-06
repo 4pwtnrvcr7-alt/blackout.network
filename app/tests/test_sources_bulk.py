@@ -58,7 +58,9 @@ class Bulk(unittest.TestCase):
         for t in ("Barnard Castle FC shine in win despite blackout", "Your Official Reminder of Who Killed Abby on 'The Hunting Wives'",
                   "Wildfire smoke exposure may be linked to increased breast cancer risk", "Attack on Titan 3 erscheint am 10. Dezember für alle Plattformen",
                   "Marchers cross Brooklyn Bridge for chef who died after subway attack", "CANCELLED | BREAKING: Tornado Warning issued for portions of Muscogee county",
-                  "Cyberattack Nightmare: Is America Ready for Code Black?", "Woke Is Back: The Left's Attack on John Wayne Is Just the Beginning"):
+                  "Cyberattack Nightmare: Is America Ready for Code Black?", "Dozens of rescued horses return home to Tijuana River Valley after midnight flood",
+                  "Nuklearexperte zur Explosion in russischer Atomanlage Sarow", "Female tiger cub killed in suspected territorial conflict in Tiger Reserve",
+                  "We've Forgotten Core Truths on Islam and the Workplace Violence Cover-Up", "Little information included in FDA report about E. coli outbreak", "Woke Is Back: The Left's Attack on John Wayne Is Just the Beginning"):
             self.assertFalse(ST.strict(t), t)
 
     def test_bulk_only_cluster_caps_at_rank_6(self):
