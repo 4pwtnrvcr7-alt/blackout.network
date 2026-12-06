@@ -4071,6 +4071,35 @@ def mask_email(e):
     l, _, d = (e or "").partition("@")
     return (l[:2] + "•" * max(1, min(6, len(l) - 2))) + "@" + d
 
+def crime_diag(sub, at, c):
+    """Read-only facts for the crime floor (probe only): why the section has the items it has. Counts by stage, never titles of private data."""
+    out = {}
+    try:
+        for h in (24, 48, 96):
+            S = src()
+            try:
+                rows = S.execute("SELECT * FROM clusters WHERE watchlist=0 AND (first_seen>=? OR high_at>=? OR event_time>=?)", (iso(at - timedelta(hours=h)),) * 3).fetchall()
+            finally:
+                S.close()
+            crime = [r for r in rows if _is_crime_row(r)]
+            fresh = [r for r in crime if _source_time(r) and 0 <= (at - _source_time(r)).total_seconds() / 3600 <= h]
+            out[f"h{h}"] = {"rows": len(rows), "crime_rows": len(crime), "crime_source_fresh": len(fresh), "pool_after_gates": len(_wire_crime_pool(at, h))}
+        S = src()
+        try:
+            tot = S.execute("SELECT COUNT(*) n, SUM(category LIKE '%rime%') c FROM clusters").fetchone()
+            out["clusters_total"] = tot["n"]; out["category_like_crime_total"] = tot["c"]
+            sample = S.execute("SELECT category, event_time, first_seen, rank FROM clusters WHERE category LIKE '%rime%' ORDER BY first_seen DESC LIMIT 5").fetchall()
+            out["latest_crime_rows"] = [{"cat": r["category"], "event_time": r["event_time"], "first_seen": r["first_seen"], "rank": r["rank"]} for r in sample]
+        finally:
+            S.close()
+        hist, sent_titles = _history(sub.get("id"), at, c)
+        out["history_ids"] = len(hist); out["sent_titles"] = len(sent_titles)
+        items, tiers = crime_floor_fill(sub, at, c, [], hist=hist, sent_titles=sent_titles)
+        out["floor_fill_from_empty"] = {"n": len(items), "tiers": tiers}
+    except Exception as ex:
+        out["error"] = f"{type(ex).__name__}: {ex}"[:300]
+    return out
+
 def probe_subscriber(email, slot=None):
     """Read-only dry run for ONE active subscriber, through the same audience -> build_issue -> render -> qa_gate path a scheduled send uses.
     Never sends, never writes a send/sent_items/mail_log row. -> dict of facts (no address, no HTML) so a missing weather or crime section
@@ -4106,6 +4135,8 @@ def probe_subscriber(email, slot=None):
     w = issue.get("weather"); cr = issue.get("crime")
     out["issue_weather"] = None if not w else {"scope": w.get("scope"), "label": w.get("label"), "forecast_days": len((w.get("fc") or {}).get("days") or []),
                                                "alerts": len(w.get("alerts") or []), "nat_alerts": len(w.get("nat_alerts") or []), "storms": len(w.get("storms") or [])}
+    try: out["crime_diag"] = crime_diag(sub, at, c)
+    except Exception as ex: out["crime_diag"] = {"error": str(ex)[:200]}
     out["issue_crime"] = None if not cr else {"label": cr.get("label"), "lines": len(cr.get("lines") or []), "items": len(cr.get("items") or [])}
     subj, hb, tx = _s0, _hb0, _tx0
     out["html_bytes"] = len(hb.encode()); out["html_has_weather"] = hb.upper().count("WEATHER · ") + hb.upper().count("WEATHER &MIDDOT; ")
