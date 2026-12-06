@@ -308,6 +308,22 @@ class MapScrub(unittest.TestCase):
         out = heat3._scrub(body)
         self.assertEqual(out["rows"][0][heat3.COLS.index("k")], "wreck")
 
+    def test_cluster_rows_are_judged_on_the_maps_own_key(self):
+        import heat3, types
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        c.execute("CREATE TABLE clusters (cluster_id TEXT, category TEXT)")
+        c.executemany("INSERT INTO clusters VALUES (?,?)", [("m-30", "other"), ("m-31", "spiritual/religious")])
+        wt = types.SimpleNamespace(_ro=lambda db: c, DB="x", _LIVE_COLS="cluster_id AS id, category", _strict_hide=lambda r: False,
+                                   _SXH_DEDICATED=("spiritual/religious",), _cat_key_base=lambda k, t, a: k)
+        old = heat3._wt; heat3._wt = lambda: wt
+        try:
+            body = {"cols": heat3.COLS, "rows": [self._row("m-30", "Plymouth judge's warning over inevitable trial delays", "politics"),
+                                                 self._row("m-31", "His county said he couldn\u2019t bring a firearm to synagogue", "faith")]}
+            out = heat3._strict_scrub(body)
+        finally:
+            heat3._wt = old
+        self.assertEqual([r[0] for r in out["rows"]], ["m-31"])      # dedicated beat feed stays, the stored-category loophole closes
+
     def test_kill_switch(self):
         import heat3
         body = {"cols": heat3.COLS, "rows": [self._row("m-9", "More than 150 garden gnomes stolen from Derbyshire roundabout", "crime")]}

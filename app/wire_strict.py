@@ -355,7 +355,8 @@ def _verdict(title, key, rank, src_flag):
         return (False, key, "oddity / animal / human-interest item")
     if _EXPLAINER.search(raw) and not _STRONG_HARM.search(t):
         return (False, key, "not a news headline (question, opinion, first person, advice, listicle or feature)")
-    if _FORMAT.search(raw) and not (haz_inc and re.search(r"\bevacuees?\b|\bevacuat\w+|\brescued\b", t, re.I) and not re.search(r"\?", raw)):
+    _q_only = bool(re.search(r"^\s*who (?:is|was|are|were)\b[^?]{0,80}\?|:\s*(?:what|which|where|when)\b[^?]{0,60}\?\s*$", raw, re.I)) and _STRONG_HARM.search(t) and not _FORMAT.search(re.sub(r"\?", ".", raw))      # "Who is X? Parolee killed in standoff...": the question mark is a hook, the incident is real
+    if _FORMAT.search(raw) and not _q_only and not (haz_inc and re.search(r"\bevacuees?\b|\bevacuat\w+|\brescued\b", t, re.I) and not re.search(r"\?", raw)):
         return (False, key, "not a news headline (question, opinion, first person, advice, listicle or feature)")
     obit = bool(_OBIT.search(t)) and not _OBIT_INCIDENT.search(t) and not _VIOLENT_RESCUE.search(t)
     _sport_death = bool(re.search(r"\b(?:boxer|fighter|wrestler|player|athlete|runner|jockey|cyclist|rider|swimmer|diver|footballer|goalkeeper)\b.{0,40}\b(?:dies|died|dead|killed|death)\b", t, re.I))

@@ -1484,6 +1484,16 @@ def _strict_scrub(v):
                     newk = ""
                     if db is not None and WT is not None:
                         hide = bool(WT._strict_hide(db))
+                        if not hide:     # v3: the stored cluster category can be looser than the map's final key; judge the map's own headline and key too (dedicated beat feeds stay exempt)
+                            try:
+                                dk = db.keys()
+                                dcat = ((db["category"] if "category" in dk else "") or "").lower()
+                                if dcat not in WT._SXH_DEDICATED and WSX.is_english(row[hi] or ""):
+                                    m0 = re.match(r"^https?://([^/]+)", row[ui] or "") if len(row) > ui else None
+                                    ok0, _k0, _w0 = WSX.verdict(row[hi] or "", "", row[ki] or "", int(row[ri] or 0), [row[ci]] if row[ci] else [], [m0.group(1).lower()] if m0 else [])
+                                    hide = not ok0
+                            except Exception:
+                                pass
                     else:
                         title = row[hi] or ""
                         hide = False
