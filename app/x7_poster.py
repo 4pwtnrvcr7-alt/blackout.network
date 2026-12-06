@@ -1637,6 +1637,17 @@ MAX_BUILDS = 3             # t623u: stories built concurrently per poll (was two
 _SEEN_AT = {}              # story id -> when this process first listed it as a candidate
 
 
+def _release_memory():
+    """t624u: a v6 card build peaks ~300 MB on top of the scanner's 250-360 MB on a 512 MB service (406 MB seen on the Dec 5 8:11 PM post). Hand the pages back
+    (gc + glibc malloc_trim) as soon as the batch is done so the next alert, which can come right behind, never starts from a fat process. Never raises."""
+    try:
+        import gc, ctypes
+        gc.collect()
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
 def poll_once(items=None, env=None, now=None, opener=None, requests=None):
     """One pass. Serialized (CD-104): the in-process offer() from the scanner cycle and the poll loop never build or post the same story twice."""
     with _POLL_LK:
@@ -1817,6 +1828,7 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 st["clusters"][ck] = int(now)
                 out["posted"].append(pid)
         STATUS["stage"] = "idle"
+        if batch: _release_memory()
         STATUS["posted_today"] = sent_today(st, now)
         _log_throttled("beat", f"alive: {len(items)} rank {c['min_rank']}+ on the wire, {len(cand)} candidate(s) this poll, {out['skipped']} skipped, {STATUS['posted']} posted since boot, "
                                f"{sent_today(st, now)} today, vision ok/fail {STATUS['vision_ok']}/{STATUS['vision_fail']}", 900)
@@ -2060,6 +2072,69 @@ def offer(it, identified_at=None, env=None, opener=None, requests=None, now=None
     return rec
 
 
+def offer_batch(items, identified_at=None, env=None, opener=None, requests=None):
+    """t624u (Dec 5 2026): offer every rank 7+ story of one scanner cycle TOGETHER. offer() ran one story at a time (a full build + post each, back to back),
+    so the 2nd and 3rd warning of a tornado outbreak waited behind the 1st (~25 s each). Same pre-checks as offer() (already seen, already on @BLKOUTNTW, eligible),
+    then ONE poll_once over the survivors: their story-page waits, X timeline read and text/card/radar/vision builds overlap (MAX_BUILDS at a time) and the safety
+    decisions and posts still run one by one in rank order, so no duplicate, no manual-post double and no gate changes. Returns one record per item."""
+    t_wall = time.time()
+    recs = {}
+    cands = []
+    try:
+        c = cfg(env)
+        import eq_x_poster as X
+        kind, cr = X.creds(env)
+        live = bool(kind) and not c["dry_run"]
+        now = time.time()
+        with _LK:
+            st = load_state(c["state"]) or new_state()
+        if not st.get("seeded"):
+            poll_once(items=list(items), env=env, now=now, opener=opener, requests=requests)       # first boot seeds only stale / already-on-X; fresh ones fall through
+            st = load_state(c["state"]) or st
+        on_x = None
+        for it in items:
+            rec = {"id": (it or {}).get("id"), "decision": "skip", "posted": None, "elapsed_s": None, "reasons": []}
+            recs[id(it)] = rec
+            if not it or not it.get("id"):
+                rec["reasons"] = ["no item"]; continue
+            if any(k in st["keys"] for k in keys_of(it)):
+                rec["reasons"] = ["already seen"]; continue
+            if live:
+                if on_x is None: on_x = x_recent_wire_ids(kind, cr, requests) or set()          # one timeline read for the whole batch
+                if it.get("id") in on_x:
+                    for k in keys_of(it): st["keys"][k] = int(now)
+                    save_state(c["state"], st)
+                    _log(f"skip {it.get('id')}: already on @BLKOUTNTW (manual or prior post)")
+                    rec["reasons"] = ["already on X"]; continue
+            ok, why = eligible(it, c)
+            if not ok:
+                for k in keys_of(it): st["keys"][k] = int(now)
+                save_state(c["state"], st)
+                rec["reasons"] = [why or "not eligible"]; continue
+            cands.append(it)
+        if cands:
+            out = poll_once(items=cands, env=env, now=now, opener=opener, requests=requests)
+            st2 = load_state(c["state"]) or {}
+            done = {p.get("id"): p for p in (st2.get("posts") or []) if p.get("status") == "posted" and int(p.get("ts") or 0) >= int(now) - 1}
+            for it in cands:
+                rec = recs[id(it)]; pr = done.get(it.get("id"))
+                if pr: rec["decision"] = "posted"; rec["posted"] = pr.get("post_id")
+                else: rec["decision"] = "dry" if out.get("dry") else ("held" if out.get("held") else "skip")
+                rec["reasons"] = [out.get("error")] if out.get("error") else []
+    except Exception as ex:
+        for rec in recs.values(): rec["reasons"] = [f"{type(ex).__name__}: {ex}"[:200]]
+        _log("offer_batch error " + f"{type(ex).__name__}: {ex}"[:200])
+    out_l = []; cand_ids = {id(x) for x in cands}
+    for it in items:
+        rec = recs.get(id(it)) or {"id": (it or {}).get("id"), "decision": "skip", "posted": None, "elapsed_s": None, "reasons": ["not offered"]}
+        t_id = identified_at or _iso_ts((it or {}).get("fs") or (it or {}).get("t")) or t_wall
+        rec["elapsed_s"] = time.time() - t_id
+        if id(it) in cand_ids:
+            _log(f"latency {rec.get('id')} identify_to_post={rec['elapsed_s']:.1f}s decision={rec['decision']}" + (" ALERT over 60s" if rec["elapsed_s"] > 60 else ""))
+        out_l.append(rec)
+    return out_l
+
+
 def offer_fresh(identified_at=None, env=None, opener=None, requests=None):
     """In-process handoff after a scanner cycle: fetch the live wire once (not map3) and offer every new rank 7+ immediately."""
     c = cfg(env)
@@ -2068,14 +2143,14 @@ def offer_fresh(identified_at=None, env=None, opener=None, requests=None):
     except Exception as ex:
         _log(f"offer_fresh fetch_wire failed: {type(ex).__name__} {ex}"[:200])
         return []
-    out = []
+    cands = []
     for it in items:
         try:
             if int(it.get("r") or 0) < c["min_rank"]: continue
         except (TypeError, ValueError):
             continue
-        out.append(offer(it, identified_at=identified_at or _iso_ts(it.get("fs") or it.get("t")), env=env, opener=opener, requests=requests))
-    return out
+        cands.append(it)
+    return offer_batch(cands, identified_at=identified_at, env=env, opener=opener, requests=requests)
 
 
 def loop():
