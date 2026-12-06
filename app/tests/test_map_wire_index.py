@@ -122,12 +122,43 @@ class Places(unittest.TestCase):
             r = self.row(item("ad", h, loc, 10))
             self.assertIsNotNone(r, loc); self.assertEqual(r[11], "state")
         self.assertIsNone(heat3.admin_of_label("Oyo State, Ghana"))        # admin and country disagree: no pin
-        self.assertIsNone(heat3.admin_of_label("Savannah, Ghana"))          # also Savannah, GA: ambiguous, no pin
-        self.assertIsNone(heat3.admin_of_label("Eastern Region, Uganda"))   # directional region name: no pin
+        self.assertIsNone(heat3.admin_of_label("Eastern Region"))            # no country: still too weak to pin
+        sav = heat3.admin_of_label("Savannah, Ghana")                      # Ghana's Savannah Region, not Savannah, GA
+        self.assertIsNotNone(sav); self.assertEqual(sav[2], "state")
+        self.assertTrue(4.0 <= sav[0] <= 11.0 and -4.0 <= sav[1] <= 1.5)
+        east = heat3.admin_of_label("Eastern Region, Uganda")
+        self.assertIsNotNone(east); self.assertEqual(east[2], "state")
+        self.assertTrue(-2.0 <= east[0] <= 5.0 and 32.0 <= east[1] <= 36.0)
 
     def test_washington_state_label(self):
         r = self.row(item("wa", "Crash cleared after blocking all lanes of US 395 SB near North Dragoon Drive", "Washington State, USA", 10))
         self.assertIsNotNone(r); self.assertEqual(r[8], "Washington, USA")
+
+
+    def test_global_earth_label_is_no_location(self):
+        for loc in ("Earth (global)", "Global", "Earth", "Worldwide"):
+            self.assertIsNone(self.row(item("sp", "Space Weather Message Code: WARK04", loc, 10)), loc)
+            self.assertTrue(heat3.GENERIC.match(loc), loc)
+
+    def test_mexico_airport_us_national_keeps_guadalajara(self):
+        r = self.row(item("mx", "'Raging fury': Francesca Albanese assaulted by 'US national' at Mexico airport",
+                          "Guadalajara, Jalisco, Mexico", 10, lat=20.6774, lon=-103.347))
+        self.assertIsNotNone(r)
+        self.assertAlmostEqual(r[1], 20.6774, places=3)
+        self.assertIn("Guadalajara", r[8])
+
+    def test_gdacs_open_water_cyclone_uses_ocean_label(self):
+        title = "Green notification for tropical cyclone BERTRAND-27. Population affected by Category 1 (120 km/h) wind speeds or higher is 0"
+        r = self.row(item("tc", title, "", 10, lat=-4.93, lon=85.59))
+        self.assertIsNotNone(r)
+        self.assertAlmostEqual(r[1], -4.93, places=2)
+        self.assertEqual(r[8], "South Indian Ocean")
+        r2 = self.row(item("tc2", title, title, 10, lat=-4.93, lon=85.59))
+        self.assertIsNotNone(r2)
+        self.assertEqual(r2[8], "South Indian Ocean")
+        r3 = self.row(item("tc3", "Green notification for tropical cyclone XAVIER-26", "Solomon Islands", 10, lat=-10.7, lon=174.0))
+        self.assertIsNotNone(r3)
+        self.assertEqual(r3[8], "Solomon Islands")
 
 class SyncAlert(unittest.TestCase):
     def setUp(self): reset()
