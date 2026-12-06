@@ -627,6 +627,7 @@ def headline_agrees(title, place, precision=""):
 
 _OFFSHORE = re.compile(
     r"\b(earthquake|quake|tremor|aftershock|tsunami|volcano|eruption|epicent(?:er|re)|"
+    r"tropical (?:cyclone|storm|depression)|cyclone|typhoon|hurricane|"
     r"offshore|islands?|aleutian|andaman|tonga|fiji|kermadec|mariana|south of|west of|"
     r"east of|north of|km (?:n|s|e|w|ne|nw|se|sw)\b|miles (?:n|s|e|w|off))\b",
     re.I,
