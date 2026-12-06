@@ -3265,6 +3265,180 @@
 "Dhaka Tribune"
 ],
 "hosts": []
+},
+{
+"h": "Operation Santa supports families of fallen, injured Chicago police officers",
+"k": "crime",
+"r": 3,
+"src": [
+"ABC7 Chicago"
+],
+"hosts": []
+},
+{
+"h": "NBI eyes global fugitive tracking mechanism",
+"k": "crime",
+"r": 3,
+"src": [
+"Philippine Star"
+],
+"hosts": []
+},
+{
+"h": "Escaping domestic violence over the holidays: How you can help keep pets safe too",
+"k": "crime",
+"r": 3,
+"src": [
+"NZ Herald"
+],
+"hosts": []
+},
+{
+"h": "Missiles, not mines: Why more and more ships are being attacked in the Strait of Hormuz",
+"k": "conflict",
+"r": 3,
+"src": [
+"Le Monde English"
+],
+"hosts": []
+},
+{
+"h": "Supreme Court seems split on whether assault weapons bans violate the Second Amendment",
+"k": "crime",
+"r": 3,
+"src": [
+"KXAN"
+],
+"hosts": []
+},
+{
+"h": "Tragic escape crime - Charlène: \"My son was my support, he saved me\"",
+"k": "crime",
+"r": 3,
+"src": [
+"Defi Media"
+],
+"hosts": []
+},
+{
+"h": "Jaw-dropping details about what the CIA was hiding on JFK's assassination in explosive new report… as previously hidden details revealed",
+"k": "crime",
+"r": 3,
+"src": [
+"Daily Mail"
+],
+"hosts": []
+},
+{
+"h": "Bitcoin drop just triggered a chart pattern that portends further losses",
+"k": "markets",
+"r": 3,
+"src": [
+"CNBC World Economy"
+],
+"hosts": []
+},
+{
+"h": "Chicago police hosting gun turn-in events on Saturday",
+"k": "crime",
+"r": 3,
+"src": [
+"CBS Chicago"
+],
+"hosts": []
+},
+{
+"h": "Parkland survivor Jaclyn Corin on the weapons ban case before the Supreme Court",
+"k": "crime",
+"r": 3,
+"src": [
+"NPR"
+],
+"hosts": []
+},
+{
+"h": "Fed likely to forge ahead with rate hikes despite warnings from Wall Street",
+"k": "markets",
+"r": 3,
+"src": [
+"MarketWatch Top Stories"
+],
+"hosts": []
+},
+{
+"h": "Buffett legacy hangs over coming Trump-Democratic tax clashes",
+"k": "unrest",
+"r": 3,
+"src": [
+"Washington Examiner"
+],
+"hosts": []
+},
+{
+"h": "Fires, Foz fog, and flammable forestry: why Portugal’s wildfires are prepared in winter",
+"k": "weather",
+"r": 3,
+"src": [
+"Portugal Resident"
+],
+"hosts": []
+},
+{
+"h": "Aaftab Poonawalla’s security concerns addressed, Delhi court accepts Tihar jail report",
+"k": "crime",
+"r": 3,
+"src": [
+"Hindustan Times"
+],
+"hosts": []
+},
+{
+"h": "Speed kills. So let’s put a brake on police pursuits",
+"k": "crime",
+"r": 3,
+"src": [
+"Sydney Morning Herald"
+],
+"hosts": []
+},
+{
+"h": "Europe’s clean energy transition risks ‘increased blackouts’ – but there’s a €2.5 billion solution",
+"k": "infra",
+"r": 3,
+"src": [
+"Euronews"
+],
+"hosts": []
+},
+{
+"h": "‘Stab in the back’: Renault clashes with Paris over EU car parts rules",
+"k": "unrest",
+"r": 3,
+"src": [
+"Financial Times World"
+],
+"hosts": []
+},
+{
+"h": "Fitch expects Azerbaijan’s public debt to fall to 19.3% of GDP in 2026",
+"k": "markets",
+"r": 3,
+"src": [
+"Trend News Agency"
+],
+"hosts": []
+},
+{
+"h": "A video of a drone bombing offers a glimpse into modern criminal warfare in Mexico",
+"k": "conflict",
+"r": 3,
+"src": [
+"The Philadelphia Inquirer",
+"Newsday",
+"Hamilton Spectator",
+"CBS17"
+],
+"hosts": []
 }
 ],
 "incidents": [
@@ -3482,6 +3656,59 @@
 "keys": [
 "crime",
 "wreck"
+]
+},
+{
+"h": "Mother stabbed to death by deranged dad in NYC bagel shop as kids watched in horror ID’d: ‘Such an innocent soul’",
+"k": "crime",
+"r": 4,
+"src": [
+"New York Post Metro"
+],
+"hosts": [],
+"keys": [
+"crime"
+]
+},
+{
+"h": "‘Chicago Med’ star dead at 48: ‘Loss is immeasurable’",
+"k": "deaths",
+"r": 4,
+"src": [
+"MLive",
+"Syracuse.com",
+"PennLive",
+"AL.com"
+],
+"hosts": [],
+"keys": [
+"deaths"
+]
+},
+{
+"h": "Hiker nearly dies in terrifying plunge from California peak after boneheaded decision: ‘It was my fault’",
+"k": "wreck",
+"r": 3,
+"src": [
+"New York Post Metro"
+],
+"hosts": [],
+"keys": [
+"wreck",
+"hazard"
+]
+},
+{
+"h": "Radio traffic and aerial footage: How six terrorists were killed in southern Syria",
+"k": "conflict",
+"r": 4,
+"src": [
+"Arutz Sheva",
+"Haaretz"
+],
+"hosts": [],
+"keys": [
+"conflict"
 ]
 }
 ],
@@ -4461,9 +4688,7 @@
 "defimedia.info",
 "defimedia.info"
 ],
-"keys": [
-"crime"
-]
+"keys": []
 },
 {
 "h": "Missouri school principal attacked as he shielded student from mob beatdown during brawl",
