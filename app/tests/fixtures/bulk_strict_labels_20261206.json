@@ -1,5 +1,5 @@
 {
-"note": "CD-115 Dec 6 2026: 654 hand-labelled English bulk headlines that reached the strict gate (y=true: concrete, current on-topic incident). 0-399 train, 400-653 held-out. 'fresh': 175 v2-passing headlines from 2,000 other feeds (labelled after the held-out fixes).",
+"note": "CD-115 Dec 6 2026: 654 hand-labelled English bulk headlines that reached the strict gate (y=true: concrete, current on-topic incident). 0-399 train, 400-653 held-out. 'fresh': 175 v2-passing headlines from 2,000 other feeds (labelled after the held-out fixes). 'live_0340': 235 items the deployed v2 published from 4,000 random bulk feeds at 3:40 AM ET (23 off-topic -> vetoed).",
 "train": [
 {
 "t": "Johnston County man charged with murder of stepmother",
@@ -3319,6 +3319,948 @@
 },
 {
 "t": "Woman Dies After Being Struck in Berryessa Road Crosswalk",
+"y": true
+}
+],
+"live_0340": [
+{
+"t": "Anna Regina Multilateral student dies in Essequibo Coast accident",
+"y": true
+},
+{
+"t": "Woman in wheelchair dies after road crash in Glasgow",
+"y": true
+},
+{
+"t": "98 percent of Reko Diq site cleared, 22 people reportedly held hostage: CM’s Advisor",
+"y": true
+},
+{
+"t": "More than 900 people rescued after Reko Diq incident: says Mohsin Naqvi",
+"y": true
+},
+{
+"t": "Kremlin says everything is ‘under control’ after 5 die at major Russian nuclear facility",
+"y": true
+},
+{
+"t": "Oceanside crash leaves one motorist in critical condition",
+"y": true
+},
+{
+"t": "Greece Shuts Down Tax Website After Cyberattack",
+"y": true
+},
+{
+"t": "Plateau Attacks: Death Toll Rises to 80 – Youth Group",
+"y": true
+},
+{
+"t": "Man and his 81-year-old mother fatally mauled by 3 large dogs at Virginia home, authorities say",
+"y": true
+},
+{
+"t": "Odisha: 13 arrested for attacking police during illicit liquor raid in Anugola",
+"y": true
+},
+{
+"t": "Odisha Police register 718 excise cases, take action against 653 in statewide illicit liquor crackdown",
+"y": false
+},
+{
+"t": "Suspect arrested in connection with Minneapolis fatal August shooting",
+"y": true
+},
+{
+"t": "Head-on crash leaves 2 dead near Zimmerman",
+"y": true
+},
+{
+"t": "Death toll from Papua unrest reaches 62, amid 'pattern of suppression'",
+"y": true
+},
+{
+"t": "Man shot by ICE agent in San Antonio \"didn't do anything,\" witness says",
+"y": true
+},
+{
+"t": "3 stolen assault weapons seized, 2 men charged in San Francisco’s Haight-Ashbury raid",
+"y": true
+},
+{
+"t": "Drone strikes kill seven displaced civilians in Blue Nile and damage UN aid workers’ guest house in South Darfur",
+"y": true
+},
+{
+"t": "Pakistan says all terrorists killed after 8 hostages die in mining camp attack",
+"y": true
+},
+{
+"t": "US immigration agent shoots man in Texas, leaving him in critical surgery",
+"y": true
+},
+{
+"t": "1 person killed in crash involving Whittier police officer",
+"y": true
+},
+{
+"t": "3.3-magnitude earthquake, aftershocks rattle the Manhattan Beach area",
+"y": true
+},
+{
+"t": "One Hospitalized After Fire Breaks Out in Basement Storage Room at Huron Towers High-Rise",
+"y": true
+},
+{
+"t": "Two in custody after Elko New Market police chief shot and killed in Minneapolis",
+"y": true
+},
+{
+"t": "4 Texas deputies shot and wounded, suspect dead after hostage standoff",
+"y": true
+},
+{
+"t": "Minn. police chief fatally shot in exchange of gunfire with suspects attempting to break into his vehicle",
+"y": true
+},
+{
+"t": "Surfer in his 20s killed in suspected shark attack on NSW south coast",
+"y": true
+},
+{
+"t": "At least two Australians among miners taken hostage in Pakistan",
+"y": true
+},
+{
+"t": "Off-Duty Minnesota Police Chief Craig Bell Shot and Killed Confronting Car Break-In; Two Men in Custody, Search Continues for Others",
+"y": true
+},
+{
+"t": "Israel Says It Killed Hamas Military Chief Nafez Sabih in Gaza City Strike",
+"y": true
+},
+{
+"t": "Girl (11) seriously injured outside Petersfield youth club as key witness sought",
+"y": true
+},
+{
+"t": "Saudi Attack on Al-Khubah Leaves 14 Dead and Wounded",
+"y": true
+},
+{
+"t": "Saudi Enemy Airstrikes Kill Seven Children, Women, Injure 10 in Sa'adah, Hodeidah",
+"y": true
+},
+{
+"t": "Gunmen kill APGA ward coordinator in Ebonyi in son’s presence",
+"y": true
+},
+{
+"t": "Woman dies in dog attack on Thanksgiving",
+"y": true
+},
+{
+"t": "Locals buy liquor and street food at a busy market in India, then at least 25 people die and nearly 40 more end up in the hospital",
+"y": true
+},
+{
+"t": "Man charged after person fatally shot in southeast Charlotte shopping center: CMPD",
+"y": true
+},
+{
+"t": "Fighter Jet Crashes Near Strait of Hormuz",
+"y": true
+},
+{
+"t": "West Bank church refused Israeli govt money after arson attacks - priest",
+"y": false
+},
+{
+"t": "Mutfwang, Makinde Suspend Campaigns, Obi Outraged as Death Toll in Plateau Attacks Hits 62",
+"y": true
+},
+{
+"t": "Ohio Dad allegedly k!lled fiance and 5 kids in house fire and took GoFundMe donations",
+"y": true
+},
+{
+"t": "Security supervisor arrested after ‘shooting’ guard in Kariega workplace row",
+"y": true
+},
+{
+"t": "Surfer missing after suspected shark attack at Narooma",
+"y": true
+},
+{
+"t": "Two Australians believed among hostages in Pakistan mine attack",
+"y": true
+},
+{
+"t": "Highway tunnel fire in China kills 26, state media reports",
+"y": true
+},
+{
+"t": "Fire destroys part of Mamprobi Police Quarters; firefighters contain blaze",
+"y": true
+},
+{
+"t": "CDC issues first measles health alert in more than a year as US cases hit 35-year high",
+"y": true
+},
+{
+"t": "Woman tossed baby to neighbors below, then jumped to escape South Carolina apartment fire, officials say",
+"y": true
+},
+{
+"t": "4 killed in Israeli airstrike on residential building in Gaza",
+"y": true
+},
+{
+"t": "Death toll rises to 62 in Nigeria’s Plateau attacks",
+"y": true
+},
+{
+"t": "China tunnel fire kills 26, world’s deadliest in years",
+"y": true
+},
+{
+"t": "Victims of Hollywood house fire that killed toddler thank community for support",
+"y": false
+},
+{
+"t": "Woman shot before gunman took off in Brownsville, MDSO says",
+"y": true
+},
+{
+"t": "US F-16 goes down near Iran, pilot rescued by drone boat",
+"y": true
+},
+{
+"t": "The CCAF: Drowning in a Teacup and the ARF’s Anti-European Propaganda",
+"y": false
+},
+{
+"t": "2 injured by bear spotted recently in Gunma underground waterway",
+"y": true
+},
+{
+"t": "Australian, South African nationals among eight killed in Pakistan's Barrick's gold mine attack",
+"y": true
+},
+{
+"t": "Woman, killed man injured in Calumet Heights drive-by shooting",
+"y": true
+},
+{
+"t": "19-year-old man struck and killed by vehicle in Auburn Gresham",
+"y": true
+},
+{
+"t": "Inmate from N.B. dies at Springhill Institution",
+"y": false
+},
+{
+"t": "Three foreign nationals among eight dead in attack on Pakistan gold mine as other hostages declared ‘safe’",
+"y": true
+},
+{
+"t": "Surfer in his 20s killed in shark attack off Australian beach",
+"y": true
+},
+{
+"t": "1 dead following Lincoln crash",
+"y": true
+},
+{
+"t": "Teen charged with capital murder in east Birmingham homicide",
+"y": true
+},
+{
+"t": "Israeli forces kill 6 gunmen in suspected infiltration attempt in southern Syria",
+"y": true
+},
+{
+"t": "Jaime Pressly faces fresh DUI arrest after car crash",
+"y": false
+},
+{
+"t": "Two killed as motorcycle skids at Karachi underpass",
+"y": true
+},
+{
+"t": "American F-16 Fighter Jet Goes Down Near Iran, Pilot Rescued",
+"y": true
+},
+{
+"t": "Uber driver arrested after allegedly kidnapping, assaulting woman in Framingham",
+"y": true
+},
+{
+"t": "Driver arrested, trooper injured when police chase ends in crash on Expressway in Boston",
+"y": true
+},
+{
+"t": "Boy Rescues Family Dog From Tacoma House Fire",
+"y": false
+},
+{
+"t": "China-affiliated hackers likely used Artex AI tool to breach CIA, FBI, and USDA systems",
+"y": true
+},
+{
+"t": "Teen shot at 'wrong house' in Dormanstown during 'tit for tat' gang feud",
+"y": true
+},
+{
+"t": "Security agencies rescue kidnapped Provost in Enugu",
+"y": true
+},
+{
+"t": "Police rescue abducted motorcyclist in Ebonyi, recover Suspects’ vehicle",
+"y": true
+},
+{
+"t": "Bronx Man Dies After Stabbing on D Train, City’s 10th Subway Homicide",
+"y": true
+},
+{
+"t": "Israeli Airstrike on Gaza’s Nasser Hospital Kills Six, Deepening Humanitarian Concerns",
+"y": true
+},
+{
+"t": "Ukrainian missiles and drones strike Redkino Experimental Plant",
+"y": true
+},
+{
+"t": "Over 45% of road crash victims in November bikers, says report",
+"y": false
+},
+{
+"t": "1 killed, 10 injured in AL-BNP clash in Faridpur",
+"y": true
+},
+{
+"t": "Man mauled to death by two pit bulls in Free State",
+"y": true
+},
+{
+"t": "Leon Schuster hurt by nasty encounter with stranger",
+"y": false
+},
+{
+"t": "Woman Dies After Being Struck in Berryessa Road Crosswalk",
+"y": true
+},
+{
+"t": "Man dies after being pulled from Tasman river",
+"y": true
+},
+{
+"t": "Two people seriously injured in light plane crash in heavy Coromandel bush",
+"y": true
+},
+{
+"t": "Guatemalan mayoral candidate Cristhian Quinonez shot dead",
+"y": true
+},
+{
+"t": "Venezuela opposition leader Maria Corina Machado’s convoy attacked by stone-throwing government supporters",
+"y": true
+},
+{
+"t": "Police chief killing: MPD investigates stolen vehicle crash possibly connected to fatal shooting",
+"y": true
+},
+{
+"t": "Woman dies after man flees scene of assault and crashes car",
+"y": true
+},
+{
+"t": "Thousands gather at Bondi almost a year on from terrorist attack",
+"y": false
+},
+{
+"t": "Eight killed after militants take hostages at Barrick mine in Pakistan",
+"y": true
+},
+{
+"t": "Fakultas Kedokteran UKSW Gelar Kuliah Tamu dan Layanan Kesehatan dalam Dies Natalis ke-2 Memperingati Dies Natalis ke-2",
+"y": false
+},
+{
+"t": "Sidewalk driver takes out chairs and pole leaving part of central Tulum without power",
+"y": true
+},
+{
+"t": "State police: Pine Bluff man arrested for sexually explicit material, rape of infant",
+"y": true
+},
+{
+"t": "Monroe County’s election results pass audit: 61 ballots, a 10-sided die, 16 years of advocacy",
+"y": false
+},
+{
+"t": "Three foreigners among eight killed in militant attack on Pakistan mine",
+"y": true
+},
+{
+"t": "Two teenagers injured in Warner Robins drive-by shooting, police say",
+"y": true
+},
+{
+"t": "F-16 goes down over Strait of Hormuz and drone boat helps rescue the pilot",
+"y": true
+},
+{
+"t": "Twenty-six killed in China after truck catches fire in expressway tunnel",
+"y": true
+},
+{
+"t": "Girl, 11, dies after incident on small boat trying to cross Channel",
+"y": true
+},
+{
+"t": "Baby boy dies after mother finds him unresponsive in his crib at Gurnee hotel, apartment complex",
+"y": false
+},
+{
+"t": "Human Remains Found After NSW Shark Attack",
+"y": true
+},
+{
+"t": "ICE officer shoots man in Texas in latest crackdown on immigration",
+"y": true
+},
+{
+"t": "Russia Bombs German Embassy, 19 Killed in Attacks",
+"y": true
+},
+{
+"t": "Three killed, including two police reservists, in Kitui ambush",
+"y": true
+},
+{
+"t": "Militants kill eight and take hostages in attack on mine in Pakistan",
+"y": true
+},
+{
+"t": "HC Lawyer Found Dead Inside Car In Odisha’s Jagatpur; Foul Play Suspected",
+"y": true
+},
+{
+"t": "Indian Woman On UK Visitor Visa Found Dead In London Park; Murder Investigation On",
+"y": true
+},
+{
+"t": "International manhunt for boy, 4, kidnapped from mum’s car by masked men",
+"y": true
+},
+{
+"t": "Iran quickly backtracks after claiming it shot down US F-16 over Hormuz",
+"y": false
+},
+{
+"t": "Search underway for missing 6-year-old last seen on Pontatoc Trails",
+"y": true
+},
+{
+"t": "Hamas military chief killed in overnight Gaza strike, says IDF",
+"y": true
+},
+{
+"t": "Gas workers in Lima uncover two pre-Hispanic tombs with human remains and Chancay figures",
+"y": false
+},
+{
+"t": "China tunnel fire kills 26 in world's deadliest such blaze in years",
+"y": true
+},
+{
+"t": "2 die after a market building collapses in Indonesia's East Java",
+"y": true
+},
+{
+"t": "Bicyclist seriously injured after colliding with car in Medford, police say",
+"y": true
+},
+{
+"t": "Russian ballistic missiles slam homes in Kyiv, killing at least 2, injuring 17",
+"y": true
+},
+{
+"t": "Mother and Son Killed in Shocking Dog Attack",
+"y": true
+},
+{
+"t": "Plane Crashes Into Home Minutes After Takeoff",
+"y": true
+},
+{
+"t": "GBI Investigates Officer Involved Shooting in Hinesville, GA",
+"y": true
+},
+{
+"t": "Drone boat rescues pilot after F-16 goes down near Iran",
+"y": true
+},
+{
+"t": "Two teenagers arrested over ‘sectarian-motivated assault’ in Derry",
+"y": true
+},
+{
+"t": "Two teenagers arrested over ‘sectarian-motivated assault’ in Londonderry",
+"y": true
+},
+{
+"t": "Congo’s Ebola Outbreak Remains Uncontrolled as Cases Surpass 11,000",
+"y": true
+},
+{
+"t": "Frisco Police Department Arrests Suspect in Aggravated Assault Investigation",
+"y": true
+},
+{
+"t": "One person hospitalized in shooting on Gerald Drive, according to police",
+"y": true
+},
+{
+"t": "Railroad crossings reopen following train derailment near Millersburg",
+"y": false
+},
+{
+"t": "Severe fire at Russian nuclear facility, 5 killed",
+"y": true
+},
+{
+"t": "Palantir Security Guard Charged with Assaulting Reporter on Assignment for Hell Gate",
+"y": true
+},
+{
+"t": "Missing Man in Dutchess County Found Dead in the Hudson River",
+"y": true
+},
+{
+"t": "62-Year-Old Hudson Valley Woman Killed By Garbage Truck",
+"y": true
+},
+{
+"t": "8 killed, including foreign workers, after militants seize hostages at Canadian-run mine in Pakistan",
+"y": true
+},
+{
+"t": "ICE officer shoots man at San Antonio shopping center, police say",
+"y": true
+},
+{
+"t": "Deerbrook Mall in Humble evacuated as law enforcement officers respond to shooting that left 1 injured",
+"y": true
+},
+{
+"t": "Blood drives continue for Montgomery County deputies shot during Friday hostage situation",
+"y": false
+},
+{
+"t": "Corps member drowns while bathing in Bayelsa river",
+"y": true
+},
+{
+"t": "Russia kills four in massive attack on Ukraine",
+"y": true
+},
+{
+"t": "U.S. pilot rescued after F-16 crashes near Strait of Hormuz",
+"y": true
+},
+{
+"t": "Florida agricultural law enforcement helps rescue kidnapped one-month-old infant in Suwannee County",
+"y": true
+},
+{
+"t": "26 killed in China after truck catches fire in highway tunnel",
+"y": true
+},
+{
+"t": "Five killed, over 950 rescued following Reko Diq terrorist attack",
+"y": true
+},
+{
+"t": "50-year-old man dies in San Francisco jail",
+"y": false
+},
+{
+"t": "Siloam Springs Tornado Hits Arkansas Town Overnight, Damages Stores and Cuts Power",
+"y": true
+},
+{
+"t": "Search continues for missing following migrant boat tragedy in Mauritania",
+"y": true
+},
+{
+"t": "Drone attacks overwhelm hospital as fighting intensifies in eastern DR Congo",
+"y": true
+},
+{
+"t": "Winter Storm Warning: Colorado, Wyoming, Nebraska and Idaho Face Up to 10 Inches of Snow Through Sunday",
+"y": true
+},
+{
+"t": "Gunmen kill APGA ward coordinator in Ebonyi, loot shop after shooting",
+"y": true
+},
+{
+"t": "Man, 47, arrested after ‘stabbing girlfriend to death and hiding body in fridge at apartment in tourist hotspot’",
+"y": true
+},
+{
+"t": "Surfer, 22, mauled to death by shark after being dragged under water by beast off Australian beach in horror attack",
+"y": true
+},
+{
+"t": "2 hurt in crash near Atwater; distracted driving believed to be a factor",
+"y": true
+},
+{
+"t": "Bicholim dy collector dies as car rams into truck at Pale",
+"y": true
+},
+{
+"t": "Top 5 stories in Long Island Press this week: Police ID two dead in Levittown and residents complain about Hempstead’s power transition",
+"y": false
+},
+{
+"t": "E-bike fire forces evacuations in Hacienda Heights",
+"y": true
+},
+{
+"t": "8 injured after pickup truck crashes into Torrance pizza shop; DUI suspect arrested",
+"y": true
+},
+{
+"t": "Detective seek witnesses to drive-by shooting that injured 1 on SR 167",
+"y": true
+},
+{
+"t": "Puyallup, WA man killed in single-car crash on SR 167",
+"y": true
+},
+{
+"t": "Montgomery County sheriff gives update on deputies injured in deadly hostage situation",
+"y": false
+},
+{
+"t": "Dickinson police seek person of interest after 17-year-old girl shot, killed",
+"y": true
+},
+{
+"t": "Russia's Sarov Nuclear Center Fire Kills Five…Institute Says \"Material Safe\"",
+"y": true
+},
+{
+"t": "Pakistan says all 7 attackers killed after Balochistan mine attack leaves 8 dead including 3 foreigners",
+"y": true
+},
+{
+"t": "23-year-old woman found dead in Jalandhar hotel, man who checked in with her missing",
+"y": true
+},
+{
+"t": "Five killed in explosion at Russian nuclear centre, officials say",
+"y": true
+},
+{
+"t": "Federal and Local Authorities Arrest Four Men Following Boston Teenage Assault Investigation",
+"y": true
+},
+{
+"t": "State Police Trooper Injured After Driver Crashes Into Cruiser on South Boston Ramp",
+"y": true
+},
+{
+"t": "Man dies in hospital after Waltham Abbey crash between 2 vans",
+"y": true
+},
+{
+"t": "Woman dies after car hits pedestrian on busy Rayleigh road",
+"y": true
+},
+{
+"t": "Israel says it killed Hamas military wing chief Nafez Sabih in a Gaza City strike",
+"y": true
+},
+{
+"t": "Surfer dies after suspected shark attack at Narooma beach in NSW",
+"y": true
+},
+{
+"t": "Turlock man killed in two-vehicle crash near Delhi",
+"y": true
+},
+{
+"t": "3 people hospitalized in San Francisco after oven fire spreads, fire officials say",
+"y": true
+},
+{
+"t": "Fairfield police arrest second suspect in connection with Spirit Halloween mass shooting",
+"y": true
+},
+{
+"t": "Magnitude 4.0 Earthquake Shakes Manhattan Beach, the Latest in a Swarm That Followed Last Week's 5.0",
+"y": true
+},
+{
+"t": "Montana Investigators Say the Hunter Mauled Near Gardiner Surprised a Bedded Grizzly at About 7 Yards",
+"y": false
+},
+{
+"t": "Puerto Vallarta Reports Eight Confirmed Dengue Cases",
+"y": true
+},
+{
+"t": "Assam: 2 Dead Including Young Woman in Road Accident in Guwahati’s Sachal Area",
+"y": true
+},
+{
+"t": "Israel says it targeted top Hamas militant in Gaza strike",
+"y": true
+},
+{
+"t": "Fire guts Fort Kochi restaurant, employees escape unhurt",
+"y": true
+},
+{
+"t": "Mall Shooting Leaves One Injured, Prompts Evacuation",
+"y": true
+},
+{
+"t": "Man Dies After Car Plunges Into Southwest Miami-Dade Canal",
+"y": true
+},
+{
+"t": "Highway Tunnel Blaze in China Claims 26 Lives",
+"y": true
+},
+{
+"t": "Two men arrested following murder of Elko New Market police chief outside his Minneapolis home",
+"y": true
+},
+{
+"t": "Off-duty Elko New Market police chief fatally shot in Minneapolis, was trying to stop crime",
+"y": true
+},
+{
+"t": "Cornwall flooding halts trains between Looe and Liskeard",
+"y": true
+},
+{
+"t": "A30 shut in Cornwall as person seriously injured in multi-car crash",
+"y": true
+},
+{
+"t": "19-year-old female motorcyclist dies after accident with car along PIE, driver arrested",
+"y": true
+},
+{
+"t": "Police rescue 18-year-old abducted teenager in Bauchi",
+"y": true
+},
+{
+"t": "Gunmen kill APGA ward coordinator in Ebonyi",
+"y": true
+},
+{
+"t": "Israel army says killed six infiltrators in south Syria zone",
+"y": true
+},
+{
+"t": "Hiker, 45, Dies in Fall on Eagle Peak, CO, Less Than 2 Weeks After Humboldt Peak Death",
+"y": true
+},
+{
+"t": "More than 30 killed, 1,000 houses burnt in attacks in central Nigeria",
+"y": true
+},
+{
+"t": "1 dead, 4 injured after explosion in southern France",
+"y": true
+},
+{
+"t": "Heavy Rain and Snow Kill Four, Injure 13 in Three Afghan Provinces",
+"y": true
+},
+{
+"t": "Two Bodies Found in Eastern provinces of Afghanistan",
+"y": true
+},
+{
+"t": "Virginia man dies in Interstate 65 crash near Atmore",
+"y": true
+},
+{
+"t": "Man, 44, charged in brutal west end attack that left woman with critical injuries",
+"y": true
+},
+{
+"t": "Two youth arrested in fatal stabbing of 18-year-old in Ottawa",
+"y": true
+},
+{
+"t": "Brooklyn prosecutors seek adult murder case after chef dies in subway attack",
+"y": true
+},
+{
+"t": "Two Men Arrested Following Weekend Shooting on Belair Road That Left Teenager Wounded",
+"y": true
+},
+{
+"t": "Four Bajaur Workers Killed in Devastating Fire at Sialkot Building",
+"y": true
+},
+{
+"t": "26 Killed in Massive Fire Inside China’s Fujian Highway Tunnel; Truck Driver Detained",
+"y": true
+},
+{
+"t": "Severe Thunderstorm Warning Has Ended for Dent County, MO",
+"y": false
+},
+{
+"t": "Three Injured in a Crash South of Willow Springs Saturday",
+"y": true
+},
+{
+"t": "Two Men and Young Girl Found Dead After Channel Crossings in Two Days",
+"y": true
+},
+{
+"t": "At Least 23 Migrants Dead After Boat Sinks Off Tunisia Coast Near Mahdia",
+"y": true
+},
+{
+"t": "DuBois Man Charged for Shooting Another Man in the Foot",
+"y": true
+},
+{
+"t": "Atlantis fire destroys 500 structures, displaces 2,000 people",
+"y": true
+},
+{
+"t": "Nearly seven-hour rescue brings injured hiker safely off Table Mountain",
+"y": true
+},
+{
+"t": "Fire breaks out in Chinese traffic tunnel, killing 26",
+"y": true
+},
+{
+"t": "Two teens charged in fatal stabbing of 18-year-old at Kanata Centrum shopping mall",
+"y": true
+},
+{
+"t": "Springridge Road Closure and Power Outage Update Following Severe Storm",
+"y": true
+},
+{
+"t": "Mother arrested and charged following alleged child abduction in Hamilton",
+"y": true
+},
+{
+"t": "Police investigate double shooting in downtown Phoenix; no suspect in custody",
+"y": true
+},
+{
+"t": "4 shot at Phoenix house party; police search for suspect",
+"y": true
+},
+{
+"t": "Pahoa man killed in hit-and-run traffic crash",
+"y": true
+},
+{
+"t": "Driver charged in fatal hit-and-run in Hilo",
+"y": true
+},
+{
+"t": "FBI declares Nigerian woman wanted over alleged role in Accra kidnapping and wire fraud",
+"y": true
+},
+{
+"t": "5 men charged with murder and attemted murder after Messi vs Ronaldo argument resulted in a stabbing",
+"y": true
+},
+{
+"t": "Plateau Attacks: Death toll hits 62 as APC, PDP suspend political activities",
+"y": true
+},
+{
+"t": "Man dies after vehicle hits wall in Auckland mall carpark",
+"y": true
+},
+{
+"t": "Three people injured, one critically, after Auckland street fight stabbing",
+"y": true
+},
+{
+"t": "NLTFPD responds to early morning commercial structure fire",
+"y": true
+},
+{
+"t": "Mayom County records 100 cholera cases, two deaths in two weeks",
+"y": true
+},
+{
+"t": "3 Top-Rated Car Accident Law Firms in Gainesville, FL",
+"y": false
+},
+{
+"t": "Four killed in Gaza air strike Israel says targeted top Hamas militant",
+"y": true
+},
+{
+"t": "Girl, 11, among three dead in Channel crossings in two days",
+"y": true
+},
+{
+"t": "Man shot by ICE officer in San Antonio in critical condition, lawyer says",
+"y": true
+},
+{
+"t": "Florida 11-time convicted felon arrested on school roof after shooting at officers: JSO",
+"y": true
+},
+{
+"t": "Florida deputies arrest man wanted in New York school safety agent's killing: SJSO",
+"y": true
+},
+{
+"t": "Man dies after being pulled unresponsive from river",
+"y": true
+},
+{
+"t": "Two people taken to hospital after light plane goes down in Coromandel",
+"y": true
+},
+{
+"t": "Child Fatally Injured in Accidental Shooting at Deltona Home",
+"y": true
+},
+{
+"t": "Man Hospitalized Following Stabbing Incident at Deltona Intersection",
+"y": true
+},
+{
+"t": "Unarmed Shopper Shot as Security Guard Faces Attempted Murder Charge",
+"y": true
+},
+{
+"t": "Police Chief Shot Dead After Confronting Suspected Car Prowlers",
+"y": true
+},
+{
+"t": "Multi-vehicle crash leaves 3 juveniles hurt in San Jose",
+"y": true
+},
+{
+"t": "2nd teen arrested in connection with Spirit Halloween shooting in Fairfield",
 "y": true
 }
 ]

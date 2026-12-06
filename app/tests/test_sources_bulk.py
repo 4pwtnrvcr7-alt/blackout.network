@@ -130,7 +130,7 @@ class Bulk(unittest.TestCase):
         self.assertGreaterEqual(len(rows), 600)
         fp = [r["t"] for r in rows if not r["y"] and ST.strict_v2(r["t"])]
         self.assertEqual(fp, [])
-        self.assertLessEqual(len([r for r in fx["fresh"] if not r["y"] and ST.strict_v2(r["t"])]), 1)
+        self.assertLessEqual(len([r for r in fx["fresh"] + fx["live_0340"] if not r["y"] and ST.strict_v2(r["t"])]), 1)
         tp = sum(1 for r in rows if r["y"] and ST.strict_v2(r["t"])); pos = sum(1 for r in rows if r["y"])
         self.assertGreaterEqual(tp / pos, 0.70)      # v1 recall on the same set was ~0.36
         with mock.patch.dict(os.environ, {"BN_BULK_STRICT_V2": "0"}):
