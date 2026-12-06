@@ -1,6 +1,6 @@
 """Dec 2 2026 7 PM Evening Brief defects Matt found: quake photo (not hurricane) over a quake story, stale 3-day-old story, broken weather chart <img>.
 Run: cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_nl_dec2_defects -v"""
-import json, os, sys, tempfile, unittest
+import unittest.mock, json, os, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # isolate newsletter.py from the repo/box files exactly like test_newsletter_analysis does (setdefault: whichever module imports first wins, both are safe)
@@ -21,6 +21,15 @@ def issue(day=2):
     return {"end": datetime(2026, 12, day, 0, 0, tzinfo=timezone.utc), "slot": "evening"}
 
 class SectionPhoto(unittest.TestCase):
+    def setUp(self):   # these test the topic matching of the catalog, not the pre-ledger history (nl_images.SEEDED) -> a fresh ledger with nothing used
+        import tempfile, nl_images, image_ledger
+        self._t = tempfile.TemporaryDirectory(); image_ledger._DB.clear()
+        self._p = [unittest.mock.patch.dict(os.environ, {"BN_IMAGE_LEDGER": os.path.join(self._t.name, "l.db")}), unittest.mock.patch.object(nl_images, "SEEDED", set())]
+        for p in self._p: p.start()
+    def tearDown(self):
+        import image_ledger
+        for p in self._p: p.stop()
+        image_ledger._DB.clear(); self._t.cleanup()
     def kinds(self):
         return {im["name"]: im.get("kind") for im in V4.pool()["hazards"]}
     def test_quake_lead_gets_quake_photo_every_issue(self):
@@ -58,7 +67,7 @@ class Recency(unittest.TestCase):
         self.assertEqual([i["cluster_id"] for i in iss["main"]], ["fresh"]); self.assertEqual(iss["notable"], [])
         self.assertEqual({d[1] for d in dropped}, {"quake_nov29", "old2"}); self.assertTrue(iss["stale"])
     def test_edges(self):
-        iss = {"end": self.END, "main": [self.it("a", 35.9), self.it("b", 36.5)], "developing": [self.it("d1", 30), self.it("d2", 50)], "updates": [self.it("u", 100)],
+        iss = {"end": self.END, "main": [self.it("a", 23.9), self.it("b", 24.5)], "developing": [self.it("d1", 20), self.it("d2", 50)], "updates": [self.it("u", 100)],
                "follow": [self.it("f", 100)]}
         N.apply_recency_floor(iss, {})
         self.assertEqual([i["cluster_id"] for i in iss["main"]], ["a"]); self.assertEqual([i["cluster_id"] for i in iss["developing"]], ["d1"])

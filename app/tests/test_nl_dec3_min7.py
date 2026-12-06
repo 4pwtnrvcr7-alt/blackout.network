@@ -69,10 +69,14 @@ class MinSeven(unittest.TestCase):
         ids = [it["cluster_id"] for sec in ("main", "notable", "politics") for it in iss.get(sec) or []]
         self.assertGreaterEqual(len(set(ids)), 7)
         for h in hi: self.assertIn(h, ids)
-    def test_widens_window_when_the_last_36_hours_are_thin(self):
-        ids = [self.add(i, t, 3, hours_ago=40 + i) for i, t in enumerate(TOPICS[:9])]   # all 40-48 h old: stale for the strict 36 h floor
+    def test_stories_older_than_24h_never_fill_the_floor(self):
+        # Dec 5 2026 (Matt, "crime story was old"): the source's own date must be new. 40-48 h old stories are never pulled in to reach 7; the QA gate blocks the send instead.
+        ids = [self.add(i, t, 3, hours_ago=40 + i) for i, t in enumerate(TOPICS[:9])]
         iss = self.build(self.reports(ids, hours_ago=1))
-        self.assertGreaterEqual(N.brief_story_count(iss), 7)
+        self.assertLess(N.brief_story_count(iss), 7)
+        self.assertTrue(N.brief_floor_blockers(iss, N.cfg()))
+        for sec in ("main", "notable", "politics", "updates", "developing"):
+            for it in iss.get(sec) or []: self.assertLessEqual((AT - N._event_time(it)).total_seconds() / 3600, 24, it["cluster_id"])
     def test_never_repeats_what_the_reader_already_got(self):
         ids = [self.add(i, t, 3) for i, t in enumerate(TOPICS)]
         sent = {ids[0]: {"sent_at": AT - timedelta(hours=12), "rank": 3, "kind": "issue", "section": "main"},
