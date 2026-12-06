@@ -1155,7 +1155,49 @@ def _unique_card(jpg, meta, it, pk, city, now, c, opener=None):
     return None, meta, "no unique alert card (every base repeats a used image)"
 
 
-_RENDER_LK = threading.Lock()   # t623u: one image render at a time in this process. Two renders together peak ~110 MB higher (the scanner runs on a 512 MB plan)
+def render_concurrency(env=None):
+    """How many card/radar renders may run at once. Default 3 (Standard 2 GB plan). 1 restores the old 512 MB one-at-a-time lock. Capped at 3 so a burst stays well under 2 GB."""
+    src = os.environ if env is None else env
+    raw = src.get("X7_RENDER_CONCURRENCY", "3")
+    try:
+        n = int(str(raw).strip() or "3")
+    except (TypeError, ValueError):
+        n = 3
+    return max(1, min(n, 3))
+
+
+class _RenderLock:
+    """A semaphore of size render_concurrency(), readable at acquire time so tests can change the env. Thread-safe; size 1 is the old Lock()."""
+    def __init__(self):
+        self._mu = threading.Lock()
+        self._sem = None
+        self._n = None
+        self._local = threading.local()
+
+    def _sem_for(self):
+        n = render_concurrency()
+        with self._mu:
+            if self._sem is None or self._n != n:
+                self._sem = threading.BoundedSemaphore(n)
+                self._n = n
+            return self._sem
+
+    def __enter__(self):
+        sem = self._sem_for()
+        sem.acquire()
+        stack = getattr(self._local, "stack", None)
+        if stack is None:
+            stack = []
+            self._local.stack = stack
+        stack.append(sem)
+        return self
+
+    def __exit__(self, *exc):
+        self._local.stack.pop().release()
+        return False
+
+
+_RENDER_LK = _RenderLock()   # default 3 concurrent renders on the 2 GB plan; X7_RENDER_CONCURRENCY=1 serializes again
 
 
 def _nws_card(pk, city, now, opener=None):
@@ -1209,7 +1251,7 @@ def build(it, c, st, opener=None, now=None):
         pack_text = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
         f_radar = f_card = None
         if pk and pk["ring"]:
-            # t623u: the v6 card (the image that posts) and the radar frame (scoring input) do not depend on the text: render them (one at a time, memory) while the text is
+            # t623u: the v6 card (the image that posts) and the radar frame (scoring input) do not depend on the text: render them (up to render_concurrency() at a time) while the text is
             # composed (SPC outlook + WHY clause) instead of after it (~35 s serial)
             city0 = pick_city(pk)
             f_radar = pool().submit(_radar_card, pk, city0, now, opener)
@@ -1638,7 +1680,7 @@ _SEEN_AT = {}              # story id -> when this process first listed it as a 
 
 
 def _release_memory():
-    """t624u: a v6 card build peaks ~300 MB on top of the scanner's 250-360 MB on a 512 MB service (406 MB seen on the Dec 5 8:11 PM post). Hand the pages back
+    """t624u / 2 GB plan: a v6 card build peaks ~300 MB on top of the scanner's 250-360 MB baseline; three in parallel stay well under 2 GB. Hand the pages back
     (gc + glibc malloc_trim) as soon as the batch is done so the next alert, which can come right behind, never starts from a fat process. Never raises."""
     try:
         import gc, ctypes

@@ -86,20 +86,30 @@ class BuildConcurrency(unittest.TestCase):
         self.assertLess(wall, serial)                                     # critical path = max(text, card + radar) + vision + ~0.4 s of real gating, not their sum
         self.assertGreaterEqual(wall, 1.2 + 0.2 - 0.05)
 
-    def test_only_one_image_render_runs_at_a_time(self):
-        # the scanner's 512 MB plan: two renders together peak ~110 MB higher; the card and radar of one story, and of different stories, queue
+    def _track_renders(self, n_jobs, env_n=None):
         import x7_image as XI
         live, peak = [0], [0]; lk = threading.Lock()
         def tracked(*a, **k):
             with lk: live[0] += 1; peak[0] = max(peak[0], live[0])
-            time.sleep(0.15)
+            time.sleep(0.20)
             with lk: live[0] -= 1
             return good_card() if k.get("when_utc") is not None else (JPG, {"poly_samples": 99})
         with open(FIX) as f: pk = P.nws_pack(json.load(f))
-        with mock.patch.object(AC, "card_nws", tracked), mock.patch.object(XI, "compose_alert", tracked):
-            fs = [P.pool().submit(fn, pk, None, time.time()) for fn in (P._nws_card, P._radar_card, P._nws_card, P._radar_card)]
+        extra = {} if env_n is None else {"X7_RENDER_CONCURRENCY": str(env_n)}
+        with mock.patch.dict(os.environ, extra, clear=False), mock.patch.object(AC, "card_nws", tracked), mock.patch.object(XI, "compose_alert", tracked):
+            fns = (P._nws_card, P._radar_card) * ((n_jobs + 1) // 2)
+            fs = [P.pool().submit(fn, pk, None, time.time()) for fn in fns[:n_jobs]]
             for f_ in fs: f_.result(timeout=20)
-        self.assertEqual(peak[0], 1)
+        return peak[0]
+
+    def test_only_one_image_render_runs_when_concurrency_is_1(self):
+        # X7_RENDER_CONCURRENCY=1 restores the old 512 MB one-at-a-time lock
+        self.assertEqual(self._track_renders(4, env_n=1), 1)
+
+    def test_three_image_renders_run_at_once_by_default(self):
+        # Standard 2 GB plan: up to 3 concurrent card/radar renders (default X7_RENDER_CONCURRENCY=3)
+        peak = self._track_renders(4, env_n=3)
+        self.assertEqual(peak, 3)
 
     def test_same_inputs_same_decision_text_and_image(self):
         b1, _ = self.build_with_delays(0, 0, 0, 0)
@@ -188,6 +198,8 @@ class Defaults(unittest.TestCase):
         self.assertEqual(c["poll_s"], 5); self.assertEqual(c["page_poll_s"], 1.0)
         self.assertLessEqual(P.VISION_BUDGET_S, 10); self.assertLessEqual(P.CARD_REGEN_BUDGET_S, 12)
         self.assertGreaterEqual(P.MAX_BUILDS, 3)
+        self.assertEqual(P.render_concurrency({"X7_RENDER_CONCURRENCY": "3"}), 3)
+        self.assertEqual(P.render_concurrency({}), 3)
 
     def test_timeline_read_is_throttled_for_housekeeping_only(self):
         P._X_RECENT.update(t=0.0, ids=None)
