@@ -1325,9 +1325,72 @@ def _verify(c, now, cid, row):
         elif any(_similar(toks, m["toks"], now - m["at"] < 6 * 3600) for m in mac): why = "already on the Wire (Mac row)"
     return why, len(pub) + len(mac), len(set(hosts))
 
-def release_due(now=None):
-    """One step of the staged publisher (called every ~1 s). Returns the released cluster ids."""
+def _insert_cluster(c, cid, row, now):
+    """Publish one verified hub row into clusters (the shared tail of the staged lane and the rank 7+ fast lane)."""
+    ts = _iso(now)
+    row["event_time"] = ts      # Nov 30 10:25 PM ET (Matt pt83u): dated by its Wire publish time so it drops in at the top at 100%
+    g = _place_for(row)
+    if g:
+        row["location"] = g["label"] or row.get("location")
+        if row.get("lat") is None and g.get("lat") is not None: row["lat"], row["lon"] = g["lat"], g["lon"]
+    with c:
+        c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
+                     confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,0,?,?,?,NULL)""",
+                  (cid, row["title"], row["category"], row["location"], row["lat"], row["lon"], row["event_time"], ts, ts,
+                   row["rank"] * 10, row["confidence"], len(row["links"]), len(set(row["families"])), json.dumps(row["families"]),
+                   json.dumps(row["links"][:10]), row["brief"], ts if row["rank"] >= 7 else None, len(row["links"]),
+                   len(set(row["families"])), row["rank"]))
+        c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+        if g: _place_mark(c, cid, None, None, None, g)
+
+# Dec 5 2026 (Matt 60 s rule, t625): rank 7+ critical alerts skip the paced queue. Same release-time gate (_verify) and the same category
+# repair as the staged lane; only the pacing (7.5-29 s per story, FIFO behind older rank 5+ rows) is gone. BN_HUB_FAST_RANK=99 turns it off.
+FAST_RANK = int(os.environ.get("BN_HUB_FAST_RANK", "7"))
+
+def release_fast(now=None):
+    """Release every queued rank >= FAST_RANK row right now (oldest first, at most 5 per pass). Returns [(cid, accepted_at)]."""
     now = now or time.time()
+    done = []
+    c = _db()
+    try:
+        rows = c.execute("SELECT cid, at, row FROM hub_queue WHERE rank >= ? ORDER BY at ASC LIMIT 5", (FAST_RANK,)).fetchall()
+        for cid, at, rj in rows:
+            try: row = json.loads(rj)
+            except Exception:
+                with c: c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+                continue
+            why, checked, nsrc = _verify(c, now, cid, row)
+            if why:
+                with c: c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
+                _rej("release check: " + why); PIPE["dropped"] += 1
+                continue
+            if row.get("confidence") != "High":
+                cat = _cat_for(row["title"], "ufo/uap" if row.get("category") == "ufo/uap" else "")
+                if cat != (row.get("category") or ""): row["category"] = cat
+            _insert_cluster(c, cid, row, now)
+            ST["hold_s"] = (ST["hold_s"] + [now - at])[-500:]
+            ST["last_release"] = now; ST["released"] += 1; ST["fast_released"] = ST.get("fast_released", 0) + 1
+            ST["rel_times"] = [t for t in ST["rel_times"] if now - t < 3600] + [now]
+            done.append((cid, at))
+    finally:
+        c.close()
+    return done
+
+def release_due(now=None):
+    """One step of the publisher (called every ~1 s): the rank 7+ fast lane first, then the staged lane. Returns the released cluster ids."""
+    now = now or time.time()
+    fast = []
+    try:
+        fast = release_fast(now) if FAST_RANK <= 10 else []
+    except Exception as ex:
+        ST["err"] = ("fast release %s: %s" % (type(ex).__name__, ex))[:200]
+    if fast:
+        _after_release([f[0] for f in fast], dict(fast), now, fast=True)
+    return _release_staged(now) + [f[0] for f in fast]
+
+def _release_staged(now):
+    """One step of the staged publisher. Returns the released cluster ids."""
     c = _db()
     out = []
     try:
@@ -1376,22 +1439,7 @@ def release_due(now=None):
             PIPE.update(stage="staged", ts=now, cat=_pipe_label(row.get("category") or "", row["title"]))
             return []
         if PIPE["stage"] == "staged" and now >= PIPE["due"] and now - PIPE.get("ts", 0) >= DWELL_S:
-            ts = _iso(now)
-            row["event_time"] = ts      # Nov 30 10:25 PM ET (Matt pt83u): dated by its Wire publish time so it drops in at the top at 100%
-            g = _place_for(row)
-            if g:
-                row["location"] = g["label"] or row.get("location")
-                if row.get("lat") is None and g.get("lat") is not None: row["lat"], row["lon"] = g["lat"], g["lon"]
-            with c:
-                c.execute("""INSERT OR IGNORE INTO clusters(cluster_id, title, category, location, lat, lon, event_time, first_seen, updated, score,
-                             confidence, n_items, n_families, families, links, watchlist, brief, high_at, rising, mentions_3h, eff_families, rank, pushed_at)
-                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,0,?,?,?,NULL)""",
-                          (cid, row["title"], row["category"], row["location"], row["lat"], row["lon"], row["event_time"], ts, ts,
-                           row["rank"] * 10, row["confidence"], len(row["links"]), len(set(row["families"])), json.dumps(row["families"]),
-                           json.dumps(row["links"][:10]), row["brief"], ts if row["rank"] >= 7 else None, len(row["links"]),
-                           len(set(row["families"])), row["rank"]))
-                c.execute("DELETE FROM hub_queue WHERE cid=?", (cid,))
-                if g: _place_mark(c, cid, None, None, None, g)
+            _insert_cluster(c, cid, row, now)
             ST["hold_s"] = (ST["hold_s"] + [now - at])[-500:]
             out.append(cid)
             ST["last_release"] = now; ST["released"] += 1
@@ -1399,18 +1447,28 @@ def release_due(now=None):
     finally:
         c.close()
     if out:
-        try:
-            import wire_timeline as WT
-            WT._release(out)
-        except Exception as ex:
-            ST["err"] = "release hook: " + str(ex)[:120]
-        try:
-            import wire_timeline as WT
-            PIPE["item"] = WT.hub_item(out[0])
-        except Exception:
-            PIPE["item"] = None
-        PIPE.update(stage="pushed", cid=None, t0=now, last_id=out[0], last_at=time.time(), seq=PIPE["seq"] + 1, last_cat=PIPE["cat"])
+        _after_release(out, {}, now)
     return out
+
+def _after_release(out, accepted, now, fast=False):
+    """Everything that follows a release: drop the page caches, feed the pipe bar, hand rank 7+ to the x7 fresh feed (page pre-warm + signed feed)."""
+    try:
+        import wire_timeline as WT
+        WT._release(out)
+    except Exception as ex:
+        ST["err"] = "release hook: " + str(ex)[:120]
+    try:
+        import x7_fresh
+        x7_fresh.on_release(out, accepted, now)
+    except Exception as ex:
+        ST["err"] = "x7 fresh hook: " + str(ex)[:120]
+    try:
+        import wire_timeline as WT
+        PIPE["item"] = WT.hub_item(out[0])
+    except Exception:
+        PIPE["item"] = None
+    if not fast or PIPE["stage"] in ("idle", "pushed", "rejected"):
+        PIPE.update(stage="pushed", cid=None, t0=now, last_id=out[0], last_at=time.time(), seq=PIPE["seq"] + 1, last_cat=PIPE.get("cat") or "")
 
 def pipe():
     """The publisher's live state for the Wire's progress bar.
