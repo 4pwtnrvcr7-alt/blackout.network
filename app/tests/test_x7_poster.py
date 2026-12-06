@@ -166,24 +166,13 @@ class Eligibility(unittest.TestCase):
 
 
 class HoldLinks(unittest.TestCase):
-    def test_signed_single_use_expiring(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp)), mock.patch.object(P, "log_event"):
-            c = P.cfg(); st = P.new_state(); exp = int(time.time()) + 600
-            st["holds"]["a" * 20] = {"id": SID, "text": "t", "exp": exp, "status": "open", "ts": int(time.time())}
-            P.save_state(c["state"], st)
-            ap, sk = P.hold_links(c, "a" * 20, exp)
-            self.assertTrue(ap.startswith("https://blackout-scanner.onrender.com/x7/decide?h="))
-            sig = ap.split("&s=")[1]
-            self.assertEqual(P.decide("a" * 20, "approve", exp, "0" * 32)[0], 403)
-            self.assertEqual(P.decide("a" * 20, "skip", exp, sig)[0], 403)            # a signature is bound to its action
-            self.assertEqual(P.decide("a" * 20, "approve", exp, sig)[0], 200)
-            self.assertEqual(P.decide("a" * 20, "approve", exp, sig)[0], 409)         # single use
-            self.assertEqual(len(P.load_state(c["state"])["queue"]), 1)
-            self.assertEqual(P.decide("a" * 20, "approve", exp, sig, now=exp + 1)[0], 410)
-
-    def test_get_only_shows_a_confirm_page(self):
-        code, ctype, body = P.http_get("/x7/decide", {"h": ["a" * 20], "a": ["approve"], "e": ["1"], "s": ["x"]})
-        self.assertEqual(code, 200); self.assertIn(b"method=post", body); self.assertIn(b"does nothing on its own", body)
+    def test_hold_flow_is_retired(self):
+        """R-061 (Matt pt667u): no hold email, no approve link. Old links answer 410 and change nothing."""
+        self.assertFalse(hasattr(P, "open_hold")); self.assertFalse(hasattr(P, "hold_links"))
+        self.assertEqual(P.decide("a" * 20, "approve", int(time.time()) + 600, "0" * 32)[0], 410)
+        self.assertEqual(P.http_get("/x7/decide", {"h": ["a" * 20]})[0], 410)
+        self.assertEqual(P.http_get("/x7/img/" + "a" * 20 + ".jpg", {})[0], 410)
+        self.assertEqual(P.http_post("/x7/decide", b"h=aaaa&a=approve&e=1&s=x")[0], 410)
 
 
 class Polling(unittest.TestCase):
@@ -212,15 +201,23 @@ class Polling(unittest.TestCase):
             out = P.poll_once(items=[a, b], now=NOW + 120)
             self.assertEqual(out["posted"], []); self.assertEqual(pub.call_count, 1)
 
-    def test_below_gate_holds_and_nothing_posts(self):
+    def test_below_gate_skips_quietly_no_email_nothing_posts(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp)), mock.patch.object(P, "log_event"), \
-                mock.patch.object(P, "build", self._build("hold", 72.0)), mock.patch.object(P, "publish") as pub, \
+                mock.patch.object(P, "build", self._build("skip", 72.0)), mock.patch.object(P, "publish") as pub, \
                 mock.patch.object(P, "node_call", return_value={"mail": "resend"}) as nc, mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
             P.poll_once(items=[], now=NOW)
             out = P.poll_once(items=[mk("h-c3")], now=NOW + 60)
-            self.assertEqual(out["held"], ["h-c3"]); pub.assert_not_called()
-            payload = nc.call_args[0][2]
-            self.assertEqual(payload["kind"], "hold"); self.assertIn("/x7/decide?", payload["hold"]["approve"])
+            self.assertEqual(out["held"], []); self.assertEqual(out["posted"], []); self.assertEqual(out["skipped"], 1)
+            pub.assert_not_called(); nc.assert_not_called()              # no hold payload, no email, no post
+
+    def test_a_legacy_hold_decision_is_never_emailed(self):
+        """Even a build that still answers decision 'hold' must be skipped quietly, never mailed."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp)), mock.patch.object(P, "log_event"), \
+                mock.patch.object(P, "build", self._build("hold", 79.0)), mock.patch.object(P, "publish") as pub, \
+                mock.patch.object(P, "node_call", return_value={"mail": "resend"}) as nc, mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
+            P.poll_once(items=[], now=NOW)
+            out = P.poll_once(items=[mk("h-c4")], now=NOW + 60)
+            self.assertEqual(out["held"], []); pub.assert_not_called(); nc.assert_not_called()
 
     def test_waits_for_cd82_story_page(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp, X7_REQUIRE_S4="1")), mock.patch.object(P, "log_event"), \
