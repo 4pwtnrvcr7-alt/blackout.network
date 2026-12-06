@@ -417,6 +417,12 @@ def src():
         pass
     return c
 
+def _on_wire_sql():
+    """Live /wire rows the brief may pick: classic clusters with watchlist=0, plus every cloud-hub story (cluster ids h-...,
+    stored as watchlist=1 — the same flag classic clusters use for the UNCONFIRMED watchlist section, which is why a bare
+    `watchlist=0` misses the hub). /wire uses watchlist IN (0,1). Hub rows must not be treated as the watchlist section."""
+    return "(watchlist=0 OR cluster_id LIKE 'h-%')"
+
 def h(s, n=16): return hashlib.sha256((s or "").encode()).hexdigest()[:n]
 
 # ------------------------------------------------------------------ signed tokens (HMAC-SHA256, expiry, purpose-bound)
@@ -1354,7 +1360,7 @@ def _wire_crime_pool(at, hours):
         _ck = None
     S = src()
     try:
-        rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND (first_seen>=? OR high_at>=? OR event_time>=?)
+        rows = S.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND (first_seen>=? OR high_at>=? OR event_time>=?)
                             ORDER BY first_seen DESC LIMIT 4000""", (since, since, since)).fetchall()
     finally:
         S.close()
@@ -1557,10 +1563,10 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     except Exception: pass
     own = conn is None; S = conn or src(); dev = {}
     try:
-        rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=? AND
+        rows = S.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=? AND
               ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?)) ORDER BY rank DESC, score DESC, eff_families DESC LIMIT 400""",
               (int(c["notable_min_rank"]), s0, s1, s0, s1)).fetchall()
-        wrows = S.execute("""SELECT * FROM clusters WHERE watchlist=1 AND first_seen>=? AND first_seen<=?
+        wrows = S.execute("""SELECT * FROM clusters WHERE watchlist=1 AND cluster_id NOT LIKE 'h-%' AND first_seen>=? AND first_seen<=?
               ORDER BY rank DESC, score DESC, mentions_3h DESC, first_seen DESC LIMIT 300""", (s0, s1)).fetchall()
         erows = S.execute(f"SELECT * FROM clusters WHERE cluster_id IN ({','.join('?' * len(ed_ids))})", ed_ids).fetchall() if ed_ids else []
         track = sorted(set(hist) | follows)
@@ -1605,10 +1611,10 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
         S2 = src(); n0 = iso(min(start, at - timedelta(hours=24)))   # local news looks back 24 h (dedupe still applies)
         try:
             nmin = int(c.get("near_min_rank") or 4)
-            nrows = S2.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=? AND lat IS NOT NULL AND
+            nrows = S2.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=? AND lat IS NOT NULL AND
                   ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?)) ORDER BY rank DESC, score DESC LIMIT 600""", (nmin, n0, s1, n0, s1)).fetchall()
             if sub.get("loc_kind") == "country":
-                nrows = list(nrows) + list(S2.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=? AND (location LIKE ? OR title LIKE ?) AND
+                nrows = list(nrows) + list(S2.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=? AND (location LIKE ? OR title LIKE ?) AND
                   ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?)) LIMIT 200""", (nmin, f"%{sub['loc_label']}%", f"%{sub['loc_label']}%", n0, s1, n0, s1)))
             noff = {x["cluster_id"]: x["o"] or 0 for x in S2.execute("SELECT cluster_id, MAX(official) o FROM alerts WHERE first_seen>=? GROUP BY cluster_id", (iso(start - timedelta(days=2)),))}
         finally: S2.close()
@@ -1841,7 +1847,7 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
     try:
         S = src(); s0 = iso(at - timedelta(hours=168)); s1 = iso(at)   # 7 d so later fill stages can reach the floor
         try:
-            rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=1 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
+            rows = S.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=1 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
                                 ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 2500""", (s0, s1, s0, s1)).fetchall()
             rows = _en_rows(rows)
             offi = {}
@@ -3071,7 +3077,7 @@ def breaking_candidates(at=None, c=None, S=None):
     cut = iso(at - timedelta(hours=float(b.get("fresh_hours", 6)))); s1 = iso(at)
     own = S is None; S = S or src()
     try:
-        rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND rank>=7 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
+        rows = S.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=7 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
                             ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 100""", (cut, s1, cut, s1)).fetchall()
         offi = {}
         if rows:
@@ -4102,7 +4108,7 @@ def crime_diag(sub, at, c):
         for h in (24, 48, 96):
             S = src()
             try:
-                rows = S.execute("SELECT * FROM clusters WHERE watchlist=0 AND (first_seen>=? OR high_at>=? OR event_time>=?)", (iso(at - timedelta(hours=h)),) * 3).fetchall()
+                rows = S.execute("SELECT * FROM clusters WHERE "+ _on_wire_sql() + " AND (first_seen>=? OR high_at>=? OR event_time>=?)", (iso(at - timedelta(hours=h)),) * 3).fetchall()
             finally:
                 S.close()
             crime = [r for r in rows if _is_crime_row(r)]

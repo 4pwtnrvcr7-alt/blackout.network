@@ -209,21 +209,21 @@ class HubMerge(unittest.TestCase):
         self.d = tempfile.mkdtemp(prefix="nlhub_"); self.src = os.path.join(self.d, "blackout.db"); self.hub = os.path.join(self.d, "wire_hub.db")
         self.p = mock.patch.dict(N.P, {"src": self.src, "db": os.path.join(self.d, "nl.db"), "log": os.path.join(self.d, "nl.log")}); self.p.start()
         self.env = mock.patch.dict(os.environ, {"BN_WIRE_HUB_DB": self.hub, "BN_WIRE_HUB_MERGE": "1"}); self.env.start()
-        def _mk(path, cid, title, ev=None):
+        def _mk(path, cid, title, ev=None, watchlist=0):
             ev = ev or iso(AT - timedelta(hours=3))
             c = sqlite3.connect(path)
             if not c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='clusters'").fetchone():
                 c.executescript(SCHEMA)
             c.execute("INSERT INTO clusters(cluster_id,title,category,location,lat,lon,event_time,first_seen,updated,score,confidence,n_items,n_families,families,links,watchlist,brief,high_at,rising,mentions_3h,eff_families,rank) "
                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (cid, title, "crime", "Houston, TX", None, None, ev, ev, ev, 40, "", 3, 2, "[]", "[]", 0, "", ev, 0, 0, 2, 4))
+                      (cid, title, "crime", "Houston, TX", None, None, ev, ev, ev, 40, "", 3, 2, "[]", "[]", int(watchlist), "", ev, 0, 0, 2, 4))
             c.commit(); c.close()
         self._mk = _mk
     def tearDown(self):
         self.p.stop(); self.env.stop()
     def test_src_sees_hub_crime_rows_the_wire_has(self):
         self._mk(self.src, "classic000000001", "Houston deputies search for suspects after a bank robbery turned into a car chase")
-        self._mk(self.hub, "h-abc123def456", "Cincinnati police investigate a Millvale shooting on Bowling Green Court")
+        self._mk(self.hub, "h-abc123def456", "Cincinnati police investigate a Millvale shooting on Bowling Green Court", watchlist=1)
         ids = {r["cluster_id"] for r in N.src().execute("SELECT cluster_id FROM clusters").fetchall()}
         self.assertEqual(ids, {"classic000000001", "h-abc123def456"})
         pool = N._wire_crime_pool(AT, 24)
@@ -233,13 +233,18 @@ class HubMerge(unittest.TestCase):
         os.remove(self.hub) if os.path.exists(self.hub) else None
         ids = {r["cluster_id"] for r in N.src().execute("SELECT cluster_id FROM clusters").fetchall()}
         self.assertEqual(ids, {"classic000000001"})
+    def test_classic_watchlist_is_not_treated_as_hub(self):
+        self._mk(self.src, "classic-wl-1", "A single-source unconfirmed report about a robbery downtown", watchlist=1)
+        self._mk(self.hub, "h-live001", "Cincinnati police investigate a Millvale shooting on Bowling Green Court", watchlist=1)
+        pool = {x["cluster_id"] for x in N._wire_crime_pool(AT, 24)}
+        self.assertEqual(pool, {"h-live001"})
     def test_crime_floor_fills_from_the_hub(self):
         self._mk(self.src, "c-sanford", "Sanford police arrest a man after an armed robbery at a downtown gas station")
         # put the src row in Florida so it is local; hub rows are national
         c=sqlite3.connect(self.src); c.execute("UPDATE clusters SET location=?, lat=?, lon=? WHERE cluster_id=?", ("Sanford, FL", 28.80, -81.27, "c-sanford")); c.commit(); c.close()
-        self._mk(self.hub, "h-mia001", "Miami detectives investigate a shooting that left two people wounded overnight")
-        self._mk(self.hub, "h-oh001", "Columbus police say a teenager was killed in a drive-by shooting on the east side")
-        self._mk(self.hub, "h-tx001", "Houston deputies search for suspects after a bank robbery turned into a car chase")
+        self._mk(self.hub, "h-mia001", "Miami detectives investigate a shooting that left two people wounded overnight", watchlist=1)
+        self._mk(self.hub, "h-oh001", "Columbus police say a teenager was killed in a drive-by shooting on the east side", watchlist=1)
+        self._mk(self.hub, "h-tx001", "Houston deputies search for suspects after a bank robbery turned into a car chase", watchlist=1)
         with mock.patch("newsletter_wx.for_sub", lambda sub, c=None: None), mock.patch("crime.brief_for", return_value=None):
             cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
         self.assertGreaterEqual(len(cr["items"]), 3)
