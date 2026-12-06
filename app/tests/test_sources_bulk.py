@@ -130,7 +130,7 @@ class Bulk(unittest.TestCase):
         self.assertGreaterEqual(len(rows), 600)
         fp = [r["t"] for r in rows if not r["y"] and ST.strict_v2(r["t"])]
         self.assertEqual(fp, [])
-        self.assertLessEqual(len([r for r in fx["fresh"] + fx["live_0340"] if not r["y"] and ST.strict_v2(r["t"])]), 1)
+        self.assertLessEqual(len([r for r in fx["fresh"] + fx["live_0340"] + fx["live_0400"] if not r["y"] and ST.strict_v2(r["t"])]), 1)
         tp = sum(1 for r in rows if r["y"] and ST.strict_v2(r["t"])); pos = sum(1 for r in rows if r["y"])
         self.assertGreaterEqual(tp / pos, 0.70)      # v1 recall on the same set was ~0.36
         with mock.patch.dict(os.environ, {"BN_BULK_STRICT_V2": "0"}):
@@ -163,6 +163,16 @@ class Bulk(unittest.TestCase):
         self.assertEqual([(o["title"], o["category"]) for o in out], [(t, "other")])
         with mock.patch.object(B, "V2_OTHER", False):
             B._SEEN.clear(); B._TITLES.clear(); self.assertEqual(B._items(feed, S.rss_items(rss([t]))), [])
+
+    def test_bulk_only_cluster_gets_rank_floor_so_it_is_not_background(self):
+        rows = [{"title": "Pedestrian fatally struck by SUV on Colonial Drive in Orlando", "category": "other", "family": "f1"}]
+        ex = [{"tier": "news", "bulk": True}]
+        r = S.rank_cluster(rows, ex, 5, "Low", 1, False, True, False, {"news"})
+        self.assertGreaterEqual(r, 2); self.assertLessEqual(r, 6)
+        with mock.patch.dict(os.environ, {"BN_BULK_RANK_FLOOR": "0"}):
+            self.assertLessEqual(S.rank_cluster(rows, ex, 5, "Low", 1, False, True, False, {"news"}), 1)
+        r2 = S.rank_cluster(rows, [{"tier": "news"}], 5, "Low", 1, False, True, False, {"news"})   # non-bulk rows are unchanged
+        self.assertLessEqual(r2, 1)
 
 if __name__ == "__main__":
     unittest.main()
