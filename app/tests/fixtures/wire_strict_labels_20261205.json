@@ -3516,6 +3516,50 @@
    "hosts": [
     "www.fox10phoenix.com"
    ]
+  },
+  {
+   "h": "ABC 7 Chicago launches ABC 7 Podcast",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC 7 Chicago"
+   ],
+   "hosts": [
+    "abc7chicago.com"
+   ]
+  },
+  {
+   "h": "NBC 4 presents NBC 4 Special",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "NBC 4"
+   ],
+   "hosts": [
+    "nbcnewyork.com"
+   ]
+  },
+  {
+   "h": "WESH 2 publishes WESH 2 Talks",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "WESH 2"
+   ],
+   "hosts": [
+    "www.wesh.com"
+   ]
+  },
+  {
+   "h": "CNN launches CNN Tonight podcast",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "CNN"
+   ],
+   "hosts": [
+    "www.cnn.com"
+   ]
   }
  ],
  "incidents": [
@@ -3814,6 +3858,48 @@
    ],
    "keys": [
     "wreck"
+   ]
+  },
+  {
+   "h": "FOX 10 Phoenix publishes report that a well-known Payson elk was illegally killed",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "FOX 10 Phoenix"
+   ],
+   "hosts": [
+    "www.fox10phoenix.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "CBS New York presents new video of the subway stabbing that left 2 wounded",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "CBS New York"
+   ],
+   "hosts": [
+    "www.cbsnews.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "ABC 7 launches coverage as 3 are shot in Englewood",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "ABC 7"
+   ],
+   "hosts": [
+    "abc7chicago.com"
+   ],
+   "keys": [
+    "crime"
    ]
   }
  ],

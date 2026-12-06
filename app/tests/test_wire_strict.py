@@ -91,6 +91,29 @@ RETAG = [
 
 
 class OffTopic(unittest.TestCase):
+    def test_station_self_promotion_is_vetoed_and_real_incidents_stay(self):
+        leaks = [
+            "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA",
+            "ABC 7 Chicago launches ABC 7 Podcast",
+            "NBC 4 presents NBC 4 Special",
+            "WESH 2 publishes WESH 2 Talks",
+            "CNN launches CNN Tonight podcast",
+        ]
+        for h in leaks:
+            ok, _k, why = W.verdict(h, "", "crime", 4, ["FOX 10 Phoenix"], ["www.fox10phoenix.com"])
+            self.assertFalse(ok, h)
+            self.assertIn("self-promotion", why or "")
+        stays = [
+            ("FOX 10 Phoenix publishes report that a well-known Payson elk was illegally killed", "crime"),
+            ("CBS New York presents new video of the subway stabbing that left 2 wounded", "crime"),
+            ("ABC 7 launches coverage as 3 are shot in Englewood", "crime"),
+            ("Two killed in head-on crash near Zimmerman, Minn. as car crosses median", "wreck"),
+            ("12-year-old DeLand boy dies after accidental shooting at Deltona home, deputies say", "crime"),
+        ]
+        for h, k in stays:
+            ok, nk, why = W.verdict(h, "", k, 4, ["Some Outlet"], ["example.com"])
+            self.assertTrue(ok, (h, why))
+
     def test_off_topic_never_publishes(self):
         for t, k, src in OFF_TOPIC:
             ok, nk, why = W.verdict(t, "", k, 3, [src], ["example.com"])
