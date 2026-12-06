@@ -36,6 +36,7 @@ X7_VISION_MODEL (grok-4.3) | X7_XAI_MAX_USD_DAY (1.00) | X7_HOLD_TTL_MIN (45) | 
 X7_PUBLIC_URL (https://blackout-scanner.onrender.com, where the approve links and hold images are served) | X7_SITE (https://blackout.network)
 Secrets used, never logged: X_* (via eq_x_poster), XAI_API_KEY, BN_WORKER_SECRET (signs hold links and node calls)."""
 import base64, hashlib, hmac, html, io, json, math, os, re, threading, time, traceback, unicodedata, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 
 import x_attrib as AT
@@ -43,6 +44,16 @@ import story_image as SI
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = "blackout-scanner-worker/1.0 (x7-poster)"
+_POOL = None
+_POOL_LK = threading.Lock()
+
+
+def pool():
+    """t623u: one shared worker pool for the independent stages of a post (card render, radar frame, page wait, X timeline read, vision)."""
+    global _POOL
+    with _POOL_LK:
+        if _POOL is None: _POOL = ThreadPoolExecutor(max_workers=int(os.environ.get("X7_POOL", "14") or 14), thread_name_prefix="x7-w")
+        return _POOL
 NWS_UA = "BLACKOUT.NETWORK x7-poster (hello@blackout.network)"
 XAI_API = "https://api.x.ai/v1"
 LIMIT = 280
@@ -99,7 +110,7 @@ def cfg(env=None):
     st_dir = os.path.dirname(e["EQ_X_STATE"]) if e.get("EQ_X_STATE") else HERE
     return {"enabled": _truthy(e.get("X7_ENABLED"), "0"), "dry_run": _truthy(e.get("X7_DRY_RUN"), "0"),
             "gate": f("X7_GATE", "80"), "min_rank": max(MIN_RANK_FLOOR, int(f("X7_MIN_RANK", "7"))), "max_per_day": int(f("X7_MAX_PER_DAY", "24")),
-            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(10, int(f("X7_POLL_S", "15"))), "max_age_min": min(MAX_AGE_CAP_MIN, f("X7_MAX_AGE_MIN", "90")),
+            "min_gap_s": f("X7_MIN_GAP_S", "300"), "poll_s": max(3, int(f("X7_POLL_S", "5"))), "max_age_min": min(MAX_AGE_CAP_MIN, f("X7_MAX_AGE_MIN", "90")),
             "cluster_min": f("X7_CLUSTER_MIN", "60"), "require_s4": _truthy(e.get("X7_REQUIRE_S4"), "1"),
             "require_deeplink": _truthy(e.get("X7_REQUIRE_DEEPLINK"), "1"), "vision": _truthy(e.get("X7_VISION"), "1"),
             "model": (e.get("X7_MODEL") or "grok-4.3").strip(), "vision_model": (e.get("X7_VISION_MODEL") or "grok-4.3").strip(),
@@ -112,7 +123,7 @@ def cfg(env=None):
             # (X7_LINK_CARD=0 -> media upload + Heat Map link as before)
             "card": _truthy(e.get("X7_CARD_V6"), "1"), "link_card": _truthy(e.get("X7_LINK_CARD"), "1"),
             # CD-104 (t618u): every readiness wait is a fast poll (~2 s) capped inside the 60 s identify-to-post budget
-            "page_wait_s": max(4.0, min(40.0, f("X7_PAGE_WAIT_S", "30"))), "page_poll_s": max(1.0, min(5.0, f("X7_PAGE_POLL_S", "2"))),
+            "page_wait_s": max(4.0, min(40.0, f("X7_PAGE_WAIT_S", "30"))), "page_poll_s": max(0.5, min(5.0, f("X7_PAGE_POLL_S", "1"))),
             "budget_s": f("X7_BUDGET_S", "60"), "ledger": _truthy(e.get("X7_LEDGER"), "1")}
 
 
@@ -568,7 +579,7 @@ def ai_why(spc_text, c, st, state="", opener=None):
     if not re.search(rf"\b(?:{rx})\b", spc_text.lower()): return ""          # the national outlook does not cover this state today
     name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", US_ST.get(state, state))
     try:
-        out, usd = call_xai([{"role": "system", "content": _WHY_SYS}, {"role": "user", "content": f"State: {name}\n\nOutlook: {spc_text[:1800]}"}], c["model"], opener=opener)
+        out, usd = call_xai([{"role": "system", "content": _WHY_SYS}, {"role": "user", "content": f"State: {name}\n\nOutlook: {spc_text[:1800]}"}], c["model"], timeout=6, opener=opener)
         _ai_spend(st, usd)
         why = str((json.loads(out) or {}).get("why") or "").strip().rstrip(".")
     except Exception:
@@ -985,7 +996,7 @@ def eligible(it, c):
 
 
 # ------------------------------------------------------------------ build one candidate post
-VISION_BUDGET_S = 20  # Dec 5 2026 (t618u): card vision must fit the 60 s identification-to-post budget
+VISION_BUDGET_S = 10  # Dec 5 2026 (t618u, t623u: 20 -> 10 s): card vision must fit the identification-to-post budget; a timeout posts on the deterministic gate
 
 
 def vision_card(jpg, story_line, c, st, opener=None, deadline_s=VISION_BUDGET_S):
@@ -1016,7 +1027,7 @@ def vision_card(jpg, story_line, c, st, opener=None, deadline_s=VISION_BUDGET_S)
     return None
 
 
-def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None):
+def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, opener=None, pre_card=None):
     """t570u: build the v6 CRITICAL ALERT card at post time, QA it (deterministic gate + vision >= 7/10). A card that fails falls back to the story's
     topic-catalog card (the /wire page's default og:image, checked at publish time), never to a weak image. Text vetoes still skip/hold as before.
     t622u: (1) a card that fails the local gate or the vision QA is rebuilt on a different unique base (up to CARD_REGEN_MAX times, inside the time budget)
@@ -1026,8 +1037,10 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
     jpg = meta = None; fail = None; verdict = None; vis = None
     try:
         if pk and pk.get("ring"):
-            st_full = US_ST.get((pk.get("states") or [""])[0], "")
-            jpg, meta = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
+            if pre_card is not None: jpg, meta = pre_card.result(timeout=90)      # t623u: rendered concurrently with the text and the radar frame
+            else:
+                st_full = US_ST.get((pk.get("states") or [""])[0], "")
+                jpg, meta = AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
         else:
             jpg, meta = AC.card_wire(it, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
     except Exception as ex:
@@ -1091,7 +1104,7 @@ def _card_stage(out, it, pk, city, old_jpg, old_meta, prog, vetoes, c, st, now, 
 
 CARD_JITTER = ((0.0, 0.0), (0.45, 0.0), (-0.45, 0.35), (0.0, -0.6))
 CARD_REGEN_MAX = 2          # t622u: a card that fails its quality gate is rebuilt on a different base this many times
-CARD_REGEN_BUDGET_S = 22    # ...and only while this many seconds of card work remain, so the 60 s identify-to-post budget holds
+CARD_REGEN_BUDGET_S = 12    # ...and only while this many seconds of card work remain, so the 60 s identify-to-post budget holds
 
 
 def _alt_card(it, pk, city, now, opener, i):
@@ -1099,10 +1112,12 @@ def _alt_card(it, pk, city, now, opener, i):
     import alert_card as AC
     if pk and pk.get("ring"):
         st_full = US_ST.get((pk.get("states") or [""])[0], "")
-        return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now - 1800 * i, timezone.utc), st_full=st_full, opener=opener)
+        with _RENDER_LK:
+            return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now - 1800 * i, timezone.utc), st_full=st_full, opener=opener)
     dy, dx = CARD_JITTER[i % len(CARD_JITTER)]
     it2 = dict(it, lat=float(it["lat"]) + dy, lon=float(it["lon"]) + dx)
-    return AC.card_wire(it2, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
+    with _RENDER_LK:
+        return AC.card_wire(it2, ts=_iso_ts(it.get("fs") or it.get("t")) or now, opener=opener)
 
 
 _TRANSIENT_RE = re.compile(r"HTTP Error 5\d\d|HTTP 5\d\d|web node (5\d\d|0)\b|timed out|TimeoutError|URLError|Connection|RemoteDisconnected|IncompleteRead|SSLError|"
@@ -1140,6 +1155,35 @@ def _unique_card(jpg, meta, it, pk, city, now, c, opener=None):
     return None, meta, "no unique alert card (every base repeats a used image)"
 
 
+_RENDER_LK = threading.Lock()   # t623u: one image render at a time in this process. Two renders together peak ~110 MB higher (the scanner runs on a 512 MB plan)
+
+
+def _nws_card(pk, city, now, opener=None):
+    """The v6 CRITICAL ALERT card for an NWS polygon (the same call _card_stage always made), runnable ahead of the text."""
+    import alert_card as AC
+    st_full = US_ST.get((pk.get("states") or [""])[0], "")
+    with _RENDER_LK:
+        return AC.card_nws(pk, city, when_utc=datetime.fromtimestamp(now, timezone.utc), st_full=st_full, opener=opener)
+
+
+def _radar_card(pk, city, now, opener=None):
+    """The NEXRAD + GOES composite for an NWS polygon (scoring input and the old fallback image); same arguments build() always passed."""
+    import x7_image as XI
+    sent = _iso_ts(pk["sent"][:19]) if pk["sent"] else None
+    off = re.search(r"([+-])(\d\d):?(\d\d)$", pk["sent"] or "")
+    if sent and off: sent -= (1 if off.group(1) == "+" else -1) * (int(off.group(2)) * 3600 + int(off.group(3)) * 60)
+    cx = sum(p[0] for p in pk["ring"]) / len(pk["ring"]); cy = sum(p[1] for p in pk["ring"]) / len(pk["ring"])
+    cnt = [x for x in pk["counties"] if x]
+    area = (f"{cnt[0]} County" if len(cnt) == 1 else f"{len(cnt)} counties" if cnt else "") + (f", {pk['states'][0]}" if pk["states"] else "")
+    if pk["states"][:1] == ["LA"]: area = area.replace("counties", "parishes").replace(" County", " Parish")
+    t0 = _clock(pk["t0"]); lab = f"{t0[0]}:{t0[1]} {t0[2]} {pk['tz']}" if t0 else ""
+    big = big_city_near(cy, cx)
+    with _RENDER_LK:
+        return XI.compose_alert(pk["ring"], ("TORNADO EMERGENCY" if pk["emergency"] and pk["event"].startswith("Tornado") else pk["event"].upper()),
+                                f"{area} · {lab}" if lab else area, lab, city=city, big_city=big,
+                                when_utc=datetime.fromtimestamp(min(now, max(sent or now, now - 1800)), timezone.utc), opener=opener)
+
+
 def build(it, c, st, opener=None, now=None):
     """Everything short of publishing: text, image, scores, decision. Returns a dict (never raises)."""
     now = time.time() if now is None else now
@@ -1163,6 +1207,13 @@ def build(it, c, st, opener=None, now=None):
                 out.update(decision="skip", reasons=["warning already expired"]); return out
             if ex: out["exp_ts"] = ex
         pack_text = " ".join(str(it.get(k) or "") for k in ("h", "d", "s", "loc"))
+        f_radar = f_card = None
+        if pk and pk["ring"]:
+            # t623u: the v6 card (the image that posts) and the radar frame (scoring input) do not depend on the text: render them (one at a time, memory) while the text is
+            # composed (SPC outlook + WHY clause) instead of after it (~35 s serial)
+            city0 = pick_city(pk)
+            f_radar = pool().submit(_radar_card, pk, city0, now, opener)
+            if c["card"]: f_card = pool().submit(_nws_card, pk, city0, now, opener)
         if pk:
             text, ws, tags, city, extra = compose_nws(it, pk, c, st, link, opener)
             pack_text += " " + pk["desc"] + " " + pk["headline"] + " " + extra.get("spc_text", "")
@@ -1173,18 +1224,7 @@ def build(it, c, st, opener=None, now=None):
                 if _st: out["src_ts"] = _st
             except Exception: pass
             if pk["ring"]:
-                import x7_image as XI
-                sent = _iso_ts(pk["sent"][:19]) if pk["sent"] else None
-                off = re.search(r"([+-])(\d\d):?(\d\d)$", pk["sent"] or "")
-                if sent and off: sent -= (1 if off.group(1) == "+" else -1) * (int(off.group(2)) * 3600 + int(off.group(3)) * 60)
-                cx = sum(p[0] for p in pk["ring"]) / len(pk["ring"]); cy = sum(p[1] for p in pk["ring"]) / len(pk["ring"])
-                cnt = [x for x in pk["counties"] if x]
-                area = (f"{cnt[0]} County" if len(cnt) == 1 else f"{len(cnt)} counties" if cnt else "") + (f", {pk['states'][0]}" if pk["states"] else "")
-                if pk["states"][:1] == ["LA"]: area = area.replace("counties", "parishes").replace(" County", " Parish")
-                t0 = _clock(pk["t0"]); lab = f"{t0[0]}:{t0[1]} {t0[2]} {pk['tz']}" if t0 else ""
-                jpg, meta = XI.compose_alert(pk["ring"], ("TORNADO EMERGENCY" if pk["emergency"] and pk["event"].startswith("Tornado") else pk["event"].upper()),
-                                             f"{area} · {lab}" if lab else area, lab, city=city, big_city=big_city_near(cy, cx),
-                                             when_utc=datetime.fromtimestamp(min(now, max(sent or now, now - 1800)), timezone.utc), opener=opener)
+                jpg, meta = f_radar.result(timeout=90)
                 prog, sc, vetoes = score_radar(meta, pk, city)
             else:
                 import x7_image as XI
@@ -1214,7 +1254,7 @@ def build(it, c, st, opener=None, now=None):
         missing = [k for k in ("what", "when", "where") if not (out["ws"].get(k) or "").strip()]
         if missing: vetoes = list(vetoes) + ["missing W: " + ",".join(missing)]
         if c["card"]:
-            _card_stage(out, it, pk, locals().get("city"), jpg, meta, prog, vetoes, c, st, now, opener)
+            _card_stage(out, it, pk, locals().get("city"), jpg, meta, prog, vetoes, c, st, now, opener, pre_card=f_card)
             return out
         # t519u: the image must look wonderful or nothing posts. Deterministic quality gate first (size, aspect, sharpness, upscale, JPEG, bars, placeholder),
         # then the strict vision verdict (watermark, stray text, credit text, caption, letterbox, blur, artifacts). A failure is a SKIP (no HOLD email, no fallback image).
@@ -1374,12 +1414,12 @@ def ensure_story_image(c, b, opener=None, sleep=time.sleep):
     else:
         return "image not registered on the story page: " + last
     t_end = time.time() + 20                                              # CD-104 / t622u: ~2 s polls inside a hard 20 s cap (a hanging web must not hold the poll lock)
-    for i in range(10):
+    for i in range(20):
         okp, why = page_serves_image(c, b["id"], sha, opener)
         if okp: return ""
         last = why
-        if time.time() + 2 >= t_end: break
-        sleep(2)
+        if time.time() + 1 >= t_end: break
+        sleep(1)                                                          # t623u: 1 s polls (was 2 s) while the page picks up the registered card
     return "story page does not serve the image: " + last
 
 
@@ -1544,6 +1584,21 @@ def publish(c, text, jpg, requests=None):
         except OSError: pass
 
 
+_X_UID = {}
+_X_RECENT = {"t": 0.0, "ids": None}
+
+
+def x_recent_cached(kind, cr, requests=None, ttl=30.0):
+    """t623u: x_recent_wire_ids for the housekeeping pass of every poll. Polls are now ~5 s apart, so the timeline is read at most every ttl s there
+    (production only; injected test clients always read). The pre-post check on a candidate is always a fresh read."""
+    if requests is not None: return x_recent_wire_ids(kind, cr, requests)
+    t = time.time()
+    if _X_RECENT["ids"] is not None and t - _X_RECENT["t"] < ttl: return _X_RECENT["ids"]
+    ids = x_recent_wire_ids(kind, cr, requests)
+    if ids is not None: _X_RECENT.update(t=t, ids=ids)
+    return ids
+
+
 def x_recent_wire_ids(kind, cr, requests=None, n=50):
     """Story ids already linked from @BLKOUTNTW's own latest posts (None when X cannot be read). The scanner has no disk, so every deploy / restart lost the
     poster state and the first-boot seed swallowed every fresh rank 7+ story as 'seen'; with this the seed only needs to cover what X really has."""
@@ -1551,11 +1606,14 @@ def x_recent_wire_ids(kind, cr, requests=None, n=50):
         if requests is None: import requests
         import eq_x_poster as X
         if kind != "oauth1": return None
-        u = X.API + "/2/users/me"
-        r = requests.get(u, headers={**X.auth_header(kind, cr, "GET", u), "User-Agent": UA}, timeout=30)
-        if r.status_code != 200: return None
-        uid = (r.json().get("data") or {}).get("id")
-        if not uid: return None
+        uid = _X_UID.get(id(requests)) if requests is not None else _X_UID.get("prod")
+        if not uid:
+            u = X.API + "/2/users/me"
+            r = requests.get(u, headers={**X.auth_header(kind, cr, "GET", u), "User-Agent": UA}, timeout=30)
+            if r.status_code != 200: return None
+            uid = (r.json().get("data") or {}).get("id")
+            if not uid: return None
+            _X_UID[id(requests) if requests is not None else "prod"] = uid        # t623u: the account id never changes; one read per fresh check, not two
         u = f"{X.API}/2/users/{uid}/tweets"
         params = {"max_results": str(n), "tweet.fields": "entities,text"}
         h = X.oauth1_header("GET", u, cr, params)
@@ -1573,6 +1631,10 @@ def x_recent_wire_ids(kind, cr, requests=None, n=50):
 
 
 _POLL_LK = threading.RLock()
+BURST_GAP_S = 1.0
+_LAST_POST = {"t": 0.0}
+MAX_BUILDS = 3             # t623u: stories built concurrently per poll (was two, one after the other)
+_SEEN_AT = {}              # story id -> when this process first listed it as a candidate
 
 
 def poll_once(items=None, env=None, now=None, opener=None, requests=None):
@@ -1611,7 +1673,7 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
         # Dec 5 2026 (t614u/t618u): a manual @BLKOUTNTW post (Matt sharing /wire/<id>) must never be auto-posted after the fact.
         # First boot already seeds ids on the timeline; also re-read during a running process so a post that goes up between polls is skipped.
         if live:
-            on_x = x_recent_wire_ids(kind, cr, requests)
+            on_x = x_recent_cached(kind, cr, requests)
             if on_x:
                 n_x = 0
                 for it in items:
@@ -1654,37 +1716,50 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 out["skipped"] += 1; continue
             cand.append((-int(it.get("r") or 0), -fs, it))
         cand.sort(key=lambda x: (x[0], x[1]))
-        for _, nfs, it in cand[:2]:                                   # at most two builds per poll (image fetches are slow)
-            if sent_today(st, now) >= c["max_per_day"]:
+        t_poll = time.time()
+        for _, _nfs, _it in cand:
+            _SEEN_AT.setdefault(_it["id"], t_poll)                  # t623u: when this process first had the story (for the stage breakdown)
+        # t623u: the slow parts of each candidate (story-page wait, X timeline read, text + card + radar + vision) run CONCURRENTLY, for up to MAX_BUILDS
+        # stories at once; the safety decisions and the posts below stay sequential and in rank order, exactly as before.
+        batch = []
+        for _, nfs, it in cand[:MAX_BUILDS]:
+            if sent_today(st, now) + len(batch) >= c["max_per_day"]:
                 _log_throttled("maxday", f"waiting: {sent_today(st, now)} posts today (cap {c['max_per_day']}); {len(cand)} candidate(s) unposted"); break
-            # t618u: a global min-gap would delay a new warning (different cluster) past the 60 s SLA. Same-event repeats are already
-            # held back by clustered(); only a very short burst pause (5 s) remains when live.
-            if live and now - last_post_ts(st) < min(5, int(c["min_gap_s"] or 0)):
-                _log_throttled("mingap", f"waiting: 5 s burst pause since the last post; {len(cand)} candidate(s), next {cand[0][2].get('id')}", 30); break
             gate_notes = []
             if c["require_deeplink"] and not deeplink_ready(c):
                 STATUS["waiting_deeplink"] += 1
                 _log_throttled("deeplink", f"waiting: map deep link not live on {c['site']}/map; {len(cand)} candidate(s) held back")
                 if live: break                                      # not recorded: posts once the map deep link is live (while fresh)
                 gate_notes.append("live would wait: map deep link not live")
+            fs0 = -nfs
+            job = {"it": it, "fs0": fs0, "notes": gate_notes, "t0": time.time()}
             if c["require_s4"]:
-                # CD-104: poll the story page fast (every ~2 s) inside the budget instead of skipping to the next 60 s poll
-                fs0 = -nfs
+                # CD-104: poll the story page fast inside the budget instead of skipping to the next poll; t623u: while the card is being built
                 deadline = time.time() + max(4.0, min(c["page_wait_s"], c["budget_s"] - 20 - max(0.0, time.time() - fs0)))
-                okp, waited, tries = wait_story_page(c, it["id"], deadline)
+                job["page"] = pool().submit(wait_story_page, c, it["id"], deadline)
+            if live: job["xrec"] = pool().submit(x_recent_wire_ids, kind, cr, requests)     # fresh manual-post check, read while we build; enforced before the post
+            job["build"] = pool().submit(build, it, c, st, opener, now)
+            batch.append(job)
+        for job in batch:
+            it = job["it"]; fs0 = job["fs0"]; gate_notes = job["notes"]
+            STATUS["stage"] = "build " + str(it["id"])
+            b = job["build"].result()
+            t_built = time.time()
+            STATUS["stage"] = "decided " + str(it["id"])
+            b["fs"] = fs0
+            b.setdefault("src_ts", _iso_ts(it.get("t")))
+            b["t_seen"] = _SEEN_AT.get(it["id"]); b["t_build0"] = job["t0"]; b["t_built"] = t_built
+            page_ok = True
+            if job.get("page") is not None and b["decision"] != "skip":
+                okp, waited, tries = job["page"].result()
+                page_ok = okp
                 if waited > 4: _log(f"page {it['id']}: /wire/{it['id']} {'200 after' if okp else 'still not 200 after'} {waited:.1f}s ({tries} tries)")
                 if not okp:
                     STATUS["waiting_cd82"] += 1
                     late = time.time() - fs0 > c["budget_s"]
-                    _log(f"waiting: /wire/{it['id']} not 200 with the story layout after {waited:.1f}s; retry next poll" + (" ALERT over 60s" if late else ""))
+                    _log(f"waiting: /wire/{it['id']} not 200 with the story layout after {waited:.1f}s; deferred until it is" + (" ALERT over 60s" if late else ""))
                     if late: log_event(c, {"event": "latency_alert", "id": it["id"], "stage": "story page", "identify_to_now_s": round(time.time() - fs0, 1)})
-                    if live: continue                               # not recorded: posts as soon as /wire/<id> returns 200 (while fresh)
                     gate_notes.append("live would wait: /wire/<id> not 200 yet")
-            STATUS["stage"] = "build " + str(it["id"])
-            b = build(it, c, st, opener, now)
-            STATUS["stage"] = "decided " + str(it["id"])
-            b["fs"] = -nfs
-            b.setdefault("src_ts", _iso_ts(it.get("t")))
             b["reasons"] += gate_notes
             for k in keys_of(it): st["keys"][k] = int(now)
             ck = b.get("cluster") or cluster_key(it)
@@ -1719,9 +1794,26 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                         with open(os.path.join(os.path.dirname(c["state"]) or ".", f"x7_dry_{it['id']}.jpg"), "wb") as f: f.write(b["image"])
                 except OSError: pass
                 continue
+            # live from here: a manual @BLKOUTNTW post of this story, read fresh while we built, always wins
+            try: on_x_now = job["xrec"].result(timeout=20) or set()
+            except Exception: on_x_now = set()
+            if it.get("id") in on_x_now:
+                _log(f"skip {it.get('id')}: already on @BLKOUTNTW (manual or prior post); built card discarded")
+                out["skipped"] += 1; continue
+            now_p = now + (time.time() - t_poll)                     # the poll's clock advanced by the time the builds took (== time.time() in production)
+            if sent_today(st, now_p) >= c["max_per_day"]:
+                _log_throttled("maxday", f"waiting: {sent_today(st, now)} posts today (cap {c['max_per_day']})"); break
+            gap = BURST_GAP_S - (time.time() - _LAST_POST["t"])
+            if gap > 0 and int(c["min_gap_s"] or 0) > 0: time.sleep(min(BURST_GAP_S, gap))      # a very short burst pause between two posts (was 5 s, t623u: 1 s)
+            if not page_ok:                                          # t623u: built, but /wire/<id> is not 200 yet: wait for it in _PENDING (retried every poll)
+                if not _defer_for_web(c, b, time.time(), "story page not 200 with the story layout yet"):
+                    _log(f"skip {it['id']}: /wire/{it['id']} never reached the story layout and the story/warning is too old to post")
+                continue                                          # never post to a page that is not live
             STATUS["stage"] = "publish " + str(it["id"])
-            pid = _publish_record(c, st, b, now, requests)
+            b["t_pub0"] = time.time()
+            pid = _publish_record(c, st, b, now_p, requests)
             if pid:
+                _LAST_POST["t"] = time.time()
                 st["clusters"][ck] = int(now)
                 out["posted"].append(pid)
         STATUS["stage"] = "idle"
@@ -1869,8 +1961,18 @@ def _latency(c, b, pid):
     i2p = None if idt is None else round(t - idt, 1)
     s2p = None if src is None else round(t - src, 1)
     over = i2p is not None and i2p > c.get("budget_s", 60)
-    _log(f"latency {b['id']} post={pid} identify_to_post={i2p}s source_to_post={s2p}s" + (" ALERT over 60s" if over else ""))
-    try: log_event(c, {"event": "latency", "id": b["id"], "post_id": pid, "identify_to_post_s": i2p, "source_to_post_s": s2p, "alert": over})
+    # t623u: where the seconds went. to_seen = wire first-seen -> this process first listed the story; build = text + radar + card + vision + page wait
+    # (concurrent); wait = decision made -> publish started; publish = image registration + page/card checks + the X post
+    stg = {}
+    try:
+        ts, b0, b1, p0 = (b.get(k) if isinstance(b.get(k), (int, float)) else None for k in ("t_seen", "t_build0", "t_built", "t_pub0"))
+        if idt is not None and ts: stg["to_seen"] = round(ts - idt, 1)
+        if b0 and b1: stg["build"] = round(b1 - b0, 1)
+        if b1 and p0: stg["wait"] = round(p0 - b1, 1)
+        if p0: stg["publish"] = round(t - p0, 1)
+    except Exception: pass
+    _log(f"latency {b['id']} post={pid} identify_to_post={i2p}s source_to_post={s2p}s" + (f" stages={stg}" if stg else "") + (" ALERT over 60s" if over else ""))
+    try: log_event(c, {"event": "latency", "id": b["id"], "post_id": pid, "identify_to_post_s": i2p, "source_to_post_s": s2p, "alert": over, "stages": stg})
     except Exception: pass
 
 

@@ -121,14 +121,14 @@ class PosterLedger(unittest.TestCase):
 
 
 class Readiness(unittest.TestCase):
-    def test_story_page_polled_every_2s_and_capped(self):
+    def test_story_page_polled_every_1s_and_capped(self):
         import x7_poster as P
         c = P.cfg({}); t = [0.0]; calls = []
         def ready(cc, sid, timeout=30):
             calls.append(t[0]); return len(calls) >= 4
         with mock.patch.object(P, "story_page_ready", ready):
             ok, waited, n = P.wait_story_page(c, "h-x", 30.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
-        self.assertTrue(ok); self.assertEqual(n, 4); self.assertEqual(calls, [0.0, 2.0, 4.0, 6.0])
+        self.assertTrue(ok); self.assertEqual(n, 4); self.assertEqual(calls, [0.0, 1.0, 2.0, 3.0])      # t623u: ~1 s polls (was 2 s)
         calls.clear(); t[0] = 0.0
         with mock.patch.object(P, "story_page_ready", lambda *a, **k: (calls.append(t[0]), False)[1]):
             ok, waited, n = P.wait_story_page(c, "h-x", 9.0, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
