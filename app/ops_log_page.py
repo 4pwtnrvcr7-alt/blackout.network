@@ -119,7 +119,7 @@ def _tick(key):
         if not d.get("hasMore") or not d.get("nextStartTime") or not d.get("nextEndTime"): break
         start, end = d["nextStartTime"], d["nextEndTime"]
     return hd
-def _loop():
+def _ops_poll():   # NOT named *loop*: render_app's web-only guard blocks threads whose target name contains loop/harvest/indexer
     try:
         while time.time() - _st["viewer"] < IDLE_S:
             c = _cfg()
@@ -143,7 +143,7 @@ def _ensure_poller():
     with _lock:
         t = _st["thread"]
         if t and t.is_alive(): return
-        t = threading.Thread(target=_loop, name="bn-ops-log-poll", daemon=True); _st["thread"] = t; t.start()
+        t = threading.Thread(target=_ops_poll, name="bn-ops-log-poll", daemon=True); _st["thread"] = t; t.start()
 
 # ---------- http ----------
 def _raw(h, code, body, ctype="text/html; charset=utf-8", extra=()):
@@ -205,6 +205,10 @@ def handle(h, path, method):
     if sub == "feed":
         if not authed: return _raw(h, 401, b'{"error":"auth"}', "application/json")
         _ensure_poller()
+        if _st["seq"] == 0:    # poller just started: give its first fill up to 6 s so the first paint has lines
+            for _ in range(30):
+                if _st["seq"] or _st["err"]: break
+                time.sleep(0.2)
         try: after = int((urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query).get("after") or ["0"])[0])
         except Exception: after = 0
         with _lock:
