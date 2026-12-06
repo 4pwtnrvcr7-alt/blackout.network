@@ -1654,6 +1654,23 @@ def poll_once(items=None, env=None, now=None, opener=None, requests=None):
         return _poll_once(items, env, now, opener, requests)
 
 
+def _build_and_prepare(c, st, it, opener, now, live, fs0=None):
+    """t625u: build() plus, for a story that is going to post, the web checks of publishing (image registration, page serves it, card crawler check) in
+    the same worker, so the 2nd and 3rd story of a batch are ready the moment the 1st is posted instead of each doing ~5 s of checks in turn. The posts and
+    every safety decision still run one by one in rank order; a failed or skipped prep is simply redone in order."""
+    b = build(it, c, st, opener, now)
+    b["_t_built"] = time.time()
+    if fs0 is not None: b["fs"] = fs0
+    try:
+        if (live and _truthy(os.environ.get("X7_PREPARE", "1"), "1") and b.get("decision") == "post" and b.get("text")
+                and (b.get("image") or (c.get("link_card") and (b.get("image_meta") or {}).get("kind") == "catalog_fallback"))
+                and not hard_gate(c, b, now)):
+            t_p = time.time(); b["_prep"] = _prepare_checks(c, b); b["prep_s"] = time.time() - t_p
+    except Exception as ex:
+        _log(f"prepare {it.get('id')} failed {type(ex).__name__} {str(ex)[:80]} (re-run in order)")
+    return b
+
+
 def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
     out = {"posted": [], "dry": [], "held": [], "skipped": 0, "seeded": 0, "error": None}
     try:
@@ -1749,13 +1766,13 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 deadline = time.time() + max(4.0, min(c["page_wait_s"], c["budget_s"] - 20 - max(0.0, time.time() - fs0)))
                 job["page"] = pool().submit(wait_story_page, c, it["id"], deadline)
             if live: job["xrec"] = pool().submit(x_recent_wire_ids, kind, cr, requests)     # fresh manual-post check, read while we build; enforced before the post
-            job["build"] = pool().submit(build, it, c, st, opener, now)
+            job["build"] = pool().submit(_build_and_prepare, c, st, it, opener, now, live, fs0)
             batch.append(job)
         for job in batch:
             it = job["it"]; fs0 = job["fs0"]; gate_notes = job["notes"]
             STATUS["stage"] = "build " + str(it["id"])
             b = job["build"].result()
-            t_built = time.time()
+            t_built = b.get("_t_built") or time.time()
             STATUS["stage"] = "decided " + str(it["id"])
             b["fs"] = fs0
             b.setdefault("src_ts", _iso_ts(it.get("t")))
@@ -1822,7 +1839,7 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
                 continue                                          # never post to a page that is not live
             STATUS["stage"] = "publish " + str(it["id"])
             b["t_pub0"] = time.time()
-            pid = _publish_record(c, st, b, now_p, requests)
+            pid = _publish_record(c, st, b, now_p, requests, prep=b.pop("_prep", None))
             if pid:
                 _LAST_POST["t"] = time.time()
                 st["clusters"][ck] = int(now)
@@ -1839,7 +1856,27 @@ def _poll_once(items=None, env=None, now=None, opener=None, requests=None):
     return out
 
 
-def _publish_record(c, st, b, now, requests=None):
+def _prepare_checks(c, b):
+    """t625u: the network half of publishing (register the exact image on the story page and prove the page serves it; prove X's card crawler sees it
+    and that it is not a duplicate image). Pure checks of the web: nothing is posted and no state is written. Returns
+    {"stage": None|"image"|"card", "bad": reason or "", "image_ok": bool, "card_ok": bool}."""
+    out = {"stage": None, "bad": "", "image_ok": False, "card_ok": False}
+    catalog = (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
+    if SI.gate_on() and not catalog:
+        bad = ensure_story_image(c, b)
+        if bad:
+            out.update(stage="image", bad=bad); return out
+        out["image_ok"] = True
+    if c.get("link_card"):
+        urls = _URL_ANY.findall(b.get("text") or "")
+        bad = card_ready(c, urls[0] if urls else "", None if catalog else hashlib.sha256(b["image"]).hexdigest())
+        if bad:
+            out.update(stage="card", bad=bad); return out
+        out["card_ok"] = True
+    return out
+
+
+def _publish_record(c, st, b, now, requests=None, prep=None):
     import eq_x_poster as X
     bad = hard_gate(c, b, now)
     if bad:
@@ -1848,24 +1885,27 @@ def _publish_record(c, st, b, now, requests=None):
         _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
         return None
     catalog = (b.get("image_meta") or {}).get("kind") == "catalog_fallback"
-    if SI.gate_on() and not catalog:
-        bad = ensure_story_image(c, b)
+    # t625u: the image registration + card check can run ahead (in parallel with the earlier stories of the batch); a clean result or a hard refusal is reused,
+    # a transient web error is re-run here, in order, exactly as before (so it still defers).
+    pre = prep if (prep and (not prep.get("bad") or not transient_web(prep["bad"]))) else _prepare_checks(c, b)
+    bad = pre.get("bad")
+    if pre.get("stage") == "image":
         if bad and transient_web(bad) and _defer_for_web(c, b, now, bad): return None
         if bad:
             st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
             log_event(c, {"event": "blocked_by_image_gate", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
             _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
             return None
+    if pre.get("image_ok"):
         log_event(c, {"event": "image_on_story_page", "id": b["id"], "sha": hashlib.sha256(b["image"]).hexdigest()})
-    if c.get("link_card"):
-        urls = _URL_ANY.findall(b.get("text") or "")
-        bad = card_ready(c, urls[0] if urls else "", None if catalog else hashlib.sha256(b["image"]).hexdigest())
+    if pre.get("stage") == "card":
         if bad and transient_web(bad) and _defer_for_web(c, b, now, bad): return None
         if bad:
             st["posts"].append({"id": b["id"], "status": "blocked", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))})
             log_event(c, {"event": "blocked_by_card_check", "id": b["id"], "reason": bad}); STATUS["skipped"] += 1
             _log(f"blocked {b['id']}: {bad}"); save_state(c["state"], st)
             return None
+    if pre.get("card_ok"):
         log_event(c, {"event": "card_ready", "id": b["id"], "catalog": bool(catalog)})
     rec = {"id": b["id"], "status": "pending", "ts": int(now), "confidence": b.get("confidence"), "approved": bool(b.get("approved"))}
     st["posts"].append(rec); save_state(c["state"], st)              # write-ahead: never a double post
@@ -1981,7 +2021,14 @@ def _latency(c, b, pid):
         if idt is not None and ts: stg["to_seen"] = round(ts - idt, 1)
         if b0 and b1: stg["build"] = round(b1 - b0, 1)
         if b1 and p0: stg["wait"] = round(p0 - b1, 1)
+        if isinstance(b.get("prep_s"), (int, float)): stg["prep"] = round(b["prep_s"], 1)       # t625u: image registration + card check, run in parallel before the post (inside "wait")
         if p0: stg["publish"] = round(t - p0, 1)
+        wt = _FRESH_TR.get(b.get("id")) or {}
+        if wt.get("accepted") and wt.get("released"):       # t625u: the web's own stages (hub accept -> release -> listed on the fresh feed), epoch seconds on the web clock
+            stg["hub_wait"] = round(wt["released"] - wt["accepted"], 1)
+            if wt.get("listed"): stg["web_list"] = round(wt["listed"] - wt["released"], 1)
+            if wt.get("listed") and ts: stg["feed_to_seen"] = round(ts - wt["listed"], 1)
+            if idt is not None and wt.get("accepted"): stg["accept_to_post"] = round(t - wt["accepted"], 1)
     except Exception: pass
     _log(f"latency {b['id']} post={pid} identify_to_post={i2p}s source_to_post={s2p}s" + (f" stages={stg}" if stg else "") + (" ALERT over 60s" if over else ""))
     try: log_event(c, {"event": "latency", "id": b["id"], "post_id": pid, "identify_to_post_s": i2p, "source_to_post_s": s2p, "alert": over, "stages": stg})
@@ -2153,6 +2200,59 @@ def offer_fresh(identified_at=None, env=None, opener=None, requests=None):
     return offer_batch(cands, identified_at=identified_at, env=env, opener=opener, requests=requests)
 
 
+# ------------------------------------------------------------------ t625u: the web hands x7 each rank 7+ story the moment the hub releases it
+_FRESH_TR = {}            # story id -> web trace {accepted, released, item, page, listed}  (epoch seconds, web clock)
+FRESH = {"since": 0.0, "n": 0, "last": None, "errors": 0}
+
+
+def fetch_fresh(c, since, wait=15.0, caller=None):
+    """POST /internal/x7/fresh (scanner-signed, uncached; long-polls up to `wait` s). Returns (items, trace-by-id). Raises on any web error."""
+    d = (caller or node_call)(c, "/internal/x7/fresh", {"since": since, "wait": wait}, timeout=wait + 10)
+    ents = [e for e in (d.get("items") or []) if isinstance(e, dict) and isinstance(e.get("item"), dict) and e["item"].get("id")]
+    return [e["item"] for e in ents], {e["id"]: (e.get("tr") or {}) for e in ents}
+
+
+def fresh_step(c=None, caller=None, offerer=None):
+    """One long-poll round: any story the web released since the last round is offered at once through offer_batch (same gates as every other path).
+    Returns the offer records. The poll loop and the scanner-cycle handoff stay as fallbacks; keys/_POLL_LK keep all three from posting a story twice."""
+    c = c or cfg()
+    items, trs = fetch_fresh(c, FRESH["since"], caller=caller)
+    if not items: return []
+    for sid, tr in trs.items():
+        _FRESH_TR[sid] = tr
+        FRESH["since"] = max(FRESH["since"], float(tr.get("listed") or 0))
+    if len(_FRESH_TR) > 200:
+        for k in list(_FRESH_TR)[:100]: _FRESH_TR.pop(k, None)
+    items = [it for it in items if int(it.get("r") or 0) >= c["min_rank"]]
+    if not items: return []
+    FRESH["n"] += len(items); FRESH["last"] = time.time()
+    for it in items:
+        tr = trs.get(it["id"]) or {}
+        _log(f"fresh {it['id']} [{it.get('k')} r{it.get('r')}] from the web: hub accept->release {((tr.get('released') or 0) - (tr.get('accepted') or 0)):.1f}s, "
+             f"release->listed {((tr.get('listed') or 0) - (tr.get('released') or 0)):.1f}s, page_ok={tr.get('page_ok')}")
+    return (offerer or offer_batch)(items)
+
+
+def fresh_loop():
+    time.sleep(8)
+    FRESH["since"] = time.time() - 300
+    fail = 0
+    while True:
+        try:
+            c = cfg()
+            if not c["enabled"] or not x7_live() or not _truthy(os.environ.get("X7_FRESH", "1"), "1"):
+                time.sleep(30); continue
+            fresh_step(c); fail = 0
+        except urllib.error.HTTPError as ex:
+            fail += 1; FRESH["errors"] += 1
+            _log_throttled("freshhttp", f"fresh feed HTTP {ex.code}; the 5 s poll covers until it is back", 300)
+            time.sleep(30 if ex.code in (403, 404) else min(2 ** fail, 30))
+        except Exception as ex:
+            fail += 1; FRESH["errors"] += 1
+            _log_throttled("freshfail", f"fresh feed failed ({type(ex).__name__} {str(ex)[:80]}); the 5 s poll covers until it is back", 120)
+            time.sleep(min(2 ** fail, 30))
+
+
 def loop():
     time.sleep(2)
     c = cfg()
@@ -2200,6 +2300,8 @@ def start():
     except Exception: pass
     try: threading.Thread(target=loop, name="x7-poster", daemon=True).start()
     except Exception as ex: _log(f"could not start: {ex}")
+    try: threading.Thread(target=fresh_loop, name="x7-fresh", daemon=True).start()
+    except Exception as ex: _log(f"could not start fresh loop: {ex}")
 
 
 def status():
