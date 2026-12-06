@@ -75,6 +75,7 @@ REAL = [
     ("Inmate found dead in a bathroom at Santa Martha Acatitla prison: 7 cases in 2026", "crime"),
     ("Uncle in wheelchair accused of shooting self and niece over dog", "crime"),
     ("Polish boxer dies after collapsing during fight", "deaths"),
+    ("\u2018I am not Jadon Demal Neston:\u2019 Murder defendant Jadon Demal Neston removed from court", "crime"),
     ("Marlyne Barrett, 'Chicago Med' actress, dies at 48", "deaths"),
     ("Tsunami Information Statement Number 1: 25 miles SW of Haines, Alaska", "quake"),
     ("Back-burning planned for Tasmanian bushfire ahead of severe winds", "weather"),

@@ -287,6 +287,9 @@ def _incident_text(t):
 @lru_cache(maxsize=20000)
 def _verdict(title, key, rank, src_flag):
     raw = re.sub(r"^\s*(?:video|watch|replay|photos?|live|live updates?|breaking|update|updated|just in|developing)\s*[:|\-–—]\s*", "", _n(title), flags=re.I)
+    _q = re.match(r"^\s*[\u2018'\u201c\"][^\u2019'\u201d\"]{3,120}[\u2019'\u201d\"]:?\s*(.+)$", raw)
+    if _q and (_CRIME_STRONG.search(_q.group(1)) or _HARM.search(_q.group(1))):
+        raw = _q.group(1)          # a quote lead-in ('I am not X:') does not hide a real court/crime/incident headline
     t = _n(neutralize(raw))
     if not raw:
         return (False, key, "empty headline")
