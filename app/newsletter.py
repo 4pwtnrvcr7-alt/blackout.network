@@ -1861,7 +1861,9 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
     # scanner clusters (one read, 72 h, rank 2+)
     scan = []
     try:
-        S = src(); s0 = iso(at - timedelta(hours=168)); s1 = iso(at)   # 7 d so later fill stages can reach the floor
+        # Every fill stage is capped at new_max_age_hours (24 h) by the SOURCE date below, so reading 7 days of the wire (the live web node sorts the
+        # blackout.db + wire_hub.db union by rank, seconds per read under load) only ever fed rows that were rejected afterwards. Read newcap + 2 h.
+        S = src(); s0 = iso(at - timedelta(hours=newcap + 2.0)); s1 = iso(at)
         try:
             rows = S.execute("""SELECT * FROM clusters WHERE """ + _on_wire_sql() + """ AND rank>=1 AND ((first_seen>=? AND first_seen<=?) OR (high_at>=? AND high_at<=?))
                                 ORDER BY rank DESC, eff_families DESC, score DESC LIMIT 2500""", (s0, s1, s0, s1)).fetchall()
@@ -2067,9 +2069,19 @@ _DEDUPE_SECTIONS = ("near", "main", "politics", "follow", "updates", "notable", 
 # than 48 h apart. Inside one issue, the same named outbreak/hazard is one story for 30 days.
 ISSUE_HAZARD_WINDOW_H = 30 * 24
 
+_DEDUPE_GAZ_MEMO = {}
+
 def _dedupe_gazetteer(title):
+    """Place(s) a headline names, for the same-event check. Memoized by title: merge_same_event runs after every story the 7-story fill adds, and each
+    run used to re-infer the place of every card from the gazetteer (the live web node is CPU-bound, so that dominated the build)."""
+    k = title if isinstance(title, str) else str(title)
+    hit = _DEDUPE_GAZ_MEMO.get(k)
+    if hit is not None: return list(hit)
     h = _place_from_headline(title, "")
-    return [h["place"]] if h and h.get("place") and h.get("precision") not in ("country", "continent", "region") else []
+    out = [h["place"]] if h and h.get("place") and h.get("precision") not in ("country", "continent", "region") else []
+    if len(_DEDUPE_GAZ_MEMO) > 4000: _DEDUPE_GAZ_MEMO.clear()
+    _DEDUPE_GAZ_MEMO[k] = tuple(out)
+    return out
 
 def _dedupe_probe(it, R=None):
     """The fields event_dedupe compares, for one issue item (story card, watchlist line or featured desk story)."""
@@ -4141,6 +4153,41 @@ def crime_diag(sub, at, c):
                                         "items": [{"id": x.get("cluster_id"), "tier": x.get("tier"), "age_h": x.get("age_h"), "title": x.get("title"), "place": x.get("place")} for x in items]}
     except Exception as ex:
         out["error"] = f"{type(ex).__name__}: {ex}"[:300]
+    return out
+
+_PROBE_JOBS = {}
+
+def probe_async_start(email, slot=None, profile=False):
+    """Run probe_subscriber on a background thread and return {"job": id}: the full dry run takes minutes on the CPU-bound web node and the public proxy
+    closes a request that long (Dec 5 2026). Box-signed status endpoint only; read-only like the probe. With profile=True the result carries the top
+    cumulative cProfile lines of the build so the slow step is visible."""
+    import threading, time as _t, uuid
+    for k_ in sorted(_PROBE_JOBS, key=lambda k: _PROBE_JOBS[k].get("t0", 0))[:-4]: _PROBE_JOBS.pop(k_, None)
+    jid = uuid.uuid4().hex[:10]; job = {"state": "running", "t0": _t.time()}; _PROBE_JOBS[jid] = job
+    def run():
+        prof = None
+        try:
+            if profile:
+                import cProfile; prof = cProfile.Profile(); prof.enable()
+            out = probe_subscriber(email, slot)
+            if prof:
+                prof.disable()
+                import pstats, io
+                s = io.StringIO(); pstats.Stats(prof, stream=s).sort_stats("cumulative").print_stats(45)
+                out["profile_top"] = s.getvalue()[-9000:]
+            job["probe"] = out; job["state"] = "done"
+        except Exception as ex:
+            job["state"] = "error"; job["error"] = f"{type(ex).__name__}: {ex}"[:300]
+        job["elapsed_s"] = round(_t.time() - job["t0"], 1)
+    threading.Thread(target=run, name="nl-probe", daemon=True).start()
+    return {"job": jid}
+
+def probe_async_get(jid):
+    import time as _t
+    j = _PROBE_JOBS.get(str(jid))
+    if not j: return {"state": "unknown"}
+    out = {k: v for k, v in j.items() if k != "t0"}
+    out["age_s"] = round(_t.time() - j["t0"], 1)
     return out
 
 def probe_ledger_check(items):

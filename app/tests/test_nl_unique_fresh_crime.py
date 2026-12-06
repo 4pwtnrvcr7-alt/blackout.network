@@ -298,5 +298,30 @@ class ProbeLedgerCheck(_Ledger):
         self.assertEqual(IL.count(), n0)
 
 
+class ProbeAsyncAndSpeed(unittest.TestCase):
+    def test_async_probe_runs_in_the_background_and_reports_errors_without_raising(self):
+        import time
+        with mock.patch.object(N, "probe_subscriber", lambda em, slot=None: {"found": True, "slot": slot, "em": em}):
+            j = N.probe_async_start("a@b.c", "morning")["job"]
+            for _ in range(50):
+                r = N.probe_async_get(j)
+                if r["state"] != "running": break
+                time.sleep(0.02)
+        self.assertEqual(r["state"], "done"); self.assertEqual(r["probe"]["slot"], "morning"); self.assertIn("elapsed_s", r)
+        with mock.patch.object(N, "probe_subscriber", side_effect=RuntimeError("boom")):
+            j = N.probe_async_start("a@b.c", "morning")["job"]
+            for _ in range(50):
+                r = N.probe_async_get(j)
+                if r["state"] != "running": break
+                time.sleep(0.02)
+        self.assertEqual(r["state"], "error"); self.assertIn("boom", r["error"])
+        self.assertEqual(N.probe_async_get("nope")["state"], "unknown")
+    def test_dedupe_gazetteer_is_memoized_per_title(self):
+        N._DEDUPE_GAZ_MEMO.clear(); calls = []
+        def fake(t, b): calls.append(t); return {"place": "Sanford, FL", "precision": "city"}
+        with mock.patch.object(N, "_place_from_headline", fake):
+            a = N._dedupe_gazetteer("Sanford police arrest a man"); b = N._dedupe_gazetteer("Sanford police arrest a man")
+        self.assertEqual(a, b); self.assertEqual(a, ["Sanford, FL"]); self.assertEqual(len(calls), 1)
+
 if __name__ == "__main__":
     unittest.main()
