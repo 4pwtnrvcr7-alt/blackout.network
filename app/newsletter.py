@@ -4102,30 +4102,27 @@ def mask_email(e):
     return (l[:2] + "•" * max(1, min(6, len(l) - 2))) + "@" + d
 
 def crime_diag(sub, at, c):
-    """Read-only facts for the crime floor (probe only): why the section has the items it has. Counts by stage, never titles of private data."""
+    """Read-only facts for the crime floor (probe only). Uses the same pool the send path uses (LIMIT 4000, _on_wire_sql);
+    never SELECT * of the whole window (that closed the #652/#654 dry-run connections once the hub was attached)."""
     out = {}
     try:
-        for h in (24, 48, 96):
-            S = src()
-            try:
-                rows = S.execute("SELECT * FROM clusters WHERE "+ _on_wire_sql() + " AND (first_seen>=? OR high_at>=? OR event_time>=?)", (iso(at - timedelta(hours=h)),) * 3).fetchall()
-            finally:
-                S.close()
-            crime = [r for r in rows if _is_crime_row(r)]
-            fresh = [r for r in crime if _source_time(r) and 0 <= (at - _source_time(r)).total_seconds() / 3600 <= h]
-            out[f"h{h}"] = {"rows": len(rows), "crime_rows": len(crime), "crime_source_fresh": len(fresh), "pool_after_gates": len(_wire_crime_pool(at, h))}
         S = src()
         try:
-            tot = S.execute("SELECT COUNT(*) n, SUM(category LIKE '%rime%') c FROM clusters").fetchone()
-            out["clusters_total"] = tot["n"]; out["category_like_crime_total"] = tot["c"]
-            sample = S.execute("SELECT category, event_time, first_seen, rank FROM clusters WHERE category LIKE '%rime%' ORDER BY first_seen DESC LIMIT 5").fetchall()
-            out["latest_crime_rows"] = [{"cat": r["category"], "event_time": r["event_time"], "first_seen": r["first_seen"], "rank": r["rank"]} for r in sample]
+            out["clusters_total"] = S.execute("SELECT COUNT(*) n FROM clusters").fetchone()[0]
+            out["category_like_crime_total"] = S.execute("SELECT COUNT(*) n FROM clusters WHERE category LIKE '%rime%'").fetchone()[0]
+            sample = S.execute("SELECT cluster_id, category, event_time, first_seen, rank, watchlist FROM clusters WHERE category LIKE '%rime%' OR cluster_id LIKE 'h-%' ORDER BY first_seen DESC LIMIT 5").fetchall()
+            out["latest_crime_rows"] = [{"id": r["cluster_id"], "cat": r["category"], "event_time": r["event_time"], "first_seen": r["first_seen"], "rank": r["rank"], "watchlist": r["watchlist"]} for r in sample]
         finally:
             S.close()
+        for h in (24, 48):
+            pool = _wire_crime_pool(at, h)
+            out[f"h{h}"] = {"pool_after_gates": len(pool),
+                            "sample": [{"id": x["cluster_id"], "age_h": x.get("age_h"), "place": x.get("place"), "rank": x.get("rank")} for x in pool[:8]]}
         hist, sent_titles = _history(sub.get("id"), at, c)
         out["history_ids"] = len(hist); out["sent_titles"] = len(sent_titles)
         items, tiers = crime_floor_fill(sub, at, c, [], hist=hist, sent_titles=sent_titles)
-        out["floor_fill_from_empty"] = {"n": len(items), "tiers": tiers}
+        out["floor_fill_from_empty"] = {"n": len(items), "tiers": tiers,
+                                        "items": [{"id": x.get("cluster_id"), "tier": x.get("tier"), "age_h": x.get("age_h"), "title": x.get("title"), "place": x.get("place")} for x in items]}
     except Exception as ex:
         out["error"] = f"{type(ex).__name__}: {ex}"[:300]
     return out
