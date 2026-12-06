@@ -40,6 +40,9 @@ MAX_BYTES = 400_000
 PER_FEED = 2
 DRAIN_MAX = int(os.environ.get("BN_BULK_DRAIN_MAX", "1200") or 1200)   # items handed to ingest per core cycle (newest first), so a first fill never swamps clustering
 MAXAGE_D = 2
+SEEN_KEEP = int(os.environ.get("BN_BULK_SEEN_KEEP", "600") or 0)        # CD-115: per-feed seen ids kept (0 = old clear-at-400)
+V2_BYPASS = os.environ.get("BN_BULK_V2_BYPASS", "1") != "0"
+V2_OTHER = os.environ.get("BN_BULK_V2_OTHER", "1") != "0"                # CD-115: strict-v2 incidents with no scanner category publish as "other"              # CD-115: strict-v2 matches skip the THREAT keyword pre-filter
 PER_HOST = 2
 ST = {"started": False, "configured": 0, "cycles": 0, "last": {}}
 _BUF, _SEEN, _COND, _TITLES, _GRAMDOM = deque(maxlen=20000), {}, {}, set(), {}
@@ -105,7 +108,7 @@ def _grams(t):
 
 def _items(feed, rows):
     out = []; fam = urlparse(feed["url"]).netloc.lower().removeprefix("www."); dom = ".".join(fam.split(".")[-2:])
-    seen = _SEEN.setdefault(feed["url"], set())
+    seen = _SEEN.setdefault(feed["url"], {})   # CD-115: insertion-ordered dict, oldest ids trimmed (was a set cleared at 400 -> whole feed re-seen)
     cut = S.now() - timedelta(days=MAXAGE_D)
     for e in rows:
         t = S.parse_t(e.get("pubDate") or e.get("updated") or e.get("published") or e.get("date"))
@@ -115,10 +118,12 @@ def _items(feed, rows):
         link = e.get("link") or feed["url"]
         nid = hashlib.sha1((e.get("guid") or e.get("id") or link or title).encode("utf-8", "replace")).hexdigest()[:20]
         if nid in seen: continue
-        seen.add(nid)
+        seen[nid] = 1
         desc = S.strip(e.get("description") or e.get("summary") or e.get("content"))[:400]
         if NOISE.search(title): continue
         en = bool(THREAT.search(title))                                    # English incident headline (same rails as the wide-net news feeds)
+        if not en and V2_BYPASS and STRICT is not None and STRICT.strict(title):   # CD-115: a strict-v2 incident headline needs no THREAT keyword
+            en = True
         mcat = None if en or ML is None else ML.classify(title, desc)      # else: multilingual incident keywords (es, fr, de, ru, ar, zh, ja, ...)
         if not en and not mcat: continue
         if STRICT_ON and (STRICT is None or not STRICT.strict(title)):   # only high-confidence incident headlines publish; the rest is logged
@@ -135,11 +140,17 @@ def _items(feed, rows):
             if any(len(_GRAMDOM.get(g, ())) >= 3 and dom not in _GRAMDOM[g] for g in gr): continue   # templated spam / syndicated copy seen on 3+ other domains
             for g in gr: _GRAMDOM.setdefault(g, set()).add(dom)
         cat = S.classify(title + " " + desc, "other") if en else mcat
-        if cat == "other" or not cat: continue
+        if cat == "other" or not cat:
+            # CD-115: local crime / crashes / fires have no scanner category; a strict-v2 headline keeps "other" (BN_BULK_V2_OTHER=0 = old drop)
+            if not (V2_OTHER and STRICT_ON and STRICT is not None and en): continue
+            cat = "other"
         out.append(S.item(feed.get("site") or fam, fam, "bulk|" + nid, title, cat, link, t, location=None, base=5, official=False,
                           extra={"tier": "news", "bulk": True, "cc": feed.get("cc"), "desc": desc[:200]}))
         if len(out) >= PER_FEED: break
-    if len(seen) > 400: seen.clear()
+    if SEEN_KEEP <= 0:
+        if len(seen) > 400: seen.clear()                                   # legacy behaviour (BN_BULK_SEEN_KEEP=0)
+    elif len(seen) > SEEN_KEEP:
+        for k in list(seen)[:len(seen) - SEEN_KEEP]: del seen[k]
     return out
 
 def _cycle(feeds):

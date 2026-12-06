@@ -748,7 +748,7 @@ _a("oc_perthnow", "rss", "https://www.perthnow.com.au/news/feed", 450, "", False
 _a("oc_postcourier", "rss", "https://www.postcourier.com.pg/feed/", 450, "", False, "PNG Post-Courier", "oc")
 _a("oc_rnz_pacific", "rss", "https://www.rnz.co.nz/rss/pacific.xml", 450, "", False, "RNZ Pacific", "oc")
 _a("oc_rnz_world", "rss", "https://www.rnz.co.nz/rss/world.xml", 450, "", False, "RNZ World", "oc")
-_a("oc_seven", "rss", "https://7news.com.au/feed", 450, "", False, "7News", "oc")
+_a("oc_seven", "rss", "https://7news.com.au/news/feed", 450, "", False, "7News", "oc")
 _a("oc_smh2", "rss", "https://www.smh.com.au/rss/feed.xml", 450, "", False, "Sydney Morning Herald", "oc")
 _a("oc_theage", "rss", "https://www.theage.com.au/rss/feed.xml", 450, "", False, "The Age", "oc")
 _a("oc_watoday", "rss", "https://www.watoday.com.au/rss/feed.xml", 450, "", False, "WAtoday", "oc")
@@ -938,7 +938,7 @@ _a("cd30_ktsm", "rss", "https://www.ktsm.com/news/feed/", 300, "", False, "KTSM"
 _a("cd30_abc30", "rss", "https://abc30.com/feed/", 300, "", False, "ABC30 Fresno", "na")
 _a("cd30_wbtv", "rss", "https://www.wbtv.com/arc/outboundfeeds/rss/?outputType=xml", 300, "", False, "WBTV", "na")
 # Canada
-_a("cd30_ottcitizen_crime", "rss", "https://ottawacitizen.com/category/news/crime/feed", 300, "", False, "Ottawa Citizen Crime", "na")
+_a("cd30_ottcitizen_crime", "rss", "https://www.cbc.ca/webfeed/rss/rss-canada-ottawa", 300, "", False, "CBC Ottawa", "na")  # CD-115: Ottawa Citizen crime feed 404/301 to HTML; replaced
 _a("cd30_vpd", "rss", "https://vpd.ca/feed/", 600, "crime", True, "Vancouver Police Department", "na")
 _a("cd30_wfp", "rss", "https://www.winnipegfreepress.com/rss/?path=%2Flocal", 300, "", False, "Winnipeg Free Press", "na")
 _a("cd30_citynews_cgy", "rss", "https://calgary.citynews.ca/feed/", 300, "", False, "CityNews Calgary", "na")

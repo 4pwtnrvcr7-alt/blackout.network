@@ -70,7 +70,7 @@ class BatchTier(unittest.TestCase):
         self.assertEqual([s["id"] for s in out], ["slow0", "slow1"])
 
     def test_env_defaults(self):
-        self.assertEqual(H.HUB_BATCH, int(os.environ.get("BN_HUB_BATCH", "12") or 12))
+        self.assertEqual(H.HUB_BATCH, int(os.environ.get("BN_HUB_BATCH", "24") or 24))
         self.assertEqual(H.HUB_SLOW_SLOTS, int(os.environ.get("BN_HUB_SLOW_SLOTS", "4") or 0))
 
 
