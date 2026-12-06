@@ -22,7 +22,6 @@ OFF_TOPIC = [
     ("Bryant retains lead in Sun City despite 1-shot penalty during round 3, DeChambeau 5 shots back", "crime", "Winnipeg Free Press"),
     ("A second-half explosion boosts Abington to D-VI Super Bowl title", "wreck", "MassLive"),
     ("Albuquerque Fire Rescue saves orange tabby stuck in storm drain", "hazard", "KRQE"),
-    ("Alligator found under truck in downtown Sanford amid Lake Monroe flooding", "weather", "FOX 35 Orlando"),
     ("Wildfire deployment revenue to help fund design of future Strathmore fire hall", "weather", "Hamilton Spectator"),
     ("Woke NY mayor sings Antifa's Communist anthem", "conflict", "Daily Mail"),
     ("India's drone makers race to build a home-grown attack fleet", "conflict", "South China Morning Post"),
@@ -32,6 +31,9 @@ OFF_TOPIC = [
     ("North Carolina homeowner spent $12,000 on dirt to fight flooding, then faced a $3,047.50 fine", "weather", "Times of India"),
     ("HT morning brief Dec 5: 13 states to ratify expansion bill cleared by parliament", "wreck", "Hindustan Times"),
     ("Trump's border wall puts access to a Texas Rangers massacre site in doubt", "politics", "Axios"),
+    ("Albuquerque Fire Rescue saves orange tabby stuck in storm drain", "weather", "KRQE"),
+    ("Red Cross, emergency agencies hold flood drill to boost Lagos readiness", "weather", "Punch Nigeria"),
+    ("Heavy rain, thunderstorms expected overnight", "weather", "FOX 2"),
     ("Rubio is right to back Poland on Russian missiles", "conflict", "Washington Post"),
 ]
 
@@ -60,6 +62,19 @@ REAL = [
     ("Veldfire deaths double despite decline in fires, EMA warns", "hazard"),
     ("Gas leak in Leesburg prompts evacuations near Sycolin Road", "wreck"),
     ("Four rescued after boat capsizes on Lake Michigan near Holland", "wreck"),
+    ("Alligator found under truck in downtown Sanford amid Lake Monroe flooding", "weather"),
+    ("Alligator sneaks under truck to escape Florida flooding", "weather"),
+    ("Video shows horse rescued after falling into septic tank pit during Southern California storm", "weather"),
+    ("Flagler County deputies rescue dog trapped in flooded woods", "hazard"),
+    ("Surprise animal sanctuary seeks help after worst flooding in nearly 10 years", "weather"),
+    ("When it rains and floods: Perak shelters 338 evacuees at relief centres, Selangor 129 and Terengganu 55", "weather"),
+    ("Settlers invaded a Palestinian family's home. Then they casually opened fire", "conflict"),
+    ("Florida dog sitter mauled to death by dogs she was looking after on Thanksgiving", "hazard"),
+    ("Father of accused among 32 dead in Odisha hooch tragedy", "hazard"),
+    ("Girl who died crossing Channel was 11 and Turkish", "hazard"),
+    ("Inmate found dead in a bathroom at Santa Martha Acatitla prison: 7 cases in 2026", "crime"),
+    ("Uncle in wheelchair accused of shooting self and niece over dog", "crime"),
+    ("Polish boxer dies after collapsing during fight", "deaths"),
     ("Marlyne Barrett, 'Chicago Med' actress, dies at 48", "deaths"),
     ("Tsunami Information Statement Number 1: 25 miles SW of Haines, Alaska", "quake"),
     ("Back-burning planned for Tasmanian bushfire ahead of severe winds", "weather"),
@@ -93,6 +108,17 @@ class OffTopic(unittest.TestCase):
             self.assertTrue(ok, (t, why))
             self.assertEqual(nk, want, t)
             self.assertEqual(W.fix_key(t, k), want)
+
+    def test_real_local_hazard_incidents_keep_the_weather_tag(self):
+        for t in ("Alligator found under truck in downtown Sanford amid Lake Monroe flooding",
+                  "Flooding keeps parts of State Road 50, State Road 46 closed in Central Florida",
+                  "Seminole County crews rescue 3 stranded drivers as flooding closes roads in Sanford"):
+            ok, nk, why = W.verdict(t, "", "weather", 3, ["FOX 35 Orlando"], ["fox35orlando.com"])
+            self.assertTrue(ok, (t, why))
+            self.assertEqual(nk, "weather")
+        self.assertTrue(W.hazard_incident("Alligator found under truck in downtown Sanford amid Lake Monroe flooding"))
+        self.assertFalse(W.hazard_incident("Flood drill planned for next week"))
+        self.assertFalse(W.hazard_incident("Heavy rain, thunderstorms expected overnight"))
 
     def test_unsure_does_not_publish(self):
         for t in ("Statement on the matter", "Warm, humid with showers ahead of tonight's storms", "Council approves plan for new library"):
