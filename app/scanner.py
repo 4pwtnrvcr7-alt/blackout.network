@@ -841,6 +841,7 @@ def scan(trigger="scheduled"):
         for name, url, why in FAILED_SOURCES:
             c.execute("INSERT OR REPLACE INTO source_health VALUES(?,?,?,?,?,?,?,?)", (name, url, -1, 0, iso(now()), None, why, "disabled after test"))
         purge_bulk_offtopic(c)
+        rerank_bulk_background(c)
         cut = iso(now() - timedelta(days=HISTORY_D))
         c.execute("DELETE FROM alerts WHERE COALESCE(event_time, first_seen) < ? AND last_seen < ?", (cut, cut))
         c.execute("DELETE FROM clusters WHERE cluster_id NOT IN (SELECT DISTINCT cluster_id FROM alerts WHERE cluster_id IS NOT NULL)")
@@ -859,6 +860,24 @@ def scan(trigger="scheduled"):
         return {"status": "error", "error": str(ex)}
     finally:
         SCAN_LOCK.release()
+
+def rerank_bulk_background(c):
+    """CD-115 step 4 (Dec 6 2026): bulk-only clusters stored as background (watchlist=2, rank 0-1) before the rank floor existed are re-scored
+    once so they reach /wire like new ones (bulk_strict already vetted them; the purge above just re-checked them). Last 48 h only, 400 per scan.
+    Clusters that stay rank<=1 are not repeated because only the bulk-only ones change (they get watchlist 1). BN_BULK_RERANK=0 turns it off."""
+    if os.environ.get("BN_BULK_RERANK", "1") == "0" or os.environ.get("BN_BULK_RANK_FLOOR", "2") == "0":
+        return 0
+    try:
+        cut = iso(now() - timedelta(hours=48))
+        ids = [r[0] for r in c.execute(
+            "SELECT cl.cluster_id FROM clusters cl WHERE cl.watchlist=2 AND cl.first_seen>=? "
+            "AND EXISTS (SELECT 1 FROM alerts a WHERE a.cluster_id=cl.cluster_id AND a.extra LIKE '%\"bulk\": true%') "
+            "AND NOT EXISTS (SELECT 1 FROM alerts b WHERE b.cluster_id=cl.cluster_id AND b.extra NOT LIKE '%\"bulk\": true%') LIMIT 400", (cut,))]
+        for cid in ids: rebuild_cluster(c, cid)
+        if ids: print(f"bulk rerank: rebuilt {len(ids)} background bulk clusters", flush=True)
+        return len(ids)
+    except Exception as ex:
+        print(f"bulk rerank failed: {type(ex).__name__}: {ex}", flush=True); return 0
 
 def purge_bulk_offtopic(c):
     """CD-108 (Dec 5 2026, Matt: off-topic stories never reach /wire, the map or X): drop stored bulk-feed items whose headline fails
