@@ -795,6 +795,7 @@
     var tgt = null;
     if (st.follow) added.forEach(function (o) { if (pass(o, null, cut) && (!tgt || o.ts >= tgt.ts)) tgt = o; });   /* the newest pin that passes the filters */
     if (tgt && !(pipeFly.id && tgt.id === pipeFly.id) && !(typeof critWill === "function" && critWill({ id: tgt.id, r: tgt.r, fs: tgt.fs || tgt.t, t: tgt.t }))) followTo(tgt);   /* a pin that raises the critical alert is flown to by the alert itself at 0 */
+    if (!tgt) tgt = landFly(added, cut);
     added.forEach(function (o, i) { if (pass(o, null, cut)) setTimeout(function () { ripple(o); toast(o); }, i * 450 + (o === tgt && !reduce ? 900 : 0)); });
     added.forEach(function (o) { if (typeof critFlash === "function") critFlash({ id: o.id, r: o.r, fs: o.fs || o.t, t: o.t, _qa: o._qa, h: o.h, loc: o.loc }); });
     setTimeout(function () { setPts(); }, 95000);   /* new-pin glow fades */
@@ -809,8 +810,21 @@
     var o = byId[id];
     if (!o) { if (n < 16) { if (n === 2 || n === 6 || n === 10) liveWire(); setTimeout(function () { pipeFlyGo(id, n + 1); }, 1000); } else pipeFly.id = ""; return; }
     pipeFly.id = "";
-    if ((NS && NS.down > 0) || Date.now() - lastInt < 3500 || !pass(o, null, timeCut())) return;   /* user is on the map, or filtered it out: leave it alone */
+    if (pipeTouching() || !pass(o, null, timeCut())) return;   /* user is on the map, or filtered it out: leave it alone */
     followTo(o, true);
+  }
+  /* a finger counts as down only while the last map touch is recent (iOS can drop a pointerup, which would otherwise freeze every flight) */
+  function pipeTouching() { var q = Date.now() - lastInt; return q < 3500 || (!!NS && NS.down > 0 && q < 15000); }
+  /* Dec 6 2026 (t30u): a pushed story only becomes a pin when the Wire serves it (often 1-3 minutes after the ticker says Pushed, in batches), far past
+     the 16 s the pipe-id wait allows. So every NEW pin that lands from the live read also flies the globe there (newest of the batch), whatever the Live Follow switch says. */
+  function landFly(added, cut) {
+    if (pipeFlyOff() || !ready || !map || storyHold || st.follow || pipeTouching()) return null;
+    var best = null, now = Date.now();
+    added.forEach(function (o) { if (o.nw && now - (Date.parse(o.fs || o.t) || 0) < 45 * 60000 && pass(o, null, cut) && (!best || o.ts >= best.ts)) best = o; });
+    if (!best) return null;
+    if (pipeFly.id === best.id) pipeFly.id = "";
+    if (typeof critWill === "function" && critWill({ id: best.id, r: best.r, fs: best.fs || best.t, t: best.t })) return null;
+    followTo(best, true); return best;
   }
   function pipeFlyArm(id) { if (!id || pipeFlyOff()) return; pipeFly.id = id; setTimeout(function () { pipeFlyGo(id, 0); }, 400); }
   /* Follow new pins (off by default): glide the camera (globe or flat) to the newest pin at a zoom where the drop and ripple read clearly */
