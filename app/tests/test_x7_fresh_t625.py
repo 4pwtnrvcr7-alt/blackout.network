@@ -90,12 +90,25 @@ class FreshFeed(unittest.TestCase):
             return {"now": 1.0, "items": [{"id": "h-1", "item": mk("h-1", r=7), "tr": {"accepted": 190.0, "released": 192.0, "listed": 194.0, "page_ok": True}},
                                           {"id": "h-2", "item": mk("h-2", r=5), "tr": {"accepted": 190.0, "released": 192.0, "listed": 195.0}}]}
         got = []
-        with mock.patch.dict(os.environ, live_env(tempfile.mkdtemp())):
+        with mock.patch.dict(os.environ, live_env(tempfile.mkdtemp(), X7_FRESH_COALESCE_S="0")):
             P.fresh_step(P.cfg(), caller=caller, offerer=lambda items: got.append([i["id"] for i in items]) or ["rec"])
         self.assertEqual(sent, [("/internal/x7/fresh", 100.0)])
         self.assertEqual(got, [["h-1"]])                                  # rank 5 is never offered
         self.assertEqual(P.FRESH["since"], 195.0)
         self.assertEqual(P._FRESH_TR["h-1"]["released"], 192.0)
+
+    def test_burst_siblings_are_collected_into_one_batch(self):
+        calls = []
+        def caller(c, path, payload, timeout=30):
+            calls.append(payload["wait"])
+            if len(calls) == 1: return {"items": [{"id": "h-1", "item": mk("h-1", r=8), "tr": {"listed": 200.0}}]}
+            return {"items": [{"id": "h-2", "item": mk("h-2", r=7), "tr": {"listed": 200.2}}, {"id": "h-1", "item": mk("h-1", r=8), "tr": {"listed": 200.0}}]}
+        got = []
+        with mock.patch.dict(os.environ, live_env(tempfile.mkdtemp(), X7_FRESH_COALESCE_S="0.05")):
+            P.fresh_step(P.cfg(), caller=caller, offerer=lambda items: got.append([i["id"] for i in items]) or [])
+        self.assertEqual(got, [["h-1", "h-2"]])                           # one offer, no duplicate
+        self.assertEqual(calls[1], 0.0)                                   # the second read does not long-poll
+        self.assertEqual(P.FRESH["since"], 200.2)
 
     def test_empty_round_offers_nothing(self):
         called = []

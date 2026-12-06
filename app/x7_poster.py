@@ -2219,8 +2219,19 @@ def fresh_step(c=None, caller=None, offerer=None):
     items, trs = fetch_fresh(c, FRESH["since"], caller=caller)
     if not items: return []
     for sid, tr in trs.items():
-        _FRESH_TR[sid] = tr
         FRESH["since"] = max(FRESH["since"], float(tr.get("listed") or 0))
+    co = float(os.environ.get("X7_FRESH_COALESCE_S", "0.5") or 0)
+    if co > 0:                      # siblings of one burst (a tornado outbreak) are listed milliseconds apart: collect them so they build and post as ONE batch
+        time.sleep(co)
+        try:
+            i2, t2 = fetch_fresh(c, FRESH["since"], wait=0.0, caller=caller)
+            have = {it["id"] for it in items}
+            items += [it for it in i2 if it["id"] not in have]; trs.update(t2)
+            for tr in t2.values(): FRESH["since"] = max(FRESH["since"], float(tr.get("listed") or 0))
+        except Exception:
+            pass
+    for sid, tr in trs.items():
+        _FRESH_TR[sid] = tr
     if len(_FRESH_TR) > 200:
         for k in list(_FRESH_TR)[:100]: _FRESH_TR.pop(k, None)
     items = [it for it in items if int(it.get("r") or 0) >= c["min_rank"]]
