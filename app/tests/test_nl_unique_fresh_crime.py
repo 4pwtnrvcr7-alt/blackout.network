@@ -288,5 +288,15 @@ class CrimeFloorGate(unittest.TestCase):
         iss["crime"] = {"items": []}
         self.assertFalse(any("crime section" in b for b in N.brief_floor_blockers(iss, N.cfg())))  # readers who did not opt in are unchanged
 
+class ProbeLedgerCheck(_Ledger):
+    def test_reports_a_picture_the_ledger_already_holds_and_never_writes(self):
+        IL.add("https://blackout.network/bnt/media/a.jpg", "sha-a", "x7:1", 1234, 5678, "x7")
+        n0 = IL.count()
+        out = N.probe_ledger_check([{"url": "https://blackout.network/bnt/media/a.jpg", "sha": "sha-a", "dh": 1234, "ph": 5678},
+                                    {"url": "https://blackout.network/bnt/media/b.jpg", "sha": "sha-b", "dh": 0x7FFFFFFF00000000, "ph": 0x5555555555555555}])
+        self.assertIsNotNone(out["results"][0]["dup"]); self.assertIsNone(out["results"][1]["dup"])
+        self.assertEqual(IL.count(), n0)
+
+
 if __name__ == "__main__":
     unittest.main()

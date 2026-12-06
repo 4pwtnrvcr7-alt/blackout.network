@@ -4143,6 +4143,20 @@ def crime_diag(sub, at, c):
         out["error"] = f"{type(ex).__name__}: {ex}"[:300]
     return out
 
+def probe_ledger_check(items):
+    """Read-only (dry-run proof): for each {url, sha, dh, ph} the box hashed from the public site, does the persistent image ledger already hold that picture for
+    ANYTHING (same URL, same file bytes, or a near-duplicate by dHash/pHash)? -> {"n_ledger": rows, "results": [{"url", "dup": row-or-None}]}. Never writes."""
+    import image_ledger as IL
+    res = []
+    for it in list(items or [])[:60]:
+        try:
+            dh = it.get("dh"); ph = it.get("ph")
+            dup = IL.find_dup(url=it.get("url") or "", sha=it.get("sha") or "", dh=int(dh) if dh is not None else None, ph=int(ph) if ph is not None else None, story="nl:probe-readonly")
+        except Exception as ex:
+            dup = {"error": f"{type(ex).__name__}: {ex}"[:120]}
+        res.append({"url": it.get("url"), "dup": dup})
+    return {"n_ledger": IL.count(), "results": res}
+
 def probe_subscriber(email, slot=None):
     """Read-only dry run for ONE active subscriber, through the same audience -> build_issue -> render -> qa_gate path a scheduled send uses.
     Never sends, never writes a send/sent_items/mail_log row. -> dict of facts (no address, no HTML) so a missing weather or crime section
