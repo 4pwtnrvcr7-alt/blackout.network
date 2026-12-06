@@ -796,6 +796,7 @@ def rank_cluster(rows, exs, score, conf, nf, official, news_only, rising, tiers)
     if not official and tiers <= {"news", "social", "aggregate"} and not re.search(BOOST_RX, text, re.I):
         if re.search(TRIVIA_RX, text, re.I): r = 0
         elif not re.search(THREAT_RX, text, re.I): r = min(r, 1)
+    if exs and all(e.get("bulk") for e in exs): r = min(r, 6)   # CD-108: bulk-feed-only clusters never reach rank 7+ / x7 without a core source
     return max(0, min(10, int(r)))
 
 # ---------------------------------------------------------------- scan

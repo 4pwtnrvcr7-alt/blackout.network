@@ -15,9 +15,22 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 import requests
 import scanner as S
+try:
+    import ml_classify as ML
+except Exception:   # never let the classifier take the scanner down
+    ML = None
+try:
+    import bulk_strict as STRICT
+except Exception:
+    STRICT = None
+STRICT_ON = os.environ.get("BN_BULK_STRICT", "1") != "0"
+if os.environ.get("BN_BULK_ML", "0") != "1":   # Dec 5 2026 dry run: multilingual keyword match was ~50% precise (sport, film, economy hits); off until it passes QA
+    ML = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LIST = os.path.join(os.path.dirname(HERE), "bulk_feeds.jsonl")
+LIST = os.path.join(os.path.dirname(HERE), os.environ.get("BN_BULK_LIST", "bulk_feeds.jsonl"))   # main scanner: bulk_feeds.jsonl; shard worker: bulk_feeds_shard1.jsonl
+REMOTE = (os.environ.get("BN_BULK_REMOTE_URL") or "").rstrip("/")          # main scanner pulls the shard worker's items from here (GET /items)
+TOKEN = os.environ.get("BN_BULK_TOKEN", "")
 UA = {"User-Agent": "Mozilla/5.0 (BlackoutNetwork early-warning research monitor; +https://blackout.network)",
       "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.5"}
 CYCLE_S = int(os.environ.get("BN_BULK_CYCLE_S", "600") or 600)
@@ -30,6 +43,7 @@ MAXAGE_D = 2
 PER_HOST = 2
 ST = {"started": False, "configured": 0, "cycles": 0, "last": {}}
 _BUF, _SEEN, _COND, _TITLES, _GRAMDOM = deque(maxlen=20000), {}, {}, set(), {}
+_SD = [0, []]   # strict-filter drops this cycle: count, sample titles
 _LK = threading.Lock(); _HOSTSEM = {}
 
 THREAT = re.compile(r"\b(killed|dead|deaths?|died|casualt|injur|wounded|evacuat|missile|airstrike|strikes?|attack|shelling|drone|troops|invasion|war\b|"
@@ -39,7 +53,9 @@ THREAT = re.compile(r"\b(killed|dead|deaths?|died|casualt|injur|wounded|evacuat|
                     r"nuclear|radiation|chemical|spill|derail|ebola|marburg|h5n1|bird flu|cholera|mpox|measles|plague|hijack|warship|ceasefire|"
                     r"protest|crackdown|explosi|missing|rescue|collapsed|landslide|blaze|power cut)", re.I)
 NOISE = re.compile(r"\b(podcast|quiz|recipe|recipes|cheesecake|review|opinion|horoscope|crossword|in pictures|watch:|live blog|sport|football|soccer|cricket|nba|nfl|"
-                   r"oscar|celebrity|thesis|dissertation|seminar|lecture|webinar|conference|workshop|book|novel|album|concert|festival|fashion|gaming|game|games|movie|deals?|guide|hacks?|hackathon|tinder|eshop|trailer|season|episode|wedding)\b", re.I)
+                   r"oscar|celebrity|thesis|dissertation|seminar|lecture|webinar|conference|workshop|book|novel|album|concert|festival|fashion|gaming|game|games|movie|deals?|guide|hacks?|hackathon|tinder|eshop|trailer|season|episode|wedding|"
+                   r"wins?|won|beat|beats|team|teams|match|league|cup|coach|players?|goals?|derby|tournament|olympics?|transfer|tribute|christmas|charity|awards?|"
+                   r"selected|selection|anniversary|bus strikes?|rail strikes?|strike action|walkout|horror film|star wars|solar war|price war|trade war|culture war)\b", re.I)
 
 def enabled():
     return os.environ.get("BN_BULK", "1") != "0" and not os.path.exists(os.path.join(HERE, "sources_bulk_off")) and os.path.exists(LIST)
@@ -101,7 +117,15 @@ def _items(feed, rows):
         if nid in seen: continue
         seen.add(nid)
         desc = S.strip(e.get("description") or e.get("summary") or e.get("content"))[:400]
-        if not THREAT.search(title) or NOISE.search(title): continue       # same relevance rails as the wide-net news feeds (title must read as a threat/incident)
+        if NOISE.search(title): continue
+        en = bool(THREAT.search(title))                                    # English incident headline (same rails as the wide-net news feeds)
+        mcat = None if en or ML is None else ML.classify(title, desc)      # else: multilingual incident keywords (es, fr, de, ru, ar, zh, ja, ...)
+        if not en and not mcat: continue
+        if STRICT_ON and (STRICT is None or not STRICT.strict(title)):   # only high-confidence incident headlines publish; the rest is logged
+            with _LK:
+                _SD[0] += 1
+                if len(_SD[1]) < 8: _SD[1].append(title[:90])
+            continue
         nt = re.sub(r"[^a-z0-9 ]", "", title.lower())[:90]
         with _LK:
             if nt in _TITLES: continue                                     # same headline from another feed this cycle
@@ -110,8 +134,8 @@ def _items(feed, rows):
         with _LK:
             if any(len(_GRAMDOM.get(g, ())) >= 3 and dom not in _GRAMDOM[g] for g in gr): continue   # templated spam / syndicated copy seen on 3+ other domains
             for g in gr: _GRAMDOM.setdefault(g, set()).add(dom)
-        cat = S.classify(title + " " + desc, "other")
-        if cat == "other": continue
+        cat = S.classify(title + " " + desc, "other") if en else mcat
+        if cat == "other" or not cat: continue
         out.append(S.item(feed.get("site") or fam, fam, "bulk|" + nid, title, cat, link, t, location=None, base=5, official=False,
                           extra={"tier": "news", "bulk": True, "cc": feed.get("cc"), "desc": desc[:200]}))
         if len(out) >= PER_FEED: break
@@ -120,7 +144,7 @@ def _items(feed, rows):
 
 def _cycle(feeds):
     if len(_TITLES) > 60000: _TITLES.clear()
-    _GRAMDOM.clear()
+    _GRAMDOM.clear(); _SD[0] = 0; _SD[1].clear()
     t0 = time.monotonic(); ok = fail = n_items = 0; fails = {}
     with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="bulk") as ex:
         for feed, good, res in ex.map(_one, feeds):
@@ -131,9 +155,10 @@ def _cycle(feeds):
                 fail += 1; fails[res.split(":")[0]] = fails.get(res.split(":")[0], 0) + 1
     el = round(time.monotonic() - t0, 1)
     ST["cycles"] += 1
-    ST["last"] = {"configured": len(feeds), "fetched": ok + fail, "ok": ok, "fail": fail, "new_items": n_items, "cycle_s": el, "fail_kinds": fails}
+    ST["last"] = {"configured": len(feeds), "fetched": ok + fail, "ok": ok, "fail": fail, "new_items": n_items, "cycle_s": el, "fail_kinds": fails,
+                  "strict_dropped": _SD[0], "strict_dropped_sample": list(_SD[1])}
     print(f"bulk watchdog: configured={len(feeds)} fetched={ok + fail} ok={ok} fail={fail} new_items={n_items} cycle_s={el} "
-          f"fail_kinds={dict(sorted(fails.items(), key=lambda kv: -kv[1])[:6])}", flush=True)
+          f"fail_kinds={dict(sorted(fails.items(), key=lambda kv: -kv[1])[:6])} strict_dropped={_SD[0]} sample={_SD[1][:5]}", flush=True)
     if ok + fail < len(feeds): print(f"ALERT bulk watchdog: fetched {ok + fail} < configured {len(feeds)}", flush=True)
     if el > CYCLE_S: print(f"ALERT bulk watchdog: cycle {el}s exceeds {CYCLE_S}s", flush=True)
 
@@ -155,20 +180,50 @@ def _start():
         ST["started"] = True
     threading.Thread(target=_loop, name="bulk-fetch", daemon=True).start()
 
+_RING, _SEQ = deque(maxlen=20000), [0]
+def take_since(since):
+    """Shard worker side: items with seq > since (moved out of _BUF into a numbered ring so a failed GET loses nothing)."""
+    with _LK:
+        while True:
+            try: it = _BUF.popleft()
+            except IndexError: break
+            _SEQ[0] += 1; _RING.append((_SEQ[0], it))
+        out = [it for q, it in _RING if q > since][:DRAIN_MAX]
+        last = max([q for q, _ in _RING if q > since][:DRAIN_MAX] or [since])
+    return out, last
+
+_REMOTE_ST = {"since": 0, "ok": 0, "fail": 0, "last_err": None, "last_n": 0, "remote": {}}
+def _pull_remote():
+    if not REMOTE: return []
+    try:
+        r = requests.get(f"{REMOTE}/items", params={"since": _REMOTE_ST["since"]}, headers={"X-BN-Bulk-Token": TOKEN, **UA}, timeout=(5, 25))
+        r.raise_for_status(); j = r.json()
+        if j.get("since") is not None and int(j["since"]) < _REMOTE_ST["since"]: _REMOTE_ST["since"] = 0   # shard restarted: its numbering restarted
+        _REMOTE_ST.update(since=int(j.get("last") or _REMOTE_ST["since"]), ok=_REMOTE_ST["ok"] + 1, last_n=len(j.get("items") or []), remote=j.get("stats") or {})
+        return [it for it in (j.get("items") or []) if isinstance(it, dict) and it.get("id") and it.get("title")]
+    except Exception as ex:
+        _REMOTE_ST.update(fail=_REMOTE_ST["fail"] + 1, last_err=f"{type(ex).__name__}: {str(ex)[:100]}")
+        print(f"bulk: shard pull failed: {_REMOTE_ST['last_err']}", flush=True)
+        return []
+
 def drain():
-    _start(); allv = []
+    _start(); allv = _pull_remote()
     while True:
         try: allv.append(_BUF.popleft())
         except IndexError: break
     allv.sort(key=lambda it: it.get("event_time") or "", reverse=True)
     out, rest = allv[:DRAIN_MAX], allv[DRAIN_MAX:]
     for it in reversed(rest): _BUF.appendleft(it)          # backlog waits for the next cycle (bounded by the deque)
-    return out, {"backlog": len(rest), "bulk_configured": ST["configured"], **ST["last"]}
+    rs = _REMOTE_ST["remote"].get("last") or {}
+    print(f"bulk drain: local_configured={ST['configured']} shard_configured={_REMOTE_ST['remote'].get('configured', 0)} "
+          f"total_configured={ST['configured'] + int(_REMOTE_ST['remote'].get('configured') or 0)} shard_fetched={rs.get('fetched')} shard_ok={rs.get('ok')} "
+          f"shard_cycle_s={rs.get('cycle_s')} shard_items={_REMOTE_ST['last_n']} shard_pull_fail={_REMOTE_ST['fail']} handed={len(out)} backlog={len(rest)}", flush=True)
+    return out, {"backlog": len(rest), "bulk_configured": ST["configured"], "shard": {k: v for k, v in _REMOTE_ST.items() if k != "remote"}, **ST["last"]}
 
 def sources():
     if not enabled(): return []
     try: n = len(load())
     except Exception: n = 0
-    return [(f"[bulk] directory feeds ({n} RSS/Atom feeds, own fetcher)", "bulk_feeds.jsonl", drain)]
+    return [(f"[bulk] directory feeds ({n} RSS/Atom feeds, own fetcher)" + (" + shard worker" if REMOTE else ""), os.path.basename(LIST), drain)]
 
 BULK_SOURCES = sources()
