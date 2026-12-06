@@ -122,5 +122,47 @@ class Bulk(unittest.TestCase):
         b, last2 = B.take_since(last); self.assertEqual(b, []); self.assertEqual(last2, last)
         c, _ = B.take_since(0); self.assertEqual(len(c), 3)   # a lost response can be re-read
 
+    # ---- CD-115 (Dec 6 2026): strict v2, bounded per-feed memory, THREAT bypass
+    def test_strict_v2_has_zero_false_positives_on_labelled_headlines(self):
+        import bulk_strict as ST
+        fx = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "bulk_strict_labels_20261206.json"), encoding="utf-8"))
+        rows = fx["train"] + fx["heldout"]
+        self.assertGreaterEqual(len(rows), 600)
+        fp = [r["t"] for r in rows if not r["y"] and ST.strict_v2(r["t"])]
+        self.assertEqual(fp, [])
+        self.assertLessEqual(len([r for r in fx["fresh"] if not r["y"] and ST.strict_v2(r["t"])]), 1)
+        tp = sum(1 for r in rows if r["y"] and ST.strict_v2(r["t"])); pos = sum(1 for r in rows if r["y"])
+        self.assertGreaterEqual(tp / pos, 0.70)      # v1 recall on the same set was ~0.36
+        with mock.patch.dict(os.environ, {"BN_BULK_STRICT_V2": "0"}):
+            self.assertEqual(ST.strict("Plane crashes into home near Phoenix airport"), ST.strict_v1("Plane crashes into home near Phoenix airport"))
+
+    def test_wire_strict_leak_labels_never_pass_v2(self):
+        import bulk_strict as ST
+        fx = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "wire_strict_labels_20261205.json"), encoding="utf-8"))
+        leaks = [x if isinstance(x, str) else x.get("title", "") for x in fx["leaks"]]
+        self.assertEqual([t for t in leaks if ST.strict_v2(t)], [])
+
+    def test_seen_memory_trims_oldest_instead_of_forgetting_everything(self):
+        feed = {"url": "https://mem.example.com/feed/", "site": "Mem", "cc": "US"}
+        with mock.patch.object(B, "SEEN_KEEP", 50):
+            B._items(feed, S.rss_items(rss([f"Story number {i} about the council budget" for i in range(60)])))
+            seen = B._SEEN[feed["url"]]
+            self.assertEqual(len(seen), 50)
+        with mock.patch.object(B, "SEEN_KEEP", 0):
+            B._SEEN.clear(); B._items(feed, S.rss_items(rss([f"Story number {i} about the council budget" for i in range(401)])))
+            self.assertEqual(len(B._SEEN[feed["url"]]), 0)   # legacy clear-at-400 behind BN_BULK_SEEN_KEEP=0
+
+    def test_strict_v2_headline_without_threat_keyword_still_publishes(self):
+        t = "Pedestrian fatally struck by SUV on Colonial Drive in Orlando"
+        self.assertIsNone(B.THREAT.search(t))
+        feed = {"url": "https://ny.example.com/feed/", "site": "NY", "cc": "US"}
+        out = B._items(feed, S.rss_items(rss([t])))
+        with mock.patch.object(B, "V2_BYPASS", False):
+            B._SEEN.clear(); B._TITLES.clear(); off = B._items(feed, S.rss_items(rss([t])))
+        self.assertEqual(off, [])
+        self.assertEqual([(o["title"], o["category"]) for o in out], [(t, "other")])
+        with mock.patch.object(B, "V2_OTHER", False):
+            B._SEEN.clear(); B._TITLES.clear(); self.assertEqual(B._items(feed, S.rss_items(rss([t]))), [])
+
 if __name__ == "__main__":
     unittest.main()
