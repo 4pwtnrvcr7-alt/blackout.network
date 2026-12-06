@@ -803,7 +803,8 @@ def _page_junk(r):
     return False
 
 _SXH = {}
-_SXH_DEDICATED = ("obituary", "patent", "patents", "financial", "space weather", "spiritual/religious", "people", "ufo/uap", "political")
+# Dec 5 2026 (CD-111 v2): "political" and "ufo/uap" are no longer exempt - the Dec 5 audit found letters, opinion, questions and ceremony items leaking through those two beats.
+_SXH_DEDICATED = ("obituary", "patent", "patents", "financial", "space weather", "spiritual/religious", "people")
 
 def _strict_hide(r):
     """True when wire_strict says the row is off-topic for its category (read-time twin of the ingest gate, so scanner rows
@@ -1268,6 +1269,11 @@ def _item(r, archive, warm_budget=None, compute=None, apply_verdict=True):
                 d["g"] = region_key(nl, title, la, lo)
         except Exception:
             pass
+    try:   # Dec 5 2026 (CD-111 v2, Matt): the validator / wire_check tag above can re-file a clear incident ("killed" -> conflict); the strict gate has the last word
+        import wire_strict as _WSX2
+        d["k"] = _WSX2.fix_key(d.get("h") or title, d["k"])
+    except Exception:
+        pass
     try:
         hid = False
         try:

@@ -4,6 +4,7 @@ Proves: (1) the in-memory public gate answers exactly like story_writer.allow();
 holds the story_writer database never raise 'database is locked', never open a story_writer connection or take its
 lock on the request path, and stay under 1 s; (3) rows with fewer than 3 tags are cached, not recomputed.
 """
+from unittest import mock
 import json, os, sqlite3, sys, tempfile, threading, time, unittest
 os.environ["BN_WIRE_VALIDATE"] = "0"   # these cover paging/speed/gate; the pre-publish validator has tests/test_wire_check.py
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,6 +44,7 @@ def build():
 class Speed(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        _p = mock.patch.dict(os.environ, {"BN_WIRE_STRICT": "0", "BN_MAP_STRICT": "0"}); _p.start(); cls.addClassCleanup(_p.stop)   # synthetic headlines: the strict gate has its own tests (test_wire_strict)
         # other test modules (same process) change these env vars and cached config: pin ours again
         cls.env = {k: os.environ.get(k) for k in ("BN_WRITER_DB", "BN_XTAGS_DB", "BN_CARD_GATE", "BN_PUBLISH_GATE")}
         os.environ.update({"BN_WRITER_DB": os.path.join(D, "story_writer.db"), "BN_XTAGS_DB": os.path.join(D, "xtags.db"), "BN_CARD_GATE": "0", "BN_PUBLISH_GATE": "1"})

@@ -90,6 +90,7 @@ class WindowRows(unittest.TestCase):
 
 class Payload(unittest.TestCase):
     def setUp(self):
+        _p = mock.patch.dict(os.environ, {"BN_WIRE_STRICT": "0", "BN_MAP_STRICT": "0"}); _p.start(); self.addCleanup(_p.stop)   # synthetic headlines: the strict gate has its own tests (test_wire_strict)
         reset_hx([mk("h%d" % i, 6 * i + 3.5) for i in range(160)])
         self.body = {"source": "wire", "cols": ["id", "lat", "lon", "rank", "cat", "t", "title", "place", "prec", "watch", "src", "url", "cc", "fam"], "rows": []}
         base = [mk("n%d" % i, 0.5 + i) for i in range(500)]

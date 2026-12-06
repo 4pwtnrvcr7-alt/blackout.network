@@ -1,5 +1,6 @@
 """Dec 3 2026 (Matt t452u/t453u): /map right-side control dock markup, and the stale-while-revalidate base build in heat3.payload."""
 import os, re, sys, threading, time, unittest
+from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import heat3
 
@@ -68,6 +69,7 @@ class Column(unittest.TestCase):
 class Swr(unittest.TestCase):
     def setUp(self):
         import signal_map
+        _p = mock.patch.dict(os.environ, {"BN_WIRE_STRICT": "0", "BN_MAP_STRICT": "0"}); _p.start(); self.addCleanup(_p.stop)   # synthetic headlines: the strict gate has its own tests (test_wire_strict)
         self.sm = signal_map; self.orig = (signal_map.heat_payload, heat3.convert, heat3.wire_fill)
         heat3._C.update(src=None, v=None, hv=0, hr=0, older=None, bt=0.0); heat3._WC.clear(); heat3._WLAST.clear()
         self.calls = 0; self.delay = 0.0; self.gen = 0
