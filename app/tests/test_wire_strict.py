@@ -161,6 +161,17 @@ class ReadTimeAndIngest(unittest.TestCase):
         c.execute("INSERT INTO t VALUES (?,?,?,?,?,1)", (cid, title, cat, rank, json.dumps([{"url": "https://example.com/a", "source": source}])))
         return c.execute("SELECT * FROM t").fetchone()
 
+    def test_hide_judges_the_rebuilt_headline(self):
+        import wire_timeline as WT
+        row = self._row("s-20", "Elk illegally killed in Payson, Arizona", "Crime", 4, "FOX 10 Phoenix")
+        self.assertFalse(WT._strict_hide(row))
+        orig = WT._gate_h
+        WT._gate_h = lambda h, k, loc, src, s: "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA"
+        try:
+            self.assertTrue(WT._strict_hide(self._row("s-21", "Elk illegally killed in Payson, Arizona", "Crime", 4, "FOX 10 Phoenix")))
+        finally:
+            WT._gate_h = orig
+
     def test_read_time_hide(self):
         import wire_timeline as WT
         self.assertTrue(WT._strict_hide(self._row("s-1", "More than 150 garden gnomes stolen from Derbyshire roundabout", "Crime", 3, "Times of India")))
@@ -290,6 +301,12 @@ class MapScrub(unittest.TestCase):
         self.assertEqual([r[0] for r in out["rows"]], ["m-1", "m-2", "m-3", "m-4"])
         again = heat3._strict_scrub(out)           # nothing to drop: the same body comes back
         self.assertIs(again, out)
+
+    def test_map_rows_carry_the_category_the_headline_supports(self):
+        import heat3
+        body = {"cols": heat3.COLS, "rows": [self._row("m-20", "Three killed as SUV crushed between two container trucks on Pune-Nashik highway", "conflict")]}
+        out = heat3._scrub(body)
+        self.assertEqual(out["rows"][0][heat3.COLS.index("k")], "wreck")
 
     def test_kill_switch(self):
         import heat3

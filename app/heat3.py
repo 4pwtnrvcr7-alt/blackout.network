@@ -1481,6 +1481,7 @@ def _strict_scrub(v):
                 try:
                     cid = row[ii]; sig = (row[hi], row[ki], row[ri], row[ci])
                     db = dbrows.get(cid)
+                    newk = ""
                     if db is not None and WT is not None:
                         hide = bool(WT._strict_hide(db))
                     else:
@@ -1502,19 +1503,29 @@ def _strict_scrub(v):
                             ok, _k, _why = WSX.verdict(title, "", WT._cat_key_base(row[ki], title, False) if WT is not None else row[ki],
                                                        int(row[ri] or 0), [row[ci]] if row[ci] else [], [m.group(1).lower()] if m else [])
                             hide = not ok
-                    _SS[cid] = (sig, hide)
+                    if not hide and WT is not None and WSX.is_english(row[hi] or ""):
+                        try:      # the category the headline supports (the map's own k can still carry the pre-gate tag)
+                            nk = WSX.fix_key(row[hi] or "", row[ki] or "")
+                            if nk and nk != row[ki]:
+                                newk = nk
+                        except Exception:
+                            pass
+                    _SS[cid] = (sig, hide, newk)
                 except Exception:
                     pass
-        keep = []
+        keep = []; changed = False
         for row in rows:
             try:
                 e = _SS.get(row[ii])
                 if e is not None and e[1]:
+                    changed = True
                     continue
+                if e is not None and e[2] and e[2] != row[ki]:
+                    row = list(row); row[ki] = e[2]; changed = True
             except Exception:
                 pass
             keep.append(row)
-        if len(keep) == len(rows):
+        if not changed:
             return v
         out = dict(v)
         out["rows"] = keep
@@ -1525,7 +1536,7 @@ def _strict_scrub(v):
 
 def _scrub(v, cold=None):
     """strict gate first (drops off-topic rows), then the headline gate (count in == count out)."""
-    return _hq_scrub(_strict_scrub(v), cold)
+    return _strict_scrub(_hq_scrub(_strict_scrub(v), cold))      # again after the headline gate: a rebuilt headline is judged too
 
 
 def payload(qs=None):
