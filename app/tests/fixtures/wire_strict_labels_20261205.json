@@ -1,5080 +1,5185 @@
 {
-"note": "Hand labels, Dec 5 2026 9:25-10:30 PM ET (CD-111 v2). leaks = real off-topic stories that must stay hidden; incidents = real incidents / on-topic stories that must show (gate false positives) with acceptable keys; retags = stories that stay visible under one of the given keys, or must hide when keys is empty.",
-"leaks": [
-{
-"h": "OSNI would have passed a nuclear submarine at speeds greater than the speed of sound",
-"k": "conflict",
-"r": 3,
-"src": [
-"Revista UFO Brasil"
-],
-"hosts": [
-"ufo.com.br"
-]
-},
-{
-"h": "President Ramaphosa to attend High-Level Conference on Humanity in War in Jordan",
-"k": "conflict",
-"r": 3,
-"src": [
-"Presidency of South Africa"
-],
-"hosts": [
-"www.thepresidency.gov.za",
-"www.thepresidency.gov.za"
-]
-},
-{
-"h": "Trump Calls Iran War’s Political Toll a ‘Small Price to Pay’ and Hints at Full-Scale War",
-"k": "conflict",
-"r": 3,
-"src": [
-"The New York Times Politics",
-"The Straits Times"
-],
-"hosts": [
-"www.nytimes.com",
-"www.straitstimes.com",
-"www.nytimes.com"
-]
-},
-{
-"h": "Behind the Mobilization: Yearlong Preparation Drives Readiness for Deploying Army Sustainment Command",
-"k": "conflict",
-"r": 3,
-"src": [
-"US Army news"
-],
-"hosts": [
-"www.army.mil",
-"www.army.mil"
-]
-},
-{
-"h": "Uzbekistan establishes Nuclear Society for peaceful nuclear use",
-"k": "conflict",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az",
-"www.trend.az"
-]
-},
-{
-"h": "Nansen Award honours five refugee advocates",
-"k": "conflict",
-"r": 3,
-"src": [
-"Vatican News"
-],
-"hosts": [
-"www.vaticannews.va"
-]
-},
-{
-"h": "Inside Putin's struggling Kremlin war machine as Russian recruiters take drastic steps",
-"k": "conflict",
-"r": 3,
-"src": [
-"Daily Express"
-],
-"hosts": [
-"www.express.co.uk",
-"www.express.co.uk"
-]
-},
-{
-"h": "Araghchi: Lasting end to war requires diplomacy, regional cooperation",
-"k": "conflict",
-"r": 3,
-"src": [
-"Tehran Times"
-],
-"hosts": [
-"www.tehrantimes.com",
-"www.tehrantimes.com"
-]
-},
-{
-"h": "Veteran's horror after drone kills rescued animals",
-"k": "conflict",
-"r": 3,
-"src": [
-"BBC News"
-],
-"hosts": [
-"www.bbc.co.uk",
-"www.bbc.co.uk"
-]
-},
-{
-"h": "Ukrainian frontline troops excluded from January military pay increase",
-"k": "conflict",
-"r": 3,
-"src": [
-"The New Voice of Ukraine",
-"Euromaidan Press on Bluesky"
-],
-"hosts": [
-"english.nv.ua",
-"bsky.app",
-"english.nv.ua"
-]
-},
-{
-"h": "Brookline event center holds inaugural holiday card challenge for veterans, troops",
-"k": "conflict",
-"r": 3,
-"src": [
-"WMUR"
-],
-"hosts": [
-"www.wmur.com",
-"www.wmur.com"
-]
-},
-{
-"h": "Are New Jersey’s Mysterious Drones Really Back? Here’s What People Are Reporting.",
-"k": "conflict",
-"r": 3,
-"src": [
-"VICE UFOs"
-],
-"hosts": [
-"www.vice.com",
-"www.vice.com"
-]
-},
-{
-"h": "Yadgir district’s RTI forum condemn killing of Deepak Patil, urges stringent action",
-"k": "crime",
-"r": 3,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com",
-"www.thehindu.com"
-]
-},
-{
-"h": "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA",
-"k": "crime",
-"r": 4,
-"src": [
-"FOX 10 Phoenix"
-],
-"hosts": [
-"www.fox10phoenix.com",
-"www.fox10phoenix.com"
-]
-},
-{
-"h": "Play ‘Grand Theft Nookies’ This Weekend",
-"k": "crime",
-"r": 3,
-"src": [
-"Q108880631"
-],
-"hosts": [
-"www.rogreviews.com"
-]
-},
-{
-"h": "Caifanes turns the Sports Palace into a cry for the missing, against femicides and animal abandonment",
-"k": "crime",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-]
-},
-{
-"h": "Convicted 1992 El Paso serial killer looks to test victims’ hair, belongings",
-"k": "crime",
-"r": 3,
-"src": [
-"KTSM"
-],
-"hosts": [
-"www.ktsm.com",
-"www.ktsm.com"
-]
-},
-{
-"h": "PH ratifies ASEAN extradition treaty, narrowing fugitives’ safe havens",
-"k": "crime",
-"r": 3,
-"src": [
-"The Manila Times"
-],
-"hosts": [
-"www.manilatimes.net",
-"www.manilatimes.net"
-]
-},
-{
-"h": "Parsons ugovara nastavak filma \"Backrooms\"",
-"k": "crime",
-"r": 3,
-"src": [
-"Vijesti"
-],
-"hosts": [
-"www.vijesti.me",
-"www.vijesti.me"
-]
-},
-{
-"h": "PH adopts Asean extradition agreement, narrowing fugitives’ safe havens",
-"k": "crime",
-"r": 3,
-"src": [
-"The Manila Times"
-],
-"hosts": [
-"www.manilatimes.net",
-"www.manilatimes.net"
-]
-},
-{
-"h": "Cyber agency, strengthening digital systems protected by encryption",
-"k": "cyber",
-"r": 3,
-"src": [
-"ANSA Cronaca"
-],
-"hosts": [
-"www.ansa.it",
-"www.ansa.it"
-]
-},
-{
-"h": "Infrastructure becomes the West’s biggest vulnerability",
-"k": "cyber",
-"r": 3,
-"src": [
-"El Pais English"
-],
-"hosts": [
-"english.elpais.com",
-"english.elpais.com"
-]
-},
-{
-"h": "Cybersecurity response must go beyond law enforcement, involve technocrats – Expert",
-"k": "cyber",
-"r": 3,
-"src": [
-"MyJoyOnline"
-],
-"hosts": [
-"www.myjoyonline.com",
-"www.myjoyonline.com"
-]
-},
-{
-"h": "Cyber smart, ethically strong: Preparing next generation of leaders",
-"k": "cyber",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com",
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "Producers exploit veteran actors with unfair contracts – Ejike Asiegbu",
-"k": "cyber",
-"r": 3,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com",
-"punchng.com"
-]
-},
-{
-"h": "Maine National Guard cyber and communications experts strengthen NATO security in Hungary",
-"k": "cyber",
-"r": 3,
-"src": [
-"DVIDS news",
-"US Army news"
-],
-"hosts": [
-"www.dvidshub.net",
-"www.army.mil",
-"www.dvidshub.net"
-]
-},
-{
-"h": "Doug Ford's Captain Canada cape won't settle these stormy waters",
-"k": "hazard",
-"r": 3,
-"src": [
-"Toronto Star"
-],
-"hosts": [
-"www.thestar.com",
-"www.thestar.com"
-]
-},
-{
-"h": "StormTracker8: Warm Saturday & Mild Sunday",
-"k": "hazard",
-"r": 3,
-"src": [
-"WRIC",
-"WLKY",
-"Action News 5",
-"WBTV"
-],
-"hosts": [
-"www.wric.com",
-"www.wlky.com",
-"www.actionnews5.com",
-"www.wbtv.com",
-"www.wric.com"
-]
-},
-{
-"h": "Iran sets four-tier household gas prices in Tehran Province – TPGC",
-"k": "markets",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az",
-"www.trend.az"
-]
-},
-{
-"h": "Bakom urges local governments to boost disaster preparedness",
-"k": "other",
-"r": 3,
-"src": [
-"Antara"
-],
-"hosts": [
-"en.antaranews.com",
-"en.antaranews.com"
-]
-},
-{
-"h": "Britain's quantum pioneers backed to kickstart new era of reindustrialisation",
-"k": "other",
-"r": 3,
-"src": [
-"gov.uk all news and communications"
-],
-"hosts": [
-"www.gov.uk",
-"www.gov.uk"
-]
-},
-{
-"h": "New medal to recognise decades of invaluable service by magistrates",
-"k": "other",
-"r": 3,
-"src": [
-"gov.uk all news and communications"
-],
-"hosts": [
-"www.gov.uk",
-"www.gov.uk"
-]
-},
-{
-"h": "Syria’s winter tourism offers diverse destinations and investment opportunities",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy",
-"sana.sy"
-]
-},
-{
-"h": "'I blame myself': Chameleone's painful admission before death",
-"k": "other",
-"r": 4,
-"src": [
-"Nation Kenya"
-],
-"hosts": [
-"nation.africa",
-"nation.africa"
-]
-},
-{
-"h": "Pashinyan links Armenia’s national security to tax revenues",
-"k": "other",
-"r": 3,
-"src": [
-"PanARMENIAN"
-],
-"hosts": [
-"www.pan.am",
-"www.pan.am"
-]
-},
-{
-"h": "SHAVELSON: Canada’s terrorist listing exposes wider problem",
-"k": "other",
-"r": 3,
-"src": [
-"Toronto Sun"
-],
-"hosts": [
-"torontosun.com",
-"torontosun.com"
-]
-},
-{
-"h": "Speech by Blaise Metreweli, Chief of SIS, 5 December 2026",
-"k": "other",
-"r": 3,
-"src": [
-"gov.uk all news and communications"
-],
-"hosts": [
-"www.gov.uk",
-"www.gov.uk"
-]
-},
-{
-"h": "Rees-Zammit adds to Wales' Six Nations injury worry",
-"k": "other",
-"r": 3,
-"src": [
-"BBC News"
-],
-"hosts": [
-"www.bbc.co.uk",
-"www.bbc.co.uk"
-]
-},
-{
-"h": "Thousands of new jobs for young people as reindustrialisation to drive opportunity across the country",
-"k": "other",
-"r": 3,
-"src": [
-"gov.uk all news and communications"
-],
-"hosts": [
-"www.gov.uk",
-"www.gov.uk"
-]
-},
-{
-"h": "Arase memorial lecture: Don urges intelligence-driven security spending",
-"k": "other",
-"r": 3,
-"src": [
-"News Agency of Nigeria"
-],
-"hosts": [
-"nannews.ng",
-"nannews.ng"
-]
-},
-{
-"h": "Indonesia's coast guard to bolster maritime security with new ships",
-"k": "other",
-"r": 3,
-"src": [
-"Antara",
-"DVIDS news"
-],
-"hosts": [
-"en.antaranews.com",
-"www.dvidshub.net",
-"en.antaranews.com"
-]
-},
-{
-"h": "GCSE shake-up threatens foreign language degrees, say academics",
-"k": "other",
-"r": 3,
-"src": [
-"Financial Times World"
-],
-"hosts": [
-"www.ft.com"
-]
-},
-{
-"h": "Agriculture Council tasks stakeholders on soil protection, food security",
-"k": "other",
-"r": 3,
-"src": [
-"News Agency of Nigeria"
-],
-"hosts": [
-"nannews.ng",
-"nannews.ng"
-]
-},
-{
-"h": "Beloved West London Big Issue seller's death was drug-related, coroner finds",
-"k": "other",
-"r": 4,
-"src": [
-"MyLondon"
-],
-"hosts": [
-"www.mylondon.news",
-"www.mylondon.news"
-]
-},
-{
-"h": "Roundup takes 1,405 wild horses off eastern Nevada ranges; deaths reported",
-"k": "other",
-"r": 4,
-"src": [
-"8NewsNow"
-],
-"hosts": [
-"www.8newsnow.com",
-"www.8newsnow.com"
-]
-},
-{
-"h": "Valencia Marathon: streets closed and trams modified Sunday, December 6",
-"k": "other",
-"r": 3,
-"src": [
-"Libnanews"
-],
-"hosts": [
-"libnanews.com",
-"libnanews.com"
-]
-},
-{
-"h": "Russia's Miratorg considers 140,000-ton poultry complex in Kazakhstan",
-"k": "other",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az",
-"www.trend.az"
-]
-},
-{
-"h": "President Abelardo de la Espriella demanded that the Air Force maintain the offensive against narcoterrorism: “We are going to defeat it”",
-"k": "other",
-"r": 3,
-"src": [
-"Infobae Colombia"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-]
-},
-{
-"h": "When a call for help became a lifeline",
-"k": "politics",
-"r": 3,
-"src": [
-"VA news"
-],
-"hosts": [
-"news.va.gov"
-]
-},
-{
-"h": "State Department's new passport agencies — its first in over a decade — may save money for last-minute travelers",
-"k": "politics",
-"r": 3,
-"src": [
-"CNBC Top News"
-],
-"hosts": [
-"www.cnbc.com",
-"www.cnbc.com"
-]
-},
-{
-"h": "Former prime ministers Chrétien and Harper have public odd-couple relationship",
-"k": "politics",
-"r": 3,
-"src": [
-"The Globe and Mail"
-],
-"hosts": [
-"www.theglobeandmail.com"
-]
-},
-{
-"h": "Technical issue could cause long lines at early voting locations, Secretary of State reports",
-"k": "politics",
-"r": 3,
-"src": [
-"WDSU"
-],
-"hosts": [
-"www.wdsu.com",
-"www.wdsu.com"
-]
-},
-{
-"h": "Message from President Meloni to the UNCEM Annual Assembly",
-"k": "politics",
-"r": 3,
-"src": [
-"Governo italiano"
-],
-"hosts": [
-"www.governo.it",
-"www.governo.it"
-]
-},
-{
-"h": "Somali deputy prime minister reiterates rejection of Israel's recognition of breakaway Somaliland",
-"k": "politics",
-"r": 3,
-"src": [
-"Anadolu Agency",
-"CiberCuba English"
-],
-"hosts": [
-"www.aa.com.tr",
-"en.cibercuba.com",
-"www.aa.com.tr"
-]
-},
-{
-"h": "Federal EHR helps coordinate care for community living center Veterans",
-"k": "politics",
-"r": 3,
-"src": [
-"VA news"
-],
-"hosts": [
-"news.va.gov",
-"news.va.gov"
-]
-},
-{
-"h": "Katie Zacharia admits Trump picked the 'right man' as his new press secretary after embarrassing own White House stint",
-"k": "politics",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com",
-"www.dailymail.com"
-]
-},
-{
-"h": "Mozambique: Prime Minister attends US–Africa Business Summit in Mauritius",
-"k": "politics",
-"r": 3,
-"src": [
-"Club of Mozambique"
-],
-"hosts": [
-"clubofmozambique.com",
-"clubofmozambique.com"
-]
-},
-{
-"h": "Wash. Attorney General plans to transfer $30 million from Meta settlement to youth programs",
-"k": "politics",
-"r": 3,
-"src": [
-"KIRO 7",
-"Nyasa Times"
-],
-"hosts": [
-"www.kiro7.com",
-"www.nyasatimes.com",
-"www.kiro7.com"
-]
-},
-{
-"h": "Pakistan warns that its response will be greater than the insurgent attack on a mine",
-"k": "politics",
-"r": 3,
-"src": [
-"ABC Color",
-"La Tercera"
-],
-"hosts": [
-"www.abc.com.py",
-"www.latercera.com",
-"www.abc.com.py"
-]
-},
-{
-"h": "Official Funeral Oration by Deputy President Shipokosa Paulus Mashatile during the funeral service of Inkosi R. S. Shinga, held at Ndelu Traditional Authority, South Coast, Kwazulu-Natal",
-"k": "politics",
-"r": 3,
-"src": [
-"Presidency of South Africa"
-],
-"hosts": [
-"www.thepresidency.gov.za",
-"www.thepresidency.gov.za"
-]
-},
-{
-"h": "Mike Waltz: From the UN to the White House",
-"k": "politics",
-"r": 3,
-"src": [
-"Arutz Sheva",
-"MyJoyOnline",
-"Al Jazeera"
-],
-"hosts": [
-"www.israelnationalnews.com",
-"www.myjoyonline.com",
-"www.aljazeera.com",
-"www.israelnationalnews.com"
-]
-},
-{
-"h": "LORD ASHCROFT: Can the Democrats take the White House now that Trump's party is on the ropes?",
-"k": "politics",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com",
-"www.dailymail.com"
-]
-},
-{
-"h": "OSCE establishes international group to help return Ukrainian children abducted by Russia",
-"k": "politics",
-"r": 3,
-"src": [
-"Ukrinform"
-],
-"hosts": [
-"www.ukrinform.net",
-"www.ukrinform.net"
-]
-},
-{
-"h": "Prime Minister Vasile Tofan will pay official visits to Vilnius and Riga",
-"k": "politics",
-"r": 3,
-"src": [
-"IPN Moldova",
-"The Globe and Mail",
-"Anadolu Agency"
-],
-"hosts": [
-"ipn.md",
-"www.theglobeandmail.com",
-"www.aa.com.tr",
-"ipn.md"
-]
-},
-{
-"h": "LETTER: B.C.’s attorney general needs to rethink support for notwithstanding clause",
-"k": "politics",
-"r": 3,
-"src": [
-"Surrey Now-Leader"
-],
-"hosts": [
-"surreynowleader.com",
-"surreynowleader.com"
-]
-},
-{
-"h": "Newsom, Trump trade taunts over California death sentence commutations",
-"k": "politics",
-"r": 4,
-"src": [
-"The Hill"
-],
-"hosts": [
-"thehill.com",
-"thehill.com"
-]
-},
-{
-"h": "Trump's border wall puts access to a Texas Rangers massacre site in doubt",
-"k": "politics",
-"r": 5,
-"src": [
-"Axios"
-],
-"hosts": [
-"www.axios.com",
-"www.axios.com"
-]
-},
-{
-"h": "Secretary of State Giannoulias: Tell public fate of ICE agents who've tampered with license plates",
-"k": "politics",
-"r": 3,
-"src": [
-"Chicago Sun-Times"
-],
-"hosts": [
-"chicago.suntimes.com",
-"chicago.suntimes.com"
-]
-},
-{
-"h": "I've studied alien encounters for 50 years. This is what a respected RAF pilot said to me after he saw a disc-shaped UFO... and why I believe the truth is out there",
-"k": "uap",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Dr. Phil Asks: Will China Or Russia Disclose Aliens Before America? Dec 4, 2026, UAP Sighting News. VIDEO!!!",
-"k": "uap",
-"r": 3,
-"src": [
-"UFO Sightings Daily"
-],
-"hosts": [
-"www.ufosightingsdaily.com",
-"www.ufosightingsdaily.com"
-]
-},
-{
-"h": "Is This “Asteroid” Really a Lost Soviet Spacecraft? Avi Loeb’s Theory About 1998 KY26",
-"k": "uap",
-"r": 3,
-"src": [
-"Latest UFO Sightings"
-],
-"hosts": [
-"www.latest-ufo-sightings.net",
-"www.latest-ufo-sightings.net"
-]
-},
-{
-"h": "Ansar deploys 78 platoons, steps up riot-control training",
-"k": "unrest",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com",
-"www.dhakatribune.com"
-]
-},
-{
-"h": "Costa Rica’s Drought Problem Has a Sunny Solution",
-"k": "weather",
-"r": 3,
-"src": [
-"Tico Times"
-],
-"hosts": [
-"ticotimes.net",
-"ticotimes.net"
-]
-},
-{
-"h": "Ghana Meteo forecasts sunny afternoon with isolated thunderstorms",
-"k": "weather",
-"r": 3,
-"src": [
-"MyJoyOnline"
-],
-"hosts": [
-"www.myjoyonline.com",
-"www.myjoyonline.com"
-]
-},
-{
-"h": "Heavy rain, thunderstorms expected overnight",
-"k": "weather",
-"r": 3,
-"src": [
-"FOX 2 St. Louis"
-],
-"hosts": [
-"fox2now.com",
-"fox2now.com"
-]
-},
-{
-"h": "National Weather Service urges safety kit checks ahead of Sunday storms",
-"k": "weather",
-"r": 3,
-"src": [
-"WBRC"
-],
-"hosts": [
-"www.wbrc.com",
-"www.wbrc.com"
-]
-},
-{
-"h": "Congressman Michael Baumgartner talks wildfire disaster declaration and gas prices",
-"k": "weather",
-"r": 3,
-"src": [
-"KREM"
-],
-"hosts": [
-"www.krem.com",
-"www.krem.com"
-]
-},
-{
-"h": "USAF, DIU award vendors for Massed Modular Aircraft initial design",
-"k": "wreck",
-"r": 3,
-"src": [
-"U.S. Marine Corps news",
-"U.S. Air Force news",
-"U.S. Space Force news"
-],
-"hosts": [
-"www.marines.mil",
-"www.af.mil",
-"www.spaceforce.mil"
-]
-},
-{
-"h": "Unbearable train delay felt like incurable cancer death sentence until unexpected moment",
-"k": "wreck",
-"r": 4,
-"src": [
-"Daily Express"
-],
-"hosts": [
-"www.express.co.uk"
-]
-},
-{
-"h": "A second-half explosion boosts Abington to D-VI Super Bowl title",
-"k": "wreck",
-"r": 3,
-"src": [
-"MassLive"
-],
-"hosts": [
-"www.masslive.com",
-"www.masslive.com"
-]
-},
-{
-"h": "Ukraine: Statement by the High Representative on behalf of the EU on Russia's continued attacks against civilians and civilian infrastructure in Ukraine",
-"k": "conflict",
-"r": 0,
-"src": [
-"Council of the EU press"
-],
-"hosts": [
-"www.consilium.europa.eu"
-]
-},
-{
-"h": "REPLAY: France honours victims of Trappes attack",
-"k": "conflict",
-"r": 2,
-"src": [
-"France 24"
-],
-"hosts": [
-"www.france24.com"
-]
-},
-{
-"h": "Attacks on civilian seafarers and shipping are unacceptable, and those responsible should be held to account: UK statement at the UN Security Council",
-"k": "conflict",
-"r": 0,
-"src": [
-"UK FCDO news"
-],
-"hosts": [
-"www.gov.uk"
-]
-},
-{
-"h": "MICHAEL RUIZ: Video of Thanksgiving Eve attack fuels calls for hate crime probe as chef lies in coma",
-"k": "conflict",
-"r": 2,
-"src": [
-"Fox News US"
-],
-"hosts": [
-"www.foxnews.com"
-]
-},
-{
-"h": "Eight killed including three foreigners: Can Pakistan protect its mines?",
-"k": "conflict",
-"r": 4,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com"
-]
-},
-{
-"h": "30 women arrive at the Bogotá Fire Stations: this is how the ceremony was experienced",
-"k": "conflict",
-"r": 3,
-"src": [
-"Semana Colombia"
-],
-"hosts": [
-"www.semana.com"
-]
-},
-{
-"h": "Pearl Harbor survivor says Japan's surprise attack still \"burned in\" his memory",
-"k": "conflict",
-"r": 3,
-"src": [
-"CBS News"
-],
-"hosts": [
-"www.cbsnews.com"
-]
-},
-{
-"h": "Heartbroken boyfriend reveals NYC mom’s toxic relationship with ‘psychopath’ ex who killed her in front of daughter",
-"k": "conflict",
-"r": 4,
-"src": [
-"New York Post Metro"
-],
-"hosts": [
-"nypost.com"
-]
-},
-{
-"h": "“Between war and peace”: Europe prepares for worst-case scenarios, but is Bosnia ready?",
-"k": "conflict",
-"r": 3,
-"src": [
-"N1 Bosnia"
-],
-"hosts": [
-"n1info.ba"
-]
-},
-{
-"h": "About God, grief, and letting go after a child died in your arms – Terry Pluto’s Faith & You",
-"k": "conflict",
-"r": 4,
-"src": [
-"Cleveland.com"
-],
-"hosts": [
-"www.cleveland.com"
-]
-},
-{
-"h": "Britain issued chilling WW3 warning for 2027 - ‘war is spreading’",
-"k": "conflict",
-"r": 3,
-"src": [
-"Daily Express"
-],
-"hosts": [
-"www.express.co.uk"
-]
-},
-{
-"h": "Dear Annie: Military son treats me like one of his troops in my own home",
-"k": "conflict",
-"r": 3,
-"src": [
-"Cleveland.com"
-],
-"hosts": [
-"www.cleveland.com"
-]
-},
-{
-"h": "Qatar calls for international mechanism banning attacks on energy facilities",
-"k": "conflict",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Al-Sharaa says more than 3 million refugees and displaced people have returned to Syria",
-"k": "conflict",
-"r": 3,
-"src": [
-"Doha News"
-],
-"hosts": [
-"dohanews.co"
-]
-},
-{
-"h": "UK defense secretary backs NATO intercepting Russian missiles over Ukraine, media reports",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Kyiv Independent"
-],
-"hosts": [
-"kyivindependent.com"
-]
-},
-{
-"h": "DYFI, SFI condemn ‘attack’ on actor Prakash Raj in Kothagudem",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com"
-]
-},
-{
-"h": "In Yemen’s besieged Taiz, war forces children to learn from home",
-"k": "conflict",
-"r": 3,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com"
-]
-},
-{
-"h": "At the beginning and the end of time: Generations across the fault lines of war",
-"k": "conflict",
-"r": 3,
-"src": [
-"Ukrainska Pravda"
-],
-"hosts": [
-"www.pravda.com.ua"
-]
-},
-{
-"h": "MI6 chief warns AI 'catastrophic risks' could speed up weapons or attacks",
-"k": "conflict",
-"r": 3,
-"src": [
-"Daily Record"
-],
-"hosts": [
-"www.dailyrecord.co.uk"
-]
-},
-{
-"h": "Cold war-style hotline with China 'can prevent AI disaster', says MI6 boss",
-"k": "conflict",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Russia looks to India to plug workforce gap as war, population decline fuel labour crunch",
-"k": "conflict",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "IRGC unveils upgraded Paveh cruise missile with swarm-attack capability",
-"k": "conflict",
-"r": 3,
-"src": [
-"Tehran Times"
-],
-"hosts": [
-"www.tehrantimes.com"
-]
-},
-{
-"h": "Can health insurers hike premiums by 75% for senior citizens? What the Bombay HC ruled",
-"k": "conflict",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com"
-]
-},
-{
-"h": "Bombay HC grants interim relief to WHF, restrains Meta from deleting World Hindu Congress videos",
-"k": "conflict",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com"
-]
-},
-{
-"h": "Iran’s Araghchi says US war goals have failed, urges negotiated solution",
-"k": "conflict",
-"r": 3,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com"
-]
-},
-{
-"h": "Palestinian municipalities call for Gaza to be declared a disaster zone",
-"k": "conflict",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "As F-16 downed near Hormuz, how many US aircraft impacted in Iran war?",
-"k": "conflict",
-"r": 3,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com"
-]
-},
-{
-"h": "Volunteer Firefighter's Day: what steps should you take to be a firefighter?",
-"k": "conflict",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-]
-},
-{
-"h": "Ukraine War News Today - Top Stories and Breaking Updates from Kyiv Post",
-"k": "conflict",
-"r": 3,
-"src": [
-"Kyiv Post"
-],
-"hosts": [
-"www.kyivpost.com"
-]
-},
-{
-"h": "In Doha, Araghchi says attacks on Iran have sparked debate over nuclear policy",
-"k": "conflict",
-"r": 3,
-"src": [
-"Haaretz"
-],
-"hosts": [
-"www.haaretz.com"
-]
-},
-{
-"h": "Filipinos illegally recruited for war can get help – DMW",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Manila Times"
-],
-"hosts": [
-"www.manilatimes.net"
-]
-},
-{
-"h": "Paid for but held up: Pentagon chief behind delay in Patriot missile deliveries to Ukraine – NBC News",
-"k": "conflict",
-"r": 3,
-"src": [
-"Ukrainska Pravda"
-],
-"hosts": [
-"www.pravda.com.ua"
-]
-},
-{
-"h": "Houthis say will target skyscraper, Aramco headquarters in Saudi capital",
-"k": "conflict",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com"
-]
-},
-{
-"h": "Moscow will ‘never’ accept Ukrainian NATO membership, says Russia’s Lavrov",
-"k": "conflict",
-"r": 3,
-"src": [
-"Politico Europe"
-],
-"hosts": [
-"www.politico.eu"
-]
-},
-{
-"h": "Australia PM says more needed to fight anti-Semitism, a year after Bondi attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Straits Times Asia"
-],
-"hosts": [
-"www.straitstimes.com"
-]
-},
-{
-"h": "Pakistan, Türkiye, Saudi Arabia and Egypt discuss Gaza and Gulf tensions",
-"k": "conflict",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az"
-]
-},
-{
-"h": "India’s drone makers race to build a home-grown attack fleet",
-"k": "conflict",
-"r": 3,
-"src": [
-"South China Morning Post"
-],
-"hosts": [
-"www.scmp.com"
-]
-},
-{
-"h": "Leaders at Doha Forum voice frustration as US-Iran war and Gaza strikes drag",
-"k": "conflict",
-"r": 3,
-"src": [
-"CBS17"
-],
-"hosts": [
-"www.cbs17.com"
-]
-},
-{
-"h": "US Army publishes Exploring local sites",
-"k": "conflict",
-"r": 3,
-"src": [
-"US Army news"
-],
-"hosts": [
-"www.army.mil"
-]
-},
-{
-"h": "Facatativá ensures new water supply after successful pumping test at the La Guapucha Well",
-"k": "conflict",
-"r": 3,
-"src": [
-"Semana Colombia"
-],
-"hosts": [
-"www.semana.com"
-]
-},
-{
-"h": "MICHAEL RUIZ: State senator says New Yorkers must protect themselves after deadly Thanksgiving chef attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Fox News"
-],
-"hosts": [
-"www.foxnews.com"
-]
-},
-{
-"h": "All sides of the Iran War are finding incentives to escalate",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Hill"
-],
-"hosts": [
-"thehill.com"
-]
-},
-{
-"h": "Jamaat ameer: Election results were temporarily accepted to avoid civil war",
-"k": "conflict",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com"
-]
-},
-{
-"h": "Michigan Sen. Slotkin urges Democrats to use leverage to rein in Trump’s Iran war",
-"k": "conflict",
-"r": 3,
-"src": [
-"MLive"
-],
-"hosts": [
-"www.mlive.com"
-]
-},
-{
-"h": "Nippon Dynawave files to dismiss lawsuit by families of 2 killed in Longview tank implosion",
-"k": "conflict",
-"r": 4,
-"src": [
-"KPTV"
-],
-"hosts": [
-"www.kptv.com"
-]
-},
-{
-"h": "The ECO Summit in Tehran: A Diplomatic Push Amid War",
-"k": "conflict",
-"r": 3,
-"src": [
-"Tehran Times"
-],
-"hosts": [
-"www.tehrantimes.com"
-]
-},
-{
-"h": "Iran’s national identity in the face of the US-Israeli War",
-"k": "conflict",
-"r": 3,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com"
-]
-},
-{
-"h": "Hegseth Holding Up Transfer of 60 Ally-Funded Patriot Missiles to Ukraine",
-"k": "conflict",
-"r": 3,
-"src": [
-"Kyiv Post"
-],
-"hosts": [
-"www.kyivpost.com"
-]
-},
-{
-"h": "Maine National Guard cyber and communications experts strengthen NATO security in Hungary",
-"k": "conflict",
-"r": 3,
-"src": [
-"US Army news"
-],
-"hosts": [
-"www.army.mil"
-]
-},
-{
-"h": "Recent Russia attacks on Ukraine could be war crimes: EU",
-"k": "conflict",
-"r": 3,
-"src": [
-"Euractiv"
-],
-"hosts": [
-"www.rapporteur.com"
-]
-},
-{
-"h": "CRIME HUNTER: Florida fetish fiend lured UK woman in sick death scheme",
-"k": "crime",
-"r": 4,
-"src": [
-"Toronto Sun"
-],
-"hosts": [
-"torontosun.com"
-]
-},
-{
-"h": "More than 150 garden gnomes stolen from Derbyshire roundabout and dumped in bins, leaving residents heartbroken",
-"k": "crime",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "Ten questions that cast doubt on the evidence which jailed Lucy Letby for life",
-"k": "crime",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Who is Vivek Bindra? Motivational speaker booked; wife alleges sexual assault",
-"k": "crime",
-"r": 3,
-"src": [
-"Mint"
-],
-"hosts": [
-"www.livemint.com"
-]
-},
-{
-"h": "Ukraine's Air Assault Forces used underwater bridge tactics for the first time during Operation 'Whale' on the Oleksandrivka axis, liberating 37 populated places.",
-"k": "crime",
-"r": 3,
-"src": [
-"Noel Reports on Bluesky"
-],
-"hosts": [
-"bsky.app"
-]
-},
-{
-"h": "Bryant retains lead in Sun City despite 1-shot penalty during round 3. DeChambeau 5 shots back",
-"k": "crime",
-"r": 3,
-"src": [
-"Winnipeg Free Press"
-],
-"hosts": [
-"www.winnipegfreepress.com"
-]
-},
-{
-"h": "The audience will serve as the jury in a speedboat murder trial at the Media Theatre",
-"k": "crime",
-"r": 3,
-"src": [
-"PhillyVoice"
-],
-"hosts": [
-"www.phillyvoice.com"
-]
-},
-{
-"h": "Woman assaulted, kidnapped by Buck Caples in 2015 speaks exclusively with FOX 26",
-"k": "crime",
-"r": 3,
-"src": [
-"FOX 26 Houston"
-],
-"hosts": [
-"www.fox26houston.com"
-]
-},
-{
-"h": "About 3,000 police will guard the second round of regional elections in Piura this Sunday",
-"k": "crime",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-]
-},
-{
-"h": "A woman pays for man's groceries at Kroger, he then gets arrested",
-"k": "crime",
-"r": 3,
-"src": [
-"FOX 2 Detroit"
-],
-"hosts": [
-"www.fox2detroit.com"
-]
-},
-{
-"h": "LA public safety adviser wants attempted murder suspects sent to therapy instead of trial",
-"k": "crime",
-"r": 3,
-"src": [
-"New York Post"
-],
-"hosts": [
-"nypost.com"
-]
-},
-{
-"h": "South Carolina man sues county after grass complaint led to arrest",
-"k": "crime",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "This Michigan county claims top regular firearm deer harvest for 5th year in a row",
-"k": "crime",
-"r": 3,
-"src": [
-"MLive"
-],
-"hosts": [
-"www.mlive.com"
-]
-},
-{
-"h": "With shots in the air and a motorcycle on fire: this was the \"tombera\" farewell to an 18-year-old thief killed in an assault in La Plata",
-"k": "crime",
-"r": 3,
-"src": [
-"Clarin"
-],
-"hosts": [
-"www.clarin.com"
-]
-},
-{
-"h": "These Virginia, DC police dogs sniff out tech hiding child exploitation, human trafficking crimes",
-"k": "crime",
-"r": 3,
-"src": [
-"WTOP"
-],
-"hosts": [
-"wtop.com"
-]
-},
-{
-"h": "Rhino found dead near Chitwan National Park post",
-"k": "crime",
-"r": 4,
-"src": [
-"The Kathmandu Post"
-],
-"hosts": [
-"kathmandupost.com"
-]
-},
-{
-"h": "York City Police urge Hyundai and Kia drivers to take action amid surge in targeted thefts",
-"k": "crime",
-"r": 3,
-"src": [
-"FOX43"
-],
-"hosts": [
-"www.fox43.com"
-]
-},
-{
-"h": "The full story of the murder of Daniel Ambler and the violent family feud that sparked it",
-"k": "crime",
-"r": 3,
-"src": [
-"Chronicle Live"
-],
-"hosts": [
-"www.chroniclelive.co.uk"
-]
-},
-{
-"h": "Post-mortem ordered after death of police K-9",
-"k": "crime",
-"r": 4,
-"src": [
-"St Lucia Times"
-],
-"hosts": [
-"stluciatimes.com"
-]
-},
-{
-"h": "No Recruiting, Network Or Escape: J&K's New Jail To Counter Terror",
-"k": "crime",
-"r": 3,
-"src": [
-"NDTV"
-],
-"hosts": [
-"www.ndtv.com"
-]
-},
-{
-"h": "Strong call to attention to the Mayor's Office of Bogotá due to auto parts theft figures throughout 2026",
-"k": "crime",
-"r": 3,
-"src": [
-"Infobae Colombia"
-],
-"hosts": [
-"www.infobae.com"
-]
-},
-{
-"h": "Most women, girls killed in 2024 were from domestic violence situations, new data shows",
-"k": "crime",
-"r": 4,
-"src": [
-"ABC11 Raleigh-Durham"
-],
-"hosts": [
-"abc11.com"
-]
-},
-{
-"h": "Here’s when the funeral for the Barnegat police officer killed in a shooting will be held",
-"k": "crime",
-"r": 4,
-"src": [
-"NJ.com Crime"
-],
-"hosts": [
-"www.nj.com"
-]
-},
-{
-"h": "Record number of North East pupils suspended for assaulting staff - with highest rate in Newcastle",
-"k": "crime",
-"r": 3,
-"src": [
-"Chronicle Live"
-],
-"hosts": [
-"www.chroniclelive.co.uk"
-]
-},
-{
-"h": "Kyrgyzstan's Justice Minister attends Global Conference on Legal Aid in Criminal Justice System in Beijing",
-"k": "crime",
-"r": 3,
-"src": [
-"AKIpress"
-],
-"hosts": [
-"akipress.com"
-]
-},
-{
-"h": "'Trauma that we can never unsee': Vancouver family picking up the pieces after grandmother's murder",
-"k": "crime",
-"r": 3,
-"src": [
-"KOIN 6"
-],
-"hosts": [
-"www.koin.com"
-]
-},
-{
-"h": "Filicide rates are increasing in Australia. But why does a parent kill their own child?",
-"k": "crime",
-"r": 3,
-"src": [
-"The Guardian"
-],
-"hosts": [
-"www.theguardian.com"
-]
-},
-{
-"h": "Chhatra Dal leader: India has become a haven for killers, fugitives",
-"k": "crime",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com"
-]
-},
-{
-"h": "Data breaches via outsourced services surge in Japan",
-"k": "cyber",
-"r": 3,
-"src": [
-"Japan Times"
-],
-"hosts": [
-"www.japantimes.co.jp"
-]
-},
-{
-"h": "Hong Kong considers free cyber scans for medical institutions using eHealth system",
-"k": "cyber",
-"r": 3,
-"src": [
-"South China Morning Post"
-],
-"hosts": [
-"www.scmp.com"
-]
-},
-{
-"h": "UK households 'stockpile £700million' amid government warnings of cyber attacks",
-"k": "cyber",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "British spy chief warns of AI peril and cyber disruption ahead",
-"k": "cyber",
-"r": 3,
-"src": [
-"WDIV ClickOnDetroit"
-],
-"hosts": [
-"www.clickondetroit.com"
-]
-},
-{
-"h": "Phones pile up, trials stall: Mumbai forensic lab clears 1 in 10 cyber cases",
-"k": "cyber",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com"
-]
-},
-{
-"h": "Quick takes: Definition of measles death, plan to re-earn US measles elimination, CARB-X award for diarrhea drug",
-"k": "disease",
-"r": 2,
-"src": [
-"CIDRAP News"
-],
-"hosts": [
-"www.cidrap.umn.edu"
-]
-},
-{
-"h": "Quick takes: 2nd avian flu case in Oregon, alternative gonorrhea treatment, dengue in Florida, Japanese encephalitis vaccine",
-"k": "disease",
-"r": 5,
-"src": [
-"CIDRAP News"
-],
-"hosts": [
-"www.cidrap.umn.edu"
-]
-},
-{
-"h": "Catholic Church in Syria calls for national unity amid concerns over sectarianism and exclusion",
-"k": "faith",
-"r": 3,
-"src": [
-"Catholic News Agency"
-],
-"hosts": [
-"www.ewtnnews.com"
-]
-},
-{
-"h": "Council tax to fund Avon Fire & Rescue Service could leap by more than 10 per cent",
-"k": "hazard",
-"r": 3,
-"src": [
-"Bristol Post"
-],
-"hosts": [
-"www.bristolpost.co.uk"
-]
-},
-{
-"h": "‘Sanghi from Haryana’: Rohini Acharya turns fire on Tejashwi aide Sanjay Yadav",
-"k": "hazard",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com"
-]
-},
-{
-"h": "Pennsylvania Quakers and the Temple Owls meet in Philadelphia, Pennsylvania",
-"k": "hazard",
-"r": 3,
-"src": [
-"The Philadelphia Inquirer"
-],
-"hosts": [
-"www.inquirer.com"
-]
-},
-{
-"h": "Alieu Cham fires Istanbulspor to victory with stunning free-kick",
-"k": "hazard",
-"r": 3,
-"src": [
-"Gambiana"
-],
-"hosts": [
-"gambiana.com"
-]
-},
-{
-"h": "Dublin fire chief: People filming emergency services at serious incidents is becoming a hazard",
-"k": "hazard",
-"r": 3,
-"src": [
-"TheJournal.ie"
-],
-"hosts": [
-"www.thejournal.ie"
-]
-},
-{
-"h": "Persian Fire Worship Took Root in Ancient Anatolia, Study of Daskyleion Shows",
-"k": "hazard",
-"r": 3,
-"src": [
-"Greek Reporter"
-],
-"hosts": [
-"greekreporter.com"
-]
-},
-{
-"h": "Warm, humid with showers ahead of tonight's storms",
-"k": "hazard",
-"r": 3,
-"src": [
-"KXAN"
-],
-"hosts": [
-"www.kxan.com"
-]
-},
-{
-"h": "Marchand on fire, Douglass dominant as records set in Beijing pool",
-"k": "hazard",
-"r": 3,
-"src": [
-"The Namibian"
-],
-"hosts": [
-"www.namibian.com.na"
-]
-},
-{
-"h": "Fire and Emergency admits bullying, harassment still exists as more veteran volunteer firefighters speak out",
-"k": "hazard",
-"r": 3,
-"src": [
-"NZ Herald"
-],
-"hosts": [
-"www.nzherald.co.nz"
-]
-},
-{
-"h": "Tooele mourns retired fire chief after his death Friday",
-"k": "hazard",
-"r": 4,
-"src": [
-"KSL"
-],
-"hosts": [
-"www.ksl.com"
-]
-},
-{
-"h": "Reconstruction key to Syria’s productive, sustainable economy- minister",
-"k": "markets",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Smart farming in Syria: New technologies to tackle water scarcity, boost crop yields",
-"k": "markets",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "AI is changing the labor market — even if it’s not killing jobs",
-"k": "markets",
-"r": 3,
-"src": [
-"CNBC Top News"
-],
-"hosts": [
-"www.cnbc.com"
-]
-},
-{
-"h": "Talarico, Hinojosa join Cruz, Cornyn, Abbott in push to recoup Texas border costs",
-"k": "other",
-"r": 3,
-"src": [
-"The Hill"
-],
-"hosts": [
-"thehill.com"
-]
-},
-{
-"h": "Freight between countries east and west of Iran rises – RMTO (Exclusive)",
-"k": "other",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az"
-]
-},
-{
-"h": "Safadi warns Israel’s expansionist policies threaten regional security and stability",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Gridlock Guy: Thanksgiving travel recap - a large increase in deaths on Georgia roads",
-"k": "other",
-"r": 4,
-"src": [
-"11Alive"
-],
-"hosts": [
-"www.11alive.com"
-]
-},
-{
-"h": "Dead fin whale found washed up at Ona Beach in Lincoln County",
-"k": "other",
-"r": 4,
-"src": [
-"KGW"
-],
-"hosts": [
-"www.kgw.com"
-]
-},
-{
-"h": "Medical Experts Raise the Alarm over Rising Sudden Deaths among Young Nigerians",
-"k": "other",
-"r": 4,
-"src": [
-"ThisDay Nigeria"
-],
-"hosts": [
-"www.thisdaylive.com"
-]
-},
-{
-"h": "Bangladesh has become terror hub after Operation Sindoor, says Adhikari",
-"k": "other",
-"r": 3,
-"src": [
-"Hindustan Times"
-],
-"hosts": [
-"www.hindustantimes.com"
-]
-},
-{
-"h": "British businessman, 72, walks free after 18 years behind bars and effective 'death sentence' in the UAE as Ed Miliband intervenes",
-"k": "other",
-"r": 4,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Legendary country group has been rocked by string of deaths: ‘Only two left’",
-"k": "other",
-"r": 4,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com"
-]
-},
-{
-"h": "Savar hospital ordered to suspend all operations after child’s death",
-"k": "other",
-"r": 4,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com"
-]
-},
-{
-"h": "Childwall woman told lover 'Never trust me. I am dead sly.' Days later he was dead.",
-"k": "other",
-"r": 4,
-"src": [
-"Liverpool Echo"
-],
-"hosts": [
-"www.liverpoolecho.co.uk"
-]
-},
-{
-"h": "Someone is poisoning Tahoe’s trees. Locals know exactly who they blame",
-"k": "other",
-"r": 3,
-"src": [
-"The San Francisco Standard"
-],
-"hosts": [
-"sfstandard.com"
-]
-},
-{
-"h": "Reports of the death of ‘Woke 1’ are greatly exaggerated",
-"k": "other",
-"r": 4,
-"src": [
-"Washington Examiner"
-],
-"hosts": [
-"www.washingtonexaminer.com"
-]
-},
-{
-"h": "The United States warns about the risks of traveling to Guatemala due to violence and terrorism",
-"k": "other",
-"r": 3,
-"src": [
-"Prensa Libre Guatemala"
-],
-"hosts": [
-"www.prensalibre.com"
-]
-},
-{
-"h": "Beloved country music group had two close calls in the past year: ‘We almost died’",
-"k": "other",
-"r": 4,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com"
-]
-},
-{
-"h": "Bangladesh emerging as new epicentre of terrorism, says West Bengal CM",
-"k": "other",
-"r": 3,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com"
-]
-},
-{
-"h": "New Orleans Saints, Tyler Shough fined over $500K total for 'attempting to delay' game following his injury: Report",
-"k": "other",
-"r": 3,
-"src": [
-"WGNO"
-],
-"hosts": [
-"wgno.com"
-]
-},
-{
-"h": "Sydney high school students invent life-saving emergency alert ring for women",
-"k": "other",
-"r": 3,
-"src": [
-"7News"
-],
-"hosts": [
-"7news.com.au"
-]
-},
-{
-"h": "Ajaokuta Steel, La Campagne target 50,000 jobs through tourism initiative",
-"k": "other",
-"r": 3,
-"src": [
-"News Agency of Nigeria"
-],
-"hosts": [
-"nannews.ng"
-]
-},
-{
-"h": "Christmas in CDMX: the Glorieta de Insurgentes celebrates with free family activities and ONE module to adopt pets",
-"k": "other",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com"
-]
-},
-{
-"h": "Trinity University expels 7 students over substance abuse, warns new intakes",
-"k": "other",
-"r": 3,
-"src": [
-"News Agency of Nigeria"
-],
-"hosts": [
-"nannews.ng"
-]
-},
-{
-"h": "‘Why not me?’: How a Lions linebacker found perspective through injury",
-"k": "other",
-"r": 3,
-"src": [
-"MLive"
-],
-"hosts": [
-"www.mlive.com"
-]
-},
-{
-"h": "Dear Abby: Was I wrong for asking about a family member no one told he had died?",
-"k": "other",
-"r": 4,
-"src": [
-"Syracuse.com"
-],
-"hosts": [
-"www.syracuse.com"
-]
-},
-{
-"h": "He sold tea at dawn in 1903. His family now runs a Marriott in Mumbai",
-"k": "other",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com"
-]
-},
-{
-"h": "Rugby club plans £1.5m rebuild after fire destroyed building and memorabilia",
-"k": "other",
-"r": 3,
-"src": [
-"BBC News"
-],
-"hosts": [
-"www.bbc.co.uk"
-]
-},
-{
-"h": "Dear Abby: I just asked how their son was doing. How was I to know he died?",
-"k": "other",
-"r": 4,
-"src": [
-"NJ.com"
-],
-"hosts": [
-"www.nj.com"
-]
-},
-{
-"h": "Patriots activate receiver Romeo Doubs for meeting with Bills 7 weeks after shoulder injury",
-"k": "other",
-"r": 3,
-"src": [
-"Winnipeg Free Press"
-],
-"hosts": [
-"www.winnipegfreepress.com"
-]
-},
-{
-"h": "Denis Petrashov finishes ninth in 200m breaststroke final at World Championships in Beijing",
-"k": "other",
-"r": 3,
-"src": [
-"AKIpress"
-],
-"hosts": [
-"akipress.com"
-]
-},
-{
-"h": "Maharashtra FDA shuts Malad chemist for selling Rs 65 medicine at Rs 600; 66 food outlets face licence action, dead cockroach found in Kurla ST canteen water",
-"k": "other",
-"r": 4,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "Adebule’s death at 56 a painful loss to Nigeria – Tinubu",
-"k": "other",
-"r": 4,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com"
-]
-},
-{
-"h": "Dear Abby: Family never mentioned my cousin’s son had died - now they're all furious with me",
-"k": "other",
-"r": 4,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com"
-]
-},
-{
-"h": "Partly cloudy skies and below-average temperatures across in Syria",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Kazakhstan's medicine imports from Russia rise 15.3% by volume",
-"k": "other",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az"
-]
-},
-{
-"h": "Contamination works to be carried out on Staffordshire land earmarked for houses",
-"k": "other",
-"r": 3,
-"src": [
-"Stoke Sentinel"
-],
-"hosts": [
-"www.stokesentinel.co.uk"
-]
-},
-{
-"h": "The Christmas couple spreading joy to others as they remember their own loss",
-"k": "other",
-"r": 3,
-"src": [
-"BBC Leeds"
-],
-"hosts": [
-"www.bbc.co.uk"
-]
-},
-{
-"h": "'I was clinically dead for two minutes and have a message after what I saw'",
-"k": "other",
-"r": 4,
-"src": [
-"Daily Express"
-],
-"hosts": [
-"www.express.co.uk"
-]
-},
-{
-"h": "Three world records broken at World Swimming Championships in Beijing",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Scots couple get engaged at top of big wheel in festive spot where they first met",
-"k": "other",
-"r": 3,
-"src": [
-"Daily Record"
-],
-"hosts": [
-"www.dailyrecord.co.uk"
-]
-},
-{
-"h": "They warn that saturated fats and refined carbohydrates promote gallstones",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-]
-},
-{
-"h": "Syria calls for global cooperation to strengthen digital child protection",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Buy the last Jackson Citizen Patriot printed newspaper at these stores",
-"k": "other",
-"r": 3,
-"src": [
-"MLive"
-],
-"hosts": [
-"www.mlive.com"
-]
-},
-{
-"h": "With injuries mounting, Babcock leans heavily on Oilers superstar McDavid",
-"k": "other",
-"r": 3,
-"src": [
-"Toronto Star"
-],
-"hosts": [
-"www.thestar.com"
-]
-},
-{
-"h": "Merry engagement! Two NC couples get engaged during Christmas Tree Lighting in Apex",
-"k": "other",
-"r": 3,
-"src": [
-"ABC11 Raleigh-Durham"
-],
-"hosts": [
-"abc11.com"
-]
-},
-{
-"h": "The Prophecy of Socrates Before His Death",
-"k": "other",
-"r": 4,
-"src": [
-"Greek Reporter"
-],
-"hosts": [
-"greekreporter.com"
-]
-},
-{
-"h": "Dirty rooms, food hygiene concerns and an avoidable death: The shame of the Adelphi Hotel",
-"k": "other",
-"r": 4,
-"src": [
-"Liverpool Echo"
-],
-"hosts": [
-"www.liverpoolecho.co.uk"
-]
-},
-{
-"h": "Woke New England town to implement snitch hotline to report neighbors for 'bias and hate' in a dystopian death spiral destroying America's 'Cradle of Liberty'",
-"k": "other",
-"r": 4,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Thulasi challenges former LDF govt. to account for 89 infant deaths in Attappady",
-"k": "other",
-"r": 4,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com"
-]
-},
-{
-"h": "PM calls for politics focused on changing people's fortunes, not vandalism",
-"k": "other",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com"
-]
-},
-{
-"h": "WWE fans heartbroken: One star dies and another is fighting for his life",
-"k": "other",
-"r": 3,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com"
-]
-},
-{
-"h": "Hanukkah brings light after a year of darkness for Bondi Beach victim",
-"k": "other",
-"r": 3,
-"src": [
-"The Forward"
-],
-"hosts": [
-"forward.com"
-]
-},
-{
-"h": "Minister Belaunde: SARE, transfer machines and motor pumps work adequately in Piura",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-]
-},
-{
-"h": "New Yorkers demand accountability for death of chef Jacky Jie Cai Liang",
-"k": "other",
-"r": 4,
-"src": [
-"PIX11"
-],
-"hosts": [
-"pix11.com"
-]
-},
-{
-"h": "Home invasions are reigniting a difficult question: How far can Canadians go to defend themselves?",
-"k": "other",
-"r": 3,
-"src": [
-"Toronto Star"
-],
-"hosts": [
-"www.thestar.com"
-]
-},
-{
-"h": "The Justice Department had Alabama dead to rights. Then it rolled over.",
-"k": "other",
-"r": 4,
-"src": [
-"AL.com"
-],
-"hosts": [
-"www.al.com"
-]
-},
-{
-"h": "Government approves bonus of S/ 200 for 2.7 million Peruvians vulnerable to El Niño",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-]
-},
-{
-"h": "Latakia promotes biological pest control as a safer alternative to pesticides",
-"k": "other",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Oxford graduate daughter of £200m telecomms tycoon jumped to her death from a luxury London flat",
-"k": "other",
-"r": 4,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "Minnesota couple shut restaurant after a year without salaries; customers' support brings them back",
-"k": "other",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "The divorce discussion even happily married couples need",
-"k": "other",
-"r": 3,
-"src": [
-"Stuff"
-],
-"hosts": [
-"www.stuff.co.nz"
-]
-},
-{
-"h": "Prolonged delay or incarceration does not justify commutation of death sentence, SC rules",
-"k": "other",
-"r": 4,
-"src": [
-"Dawn"
-],
-"hosts": [
-"www.dawn.com"
-]
-},
-{
-"h": "East Kalimantan develops cassava for food and energy security",
-"k": "other",
-"r": 3,
-"src": [
-"Antara"
-],
-"hosts": [
-"en.antaranews.com"
-]
-},
-{
-"h": "MI6 chief accuses Russia of sabotage, assassinations and cyber attacks",
-"k": "people",
-"r": 3,
-"src": [
-"BBC News Politics"
-],
-"hosts": [
-"www.bbc.co.uk"
-]
-},
-{
-"h": "Ministerial Conference on Combatting the Shadow Fleet and the Circumvention of Sanctions",
-"k": "politics",
-"r": 0,
-"src": [
-"UK FCDO news"
-],
-"hosts": [
-"www.gov.uk"
-]
-},
-{
-"h": "Ex-NOPD officer Antoinette Frank’s petition to lift death sentence can proceed, judge says",
-"k": "politics",
-"r": 4,
-"src": [
-"NOLA.com"
-],
-"hosts": [
-"www.nola.com"
-]
-},
-{
-"h": "President al-Sharaa: Syria made progress in recovery, institutional rebuilding",
-"k": "politics",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Who is Mike Waltz, ousted national security adviser turned press secretary?",
-"k": "politics",
-"r": 3,
-"src": [
-"The Hill"
-],
-"hosts": [
-"thehill.com"
-]
-},
-{
-"h": "Azerbaijani MFA says President Ilham Aliyev's remarks on Iran comply with international law",
-"k": "politics",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az"
-]
-},
-{
-"h": "Syria drafts legislation to protect rights of persons with disabilities, minister says",
-"k": "politics",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Boos in Maua as Meru governor rivalry spills onto President Ruto's podium",
-"k": "politics",
-"r": 3,
-"src": [
-"The Standard Kenya"
-],
-"hosts": [
-"www.standardmedia.co.ke"
-]
-},
-{
-"h": "Congress should fund foreign aid to prevent more than 14 million deaths",
-"k": "politics",
-"r": 4,
-"src": [
-"The Hill"
-],
-"hosts": [
-"thehill.com"
-]
-},
-{
-"h": "Assistant to Azerbaijani President Hikmet Hajiyev meets with Secretary of the Security Council of Armenia Alen Simonyan in Ganja",
-"k": "politics",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": [
-"www.trend.az"
-]
-},
-{
-"h": "Hong Kong governor Sir Edward Youde dies in Beijing in 1986 – SCMP archive",
-"k": "politics",
-"r": 3,
-"src": [
-"South China Morning Post"
-],
-"hosts": [
-"www.scmp.com"
-]
-},
-{
-"h": "France’s Mélenchon targets right-wing Lisnard as presidential race heats up",
-"k": "politics",
-"r": 3,
-"src": [
-"Politico Europe"
-],
-"hosts": [
-"www.politico.eu"
-]
-},
-{
-"h": "John Wayne Peak appears on US maps after Trump renaming coup — as fans cheer with their own new landmark designs",
-"k": "politics",
-"r": 3,
-"src": [
-"New York Post Metro"
-],
-"hosts": [
-"nypost.com"
-]
-},
-{
-"h": "Putin seeks to educate \"future patriots\" in the family, Russia opens schools for parents",
-"k": "politics",
-"r": 3,
-"src": [
-"BalkanWeb EN"
-],
-"hosts": [
-"www.balkanweb.com"
-]
-},
-{
-"h": "Syria participates in 13th Islamic Conference of Tourism Ministers in Qatar",
-"k": "politics",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy"
-]
-},
-{
-"h": "Court says woman's contribution to marriage supports her 50% share in former couple's business",
-"k": "politics",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "Lidl lures middle class shoppers as price war erupts with fellow German discounter Aldi",
-"k": "quake",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "American brothers buy bankrupt $1B Obama-era solar plant for $7M — bet big on turning it aound",
-"k": "space",
-"r": 3,
-"src": [
-"Fox News Politics"
-],
-"hosts": [
-"www.foxnews.com"
-]
-},
-{
-"h": "Balla: 73% of pro-Iranian accounts increased activity during the protests in Tirana",
-"k": "unrest",
-"r": 3,
-"src": [
-"Albanian Telegraphic Agency"
-],
-"hosts": [
-"ata.gov.al"
-]
-},
-{
-"h": "Sorong ensures protection of students hit by Southeast Sulawesi unrest",
-"k": "unrest",
-"r": 3,
-"src": [
-"Antara"
-],
-"hosts": [
-"en.antaranews.com"
-]
-},
-{
-"h": "Azerbaijan sends protest note to Iran over lawmaker’s remarks",
-"k": "unrest",
-"r": 3,
-"src": [
-"PanARMENIAN"
-],
-"hosts": [
-"www.pan.am"
-]
-},
-{
-"h": "‘Lock them up’: Gee supports overnight e-scooter rental curfew while Ursula calls for exceptions",
-"k": "unrest",
-"r": 3,
-"src": [
-"MyNorthwest"
-],
-"hosts": [
-"mynorthwest.com"
-]
-},
-{
-"h": "MTA puts blinding NYC billboard on overnight curfew — but residents think it’s still not enough",
-"k": "unrest",
-"r": 3,
-"src": [
-"New York Post"
-],
-"hosts": [
-"nypost.com"
-]
-},
-{
-"h": "'The first 72 starts with you': Forsyth County campaign encourages winter storm prep",
-"k": "weather",
-"r": 3,
-"src": [
-"WXII"
-],
-"hosts": [
-"www.wxii12.com"
-]
-},
-{
-"h": "La Plata County properties affected by flood could see reduced property tax bills",
-"k": "weather",
-"r": 3,
-"src": [
-"KRQE"
-],
-"hosts": [
-"www.krqe.com"
-]
-},
-{
-"h": "CHIDIMMA ALL OVER AGAIN? MISS UNIVERSE SA IN FRESH NATIONALITY STORM AS KAY AYOBAMI VANISHES FROM LIST",
-"k": "weather",
-"r": 3,
-"src": [
-"Zambian Observer"
-],
-"hosts": [
-"zambianobserver.com"
-]
-},
-{
-"h": "Red Cross, emergency agencies hold flood drill to boost Lagos readiness",
-"k": "weather",
-"r": 3,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com"
-]
-},
-{
-"h": "Flood alerts faster? Fahmi says councils are being plugged into MySiren",
-"k": "weather",
-"r": 3,
-"src": [
-"Malay Mail"
-],
-"hosts": [
-"www.malaymail.com"
-]
-},
-{
-"h": "Rs 1,500 Crore For 50,000 Affected Families, Assam Clears Flood Control Bill",
-"k": "weather",
-"r": 3,
-"src": [
-"NDTV"
-],
-"hosts": [
-"www.ndtv.com"
-]
-},
-{
-"h": "Albuquerque Fire Rescue saves orange tabby stuck in storm drain",
-"k": "weather",
-"r": 3,
-"src": [
-"KRQE"
-],
-"hosts": [
-"www.krqe.com"
-]
-},
-{
-"h": "North Carolina homeowner spent $12,000 on dirt to fight flooding, then faced a $3,047.50 fine",
-"k": "weather",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "'Slopaganda' is Oxford's word of the year, reflecting concern about flood of AI-generated content",
-"k": "weather",
-"r": 3,
-"src": [
-"WATE"
-],
-"hosts": [
-"www.wate.com"
-]
-},
-{
-"h": "Wildfire deployment revenue to help fund design of future Strathmore fire hall",
-"k": "weather",
-"r": 3,
-"src": [
-"Hamilton Spectator"
-],
-"hosts": [
-"www.thespec.com"
-]
-},
-{
-"h": "Soggy start before temps soar to 60s, tracking more impactful storm tomorrow evening",
-"k": "weather",
-"r": 3,
-"src": [
-"NBC Boston"
-],
-"hosts": [
-"www.nbcboston.com"
-]
-},
-{
-"h": "'Think before you speak,' said one of Australia's most powerful lawyers over Christian Porter storm. Has he ever thought about taking his own advice? PETER VAN ONSELEN",
-"k": "weather",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": [
-"www.dailymail.com"
-]
-},
-{
-"h": "New Mexico and Colorado prepare FEMA appeals after flood aid denied",
-"k": "weather",
-"r": 3,
-"src": [
-"KOAT"
-],
-"hosts": [
-"www.koat.com"
-]
-},
-{
-"h": "“ZIMBABWE IS PAYING WICKNELL CHAVAYO’S DEBTS WITH FUEL TO MALAWI” — RUTENDO MATINYARARE SPARKS STORM",
-"k": "weather",
-"r": 3,
-"src": [
-"Zambian Observer"
-],
-"hosts": [
-"zambianobserver.com"
-]
-},
-{
-"h": "MACT orders scooter owner to pay nearly Rs 1 crore after fake insurance policy voids insurer liability; faces account freeze, property auction, or arrest for non-payment",
-"k": "weather",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com"
-]
-},
-{
-"h": "China’s electric vehicle price war is coming to Britain, Geely boss says",
-"k": "wreck",
-"r": 3,
-"src": [
-"The Guardian"
-],
-"hosts": [
-"www.theguardian.com"
-]
-},
-{
-"h": "Fears grow that seized Russian tanker could spill oil on Jurassic Coast",
-"k": "wreck",
-"r": 3,
-"src": [
-"The Guardian"
-],
-"hosts": [
-"www.theguardian.com"
-]
-},
-{
-"h": "Columbia family hosts fish fry to help cover funeral expenses for teen killed in a fatal collision",
-"k": "wreck",
-"r": 4,
-"src": [
-"WISTV"
-],
-"hosts": [
-"www.wistv.com"
-]
-},
-{
-"h": "Tire Failures Turn Deadly on American Roads, Recording More Than 534 Fatal Crashes Annually",
-"k": "wreck",
-"r": 3,
-"src": [
-"BNO News"
-],
-"hosts": [
-"bnonews.com"
-]
-},
-{
-"h": "Sleepless nights for Lagos pupils after filling station explosion",
-"k": "wreck",
-"r": 3,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com"
-]
-},
-{
-"h": "The 19-year-old plane spotter whose Dubai Airshow video of the Tejas crash went viral",
-"k": "wreck",
-"r": 3,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com"
-]
-},
-{
-"h": "Jade’s Law: Family campaigns for tougher penalties after fatal stop-sign crash",
-"k": "wreck",
-"r": 3,
-"src": [
-"NZ Herald"
-],
-"hosts": [
-"www.nzherald.co.nz"
-]
-},
-{
-"h": "Head Start could soon see major changes under White House proposal",
-"k": "politics",
-"r": 3,
-"src": [
-"CBS News"
-],
-"hosts": []
-},
-{
-"h": "'Severely emaciated' dog dies after weeks of neglect",
-"k": "deaths",
-"r": 3,
-"src": [
-"WalesOnline"
-],
-"hosts": []
-},
-{
-"h": "Injured elephant with 8 bullet wounds dies in Teknaf forest",
-"k": "crime",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": []
-},
-{
-"h": "Operation Santa supports families of fallen, injured Chicago police officers",
-"k": "crime",
-"r": 3,
-"src": [
-"ABC7 Chicago"
-],
-"hosts": []
-},
-{
-"h": "NBI eyes global fugitive tracking mechanism",
-"k": "crime",
-"r": 3,
-"src": [
-"Philippine Star"
-],
-"hosts": []
-},
-{
-"h": "Escaping domestic violence over the holidays: How you can help keep pets safe too",
-"k": "crime",
-"r": 3,
-"src": [
-"NZ Herald"
-],
-"hosts": []
-},
-{
-"h": "Missiles, not mines: Why more and more ships are being attacked in the Strait of Hormuz",
-"k": "conflict",
-"r": 3,
-"src": [
-"Le Monde English"
-],
-"hosts": []
-},
-{
-"h": "Supreme Court seems split on whether assault weapons bans violate the Second Amendment",
-"k": "crime",
-"r": 3,
-"src": [
-"KXAN"
-],
-"hosts": []
-},
-{
-"h": "Tragic escape crime - Charlène: \"My son was my support, he saved me\"",
-"k": "crime",
-"r": 3,
-"src": [
-"Defi Media"
-],
-"hosts": []
-},
-{
-"h": "Jaw-dropping details about what the CIA was hiding on JFK's assassination in explosive new report… as previously hidden details revealed",
-"k": "crime",
-"r": 3,
-"src": [
-"Daily Mail"
-],
-"hosts": []
-},
-{
-"h": "Bitcoin drop just triggered a chart pattern that portends further losses",
-"k": "markets",
-"r": 3,
-"src": [
-"CNBC World Economy"
-],
-"hosts": []
-},
-{
-"h": "Chicago police hosting gun turn-in events on Saturday",
-"k": "crime",
-"r": 3,
-"src": [
-"CBS Chicago"
-],
-"hosts": []
-},
-{
-"h": "Parkland survivor Jaclyn Corin on the weapons ban case before the Supreme Court",
-"k": "crime",
-"r": 3,
-"src": [
-"NPR"
-],
-"hosts": []
-},
-{
-"h": "Fed likely to forge ahead with rate hikes despite warnings from Wall Street",
-"k": "markets",
-"r": 3,
-"src": [
-"MarketWatch Top Stories"
-],
-"hosts": []
-},
-{
-"h": "Buffett legacy hangs over coming Trump-Democratic tax clashes",
-"k": "unrest",
-"r": 3,
-"src": [
-"Washington Examiner"
-],
-"hosts": []
-},
-{
-"h": "Fires, Foz fog, and flammable forestry: why Portugal’s wildfires are prepared in winter",
-"k": "weather",
-"r": 3,
-"src": [
-"Portugal Resident"
-],
-"hosts": []
-},
-{
-"h": "Aaftab Poonawalla’s security concerns addressed, Delhi court accepts Tihar jail report",
-"k": "crime",
-"r": 3,
-"src": [
-"Hindustan Times"
-],
-"hosts": []
-},
-{
-"h": "Speed kills. So let’s put a brake on police pursuits",
-"k": "crime",
-"r": 3,
-"src": [
-"Sydney Morning Herald"
-],
-"hosts": []
-},
-{
-"h": "Europe’s clean energy transition risks ‘increased blackouts’ – but there’s a €2.5 billion solution",
-"k": "infra",
-"r": 3,
-"src": [
-"Euronews"
-],
-"hosts": []
-},
-{
-"h": "‘Stab in the back’: Renault clashes with Paris over EU car parts rules",
-"k": "unrest",
-"r": 3,
-"src": [
-"Financial Times World"
-],
-"hosts": []
-},
-{
-"h": "Fitch expects Azerbaijan’s public debt to fall to 19.3% of GDP in 2026",
-"k": "markets",
-"r": 3,
-"src": [
-"Trend News Agency"
-],
-"hosts": []
-},
-{
-"h": "A video of a drone bombing offers a glimpse into modern criminal warfare in Mexico",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Philadelphia Inquirer",
-"Newsday",
-"Hamilton Spectator",
-"CBS17"
-],
-"hosts": []
-}
-],
-"incidents": [
-{
-"h": "Career criminal accused of shooting rapper inside NYC barbershop: cops",
-"k": "crime",
-"r": 3,
-"src": [
-"New York Post Metro"
-],
-"hosts": [
-"nypost.com",
-"nypost.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "They link Gerardo “N”, alias “El Jamón”, to the trial for qualified homicide in Iztapalapa: they link him to “Los Malportados”",
-"k": "crime",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "A Marriage Ends in Blood: Oyo lawyer’s death leaves family, colleagues seeking answers",
-"k": "other",
-"r": 4,
-"src": [
-"Vanguard Nigeria"
-],
-"hosts": [
-"www.vanguardngr.com",
-"www.vanguardngr.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "8 Youth Congress workers booked for vandalising BRS office, MP's residence",
-"k": "politics",
-"r": 3,
-"src": [
-"Hindustan Times"
-],
-"hosts": [
-"www.hindustantimes.com",
-"www.hindustantimes.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Father of accused among 32 dead in Odisha hooch tragedy",
-"k": "politics",
-"r": 5,
-"src": [
-"Hindustan Times"
-],
-"hosts": [
-"www.hindustantimes.com",
-"www.hindustantimes.com"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "Government could hold records on bizarre egg-shaped UFO, alleged human experiments, rep claims in probe",
-"k": "uap",
-"r": 3,
-"src": [
-"New York Post UFOs"
-],
-"hosts": [
-"nypost.com"
-],
-"keys": [
-"uap"
-]
-},
-{
-"h": "SFPD dispatch: Person with a gun reported in Potrero Hill, San Francisco",
-"k": "crime",
-"r": 3,
-"src": [
-"San Francisco Police dispatch (DataSF)"
-],
-"hosts": [
-"data.sfgov.org"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "“They are shooting at him”: this was the kidnapping of a transporter on the Puebla-Veracruz highway l VIDEO",
-"k": "crime",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "South African Golfer, Kenyan Chef Jailed 40 Years for Smuggling Cannabis into Nigeria",
-"k": "crime",
-"r": 3,
-"src": [
-"ThisDay Nigeria"
-],
-"hosts": [
-"www.thisdaylive.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Bronze statue of General Vicente García monument stolen in Las Tunas",
-"k": "crime",
-"r": 3,
-"src": [
-"CiberCuba English"
-],
-"hosts": [
-"en.cibercuba.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Texas investigating cyberattack on state environmental agency",
-"k": "cyber",
-"r": 3,
-"src": [
-"The Record (Recorded Future News)"
-],
-"hosts": [
-"therecord.media"
-],
-"keys": [
-"cyber"
-]
-},
-{
-"h": "South Florida Resident Sentenced for Smuggling Firearms from Florida to Haiti as Part of Homeland Security Task Force Initiative",
-"k": "other",
-"r": 0,
-"src": [
-"DOJ press releases"
-],
-"hosts": [
-"www.justice.gov"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "The US executed a terrorist considered “one of the worst of our generation”: they use a method from World War II",
-"k": "other",
-"r": 3,
-"src": [
-"Semana Colombia"
-],
-"hosts": [
-"www.semana.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Attention Huánuco! Pachitea River could overflow as it enters red alert today",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Pizzeria owner charged after crash killed NYPD officer: 5 things to know Saturday",
-"k": "wreck",
-"r": 4,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com"
-],
-"keys": [
-"crime",
-"wreck"
-]
-},
-{
-"h": "Mother stabbed to death by deranged dad in NYC bagel shop as kids watched in horror ID’d: ‘Such an innocent soul’",
-"k": "crime",
-"r": 4,
-"src": [
-"New York Post Metro"
-],
-"hosts": [],
-"keys": [
-"crime"
-]
-},
-{
-"h": "‘Chicago Med’ star dead at 48: ‘Loss is immeasurable’",
-"k": "deaths",
-"r": 4,
-"src": [
-"MLive",
-"Syracuse.com",
-"PennLive",
-"AL.com"
-],
-"hosts": [],
-"keys": [
-"deaths"
-]
-},
-{
-"h": "Hiker nearly dies in terrifying plunge from California peak after boneheaded decision: ‘It was my fault’",
-"k": "wreck",
-"r": 3,
-"src": [
-"New York Post Metro"
-],
-"hosts": [],
-"keys": [
-"wreck",
-"hazard"
-]
-},
-{
-"h": "Radio traffic and aerial footage: How six terrorists were killed in southern Syria",
-"k": "conflict",
-"r": 4,
-"src": [
-"Arutz Sheva",
-"Haaretz"
-],
-"hosts": [],
-"keys": [
-"conflict"
-]
-}
-],
-"retags": [
-{
-"h": "Family, community demand release of body camera video after Henry County officer shoots, kills teen",
-"k": "conflict",
-"r": 3,
-"src": [
-"WSB-TV"
-],
-"hosts": [
-"www.wsbtv.com",
-"www.wsbtv.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "72-year-old man killed in hit-and-run in Richmond",
-"k": "conflict",
-"r": 4,
-"src": [
-"WRIC"
-],
-"hosts": [
-"www.wric.com",
-"www.wric.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "They reported an armed attack against an Inpec dragoneer in Barranquilla: this is known",
-"k": "other",
-"r": 3,
-"src": [
-"Infobae Colombia"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Plateau bloodbath: Survivors recount horror as youths report 62 killed",
-"k": "conflict",
-"r": 5,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com",
-"punchng.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Abelardo De La Espriella issues a warning to the Clan del Golfo after a military operation: two dead and three captured",
-"k": "other",
-"r": 3,
-"src": [
-"Semana Colombia"
-],
-"hosts": [
-"www.semana.com",
-"www.semana.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Multiple cats killed in Spring Hill house fire",
-"k": "conflict",
-"r": 4,
-"src": [
-"WTSP"
-],
-"hosts": [
-"www.wtsp.com",
-"www.wtsp.com"
-],
-"keys": [
-"weather",
-"hazard"
-]
-},
-{
-"h": "Alessandra Rojo de la Vega alerts for fire in Santa María Insurgentes winery",
-"k": "conflict",
-"r": 3,
-"src": [
-"Infobae Mexico",
-"El Financiero"
-],
-"hosts": [
-"www.infobae.com",
-"www.elfinanciero.com.mx",
-"www.infobae.com"
-],
-"keys": [
-"weather",
-"hazard"
-]
-},
-{
-"h": "Suspected shark attack triggers major search operation on south coast of NSW at Narooma",
-"k": "conflict",
-"r": 3,
-"src": [
-"7News",
-"The Age",
-"WAtoday",
-"Brisbane Times"
-],
-"hosts": [
-"7news.com.au",
-"www.theage.com.au",
-"www.watoday.com.au",
-"www.brisbanetimes.com.au",
-"www.abc.net.au",
-"7news.com.au"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "US lawmaker questions Tinubu over promised troops after Plateau killings",
-"k": "conflict",
-"r": 3,
-"src": [
-"Punch Nigeria"
-],
-"hosts": [
-"punchng.com",
-"punchng.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "A forest fire was recorded on the ALO road, on the borders between Mosquera and Bogotá: firefighters attend to the emergency",
-"k": "conflict",
-"r": 3,
-"src": [
-"Infobae Colombia"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": [
-"weather",
-"hazard"
-]
-},
-{
-"h": "U.S. Military Is Investigating Friendly Fire in F-16 Downing",
-"k": "conflict",
-"r": 3,
-"src": [
-"The New York Times",
-"CBS Detroit",
-"PerthNow",
-"The Philadelphia Inquirer"
-],
-"hosts": [
-"www.nytimes.com",
-"www.cbsnews.com",
-"www.perthnow.com.au",
-"www.inquirer.com",
-"www.nytimes.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Deputies investigating bomb threat at Homosassa Walmart",
-"k": "conflict",
-"r": 3,
-"src": [
-"WTSP",
-"WFLA"
-],
-"hosts": [
-"www.wtsp.com",
-"www.wfla.com",
-"www.wtsp.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Super El Niño: deaths in Ecuador, extreme heat in Brazil and a record November in Montreal mark the arrival of the strongest phenomenon since 1950",
-"k": "other",
-"r": 3,
-"src": [
-"El Tiempo Colombia"
-],
-"hosts": [
-"www.eltiempo.com",
-"www.eltiempo.com"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "At least ONE dead and three missing due to floods on the coast of Ecuador",
-"k": "other",
-"r": 3,
-"src": [
-"TVN Panama"
-],
-"hosts": [
-"www.tvn-2.com",
-"www.tvn-2.com"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Machado Caravan Attacked on Pilgrimage Route",
-"k": "conflict",
-"r": 3,
-"src": [
-"The Rio Times",
-"CiberCuba English"
-],
-"hosts": [
-"www.riotimesonline.com",
-"en.cibercuba.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Plateau attacks: Mutfwang bans motorcycles after 5pm, fuel sales in jerrycans",
-"k": "conflict",
-"r": 3,
-"src": [
-"Vanguard Nigeria"
-],
-"hosts": [
-"www.vanguardngr.com",
-"www.vanguardngr.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Paratrooper Killed in Non-combatant Accident in Jordan",
-"k": "conflict",
-"r": 4,
-"src": [
-"DVIDS news"
-],
-"hosts": [
-"www.dvidshub.net",
-"www.dvidshub.net"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Venezuelan opposition leader Machado’s convoy attacked with stones, sticks",
-"k": "conflict",
-"r": 3,
-"src": [
-"Anadolu Agency"
-],
-"hosts": [
-"www.aa.com.tr"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Rescuers warn of icy conditions after 2nd Colorado hiker dies in fall",
-"k": "other",
-"r": 3,
-"src": [
-"CBS Colorado"
-],
-"hosts": [
-"www.cbsnews.com",
-"www.cbsnews.com"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Rider advocacy group declares subway ‘state of emergency’ after deadly attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"PIX11"
-],
-"hosts": [
-"pix11.com",
-"pix11.com"
-],
-"keys": []
-},
-{
-"h": "Vehicle fire on Bonnet Carré Spillway leads to heavy traffic, lane closure",
-"k": "wreck",
-"r": 3,
-"src": [
-"WGNO"
-],
-"hosts": [
-"wgno.com",
-"wgno.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Horror as soldier loses both eyes, both hands, and much of face in devastating attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Daily Express"
-],
-"hosts": [
-"www.express.co.uk"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Navy deploys amphibians to rescue people in flooded areas of Piura",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe",
-"andina.pe"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Plateau attacks: Obi demands rescue of missing victims, prosecution of killers",
-"k": "conflict",
-"r": 3,
-"src": [
-"Vanguard Nigeria"
-],
-"hosts": [
-"www.vanguardngr.com",
-"www.vanguardngr.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Man and his 81-year-old mom killed by 3 Cane Corsos, Virginia officials say",
-"k": "conflict",
-"r": 4,
-"src": [
-"FOX 5 DC",
-"FOX 32 Chicago",
-"FOX 9 Minneapolis",
-"FOX 13 Seattle"
-],
-"hosts": [
-"www.fox5dc.com",
-"www.fox32chicago.com",
-"www.fox9.com",
-"www.fox13seattle.com",
-"www.fox35orlando.com",
-"www.fox5dc.com"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "France deports Swedish academic who lauded Oct. 7 attacks",
-"k": "conflict",
-"r": 3,
-"src": [
-"Jerusalem News Syndicate"
-],
-"hosts": [
-"www.jns.org",
-"www.jns.org"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Suspected gunmen kill APGA member in Ebonyi",
-"k": "conflict",
-"r": 3,
-"src": [
-"Vanguard Nigeria"
-],
-"hosts": [
-"www.vanguardngr.com",
-"www.vanguardngr.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Speaker accuses India-trained Chakmas of killing Army, BGB personnel",
-"k": "conflict",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com",
-"www.dhakatribune.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Expert advocates stricter enforcement to prevent recurring gas explosions",
-"k": "conflict",
-"r": 3,
-"src": [
-"News Agency of Nigeria"
-],
-"hosts": [
-"nannews.ng",
-"nannews.ng"
-],
-"keys": []
-},
-{
-"h": "Four people killed, including two women, in two violent events in Guaimaca",
-"k": "other",
-"r": 3,
-"src": [
-"Proceso Honduras",
-"Infobae Colombia"
-],
-"hosts": [
-"proceso.hn",
-"www.infobae.com",
-"proceso.hn"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Gardaí seeking vehicle that sped away after firearm discharged outside house in Co Meath",
-"k": "wreck",
-"r": 3,
-"src": [
-"TheJournal.ie"
-],
-"hosts": [
-"www.thejournal.ie",
-"www.thejournal.ie"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "VIDEO: Makinde condemns Plateau attacks, sympathises with victims",
-"k": "conflict",
-"r": 3,
-"src": [
-"Punch Nigeria",
-"Vanguard Nigeria"
-],
-"hosts": [
-"punchng.com",
-"www.vanguardngr.com",
-"punchng.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Concepción: police officer injured in 2009 by EPP bomb dies",
-"k": "conflict",
-"r": 3,
-"src": [
-"ABC Color"
-],
-"hosts": [
-"www.abc.com.py",
-"www.abc.com.py"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Female tiger cub killed in suspected territorial conflict in Nagarjunasagar Srisailam Tiger Reserve",
-"k": "conflict",
-"r": 4,
-"src": [
-"The Hindu"
-],
-"hosts": [
-"www.thehindu.com",
-"www.thehindu.com"
-],
-"keys": []
-},
-{
-"h": "Tiger attack victim's mum hits out at people sharing death footage",
-"k": "conflict",
-"r": 4,
-"src": [
-"Daily Record"
-],
-"hosts": [
-"www.dailyrecord.co.uk"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "Terrorist attack in a mine in Pakistan, 5 killed and 46 hostages, including foreign nationals",
-"k": "other",
-"r": 3,
-"src": [
-"BalkanWeb EN"
-],
-"hosts": [
-"www.balkanweb.com",
-"www.balkanweb.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Attack with explosive device left ONE dead in a bar in Mazatlán, Sinaloa",
-"k": "wreck",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Family of 3 killed as truck rams motorcycle in Pampanga",
-"k": "conflict",
-"r": 4,
-"src": [
-"GMA News"
-],
-"hosts": [
-"www.gmanetwork.com",
-"www.gmanetwork.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Tragedy in China: A truck caught fire inside a tunnel and left 26 dead",
-"k": "other",
-"r": 3,
-"src": [
-"Opinion Bolivia"
-],
-"hosts": [
-"www.opinion.com.bo",
-"www.opinion.com.bo"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Crash at the Latacunga side pass leaves three dead",
-"k": "other",
-"r": 3,
-"src": [
-"El Comercio Ecuador"
-],
-"hosts": [
-"www.elcomercio.com",
-"www.elcomercio.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Rains in Piura flooded streets again and the Chira River is on red alert",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe",
-"andina.pe"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "More than 600,000 Russian soldiers have died in the Ukraine war, according to the United Kingdom",
-"k": "other",
-"r": 3,
-"src": [
-"ABC Color"
-],
-"hosts": [
-"www.abc.com.py",
-"www.abc.com.py"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Wife says husband killed making DoorDash delivery was ‘executed like a dog’",
-"k": "conflict",
-"r": 4,
-"src": [
-"SILive"
-],
-"hosts": [
-"www.silive.com",
-"www.silive.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Son accused of killing father over flight ticket dispute",
-"k": "wreck",
-"r": 3,
-"src": [
-"The Daily Tribune Bahrain"
-],
-"hosts": [
-"www.newsofbahrain.com",
-"www.newsofbahrain.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "She spent millions on her ex-husband and his family – then they brutally killed",
-"k": "conflict",
-"r": 4,
-"src": [
-"MyJoyOnline"
-],
-"hosts": [
-"www.myjoyonline.com",
-"www.myjoyonline.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "AFM carries out controlled explosions at Siġġiewi fireworks factory",
-"k": "conflict",
-"r": 3,
-"src": [
-"Times of Malta"
-],
-"hosts": [
-"timesofmalta.com",
-"timesofmalta.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Youth detained over provocative social media posts on KNF Attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com",
-"www.dhakatribune.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Girl who died crossing Channel was 11 and Turkish",
-"k": "other",
-"r": 4,
-"src": [
-"BBC News",
-"Daily Mail"
-],
-"hosts": [
-"www.bbc.co.uk",
-"www.dailymail.com"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "HT evening news brief December 5: SP leader attacked in UP, Jensen Huang details affair with Alice, and more",
-"k": "conflict",
-"r": 3,
-"src": [
-"Hindustan Times"
-],
-"hosts": [
-"www.hindustantimes.com",
-"www.hindustantimes.com"
-],
-"keys": []
-},
-{
-"h": "Cost of goonism: Homa Bay hotel closes down after August attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Nation Kenya"
-],
-"hosts": [
-"nation.africa",
-"nation.africa"
-],
-"keys": []
-},
-{
-"h": "Government announces disbursement of resources and delivery of homes for those affected by terrorist attacks in Villavicencio and Cúcuta",
-"k": "other",
-"r": 3,
-"src": [
-"Semana Colombia"
-],
-"hosts": [
-"www.semana.com",
-"www.semana.com"
-],
-"keys": []
-},
-{
-"h": "Horror in the Italian hospital! Voodoo dolls, threats and photos of the baby with \"blood\", two colleagues terrorize the 32-year-old in Italy",
-"k": "other",
-"r": 3,
-"src": [
-"BalkanWeb EN"
-],
-"hosts": [
-"www.balkanweb.com",
-"www.balkanweb.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Plateau attacks: Death toll hits 62 as gunmen kill residents, four security operatives",
-"k": "conflict",
-"r": 4,
-"src": [
-"Vanguard Nigeria",
-"Punch Nigeria",
-"Premium Times Nigeria"
-],
-"hosts": [
-"www.vanguardngr.com",
-"punchng.com",
-"www.premiumtimesng.com",
-"www.vanguardngr.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Lioness kills woman working at mango orchard in Gujarat village, captured",
-"k": "conflict",
-"r": 3,
-"src": [
-"Indian Express"
-],
-"hosts": [
-"indianexpress.com",
-"indianexpress.com"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "Several people injured in traffic accidents across Syria in past 24 hours",
-"k": "wreck",
-"r": 3,
-"src": [
-"SANA Syria"
-],
-"hosts": [
-"sana.sy",
-"sana.sy"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Nancy Mace reveals what killed her political career, says she would to do it again",
-"k": "conflict",
-"r": 4,
-"src": [
-"Fox News Politics"
-],
-"hosts": [
-"www.foxnews.com",
-"www.foxnews.com"
-],
-"keys": []
-},
-{
-"h": "The police are looking for the suspect who threw the bomb into the \"Gošović\" bar.",
-"k": "conflict",
-"r": 3,
-"src": [
-"Vijesti"
-],
-"hosts": [
-"www.vijesti.me",
-"www.vijesti.me"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Ivory Coast-AIP /A fire destroys the office of A deputy head of the Zuénoula modern high school",
-"k": "other",
-"r": 3,
-"src": [
-"AIP Ivory Coast"
-],
-"hosts": [
-"www.aip.ci",
-"www.aip.ci"
-],
-"keys": [
-"weather",
-"hazard"
-]
-},
-{
-"h": "'Baseless propaganda': Govt rejects Pakistan's claim of 'Indian proxies' behind Balochistan attack",
-"k": "conflict",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com",
-"timesofindia.indiatimes.com"
-],
-"keys": []
-},
-{
-"h": "ONE month after the cinematic escape, they search for Italian ex-terrorist Leonardo Bertulazzi in cabins in the Delta",
-"k": "other",
-"r": 3,
-"src": [
-"La Nacion Argentina"
-],
-"hosts": [
-"www.lanacion.com.ar",
-"www.lanacion.com.ar"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "At least six dead in kyiv and other regions in Russian night attacks",
-"k": "other",
-"r": 3,
-"src": [
-"ABC Color",
-"La Tercera"
-],
-"hosts": [
-"www.abc.com.py",
-"www.latercera.com",
-"www.abc.com.py"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "‘Enough with the siege’: Gaza’s residents battle floodwaters and disease",
-"k": "disease",
-"r": 3,
-"src": [
-"Al Jazeera"
-],
-"hosts": [
-"www.aljazeera.com",
-"www.aljazeera.com"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Gonxha: Iran's intervention in the protests was proven, the economic blockade of the country was intended",
-"k": "unrest",
-"r": 3,
-"src": [
-"Albanian Telegraphic Agency"
-],
-"hosts": [
-"ata.gov.al",
-"ata.gov.al"
-],
-"keys": []
-},
-{
-"h": "The ordeal of A couple facing the violence of their drug addict son",
-"k": "other",
-"r": 3,
-"src": [
-"Defi Media"
-],
-"hosts": [
-"defimedia.info",
-"defimedia.info"
-],
-"keys": []
-},
-{
-"h": "Missouri school principal attacked as he shielded student from mob beatdown during brawl",
-"k": "conflict",
-"r": 3,
-"src": [
-"New York Post"
-],
-"hosts": [
-"nypost.com",
-"nypost.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Tiger that killed two men in Nilgiris goes missing from Chennai zoo, massive search launched",
-"k": "conflict",
-"r": 4,
-"src": [
-"Indian Express",
-"The Daily Tribune Bahrain"
-],
-"hosts": [
-"indianexpress.com",
-"www.newsofbahrain.com",
-"indianexpress.com"
-],
-"keys": [
-"hazard"
-]
-},
-{
-"h": "Bogotá firefighters warn about fires in December and ask for caution with lights, extensions and candles",
-"k": "conflict",
-"r": 3,
-"src": [
-"Infobae Colombia"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": []
-},
-{
-"h": "Rappler Talk: Paolina Massidda on representing drug war victims before ICC",
-"k": "conflict",
-"r": 3,
-"src": [
-"Rappler"
-],
-"hosts": [
-"www.rappler.com",
-"www.rappler.com"
-],
-"keys": []
-},
-{
-"h": "Five people killed, 14 wounded in attack at Pakistan mine",
-"k": "conflict",
-"r": 4,
-"src": [
-"CNA Asia",
-"Sky News"
-],
-"hosts": [
-"www.channelnewsasia.com",
-"news.sky.com",
-"www.channelnewsasia.com"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "'How can they dictate others?' Rijiju slams Cong after protests, vandalism at INDIA bloc allies' offices",
-"k": "unrest",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com",
-"timesofindia.indiatimes.com"
-],
-"keys": []
-},
-{
-"h": "Iran says US fighter jet downed by another US F-16 near Hormuz",
-"k": "other",
-"r": 3,
-"src": [
-"Trend News Agency",
-"Vanguard Nigeria",
-"ABC Australia"
-],
-"hosts": [
-"www.trend.az",
-"www.vanguardngr.com",
-"www.abc.net.au",
-"www.trend.az"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Inmate found dead in a bathroom at Santa Martha Acatitla prison: 7 cases in 2026",
-"k": "other",
-"r": 3,
-"src": [
-"Infobae Mexico"
-],
-"hosts": [
-"www.infobae.com",
-"www.infobae.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Kyrgyz citizen dies, another seriously injured in road accident in South Korea",
-"k": "wreck",
-"r": 3,
-"src": [
-"AKIpress"
-],
-"hosts": [
-"akipress.com",
-"akipress.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Three killed as SUV crushed between two container trucks on Pune-Nashik highway",
-"k": "conflict",
-"r": 4,
-"src": [
-"Hindustan Times"
-],
-"hosts": [
-"www.hindustantimes.com",
-"www.hindustantimes.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Cakes recalled because of Listeria contamination",
-"k": "other",
-"r": 3,
-"src": [
-"Food Safety News"
-],
-"hosts": [
-"www.foodsafetynews.com",
-"www.foodsafetynews.com"
-],
-"keys": [
-"disease"
-]
-},
-{
-"h": "3 'ayes' and a storm: Tejashwi's chair under threat, allies show RJD exit door after delimitation vote",
-"k": "weather",
-"r": 3,
-"src": [
-"Times of India"
-],
-"hosts": [
-"timesofindia.indiatimes.com",
-"timesofindia.indiatimes.com"
-],
-"keys": []
-},
-{
-"h": "Deadly attack renews subway safety concerns in NYC",
-"k": "conflict",
-"r": 3,
-"src": [
-"CBS New York",
-"PIX11"
-],
-"hosts": [
-"www.cbsnews.com",
-"pix11.com",
-"www.cbsnews.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Repeat offender pleads guilty to breaching probation",
-"k": "cyber",
-"r": 3,
-"src": [
-"Hamilton Spectator"
-],
-"hosts": [
-"www.thespec.com",
-"www.thespec.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Firefighter became a hero in Kazakhstan: continued fighting the flames while his uniform burned and received a presidential decoration",
-"k": "conflict",
-"r": 3,
-"src": [
-"El Tiempo Colombia"
-],
-"hosts": [
-"www.eltiempo.com",
-"www.eltiempo.com"
-],
-"keys": []
-},
-{
-"h": "Family, neighbours mourn BGB member killed in Bandarban clash",
-"k": "conflict",
-"r": 4,
-"src": [
-"Dhaka Tribune"
-],
-"hosts": [
-"www.dhakatribune.com",
-"www.dhakatribune.com"
-],
-"keys": [
-"unrest"
-]
-},
-{
-"h": "Insurgents attack a mine in Pakistan and take hostages, including several foreigners",
-"k": "other",
-"r": 3,
-"src": [
-"ABC Color",
-"El Tiempo Colombia"
-],
-"hosts": [
-"www.abc.com.py",
-"www.eltiempo.com",
-"www.abc.com.py"
-],
-"keys": [
-"conflict"
-]
-},
-{
-"h": "Family to bury teen killed in Rex hit-and-run while suspect remains wanted",
-"k": "conflict",
-"r": 4,
-"src": [
-"FOX 5 Atlanta"
-],
-"hosts": [
-"www.fox5atlanta.com",
-"www.fox5atlanta.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Foreign worker killed after drill rod slips from sling at construction site",
-"k": "conflict",
-"r": 4,
-"src": [
-"Malay Mail"
-],
-"hosts": [
-"www.malaymail.com"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "SW Miami-Dade home caught aflame in suspected golf cart fire",
-"k": "other",
-"r": 3,
-"src": [
-"WSVN"
-],
-"hosts": [
-"wsvn.com",
-"wsvn.com"
-],
-"keys": [
-"weather",
-"hazard"
-]
-},
-{
-"h": "Detroit teacher's aide accused of attacking young disabled student",
-"k": "conflict",
-"r": 3,
-"src": [
-"FOX 2 Detroit"
-],
-"hosts": [
-"www.fox2detroit.com",
-"www.fox2detroit.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "Florida’s Moriah Murray says she was physically attacked in fight involving teammates",
-"k": "conflict",
-"r": 3,
-"src": [
-"Winnipeg Free Press",
-"Newsday",
-"Toronto Star",
-"The Guardian"
-],
-"hosts": [
-"www.winnipegfreepress.com",
-"www.newsday.com",
-"www.thestar.com",
-"www.theguardian.com",
-"www.winnipegfreepress.com"
-],
-"keys": [
-"crime"
-]
-},
-{
-"h": "At least 22 dead after a truck catches fire inside a tunnel in China",
-"k": "other",
-"r": 3,
-"src": [
-"ABC Color",
-"Proceso Honduras",
-"Clarin"
-],
-"hosts": [
-"www.abc.com.py",
-"proceso.hn",
-"www.clarin.com",
-"www.abc.com.py"
-],
-"keys": [
-"wreck"
-]
-},
-{
-"h": "Alert in Ucayali! Flow of the San Alejandro River registers more than double the red threshold",
-"k": "other",
-"r": 3,
-"src": [
-"Andina"
-],
-"hosts": [
-"andina.pe",
-"andina.pe"
-],
-"keys": [
-"weather"
-]
-},
-{
-"h": "Army Carries Out Lawful Sentence of Condemned Prisoner Nidal Hasan",
-"k": "conflict",
-"r": 3,
-"src": [
-"US Army news"
-],
-"hosts": [
-"www.army.mil"
-],
-"keys": [
-"crime"
-]
-}
-]
+ "note": "Hand labels, Dec 5 2026 9:25-10:30 PM ET (CD-111 v2). leaks = real off-topic stories that must stay hidden; incidents = real incidents / on-topic stories that must show (gate false positives) with acceptable keys; retags = stories that stay visible under one of the given keys, or must hide when keys is empty.",
+ "leaks": [
+  {
+   "h": "OSNI would have passed a nuclear submarine at speeds greater than the speed of sound",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Revista UFO Brasil"
+   ],
+   "hosts": [
+    "ufo.com.br"
+   ]
+  },
+  {
+   "h": "President Ramaphosa to attend High-Level Conference on Humanity in War in Jordan",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Presidency of South Africa"
+   ],
+   "hosts": [
+    "www.thepresidency.gov.za",
+    "www.thepresidency.gov.za"
+   ]
+  },
+  {
+   "h": "Trump Calls Iran War’s Political Toll a ‘Small Price to Pay’ and Hints at Full-Scale War",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The New York Times Politics",
+    "The Straits Times"
+   ],
+   "hosts": [
+    "www.nytimes.com",
+    "www.straitstimes.com",
+    "www.nytimes.com"
+   ]
+  },
+  {
+   "h": "Behind the Mobilization: Yearlong Preparation Drives Readiness for Deploying Army Sustainment Command",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "US Army news"
+   ],
+   "hosts": [
+    "www.army.mil",
+    "www.army.mil"
+   ]
+  },
+  {
+   "h": "Uzbekistan establishes Nuclear Society for peaceful nuclear use",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az",
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Nansen Award honours five refugee advocates",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Vatican News"
+   ],
+   "hosts": [
+    "www.vaticannews.va"
+   ]
+  },
+  {
+   "h": "Inside Putin's struggling Kremlin war machine as Russian recruiters take drastic steps",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk",
+    "www.express.co.uk"
+   ]
+  },
+  {
+   "h": "Araghchi: Lasting end to war requires diplomacy, regional cooperation",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Tehran Times"
+   ],
+   "hosts": [
+    "www.tehrantimes.com",
+    "www.tehrantimes.com"
+   ]
+  },
+  {
+   "h": "Veteran's horror after drone kills rescued animals",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "BBC News"
+   ],
+   "hosts": [
+    "www.bbc.co.uk",
+    "www.bbc.co.uk"
+   ]
+  },
+  {
+   "h": "Ukrainian frontline troops excluded from January military pay increase",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The New Voice of Ukraine",
+    "Euromaidan Press on Bluesky"
+   ],
+   "hosts": [
+    "english.nv.ua",
+    "bsky.app",
+    "english.nv.ua"
+   ]
+  },
+  {
+   "h": "Brookline event center holds inaugural holiday card challenge for veterans, troops",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "WMUR"
+   ],
+   "hosts": [
+    "www.wmur.com",
+    "www.wmur.com"
+   ]
+  },
+  {
+   "h": "Are New Jersey’s Mysterious Drones Really Back? Here’s What People Are Reporting.",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "VICE UFOs"
+   ],
+   "hosts": [
+    "www.vice.com",
+    "www.vice.com"
+   ]
+  },
+  {
+   "h": "Yadgir district’s RTI forum condemn killing of Deepak Patil, urges stringent action",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com",
+    "www.thehindu.com"
+   ]
+  },
+  {
+   "h": "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "FOX 10 Phoenix"
+   ],
+   "hosts": [
+    "www.fox10phoenix.com",
+    "www.fox10phoenix.com"
+   ]
+  },
+  {
+   "h": "Play ‘Grand Theft Nookies’ This Weekend",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Q108880631"
+   ],
+   "hosts": [
+    "www.rogreviews.com"
+   ]
+  },
+  {
+   "h": "Caifanes turns the Sports Palace into a cry for the missing, against femicides and animal abandonment",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ]
+  },
+  {
+   "h": "Convicted 1992 El Paso serial killer looks to test victims’ hair, belongings",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "KTSM"
+   ],
+   "hosts": [
+    "www.ktsm.com",
+    "www.ktsm.com"
+   ]
+  },
+  {
+   "h": "PH ratifies ASEAN extradition treaty, narrowing fugitives’ safe havens",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "The Manila Times"
+   ],
+   "hosts": [
+    "www.manilatimes.net",
+    "www.manilatimes.net"
+   ]
+  },
+  {
+   "h": "Parsons ugovara nastavak filma \"Backrooms\"",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Vijesti"
+   ],
+   "hosts": [
+    "www.vijesti.me",
+    "www.vijesti.me"
+   ]
+  },
+  {
+   "h": "PH adopts Asean extradition agreement, narrowing fugitives’ safe havens",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "The Manila Times"
+   ],
+   "hosts": [
+    "www.manilatimes.net",
+    "www.manilatimes.net"
+   ]
+  },
+  {
+   "h": "Cyber agency, strengthening digital systems protected by encryption",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "ANSA Cronaca"
+   ],
+   "hosts": [
+    "www.ansa.it",
+    "www.ansa.it"
+   ]
+  },
+  {
+   "h": "Infrastructure becomes the West’s biggest vulnerability",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "El Pais English"
+   ],
+   "hosts": [
+    "english.elpais.com",
+    "english.elpais.com"
+   ]
+  },
+  {
+   "h": "Cybersecurity response must go beyond law enforcement, involve technocrats – Expert",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "MyJoyOnline"
+   ],
+   "hosts": [
+    "www.myjoyonline.com",
+    "www.myjoyonline.com"
+   ]
+  },
+  {
+   "h": "Cyber smart, ethically strong: Preparing next generation of leaders",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com",
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "Producers exploit veteran actors with unfair contracts – Ejike Asiegbu",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com",
+    "punchng.com"
+   ]
+  },
+  {
+   "h": "Maine National Guard cyber and communications experts strengthen NATO security in Hungary",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "DVIDS news",
+    "US Army news"
+   ],
+   "hosts": [
+    "www.dvidshub.net",
+    "www.army.mil",
+    "www.dvidshub.net"
+   ]
+  },
+  {
+   "h": "Doug Ford's Captain Canada cape won't settle these stormy waters",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "Toronto Star"
+   ],
+   "hosts": [
+    "www.thestar.com",
+    "www.thestar.com"
+   ]
+  },
+  {
+   "h": "StormTracker8: Warm Saturday & Mild Sunday",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "WRIC",
+    "WLKY",
+    "Action News 5",
+    "WBTV"
+   ],
+   "hosts": [
+    "www.wric.com",
+    "www.wlky.com",
+    "www.actionnews5.com",
+    "www.wbtv.com",
+    "www.wric.com"
+   ]
+  },
+  {
+   "h": "Iran sets four-tier household gas prices in Tehran Province – TPGC",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az",
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Bakom urges local governments to boost disaster preparedness",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Antara"
+   ],
+   "hosts": [
+    "en.antaranews.com",
+    "en.antaranews.com"
+   ]
+  },
+  {
+   "h": "Britain's quantum pioneers backed to kickstart new era of reindustrialisation",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "gov.uk all news and communications"
+   ],
+   "hosts": [
+    "www.gov.uk",
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "New medal to recognise decades of invaluable service by magistrates",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "gov.uk all news and communications"
+   ],
+   "hosts": [
+    "www.gov.uk",
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "Syria’s winter tourism offers diverse destinations and investment opportunities",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy",
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "'I blame myself': Chameleone's painful admission before death",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Nation Kenya"
+   ],
+   "hosts": [
+    "nation.africa",
+    "nation.africa"
+   ]
+  },
+  {
+   "h": "Pashinyan links Armenia’s national security to tax revenues",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "PanARMENIAN"
+   ],
+   "hosts": [
+    "www.pan.am",
+    "www.pan.am"
+   ]
+  },
+  {
+   "h": "SHAVELSON: Canada’s terrorist listing exposes wider problem",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Toronto Sun"
+   ],
+   "hosts": [
+    "torontosun.com",
+    "torontosun.com"
+   ]
+  },
+  {
+   "h": "Speech by Blaise Metreweli, Chief of SIS, 5 December 2026",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "gov.uk all news and communications"
+   ],
+   "hosts": [
+    "www.gov.uk",
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "Rees-Zammit adds to Wales' Six Nations injury worry",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "BBC News"
+   ],
+   "hosts": [
+    "www.bbc.co.uk",
+    "www.bbc.co.uk"
+   ]
+  },
+  {
+   "h": "Thousands of new jobs for young people as reindustrialisation to drive opportunity across the country",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "gov.uk all news and communications"
+   ],
+   "hosts": [
+    "www.gov.uk",
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "Arase memorial lecture: Don urges intelligence-driven security spending",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "News Agency of Nigeria"
+   ],
+   "hosts": [
+    "nannews.ng",
+    "nannews.ng"
+   ]
+  },
+  {
+   "h": "Indonesia's coast guard to bolster maritime security with new ships",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Antara",
+    "DVIDS news"
+   ],
+   "hosts": [
+    "en.antaranews.com",
+    "www.dvidshub.net",
+    "en.antaranews.com"
+   ]
+  },
+  {
+   "h": "GCSE shake-up threatens foreign language degrees, say academics",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Financial Times World"
+   ],
+   "hosts": [
+    "www.ft.com"
+   ]
+  },
+  {
+   "h": "Agriculture Council tasks stakeholders on soil protection, food security",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "News Agency of Nigeria"
+   ],
+   "hosts": [
+    "nannews.ng",
+    "nannews.ng"
+   ]
+  },
+  {
+   "h": "Beloved West London Big Issue seller's death was drug-related, coroner finds",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "MyLondon"
+   ],
+   "hosts": [
+    "www.mylondon.news",
+    "www.mylondon.news"
+   ]
+  },
+  {
+   "h": "Roundup takes 1,405 wild horses off eastern Nevada ranges; deaths reported",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "8NewsNow"
+   ],
+   "hosts": [
+    "www.8newsnow.com",
+    "www.8newsnow.com"
+   ]
+  },
+  {
+   "h": "Valencia Marathon: streets closed and trams modified Sunday, December 6",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Libnanews"
+   ],
+   "hosts": [
+    "libnanews.com",
+    "libnanews.com"
+   ]
+  },
+  {
+   "h": "Russia's Miratorg considers 140,000-ton poultry complex in Kazakhstan",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az",
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "President Abelardo de la Espriella demanded that the Air Force maintain the offensive against narcoterrorism: “We are going to defeat it”",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ]
+  },
+  {
+   "h": "When a call for help became a lifeline",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "VA news"
+   ],
+   "hosts": [
+    "news.va.gov"
+   ]
+  },
+  {
+   "h": "State Department's new passport agencies — its first in over a decade — may save money for last-minute travelers",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "CNBC Top News"
+   ],
+   "hosts": [
+    "www.cnbc.com",
+    "www.cnbc.com"
+   ]
+  },
+  {
+   "h": "Former prime ministers Chrétien and Harper have public odd-couple relationship",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "The Globe and Mail"
+   ],
+   "hosts": [
+    "www.theglobeandmail.com"
+   ]
+  },
+  {
+   "h": "Technical issue could cause long lines at early voting locations, Secretary of State reports",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "WDSU"
+   ],
+   "hosts": [
+    "www.wdsu.com",
+    "www.wdsu.com"
+   ]
+  },
+  {
+   "h": "Message from President Meloni to the UNCEM Annual Assembly",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Governo italiano"
+   ],
+   "hosts": [
+    "www.governo.it",
+    "www.governo.it"
+   ]
+  },
+  {
+   "h": "Somali deputy prime minister reiterates rejection of Israel's recognition of breakaway Somaliland",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Anadolu Agency",
+    "CiberCuba English"
+   ],
+   "hosts": [
+    "www.aa.com.tr",
+    "en.cibercuba.com",
+    "www.aa.com.tr"
+   ]
+  },
+  {
+   "h": "Federal EHR helps coordinate care for community living center Veterans",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "VA news"
+   ],
+   "hosts": [
+    "news.va.gov",
+    "news.va.gov"
+   ]
+  },
+  {
+   "h": "Katie Zacharia admits Trump picked the 'right man' as his new press secretary after embarrassing own White House stint",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com",
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Mozambique: Prime Minister attends US–Africa Business Summit in Mauritius",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Club of Mozambique"
+   ],
+   "hosts": [
+    "clubofmozambique.com",
+    "clubofmozambique.com"
+   ]
+  },
+  {
+   "h": "Wash. Attorney General plans to transfer $30 million from Meta settlement to youth programs",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "KIRO 7",
+    "Nyasa Times"
+   ],
+   "hosts": [
+    "www.kiro7.com",
+    "www.nyasatimes.com",
+    "www.kiro7.com"
+   ]
+  },
+  {
+   "h": "Pakistan warns that its response will be greater than the insurgent attack on a mine",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "ABC Color",
+    "La Tercera"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "www.latercera.com",
+    "www.abc.com.py"
+   ]
+  },
+  {
+   "h": "Official Funeral Oration by Deputy President Shipokosa Paulus Mashatile during the funeral service of Inkosi R. S. Shinga, held at Ndelu Traditional Authority, South Coast, Kwazulu-Natal",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Presidency of South Africa"
+   ],
+   "hosts": [
+    "www.thepresidency.gov.za",
+    "www.thepresidency.gov.za"
+   ]
+  },
+  {
+   "h": "Mike Waltz: From the UN to the White House",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Arutz Sheva",
+    "MyJoyOnline",
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.israelnationalnews.com",
+    "www.myjoyonline.com",
+    "www.aljazeera.com",
+    "www.israelnationalnews.com"
+   ]
+  },
+  {
+   "h": "LORD ASHCROFT: Can the Democrats take the White House now that Trump's party is on the ropes?",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com",
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "OSCE establishes international group to help return Ukrainian children abducted by Russia",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Ukrinform"
+   ],
+   "hosts": [
+    "www.ukrinform.net",
+    "www.ukrinform.net"
+   ]
+  },
+  {
+   "h": "Prime Minister Vasile Tofan will pay official visits to Vilnius and Riga",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "IPN Moldova",
+    "The Globe and Mail",
+    "Anadolu Agency"
+   ],
+   "hosts": [
+    "ipn.md",
+    "www.theglobeandmail.com",
+    "www.aa.com.tr",
+    "ipn.md"
+   ]
+  },
+  {
+   "h": "LETTER: B.C.’s attorney general needs to rethink support for notwithstanding clause",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Surrey Now-Leader"
+   ],
+   "hosts": [
+    "surreynowleader.com",
+    "surreynowleader.com"
+   ]
+  },
+  {
+   "h": "Newsom, Trump trade taunts over California death sentence commutations",
+   "k": "politics",
+   "r": 4,
+   "src": [
+    "The Hill"
+   ],
+   "hosts": [
+    "thehill.com",
+    "thehill.com"
+   ]
+  },
+  {
+   "h": "Trump's border wall puts access to a Texas Rangers massacre site in doubt",
+   "k": "politics",
+   "r": 5,
+   "src": [
+    "Axios"
+   ],
+   "hosts": [
+    "www.axios.com",
+    "www.axios.com"
+   ]
+  },
+  {
+   "h": "Secretary of State Giannoulias: Tell public fate of ICE agents who've tampered with license plates",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Chicago Sun-Times"
+   ],
+   "hosts": [
+    "chicago.suntimes.com",
+    "chicago.suntimes.com"
+   ]
+  },
+  {
+   "h": "I've studied alien encounters for 50 years. This is what a respected RAF pilot said to me after he saw a disc-shaped UFO... and why I believe the truth is out there",
+   "k": "uap",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Dr. Phil Asks: Will China Or Russia Disclose Aliens Before America? Dec 4, 2026, UAP Sighting News. VIDEO!!!",
+   "k": "uap",
+   "r": 3,
+   "src": [
+    "UFO Sightings Daily"
+   ],
+   "hosts": [
+    "www.ufosightingsdaily.com",
+    "www.ufosightingsdaily.com"
+   ]
+  },
+  {
+   "h": "Is This “Asteroid” Really a Lost Soviet Spacecraft? Avi Loeb’s Theory About 1998 KY26",
+   "k": "uap",
+   "r": 3,
+   "src": [
+    "Latest UFO Sightings"
+   ],
+   "hosts": [
+    "www.latest-ufo-sightings.net",
+    "www.latest-ufo-sightings.net"
+   ]
+  },
+  {
+   "h": "Ansar deploys 78 platoons, steps up riot-control training",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com",
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "Costa Rica’s Drought Problem Has a Sunny Solution",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Tico Times"
+   ],
+   "hosts": [
+    "ticotimes.net",
+    "ticotimes.net"
+   ]
+  },
+  {
+   "h": "Ghana Meteo forecasts sunny afternoon with isolated thunderstorms",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "MyJoyOnline"
+   ],
+   "hosts": [
+    "www.myjoyonline.com",
+    "www.myjoyonline.com"
+   ]
+  },
+  {
+   "h": "Heavy rain, thunderstorms expected overnight",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "FOX 2 St. Louis"
+   ],
+   "hosts": [
+    "fox2now.com",
+    "fox2now.com"
+   ]
+  },
+  {
+   "h": "National Weather Service urges safety kit checks ahead of Sunday storms",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "WBRC"
+   ],
+   "hosts": [
+    "www.wbrc.com",
+    "www.wbrc.com"
+   ]
+  },
+  {
+   "h": "Congressman Michael Baumgartner talks wildfire disaster declaration and gas prices",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "KREM"
+   ],
+   "hosts": [
+    "www.krem.com",
+    "www.krem.com"
+   ]
+  },
+  {
+   "h": "USAF, DIU award vendors for Massed Modular Aircraft initial design",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "U.S. Marine Corps news",
+    "U.S. Air Force news",
+    "U.S. Space Force news"
+   ],
+   "hosts": [
+    "www.marines.mil",
+    "www.af.mil",
+    "www.spaceforce.mil"
+   ]
+  },
+  {
+   "h": "Unbearable train delay felt like incurable cancer death sentence until unexpected moment",
+   "k": "wreck",
+   "r": 4,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk"
+   ]
+  },
+  {
+   "h": "A second-half explosion boosts Abington to D-VI Super Bowl title",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "MassLive"
+   ],
+   "hosts": [
+    "www.masslive.com",
+    "www.masslive.com"
+   ]
+  },
+  {
+   "h": "Ukraine: Statement by the High Representative on behalf of the EU on Russia's continued attacks against civilians and civilian infrastructure in Ukraine",
+   "k": "conflict",
+   "r": 0,
+   "src": [
+    "Council of the EU press"
+   ],
+   "hosts": [
+    "www.consilium.europa.eu"
+   ]
+  },
+  {
+   "h": "REPLAY: France honours victims of Trappes attack",
+   "k": "conflict",
+   "r": 2,
+   "src": [
+    "France 24"
+   ],
+   "hosts": [
+    "www.france24.com"
+   ]
+  },
+  {
+   "h": "Attacks on civilian seafarers and shipping are unacceptable, and those responsible should be held to account: UK statement at the UN Security Council",
+   "k": "conflict",
+   "r": 0,
+   "src": [
+    "UK FCDO news"
+   ],
+   "hosts": [
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "MICHAEL RUIZ: Video of Thanksgiving Eve attack fuels calls for hate crime probe as chef lies in coma",
+   "k": "conflict",
+   "r": 2,
+   "src": [
+    "Fox News US"
+   ],
+   "hosts": [
+    "www.foxnews.com"
+   ]
+  },
+  {
+   "h": "Eight killed including three foreigners: Can Pakistan protect its mines?",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com"
+   ]
+  },
+  {
+   "h": "30 women arrive at the Bogotá Fire Stations: this is how the ceremony was experienced",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Semana Colombia"
+   ],
+   "hosts": [
+    "www.semana.com"
+   ]
+  },
+  {
+   "h": "Pearl Harbor survivor says Japan's surprise attack still \"burned in\" his memory",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "CBS News"
+   ],
+   "hosts": [
+    "www.cbsnews.com"
+   ]
+  },
+  {
+   "h": "Heartbroken boyfriend reveals NYC mom’s toxic relationship with ‘psychopath’ ex who killed her in front of daughter",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "New York Post Metro"
+   ],
+   "hosts": [
+    "nypost.com"
+   ]
+  },
+  {
+   "h": "“Between war and peace”: Europe prepares for worst-case scenarios, but is Bosnia ready?",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "N1 Bosnia"
+   ],
+   "hosts": [
+    "n1info.ba"
+   ]
+  },
+  {
+   "h": "About God, grief, and letting go after a child died in your arms – Terry Pluto’s Faith & You",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Cleveland.com"
+   ],
+   "hosts": [
+    "www.cleveland.com"
+   ]
+  },
+  {
+   "h": "Britain issued chilling WW3 warning for 2027 - ‘war is spreading’",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk"
+   ]
+  },
+  {
+   "h": "Dear Annie: Military son treats me like one of his troops in my own home",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Cleveland.com"
+   ],
+   "hosts": [
+    "www.cleveland.com"
+   ]
+  },
+  {
+   "h": "Qatar calls for international mechanism banning attacks on energy facilities",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Al-Sharaa says more than 3 million refugees and displaced people have returned to Syria",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Doha News"
+   ],
+   "hosts": [
+    "dohanews.co"
+   ]
+  },
+  {
+   "h": "UK defense secretary backs NATO intercepting Russian missiles over Ukraine, media reports",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Kyiv Independent"
+   ],
+   "hosts": [
+    "kyivindependent.com"
+   ]
+  },
+  {
+   "h": "DYFI, SFI condemn ‘attack’ on actor Prakash Raj in Kothagudem",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com"
+   ]
+  },
+  {
+   "h": "In Yemen’s besieged Taiz, war forces children to learn from home",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com"
+   ]
+  },
+  {
+   "h": "At the beginning and the end of time: Generations across the fault lines of war",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Ukrainska Pravda"
+   ],
+   "hosts": [
+    "www.pravda.com.ua"
+   ]
+  },
+  {
+   "h": "MI6 chief warns AI 'catastrophic risks' could speed up weapons or attacks",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Daily Record"
+   ],
+   "hosts": [
+    "www.dailyrecord.co.uk"
+   ]
+  },
+  {
+   "h": "Cold war-style hotline with China 'can prevent AI disaster', says MI6 boss",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Russia looks to India to plug workforce gap as war, population decline fuel labour crunch",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "IRGC unveils upgraded Paveh cruise missile with swarm-attack capability",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Tehran Times"
+   ],
+   "hosts": [
+    "www.tehrantimes.com"
+   ]
+  },
+  {
+   "h": "Can health insurers hike premiums by 75% for senior citizens? What the Bombay HC ruled",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com"
+   ]
+  },
+  {
+   "h": "Bombay HC grants interim relief to WHF, restrains Meta from deleting World Hindu Congress videos",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com"
+   ]
+  },
+  {
+   "h": "Iran’s Araghchi says US war goals have failed, urges negotiated solution",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com"
+   ]
+  },
+  {
+   "h": "Palestinian municipalities call for Gaza to be declared a disaster zone",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "As F-16 downed near Hormuz, how many US aircraft impacted in Iran war?",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com"
+   ]
+  },
+  {
+   "h": "Volunteer Firefighter's Day: what steps should you take to be a firefighter?",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ]
+  },
+  {
+   "h": "Ukraine War News Today - Top Stories and Breaking Updates from Kyiv Post",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Kyiv Post"
+   ],
+   "hosts": [
+    "www.kyivpost.com"
+   ]
+  },
+  {
+   "h": "In Doha, Araghchi says attacks on Iran have sparked debate over nuclear policy",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Haaretz"
+   ],
+   "hosts": [
+    "www.haaretz.com"
+   ]
+  },
+  {
+   "h": "Filipinos illegally recruited for war can get help – DMW",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Manila Times"
+   ],
+   "hosts": [
+    "www.manilatimes.net"
+   ]
+  },
+  {
+   "h": "Paid for but held up: Pentagon chief behind delay in Patriot missile deliveries to Ukraine – NBC News",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Ukrainska Pravda"
+   ],
+   "hosts": [
+    "www.pravda.com.ua"
+   ]
+  },
+  {
+   "h": "Houthis say will target skyscraper, Aramco headquarters in Saudi capital",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "Moscow will ‘never’ accept Ukrainian NATO membership, says Russia’s Lavrov",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Politico Europe"
+   ],
+   "hosts": [
+    "www.politico.eu"
+   ]
+  },
+  {
+   "h": "Australia PM says more needed to fight anti-Semitism, a year after Bondi attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Straits Times Asia"
+   ],
+   "hosts": [
+    "www.straitstimes.com"
+   ]
+  },
+  {
+   "h": "Pakistan, Türkiye, Saudi Arabia and Egypt discuss Gaza and Gulf tensions",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "India’s drone makers race to build a home-grown attack fleet",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "South China Morning Post"
+   ],
+   "hosts": [
+    "www.scmp.com"
+   ]
+  },
+  {
+   "h": "Leaders at Doha Forum voice frustration as US-Iran war and Gaza strikes drag",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "CBS17"
+   ],
+   "hosts": [
+    "www.cbs17.com"
+   ]
+  },
+  {
+   "h": "US Army publishes Exploring local sites",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "US Army news"
+   ],
+   "hosts": [
+    "www.army.mil"
+   ]
+  },
+  {
+   "h": "Facatativá ensures new water supply after successful pumping test at the La Guapucha Well",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Semana Colombia"
+   ],
+   "hosts": [
+    "www.semana.com"
+   ]
+  },
+  {
+   "h": "MICHAEL RUIZ: State senator says New Yorkers must protect themselves after deadly Thanksgiving chef attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Fox News"
+   ],
+   "hosts": [
+    "www.foxnews.com"
+   ]
+  },
+  {
+   "h": "All sides of the Iran War are finding incentives to escalate",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Hill"
+   ],
+   "hosts": [
+    "thehill.com"
+   ]
+  },
+  {
+   "h": "Jamaat ameer: Election results were temporarily accepted to avoid civil war",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "Michigan Sen. Slotkin urges Democrats to use leverage to rein in Trump’s Iran war",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "MLive"
+   ],
+   "hosts": [
+    "www.mlive.com"
+   ]
+  },
+  {
+   "h": "Nippon Dynawave files to dismiss lawsuit by families of 2 killed in Longview tank implosion",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "KPTV"
+   ],
+   "hosts": [
+    "www.kptv.com"
+   ]
+  },
+  {
+   "h": "The ECO Summit in Tehran: A Diplomatic Push Amid War",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Tehran Times"
+   ],
+   "hosts": [
+    "www.tehrantimes.com"
+   ]
+  },
+  {
+   "h": "Iran’s national identity in the face of the US-Israeli War",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com"
+   ]
+  },
+  {
+   "h": "Hegseth Holding Up Transfer of 60 Ally-Funded Patriot Missiles to Ukraine",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Kyiv Post"
+   ],
+   "hosts": [
+    "www.kyivpost.com"
+   ]
+  },
+  {
+   "h": "Maine National Guard cyber and communications experts strengthen NATO security in Hungary",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "US Army news"
+   ],
+   "hosts": [
+    "www.army.mil"
+   ]
+  },
+  {
+   "h": "Recent Russia attacks on Ukraine could be war crimes: EU",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Euractiv"
+   ],
+   "hosts": [
+    "www.rapporteur.com"
+   ]
+  },
+  {
+   "h": "CRIME HUNTER: Florida fetish fiend lured UK woman in sick death scheme",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "Toronto Sun"
+   ],
+   "hosts": [
+    "torontosun.com"
+   ]
+  },
+  {
+   "h": "More than 150 garden gnomes stolen from Derbyshire roundabout and dumped in bins, leaving residents heartbroken",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "Ten questions that cast doubt on the evidence which jailed Lucy Letby for life",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Who is Vivek Bindra? Motivational speaker booked; wife alleges sexual assault",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Mint"
+   ],
+   "hosts": [
+    "www.livemint.com"
+   ]
+  },
+  {
+   "h": "Ukraine's Air Assault Forces used underwater bridge tactics for the first time during Operation 'Whale' on the Oleksandrivka axis, liberating 37 populated places.",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Noel Reports on Bluesky"
+   ],
+   "hosts": [
+    "bsky.app"
+   ]
+  },
+  {
+   "h": "Bryant retains lead in Sun City despite 1-shot penalty during round 3. DeChambeau 5 shots back",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Winnipeg Free Press"
+   ],
+   "hosts": [
+    "www.winnipegfreepress.com"
+   ]
+  },
+  {
+   "h": "The audience will serve as the jury in a speedboat murder trial at the Media Theatre",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "PhillyVoice"
+   ],
+   "hosts": [
+    "www.phillyvoice.com"
+   ]
+  },
+  {
+   "h": "Woman assaulted, kidnapped by Buck Caples in 2015 speaks exclusively with FOX 26",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "FOX 26 Houston"
+   ],
+   "hosts": [
+    "www.fox26houston.com"
+   ]
+  },
+  {
+   "h": "About 3,000 police will guard the second round of regional elections in Piura this Sunday",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ]
+  },
+  {
+   "h": "A woman pays for man's groceries at Kroger, he then gets arrested",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "FOX 2 Detroit"
+   ],
+   "hosts": [
+    "www.fox2detroit.com"
+   ]
+  },
+  {
+   "h": "LA public safety adviser wants attempted murder suspects sent to therapy instead of trial",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "New York Post"
+   ],
+   "hosts": [
+    "nypost.com"
+   ]
+  },
+  {
+   "h": "South Carolina man sues county after grass complaint led to arrest",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "This Michigan county claims top regular firearm deer harvest for 5th year in a row",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "MLive"
+   ],
+   "hosts": [
+    "www.mlive.com"
+   ]
+  },
+  {
+   "h": "With shots in the air and a motorcycle on fire: this was the \"tombera\" farewell to an 18-year-old thief killed in an assault in La Plata",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Clarin"
+   ],
+   "hosts": [
+    "www.clarin.com"
+   ]
+  },
+  {
+   "h": "These Virginia, DC police dogs sniff out tech hiding child exploitation, human trafficking crimes",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "WTOP"
+   ],
+   "hosts": [
+    "wtop.com"
+   ]
+  },
+  {
+   "h": "Rhino found dead near Chitwan National Park post",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "The Kathmandu Post"
+   ],
+   "hosts": [
+    "kathmandupost.com"
+   ]
+  },
+  {
+   "h": "York City Police urge Hyundai and Kia drivers to take action amid surge in targeted thefts",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "FOX43"
+   ],
+   "hosts": [
+    "www.fox43.com"
+   ]
+  },
+  {
+   "h": "The full story of the murder of Daniel Ambler and the violent family feud that sparked it",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Chronicle Live"
+   ],
+   "hosts": [
+    "www.chroniclelive.co.uk"
+   ]
+  },
+  {
+   "h": "Post-mortem ordered after death of police K-9",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "St Lucia Times"
+   ],
+   "hosts": [
+    "stluciatimes.com"
+   ]
+  },
+  {
+   "h": "No Recruiting, Network Or Escape: J&K's New Jail To Counter Terror",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "NDTV"
+   ],
+   "hosts": [
+    "www.ndtv.com"
+   ]
+  },
+  {
+   "h": "Strong call to attention to the Mayor's Office of Bogotá due to auto parts theft figures throughout 2026",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "www.infobae.com"
+   ]
+  },
+  {
+   "h": "Most women, girls killed in 2024 were from domestic violence situations, new data shows",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "ABC11 Raleigh-Durham"
+   ],
+   "hosts": [
+    "abc11.com"
+   ]
+  },
+  {
+   "h": "Here’s when the funeral for the Barnegat police officer killed in a shooting will be held",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "NJ.com Crime"
+   ],
+   "hosts": [
+    "www.nj.com"
+   ]
+  },
+  {
+   "h": "Record number of North East pupils suspended for assaulting staff - with highest rate in Newcastle",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Chronicle Live"
+   ],
+   "hosts": [
+    "www.chroniclelive.co.uk"
+   ]
+  },
+  {
+   "h": "Kyrgyzstan's Justice Minister attends Global Conference on Legal Aid in Criminal Justice System in Beijing",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "AKIpress"
+   ],
+   "hosts": [
+    "akipress.com"
+   ]
+  },
+  {
+   "h": "'Trauma that we can never unsee': Vancouver family picking up the pieces after grandmother's murder",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "KOIN 6"
+   ],
+   "hosts": [
+    "www.koin.com"
+   ]
+  },
+  {
+   "h": "Filicide rates are increasing in Australia. But why does a parent kill their own child?",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "The Guardian"
+   ],
+   "hosts": [
+    "www.theguardian.com"
+   ]
+  },
+  {
+   "h": "Chhatra Dal leader: India has become a haven for killers, fugitives",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "Data breaches via outsourced services surge in Japan",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Japan Times"
+   ],
+   "hosts": [
+    "www.japantimes.co.jp"
+   ]
+  },
+  {
+   "h": "Hong Kong considers free cyber scans for medical institutions using eHealth system",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "South China Morning Post"
+   ],
+   "hosts": [
+    "www.scmp.com"
+   ]
+  },
+  {
+   "h": "UK households 'stockpile £700million' amid government warnings of cyber attacks",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "British spy chief warns of AI peril and cyber disruption ahead",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "WDIV ClickOnDetroit"
+   ],
+   "hosts": [
+    "www.clickondetroit.com"
+   ]
+  },
+  {
+   "h": "Phones pile up, trials stall: Mumbai forensic lab clears 1 in 10 cyber cases",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com"
+   ]
+  },
+  {
+   "h": "Quick takes: Definition of measles death, plan to re-earn US measles elimination, CARB-X award for diarrhea drug",
+   "k": "disease",
+   "r": 2,
+   "src": [
+    "CIDRAP News"
+   ],
+   "hosts": [
+    "www.cidrap.umn.edu"
+   ]
+  },
+  {
+   "h": "Quick takes: 2nd avian flu case in Oregon, alternative gonorrhea treatment, dengue in Florida, Japanese encephalitis vaccine",
+   "k": "disease",
+   "r": 5,
+   "src": [
+    "CIDRAP News"
+   ],
+   "hosts": [
+    "www.cidrap.umn.edu"
+   ]
+  },
+  {
+   "h": "Catholic Church in Syria calls for national unity amid concerns over sectarianism and exclusion",
+   "k": "faith",
+   "r": 3,
+   "src": [
+    "Catholic News Agency"
+   ],
+   "hosts": [
+    "www.ewtnnews.com"
+   ]
+  },
+  {
+   "h": "Council tax to fund Avon Fire & Rescue Service could leap by more than 10 per cent",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "Bristol Post"
+   ],
+   "hosts": [
+    "www.bristolpost.co.uk"
+   ]
+  },
+  {
+   "h": "‘Sanghi from Haryana’: Rohini Acharya turns fire on Tejashwi aide Sanjay Yadav",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com"
+   ]
+  },
+  {
+   "h": "Pennsylvania Quakers and the Temple Owls meet in Philadelphia, Pennsylvania",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "The Philadelphia Inquirer"
+   ],
+   "hosts": [
+    "www.inquirer.com"
+   ]
+  },
+  {
+   "h": "Alieu Cham fires Istanbulspor to victory with stunning free-kick",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "Gambiana"
+   ],
+   "hosts": [
+    "gambiana.com"
+   ]
+  },
+  {
+   "h": "Dublin fire chief: People filming emergency services at serious incidents is becoming a hazard",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "TheJournal.ie"
+   ],
+   "hosts": [
+    "www.thejournal.ie"
+   ]
+  },
+  {
+   "h": "Persian Fire Worship Took Root in Ancient Anatolia, Study of Daskyleion Shows",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "Greek Reporter"
+   ],
+   "hosts": [
+    "greekreporter.com"
+   ]
+  },
+  {
+   "h": "Warm, humid with showers ahead of tonight's storms",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "KXAN"
+   ],
+   "hosts": [
+    "www.kxan.com"
+   ]
+  },
+  {
+   "h": "Marchand on fire, Douglass dominant as records set in Beijing pool",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "The Namibian"
+   ],
+   "hosts": [
+    "www.namibian.com.na"
+   ]
+  },
+  {
+   "h": "Fire and Emergency admits bullying, harassment still exists as more veteran volunteer firefighters speak out",
+   "k": "hazard",
+   "r": 3,
+   "src": [
+    "NZ Herald"
+   ],
+   "hosts": [
+    "www.nzherald.co.nz"
+   ]
+  },
+  {
+   "h": "Tooele mourns retired fire chief after his death Friday",
+   "k": "hazard",
+   "r": 4,
+   "src": [
+    "KSL"
+   ],
+   "hosts": [
+    "www.ksl.com"
+   ]
+  },
+  {
+   "h": "Reconstruction key to Syria’s productive, sustainable economy- minister",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Smart farming in Syria: New technologies to tackle water scarcity, boost crop yields",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "AI is changing the labor market — even if it’s not killing jobs",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "CNBC Top News"
+   ],
+   "hosts": [
+    "www.cnbc.com"
+   ]
+  },
+  {
+   "h": "Talarico, Hinojosa join Cruz, Cornyn, Abbott in push to recoup Texas border costs",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "The Hill"
+   ],
+   "hosts": [
+    "thehill.com"
+   ]
+  },
+  {
+   "h": "Freight between countries east and west of Iran rises – RMTO (Exclusive)",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Safadi warns Israel’s expansionist policies threaten regional security and stability",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Gridlock Guy: Thanksgiving travel recap - a large increase in deaths on Georgia roads",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "11Alive"
+   ],
+   "hosts": [
+    "www.11alive.com"
+   ]
+  },
+  {
+   "h": "Dead fin whale found washed up at Ona Beach in Lincoln County",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "KGW"
+   ],
+   "hosts": [
+    "www.kgw.com"
+   ]
+  },
+  {
+   "h": "Medical Experts Raise the Alarm over Rising Sudden Deaths among Young Nigerians",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "ThisDay Nigeria"
+   ],
+   "hosts": [
+    "www.thisdaylive.com"
+   ]
+  },
+  {
+   "h": "Bangladesh has become terror hub after Operation Sindoor, says Adhikari",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": [
+    "www.hindustantimes.com"
+   ]
+  },
+  {
+   "h": "British businessman, 72, walks free after 18 years behind bars and effective 'death sentence' in the UAE as Ed Miliband intervenes",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Legendary country group has been rocked by string of deaths: ‘Only two left’",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com"
+   ]
+  },
+  {
+   "h": "Savar hospital ordered to suspend all operations after child’s death",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "Childwall woman told lover 'Never trust me. I am dead sly.' Days later he was dead.",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Liverpool Echo"
+   ],
+   "hosts": [
+    "www.liverpoolecho.co.uk"
+   ]
+  },
+  {
+   "h": "Someone is poisoning Tahoe’s trees. Locals know exactly who they blame",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "The San Francisco Standard"
+   ],
+   "hosts": [
+    "sfstandard.com"
+   ]
+  },
+  {
+   "h": "Reports of the death of ‘Woke 1’ are greatly exaggerated",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Washington Examiner"
+   ],
+   "hosts": [
+    "www.washingtonexaminer.com"
+   ]
+  },
+  {
+   "h": "The United States warns about the risks of traveling to Guatemala due to violence and terrorism",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Prensa Libre Guatemala"
+   ],
+   "hosts": [
+    "www.prensalibre.com"
+   ]
+  },
+  {
+   "h": "Beloved country music group had two close calls in the past year: ‘We almost died’",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com"
+   ]
+  },
+  {
+   "h": "Bangladesh emerging as new epicentre of terrorism, says West Bengal CM",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com"
+   ]
+  },
+  {
+   "h": "New Orleans Saints, Tyler Shough fined over $500K total for 'attempting to delay' game following his injury: Report",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "WGNO"
+   ],
+   "hosts": [
+    "wgno.com"
+   ]
+  },
+  {
+   "h": "Sydney high school students invent life-saving emergency alert ring for women",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "7News"
+   ],
+   "hosts": [
+    "7news.com.au"
+   ]
+  },
+  {
+   "h": "Ajaokuta Steel, La Campagne target 50,000 jobs through tourism initiative",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "News Agency of Nigeria"
+   ],
+   "hosts": [
+    "nannews.ng"
+   ]
+  },
+  {
+   "h": "Christmas in CDMX: the Glorieta de Insurgentes celebrates with free family activities and ONE module to adopt pets",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com"
+   ]
+  },
+  {
+   "h": "Trinity University expels 7 students over substance abuse, warns new intakes",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "News Agency of Nigeria"
+   ],
+   "hosts": [
+    "nannews.ng"
+   ]
+  },
+  {
+   "h": "‘Why not me?’: How a Lions linebacker found perspective through injury",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "MLive"
+   ],
+   "hosts": [
+    "www.mlive.com"
+   ]
+  },
+  {
+   "h": "Dear Abby: Was I wrong for asking about a family member no one told he had died?",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Syracuse.com"
+   ],
+   "hosts": [
+    "www.syracuse.com"
+   ]
+  },
+  {
+   "h": "He sold tea at dawn in 1903. His family now runs a Marriott in Mumbai",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com"
+   ]
+  },
+  {
+   "h": "Rugby club plans £1.5m rebuild after fire destroyed building and memorabilia",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "BBC News"
+   ],
+   "hosts": [
+    "www.bbc.co.uk"
+   ]
+  },
+  {
+   "h": "Dear Abby: I just asked how their son was doing. How was I to know he died?",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "NJ.com"
+   ],
+   "hosts": [
+    "www.nj.com"
+   ]
+  },
+  {
+   "h": "Patriots activate receiver Romeo Doubs for meeting with Bills 7 weeks after shoulder injury",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Winnipeg Free Press"
+   ],
+   "hosts": [
+    "www.winnipegfreepress.com"
+   ]
+  },
+  {
+   "h": "Denis Petrashov finishes ninth in 200m breaststroke final at World Championships in Beijing",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "AKIpress"
+   ],
+   "hosts": [
+    "akipress.com"
+   ]
+  },
+  {
+   "h": "Maharashtra FDA shuts Malad chemist for selling Rs 65 medicine at Rs 600; 66 food outlets face licence action, dead cockroach found in Kurla ST canteen water",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "Adebule’s death at 56 a painful loss to Nigeria – Tinubu",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com"
+   ]
+  },
+  {
+   "h": "Dear Abby: Family never mentioned my cousin’s son had died - now they're all furious with me",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com"
+   ]
+  },
+  {
+   "h": "Partly cloudy skies and below-average temperatures across in Syria",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Kazakhstan's medicine imports from Russia rise 15.3% by volume",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Contamination works to be carried out on Staffordshire land earmarked for houses",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Stoke Sentinel"
+   ],
+   "hosts": [
+    "www.stokesentinel.co.uk"
+   ]
+  },
+  {
+   "h": "The Christmas couple spreading joy to others as they remember their own loss",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "BBC Leeds"
+   ],
+   "hosts": [
+    "www.bbc.co.uk"
+   ]
+  },
+  {
+   "h": "'I was clinically dead for two minutes and have a message after what I saw'",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk"
+   ]
+  },
+  {
+   "h": "Three world records broken at World Swimming Championships in Beijing",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Scots couple get engaged at top of big wheel in festive spot where they first met",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Daily Record"
+   ],
+   "hosts": [
+    "www.dailyrecord.co.uk"
+   ]
+  },
+  {
+   "h": "They warn that saturated fats and refined carbohydrates promote gallstones",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ]
+  },
+  {
+   "h": "Syria calls for global cooperation to strengthen digital child protection",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Buy the last Jackson Citizen Patriot printed newspaper at these stores",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "MLive"
+   ],
+   "hosts": [
+    "www.mlive.com"
+   ]
+  },
+  {
+   "h": "With injuries mounting, Babcock leans heavily on Oilers superstar McDavid",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Toronto Star"
+   ],
+   "hosts": [
+    "www.thestar.com"
+   ]
+  },
+  {
+   "h": "Merry engagement! Two NC couples get engaged during Christmas Tree Lighting in Apex",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC11 Raleigh-Durham"
+   ],
+   "hosts": [
+    "abc11.com"
+   ]
+  },
+  {
+   "h": "The Prophecy of Socrates Before His Death",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Greek Reporter"
+   ],
+   "hosts": [
+    "greekreporter.com"
+   ]
+  },
+  {
+   "h": "Dirty rooms, food hygiene concerns and an avoidable death: The shame of the Adelphi Hotel",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Liverpool Echo"
+   ],
+   "hosts": [
+    "www.liverpoolecho.co.uk"
+   ]
+  },
+  {
+   "h": "Woke New England town to implement snitch hotline to report neighbors for 'bias and hate' in a dystopian death spiral destroying America's 'Cradle of Liberty'",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Thulasi challenges former LDF govt. to account for 89 infant deaths in Attappady",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com"
+   ]
+  },
+  {
+   "h": "PM calls for politics focused on changing people's fortunes, not vandalism",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com"
+   ]
+  },
+  {
+   "h": "WWE fans heartbroken: One star dies and another is fighting for his life",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com"
+   ]
+  },
+  {
+   "h": "Hanukkah brings light after a year of darkness for Bondi Beach victim",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "The Forward"
+   ],
+   "hosts": [
+    "forward.com"
+   ]
+  },
+  {
+   "h": "Minister Belaunde: SARE, transfer machines and motor pumps work adequately in Piura",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ]
+  },
+  {
+   "h": "New Yorkers demand accountability for death of chef Jacky Jie Cai Liang",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "PIX11"
+   ],
+   "hosts": [
+    "pix11.com"
+   ]
+  },
+  {
+   "h": "Home invasions are reigniting a difficult question: How far can Canadians go to defend themselves?",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Toronto Star"
+   ],
+   "hosts": [
+    "www.thestar.com"
+   ]
+  },
+  {
+   "h": "The Justice Department had Alabama dead to rights. Then it rolled over.",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "AL.com"
+   ],
+   "hosts": [
+    "www.al.com"
+   ]
+  },
+  {
+   "h": "Government approves bonus of S/ 200 for 2.7 million Peruvians vulnerable to El Niño",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ]
+  },
+  {
+   "h": "Latakia promotes biological pest control as a safer alternative to pesticides",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Oxford graduate daughter of £200m telecomms tycoon jumped to her death from a luxury London flat",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "Minnesota couple shut restaurant after a year without salaries; customers' support brings them back",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "The divorce discussion even happily married couples need",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Stuff"
+   ],
+   "hosts": [
+    "www.stuff.co.nz"
+   ]
+  },
+  {
+   "h": "Prolonged delay or incarceration does not justify commutation of death sentence, SC rules",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Dawn"
+   ],
+   "hosts": [
+    "www.dawn.com"
+   ]
+  },
+  {
+   "h": "East Kalimantan develops cassava for food and energy security",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Antara"
+   ],
+   "hosts": [
+    "en.antaranews.com"
+   ]
+  },
+  {
+   "h": "MI6 chief accuses Russia of sabotage, assassinations and cyber attacks",
+   "k": "people",
+   "r": 3,
+   "src": [
+    "BBC News Politics"
+   ],
+   "hosts": [
+    "www.bbc.co.uk"
+   ]
+  },
+  {
+   "h": "Ministerial Conference on Combatting the Shadow Fleet and the Circumvention of Sanctions",
+   "k": "politics",
+   "r": 0,
+   "src": [
+    "UK FCDO news"
+   ],
+   "hosts": [
+    "www.gov.uk"
+   ]
+  },
+  {
+   "h": "Ex-NOPD officer Antoinette Frank’s petition to lift death sentence can proceed, judge says",
+   "k": "politics",
+   "r": 4,
+   "src": [
+    "NOLA.com"
+   ],
+   "hosts": [
+    "www.nola.com"
+   ]
+  },
+  {
+   "h": "President al-Sharaa: Syria made progress in recovery, institutional rebuilding",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Who is Mike Waltz, ousted national security adviser turned press secretary?",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "The Hill"
+   ],
+   "hosts": [
+    "thehill.com"
+   ]
+  },
+  {
+   "h": "Azerbaijani MFA says President Ilham Aliyev's remarks on Iran comply with international law",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Syria drafts legislation to protect rights of persons with disabilities, minister says",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Boos in Maua as Meru governor rivalry spills onto President Ruto's podium",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "The Standard Kenya"
+   ],
+   "hosts": [
+    "www.standardmedia.co.ke"
+   ]
+  },
+  {
+   "h": "Congress should fund foreign aid to prevent more than 14 million deaths",
+   "k": "politics",
+   "r": 4,
+   "src": [
+    "The Hill"
+   ],
+   "hosts": [
+    "thehill.com"
+   ]
+  },
+  {
+   "h": "Assistant to Azerbaijani President Hikmet Hajiyev meets with Secretary of the Security Council of Armenia Alen Simonyan in Ganja",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": [
+    "www.trend.az"
+   ]
+  },
+  {
+   "h": "Hong Kong governor Sir Edward Youde dies in Beijing in 1986 – SCMP archive",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "South China Morning Post"
+   ],
+   "hosts": [
+    "www.scmp.com"
+   ]
+  },
+  {
+   "h": "France’s Mélenchon targets right-wing Lisnard as presidential race heats up",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Politico Europe"
+   ],
+   "hosts": [
+    "www.politico.eu"
+   ]
+  },
+  {
+   "h": "John Wayne Peak appears on US maps after Trump renaming coup — as fans cheer with their own new landmark designs",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "New York Post Metro"
+   ],
+   "hosts": [
+    "nypost.com"
+   ]
+  },
+  {
+   "h": "Putin seeks to educate \"future patriots\" in the family, Russia opens schools for parents",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "BalkanWeb EN"
+   ],
+   "hosts": [
+    "www.balkanweb.com"
+   ]
+  },
+  {
+   "h": "Syria participates in 13th Islamic Conference of Tourism Ministers in Qatar",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy"
+   ]
+  },
+  {
+   "h": "Court says woman's contribution to marriage supports her 50% share in former couple's business",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "Lidl lures middle class shoppers as price war erupts with fellow German discounter Aldi",
+   "k": "quake",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "American brothers buy bankrupt $1B Obama-era solar plant for $7M — bet big on turning it aound",
+   "k": "space",
+   "r": 3,
+   "src": [
+    "Fox News Politics"
+   ],
+   "hosts": [
+    "www.foxnews.com"
+   ]
+  },
+  {
+   "h": "Balla: 73% of pro-Iranian accounts increased activity during the protests in Tirana",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Albanian Telegraphic Agency"
+   ],
+   "hosts": [
+    "ata.gov.al"
+   ]
+  },
+  {
+   "h": "Sorong ensures protection of students hit by Southeast Sulawesi unrest",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Antara"
+   ],
+   "hosts": [
+    "en.antaranews.com"
+   ]
+  },
+  {
+   "h": "Azerbaijan sends protest note to Iran over lawmaker’s remarks",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "PanARMENIAN"
+   ],
+   "hosts": [
+    "www.pan.am"
+   ]
+  },
+  {
+   "h": "‘Lock them up’: Gee supports overnight e-scooter rental curfew while Ursula calls for exceptions",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "MyNorthwest"
+   ],
+   "hosts": [
+    "mynorthwest.com"
+   ]
+  },
+  {
+   "h": "MTA puts blinding NYC billboard on overnight curfew — but residents think it’s still not enough",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "New York Post"
+   ],
+   "hosts": [
+    "nypost.com"
+   ]
+  },
+  {
+   "h": "'The first 72 starts with you': Forsyth County campaign encourages winter storm prep",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "WXII"
+   ],
+   "hosts": [
+    "www.wxii12.com"
+   ]
+  },
+  {
+   "h": "La Plata County properties affected by flood could see reduced property tax bills",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "KRQE"
+   ],
+   "hosts": [
+    "www.krqe.com"
+   ]
+  },
+  {
+   "h": "CHIDIMMA ALL OVER AGAIN? MISS UNIVERSE SA IN FRESH NATIONALITY STORM AS KAY AYOBAMI VANISHES FROM LIST",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Zambian Observer"
+   ],
+   "hosts": [
+    "zambianobserver.com"
+   ]
+  },
+  {
+   "h": "Red Cross, emergency agencies hold flood drill to boost Lagos readiness",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com"
+   ]
+  },
+  {
+   "h": "Flood alerts faster? Fahmi says councils are being plugged into MySiren",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Malay Mail"
+   ],
+   "hosts": [
+    "www.malaymail.com"
+   ]
+  },
+  {
+   "h": "Rs 1,500 Crore For 50,000 Affected Families, Assam Clears Flood Control Bill",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "NDTV"
+   ],
+   "hosts": [
+    "www.ndtv.com"
+   ]
+  },
+  {
+   "h": "Albuquerque Fire Rescue saves orange tabby stuck in storm drain",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "KRQE"
+   ],
+   "hosts": [
+    "www.krqe.com"
+   ]
+  },
+  {
+   "h": "North Carolina homeowner spent $12,000 on dirt to fight flooding, then faced a $3,047.50 fine",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "'Slopaganda' is Oxford's word of the year, reflecting concern about flood of AI-generated content",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "WATE"
+   ],
+   "hosts": [
+    "www.wate.com"
+   ]
+  },
+  {
+   "h": "Wildfire deployment revenue to help fund design of future Strathmore fire hall",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Hamilton Spectator"
+   ],
+   "hosts": [
+    "www.thespec.com"
+   ]
+  },
+  {
+   "h": "Soggy start before temps soar to 60s, tracking more impactful storm tomorrow evening",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "NBC Boston"
+   ],
+   "hosts": [
+    "www.nbcboston.com"
+   ]
+  },
+  {
+   "h": "'Think before you speak,' said one of Australia's most powerful lawyers over Christian Porter storm. Has he ever thought about taking his own advice? PETER VAN ONSELEN",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.dailymail.com"
+   ]
+  },
+  {
+   "h": "New Mexico and Colorado prepare FEMA appeals after flood aid denied",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "KOAT"
+   ],
+   "hosts": [
+    "www.koat.com"
+   ]
+  },
+  {
+   "h": "“ZIMBABWE IS PAYING WICKNELL CHAVAYO’S DEBTS WITH FUEL TO MALAWI” — RUTENDO MATINYARARE SPARKS STORM",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Zambian Observer"
+   ],
+   "hosts": [
+    "zambianobserver.com"
+   ]
+  },
+  {
+   "h": "MACT orders scooter owner to pay nearly Rs 1 crore after fake insurance policy voids insurer liability; faces account freeze, property auction, or arrest for non-payment",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "China’s electric vehicle price war is coming to Britain, Geely boss says",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "The Guardian"
+   ],
+   "hosts": [
+    "www.theguardian.com"
+   ]
+  },
+  {
+   "h": "Fears grow that seized Russian tanker could spill oil on Jurassic Coast",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "The Guardian"
+   ],
+   "hosts": [
+    "www.theguardian.com"
+   ]
+  },
+  {
+   "h": "Columbia family hosts fish fry to help cover funeral expenses for teen killed in a fatal collision",
+   "k": "wreck",
+   "r": 4,
+   "src": [
+    "WISTV"
+   ],
+   "hosts": [
+    "www.wistv.com"
+   ]
+  },
+  {
+   "h": "Tire Failures Turn Deadly on American Roads, Recording More Than 534 Fatal Crashes Annually",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "BNO News"
+   ],
+   "hosts": [
+    "bnonews.com"
+   ]
+  },
+  {
+   "h": "Sleepless nights for Lagos pupils after filling station explosion",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com"
+   ]
+  },
+  {
+   "h": "The 19-year-old plane spotter whose Dubai Airshow video of the Tejas crash went viral",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com"
+   ]
+  },
+  {
+   "h": "Jade’s Law: Family campaigns for tougher penalties after fatal stop-sign crash",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "NZ Herald"
+   ],
+   "hosts": [
+    "www.nzherald.co.nz"
+   ]
+  },
+  {
+   "h": "Head Start could soon see major changes under White House proposal",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "CBS News"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "'Severely emaciated' dog dies after weeks of neglect",
+   "k": "deaths",
+   "r": 3,
+   "src": [
+    "WalesOnline"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Injured elephant with 8 bullet wounds dies in Teknaf forest",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Operation Santa supports families of fallen, injured Chicago police officers",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "ABC7 Chicago"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "NBI eyes global fugitive tracking mechanism",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Philippine Star"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Escaping domestic violence over the holidays: How you can help keep pets safe too",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "NZ Herald"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Missiles, not mines: Why more and more ships are being attacked in the Strait of Hormuz",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Le Monde English"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Supreme Court seems split on whether assault weapons bans violate the Second Amendment",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "KXAN"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Tragic escape crime - Charlène: \"My son was my support, he saved me\"",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Defi Media"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Jaw-dropping details about what the CIA was hiding on JFK's assassination in explosive new report… as previously hidden details revealed",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Daily Mail"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Bitcoin drop just triggered a chart pattern that portends further losses",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "CNBC World Economy"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Chicago police hosting gun turn-in events on Saturday",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "CBS Chicago"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Parkland survivor Jaclyn Corin on the weapons ban case before the Supreme Court",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "NPR"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Fed likely to forge ahead with rate hikes despite warnings from Wall Street",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "MarketWatch Top Stories"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Buffett legacy hangs over coming Trump-Democratic tax clashes",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Washington Examiner"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Fires, Foz fog, and flammable forestry: why Portugal’s wildfires are prepared in winter",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Portugal Resident"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Aaftab Poonawalla’s security concerns addressed, Delhi court accepts Tihar jail report",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Speed kills. So let’s put a brake on police pursuits",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Sydney Morning Herald"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Europe’s clean energy transition risks ‘increased blackouts’ – but there’s a €2.5 billion solution",
+   "k": "infra",
+   "r": 3,
+   "src": [
+    "Euronews"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "‘Stab in the back’: Renault clashes with Paris over EU car parts rules",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Financial Times World"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "Fitch expects Azerbaijan’s public debt to fall to 19.3% of GDP in 2026",
+   "k": "markets",
+   "r": 3,
+   "src": [
+    "Trend News Agency"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "A video of a drone bombing offers a glimpse into modern criminal warfare in Mexico",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Philadelphia Inquirer",
+    "Newsday",
+    "Hamilton Spectator",
+    "CBS17"
+   ],
+   "hosts": []
+  },
+  {
+   "h": "A long-lost telegram announcing the attack on Pearl Harbor was spotted in an auction advertisement",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com"
+   ]
+  },
+  {
+   "h": "Putin issued 'collapse' warning as boasted 2.2% figure branded a 'death sentence'",
+   "k": "politics",
+   "r": 4,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk"
+   ]
+  },
+  {
+   "h": "52nd national cup: A draw which kicks off the second phase of the competition",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Agence Nigerienne de Presse"
+   ],
+   "hosts": [
+    "www.anp.ne"
+   ]
+  },
+  {
+   "h": "Plymouth judge's warning over inevitable trial delays",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Plymouth Live"
+   ],
+   "hosts": [
+    "www.plymouthherald.co.uk"
+   ]
+  },
+  {
+   "h": "Key document at centre of missing millions in home deposits to be released by court",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "The Sydney Morning Herald"
+   ],
+   "hosts": [
+    "www.smh.com.au"
+   ]
+  },
+  {
+   "h": "Families, survivors left in limbo as Fort Hood gunman asks Supreme Court to delay his execution",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "KVUE"
+   ],
+   "hosts": [
+    "www.kvue.com"
+   ]
+  },
+  {
+   "h": "FOX 10 Phoenix publishes FOX 10 Talks, Payson, AZ, USA",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "FOX 10 Phoenix"
+   ],
+   "hosts": [
+    "www.fox10phoenix.com"
+   ]
+  }
+ ],
+ "incidents": [
+  {
+   "h": "Career criminal accused of shooting rapper inside NYC barbershop: cops",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "New York Post Metro"
+   ],
+   "hosts": [
+    "nypost.com",
+    "nypost.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "They link Gerardo “N”, alias “El Jamón”, to the trial for qualified homicide in Iztapalapa: they link him to “Los Malportados”",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "A Marriage Ends in Blood: Oyo lawyer’s death leaves family, colleagues seeking answers",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "Vanguard Nigeria"
+   ],
+   "hosts": [
+    "www.vanguardngr.com",
+    "www.vanguardngr.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "8 Youth Congress workers booked for vandalising BRS office, MP's residence",
+   "k": "politics",
+   "r": 3,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": [
+    "www.hindustantimes.com",
+    "www.hindustantimes.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Father of accused among 32 dead in Odisha hooch tragedy",
+   "k": "politics",
+   "r": 5,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": [
+    "www.hindustantimes.com",
+    "www.hindustantimes.com"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "Government could hold records on bizarre egg-shaped UFO, alleged human experiments, rep claims in probe",
+   "k": "uap",
+   "r": 3,
+   "src": [
+    "New York Post UFOs"
+   ],
+   "hosts": [
+    "nypost.com"
+   ],
+   "keys": [
+    "uap"
+   ]
+  },
+  {
+   "h": "SFPD dispatch: Person with a gun reported in Potrero Hill, San Francisco",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "San Francisco Police dispatch (DataSF)"
+   ],
+   "hosts": [
+    "data.sfgov.org"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "“They are shooting at him”: this was the kidnapping of a transporter on the Puebla-Veracruz highway l VIDEO",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "South African Golfer, Kenyan Chef Jailed 40 Years for Smuggling Cannabis into Nigeria",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "ThisDay Nigeria"
+   ],
+   "hosts": [
+    "www.thisdaylive.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Bronze statue of General Vicente García monument stolen in Las Tunas",
+   "k": "crime",
+   "r": 3,
+   "src": [
+    "CiberCuba English"
+   ],
+   "hosts": [
+    "en.cibercuba.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Texas investigating cyberattack on state environmental agency",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "The Record (Recorded Future News)"
+   ],
+   "hosts": [
+    "therecord.media"
+   ],
+   "keys": [
+    "cyber"
+   ]
+  },
+  {
+   "h": "South Florida Resident Sentenced for Smuggling Firearms from Florida to Haiti as Part of Homeland Security Task Force Initiative",
+   "k": "other",
+   "r": 0,
+   "src": [
+    "DOJ press releases"
+   ],
+   "hosts": [
+    "www.justice.gov"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "The US executed a terrorist considered “one of the worst of our generation”: they use a method from World War II",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Semana Colombia"
+   ],
+   "hosts": [
+    "www.semana.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Attention Huánuco! Pachitea River could overflow as it enters red alert today",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Pizzeria owner charged after crash killed NYPD officer: 5 things to know Saturday",
+   "k": "wreck",
+   "r": 4,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com"
+   ],
+   "keys": [
+    "crime",
+    "wreck"
+   ]
+  },
+  {
+   "h": "Mother stabbed to death by deranged dad in NYC bagel shop as kids watched in horror ID’d: ‘Such an innocent soul’",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "New York Post Metro"
+   ],
+   "hosts": [],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "‘Chicago Med’ star dead at 48: ‘Loss is immeasurable’",
+   "k": "deaths",
+   "r": 4,
+   "src": [
+    "MLive",
+    "Syracuse.com",
+    "PennLive",
+    "AL.com"
+   ],
+   "hosts": [],
+   "keys": [
+    "deaths"
+   ]
+  },
+  {
+   "h": "Hiker nearly dies in terrifying plunge from California peak after boneheaded decision: ‘It was my fault’",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "New York Post Metro"
+   ],
+   "hosts": [],
+   "keys": [
+    "wreck",
+    "hazard"
+   ]
+  },
+  {
+   "h": "Radio traffic and aerial footage: How six terrorists were killed in southern Syria",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Arutz Sheva",
+    "Haaretz"
+   ],
+   "hosts": [],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Who is Buck Caples? Parolee killed in Montgomery County standoff had violent criminal history",
+   "k": "crime",
+   "r": 4,
+   "src": [
+    "KVUE"
+   ],
+   "hosts": [
+    "www.kvue.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Multiple collision on the Puebla-Veracruz highway leaves ONE dead: What section is affected TODAY?",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "El Financiero"
+   ],
+   "hosts": [
+    "www.elfinanciero.com.mx"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  }
+ ],
+ "retags": [
+  {
+   "h": "Family, community demand release of body camera video after Henry County officer shoots, kills teen",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "WSB-TV"
+   ],
+   "hosts": [
+    "www.wsbtv.com",
+    "www.wsbtv.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "72-year-old man killed in hit-and-run in Richmond",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "WRIC"
+   ],
+   "hosts": [
+    "www.wric.com",
+    "www.wric.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "They reported an armed attack against an Inpec dragoneer in Barranquilla: this is known",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Plateau bloodbath: Survivors recount horror as youths report 62 killed",
+   "k": "conflict",
+   "r": 5,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com",
+    "punchng.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Abelardo De La Espriella issues a warning to the Clan del Golfo after a military operation: two dead and three captured",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Semana Colombia"
+   ],
+   "hosts": [
+    "www.semana.com",
+    "www.semana.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Multiple cats killed in Spring Hill house fire",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "WTSP"
+   ],
+   "hosts": [
+    "www.wtsp.com",
+    "www.wtsp.com"
+   ],
+   "keys": [
+    "weather",
+    "hazard"
+   ]
+  },
+  {
+   "h": "Alessandra Rojo de la Vega alerts for fire in Santa María Insurgentes winery",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Infobae Mexico",
+    "El Financiero"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.elfinanciero.com.mx",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "weather",
+    "hazard"
+   ]
+  },
+  {
+   "h": "Suspected shark attack triggers major search operation on south coast of NSW at Narooma",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "7News",
+    "The Age",
+    "WAtoday",
+    "Brisbane Times"
+   ],
+   "hosts": [
+    "7news.com.au",
+    "www.theage.com.au",
+    "www.watoday.com.au",
+    "www.brisbanetimes.com.au",
+    "www.abc.net.au",
+    "7news.com.au"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "US lawmaker questions Tinubu over promised troops after Plateau killings",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Punch Nigeria"
+   ],
+   "hosts": [
+    "punchng.com",
+    "punchng.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "A forest fire was recorded on the ALO road, on the borders between Mosquera and Bogotá: firefighters attend to the emergency",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "weather",
+    "hazard"
+   ]
+  },
+  {
+   "h": "U.S. Military Is Investigating Friendly Fire in F-16 Downing",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The New York Times",
+    "CBS Detroit",
+    "PerthNow",
+    "The Philadelphia Inquirer"
+   ],
+   "hosts": [
+    "www.nytimes.com",
+    "www.cbsnews.com",
+    "www.perthnow.com.au",
+    "www.inquirer.com",
+    "www.nytimes.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Deputies investigating bomb threat at Homosassa Walmart",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "WTSP",
+    "WFLA"
+   ],
+   "hosts": [
+    "www.wtsp.com",
+    "www.wfla.com",
+    "www.wtsp.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Super El Niño: deaths in Ecuador, extreme heat in Brazil and a record November in Montreal mark the arrival of the strongest phenomenon since 1950",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "El Tiempo Colombia"
+   ],
+   "hosts": [
+    "www.eltiempo.com",
+    "www.eltiempo.com"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "At least ONE dead and three missing due to floods on the coast of Ecuador",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "TVN Panama"
+   ],
+   "hosts": [
+    "www.tvn-2.com",
+    "www.tvn-2.com"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Machado Caravan Attacked on Pilgrimage Route",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "The Rio Times",
+    "CiberCuba English"
+   ],
+   "hosts": [
+    "www.riotimesonline.com",
+    "en.cibercuba.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Plateau attacks: Mutfwang bans motorcycles after 5pm, fuel sales in jerrycans",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Vanguard Nigeria"
+   ],
+   "hosts": [
+    "www.vanguardngr.com",
+    "www.vanguardngr.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Paratrooper Killed in Non-combatant Accident in Jordan",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "DVIDS news"
+   ],
+   "hosts": [
+    "www.dvidshub.net",
+    "www.dvidshub.net"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Venezuelan opposition leader Machado’s convoy attacked with stones, sticks",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Anadolu Agency"
+   ],
+   "hosts": [
+    "www.aa.com.tr"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Rescuers warn of icy conditions after 2nd Colorado hiker dies in fall",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "CBS Colorado"
+   ],
+   "hosts": [
+    "www.cbsnews.com",
+    "www.cbsnews.com"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Rider advocacy group declares subway ‘state of emergency’ after deadly attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "PIX11"
+   ],
+   "hosts": [
+    "pix11.com",
+    "pix11.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Vehicle fire on Bonnet Carré Spillway leads to heavy traffic, lane closure",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "WGNO"
+   ],
+   "hosts": [
+    "wgno.com",
+    "wgno.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Horror as soldier loses both eyes, both hands, and much of face in devastating attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Daily Express"
+   ],
+   "hosts": [
+    "www.express.co.uk"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Navy deploys amphibians to rescue people in flooded areas of Piura",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe",
+    "andina.pe"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Plateau attacks: Obi demands rescue of missing victims, prosecution of killers",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Vanguard Nigeria"
+   ],
+   "hosts": [
+    "www.vanguardngr.com",
+    "www.vanguardngr.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Man and his 81-year-old mom killed by 3 Cane Corsos, Virginia officials say",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "FOX 5 DC",
+    "FOX 32 Chicago",
+    "FOX 9 Minneapolis",
+    "FOX 13 Seattle"
+   ],
+   "hosts": [
+    "www.fox5dc.com",
+    "www.fox32chicago.com",
+    "www.fox9.com",
+    "www.fox13seattle.com",
+    "www.fox35orlando.com",
+    "www.fox5dc.com"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "France deports Swedish academic who lauded Oct. 7 attacks",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Jerusalem News Syndicate"
+   ],
+   "hosts": [
+    "www.jns.org",
+    "www.jns.org"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Suspected gunmen kill APGA member in Ebonyi",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Vanguard Nigeria"
+   ],
+   "hosts": [
+    "www.vanguardngr.com",
+    "www.vanguardngr.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Speaker accuses India-trained Chakmas of killing Army, BGB personnel",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com",
+    "www.dhakatribune.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Expert advocates stricter enforcement to prevent recurring gas explosions",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "News Agency of Nigeria"
+   ],
+   "hosts": [
+    "nannews.ng",
+    "nannews.ng"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Four people killed, including two women, in two violent events in Guaimaca",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Proceso Honduras",
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "proceso.hn",
+    "www.infobae.com",
+    "proceso.hn"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Gardaí seeking vehicle that sped away after firearm discharged outside house in Co Meath",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "TheJournal.ie"
+   ],
+   "hosts": [
+    "www.thejournal.ie",
+    "www.thejournal.ie"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "VIDEO: Makinde condemns Plateau attacks, sympathises with victims",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Punch Nigeria",
+    "Vanguard Nigeria"
+   ],
+   "hosts": [
+    "punchng.com",
+    "www.vanguardngr.com",
+    "punchng.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Concepción: police officer injured in 2009 by EPP bomb dies",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "ABC Color"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "www.abc.com.py"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Female tiger cub killed in suspected territorial conflict in Nagarjunasagar Srisailam Tiger Reserve",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "The Hindu"
+   ],
+   "hosts": [
+    "www.thehindu.com",
+    "www.thehindu.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Tiger attack victim's mum hits out at people sharing death footage",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Daily Record"
+   ],
+   "hosts": [
+    "www.dailyrecord.co.uk"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "Terrorist attack in a mine in Pakistan, 5 killed and 46 hostages, including foreign nationals",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "BalkanWeb EN"
+   ],
+   "hosts": [
+    "www.balkanweb.com",
+    "www.balkanweb.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Attack with explosive device left ONE dead in a bar in Mazatlán, Sinaloa",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Family of 3 killed as truck rams motorcycle in Pampanga",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "GMA News"
+   ],
+   "hosts": [
+    "www.gmanetwork.com",
+    "www.gmanetwork.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Tragedy in China: A truck caught fire inside a tunnel and left 26 dead",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Opinion Bolivia"
+   ],
+   "hosts": [
+    "www.opinion.com.bo",
+    "www.opinion.com.bo"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Crash at the Latacunga side pass leaves three dead",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "El Comercio Ecuador"
+   ],
+   "hosts": [
+    "www.elcomercio.com",
+    "www.elcomercio.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Rains in Piura flooded streets again and the Chira River is on red alert",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe",
+    "andina.pe"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "More than 600,000 Russian soldiers have died in the Ukraine war, according to the United Kingdom",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC Color"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "www.abc.com.py"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Wife says husband killed making DoorDash delivery was ‘executed like a dog’",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "SILive"
+   ],
+   "hosts": [
+    "www.silive.com",
+    "www.silive.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Son accused of killing father over flight ticket dispute",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "The Daily Tribune Bahrain"
+   ],
+   "hosts": [
+    "www.newsofbahrain.com",
+    "www.newsofbahrain.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "She spent millions on her ex-husband and his family – then they brutally killed",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "MyJoyOnline"
+   ],
+   "hosts": [
+    "www.myjoyonline.com",
+    "www.myjoyonline.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "AFM carries out controlled explosions at Siġġiewi fireworks factory",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Times of Malta"
+   ],
+   "hosts": [
+    "timesofmalta.com",
+    "timesofmalta.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Youth detained over provocative social media posts on KNF Attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com",
+    "www.dhakatribune.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Girl who died crossing Channel was 11 and Turkish",
+   "k": "other",
+   "r": 4,
+   "src": [
+    "BBC News",
+    "Daily Mail"
+   ],
+   "hosts": [
+    "www.bbc.co.uk",
+    "www.dailymail.com"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "HT evening news brief December 5: SP leader attacked in UP, Jensen Huang details affair with Alice, and more",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": [
+    "www.hindustantimes.com",
+    "www.hindustantimes.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Cost of goonism: Homa Bay hotel closes down after August attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Nation Kenya"
+   ],
+   "hosts": [
+    "nation.africa",
+    "nation.africa"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Government announces disbursement of resources and delivery of homes for those affected by terrorist attacks in Villavicencio and Cúcuta",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Semana Colombia"
+   ],
+   "hosts": [
+    "www.semana.com",
+    "www.semana.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Horror in the Italian hospital! Voodoo dolls, threats and photos of the baby with \"blood\", two colleagues terrorize the 32-year-old in Italy",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "BalkanWeb EN"
+   ],
+   "hosts": [
+    "www.balkanweb.com",
+    "www.balkanweb.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Plateau attacks: Death toll hits 62 as gunmen kill residents, four security operatives",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Vanguard Nigeria",
+    "Punch Nigeria",
+    "Premium Times Nigeria"
+   ],
+   "hosts": [
+    "www.vanguardngr.com",
+    "punchng.com",
+    "www.premiumtimesng.com",
+    "www.vanguardngr.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Lioness kills woman working at mango orchard in Gujarat village, captured",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Indian Express"
+   ],
+   "hosts": [
+    "indianexpress.com",
+    "indianexpress.com"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "Several people injured in traffic accidents across Syria in past 24 hours",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "SANA Syria"
+   ],
+   "hosts": [
+    "sana.sy",
+    "sana.sy"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Nancy Mace reveals what killed her political career, says she would to do it again",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Fox News Politics"
+   ],
+   "hosts": [
+    "www.foxnews.com",
+    "www.foxnews.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "The police are looking for the suspect who threw the bomb into the \"Gošović\" bar.",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Vijesti"
+   ],
+   "hosts": [
+    "www.vijesti.me",
+    "www.vijesti.me"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Ivory Coast-AIP /A fire destroys the office of A deputy head of the Zuénoula modern high school",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "AIP Ivory Coast"
+   ],
+   "hosts": [
+    "www.aip.ci",
+    "www.aip.ci"
+   ],
+   "keys": [
+    "weather",
+    "hazard"
+   ]
+  },
+  {
+   "h": "'Baseless propaganda': Govt rejects Pakistan's claim of 'Indian proxies' behind Balochistan attack",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com",
+    "timesofindia.indiatimes.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "ONE month after the cinematic escape, they search for Italian ex-terrorist Leonardo Bertulazzi in cabins in the Delta",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "La Nacion Argentina"
+   ],
+   "hosts": [
+    "www.lanacion.com.ar",
+    "www.lanacion.com.ar"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "At least six dead in kyiv and other regions in Russian night attacks",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC Color",
+    "La Tercera"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "www.latercera.com",
+    "www.abc.com.py"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "‘Enough with the siege’: Gaza’s residents battle floodwaters and disease",
+   "k": "disease",
+   "r": 3,
+   "src": [
+    "Al Jazeera"
+   ],
+   "hosts": [
+    "www.aljazeera.com",
+    "www.aljazeera.com"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Gonxha: Iran's intervention in the protests was proven, the economic blockade of the country was intended",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Albanian Telegraphic Agency"
+   ],
+   "hosts": [
+    "ata.gov.al",
+    "ata.gov.al"
+   ],
+   "keys": []
+  },
+  {
+   "h": "The ordeal of A couple facing the violence of their drug addict son",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Defi Media"
+   ],
+   "hosts": [
+    "defimedia.info",
+    "defimedia.info"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Missouri school principal attacked as he shielded student from mob beatdown during brawl",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "New York Post"
+   ],
+   "hosts": [
+    "nypost.com",
+    "nypost.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Tiger that killed two men in Nilgiris goes missing from Chennai zoo, massive search launched",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Indian Express",
+    "The Daily Tribune Bahrain"
+   ],
+   "hosts": [
+    "indianexpress.com",
+    "www.newsofbahrain.com",
+    "indianexpress.com"
+   ],
+   "keys": [
+    "hazard"
+   ]
+  },
+  {
+   "h": "Bogotá firefighters warn about fires in December and ask for caution with lights, extensions and candles",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Infobae Colombia"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Rappler Talk: Paolina Massidda on representing drug war victims before ICC",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Rappler"
+   ],
+   "hosts": [
+    "www.rappler.com",
+    "www.rappler.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Five people killed, 14 wounded in attack at Pakistan mine",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "CNA Asia",
+    "Sky News"
+   ],
+   "hosts": [
+    "www.channelnewsasia.com",
+    "news.sky.com",
+    "www.channelnewsasia.com"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "'How can they dictate others?' Rijiju slams Cong after protests, vandalism at INDIA bloc allies' offices",
+   "k": "unrest",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com",
+    "timesofindia.indiatimes.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Iran says US fighter jet downed by another US F-16 near Hormuz",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Trend News Agency",
+    "Vanguard Nigeria",
+    "ABC Australia"
+   ],
+   "hosts": [
+    "www.trend.az",
+    "www.vanguardngr.com",
+    "www.abc.net.au",
+    "www.trend.az"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Inmate found dead in a bathroom at Santa Martha Acatitla prison: 7 cases in 2026",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Infobae Mexico"
+   ],
+   "hosts": [
+    "www.infobae.com",
+    "www.infobae.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Kyrgyz citizen dies, another seriously injured in road accident in South Korea",
+   "k": "wreck",
+   "r": 3,
+   "src": [
+    "AKIpress"
+   ],
+   "hosts": [
+    "akipress.com",
+    "akipress.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Three killed as SUV crushed between two container trucks on Pune-Nashik highway",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Hindustan Times"
+   ],
+   "hosts": [
+    "www.hindustantimes.com",
+    "www.hindustantimes.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Cakes recalled because of Listeria contamination",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Food Safety News"
+   ],
+   "hosts": [
+    "www.foodsafetynews.com",
+    "www.foodsafetynews.com"
+   ],
+   "keys": [
+    "disease"
+   ]
+  },
+  {
+   "h": "3 'ayes' and a storm: Tejashwi's chair under threat, allies show RJD exit door after delimitation vote",
+   "k": "weather",
+   "r": 3,
+   "src": [
+    "Times of India"
+   ],
+   "hosts": [
+    "timesofindia.indiatimes.com",
+    "timesofindia.indiatimes.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Deadly attack renews subway safety concerns in NYC",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "CBS New York",
+    "PIX11"
+   ],
+   "hosts": [
+    "www.cbsnews.com",
+    "pix11.com",
+    "www.cbsnews.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Repeat offender pleads guilty to breaching probation",
+   "k": "cyber",
+   "r": 3,
+   "src": [
+    "Hamilton Spectator"
+   ],
+   "hosts": [
+    "www.thespec.com",
+    "www.thespec.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Firefighter became a hero in Kazakhstan: continued fighting the flames while his uniform burned and received a presidential decoration",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "El Tiempo Colombia"
+   ],
+   "hosts": [
+    "www.eltiempo.com",
+    "www.eltiempo.com"
+   ],
+   "keys": []
+  },
+  {
+   "h": "Family, neighbours mourn BGB member killed in Bandarban clash",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Dhaka Tribune"
+   ],
+   "hosts": [
+    "www.dhakatribune.com",
+    "www.dhakatribune.com"
+   ],
+   "keys": [
+    "unrest"
+   ]
+  },
+  {
+   "h": "Insurgents attack a mine in Pakistan and take hostages, including several foreigners",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC Color",
+    "El Tiempo Colombia"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "www.eltiempo.com",
+    "www.abc.com.py"
+   ],
+   "keys": [
+    "conflict"
+   ]
+  },
+  {
+   "h": "Family to bury teen killed in Rex hit-and-run while suspect remains wanted",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "FOX 5 Atlanta"
+   ],
+   "hosts": [
+    "www.fox5atlanta.com",
+    "www.fox5atlanta.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Foreign worker killed after drill rod slips from sling at construction site",
+   "k": "conflict",
+   "r": 4,
+   "src": [
+    "Malay Mail"
+   ],
+   "hosts": [
+    "www.malaymail.com"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "SW Miami-Dade home caught aflame in suspected golf cart fire",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "WSVN"
+   ],
+   "hosts": [
+    "wsvn.com",
+    "wsvn.com"
+   ],
+   "keys": [
+    "weather",
+    "hazard"
+   ]
+  },
+  {
+   "h": "Detroit teacher's aide accused of attacking young disabled student",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "FOX 2 Detroit"
+   ],
+   "hosts": [
+    "www.fox2detroit.com",
+    "www.fox2detroit.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "Florida’s Moriah Murray says she was physically attacked in fight involving teammates",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "Winnipeg Free Press",
+    "Newsday",
+    "Toronto Star",
+    "The Guardian"
+   ],
+   "hosts": [
+    "www.winnipegfreepress.com",
+    "www.newsday.com",
+    "www.thestar.com",
+    "www.theguardian.com",
+    "www.winnipegfreepress.com"
+   ],
+   "keys": [
+    "crime"
+   ]
+  },
+  {
+   "h": "At least 22 dead after a truck catches fire inside a tunnel in China",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "ABC Color",
+    "Proceso Honduras",
+    "Clarin"
+   ],
+   "hosts": [
+    "www.abc.com.py",
+    "proceso.hn",
+    "www.clarin.com",
+    "www.abc.com.py"
+   ],
+   "keys": [
+    "wreck"
+   ]
+  },
+  {
+   "h": "Alert in Ucayali! Flow of the San Alejandro River registers more than double the red threshold",
+   "k": "other",
+   "r": 3,
+   "src": [
+    "Andina"
+   ],
+   "hosts": [
+    "andina.pe",
+    "andina.pe"
+   ],
+   "keys": [
+    "weather"
+   ]
+  },
+  {
+   "h": "Army Carries Out Lawful Sentence of Condemned Prisoner Nidal Hasan",
+   "k": "conflict",
+   "r": 3,
+   "src": [
+    "US Army news"
+   ],
+   "hosts": [
+    "www.army.mil"
+   ],
+   "keys": [
+    "crime"
+   ]
+  }
+ ]
 }
