@@ -1387,6 +1387,7 @@ def _wire_crime_pool(at, hours):
         SG = None
     for r in rows:
         if not _is_crime_row(r, _ck): continue
+        if not _crime_title_ok(r["title"]): continue
         t = _source_time(r)
         if not t: continue
         age = (at - t).total_seconds() / 3600.0
@@ -1400,6 +1401,46 @@ def _wire_crime_pool(at, hours):
                     "source": "BLACKOUT.NETWORK wire", "official": False, "wire": True, "rank": int(r["rank"] or 0), "age_h": round(age, 1),
                     "lat": r["lat"], "lon": r["lon"], "loc": r["location"] or ""})
     return out
+
+_CRIME_POS = re.compile(r"\b(?:shot|shoot\w*|gunfire|gunman|gunmen|killed|kill(?:s|ing)?|murder\w*|homicide|manslaughter|stab\w*|robber\w*|robbed|burglar\w*|theft|thieves|stole\w*|steal\w*|carjack\w*|arrest\w*|charged|charges|indict\w*|sentenc\w*|convict\w*|plead\w*|suspect\w*|assault\w*|batter\w*|abus\w*|rape\w*|sexual\w*|molest\w*|kidnap\w*|abduct\w*|trafficking|fentanyl|cocaine|meth\b|drug\w*|fraud\w*|scam\w*|police|deputies|deputy|sheriff\w*|trooper\w*|detectives?|officers?|death investigation|found dead|body found|bodies found|hostage\w*|arson\w*|dui|manhunt|fugitive\w*|inmate\w*|jail\w*|prison\w*|crimin\w*|attack(?:ed|s)?|threat\w*|swat|standoff|gang\w*|weapon\w*|gun\w*|firearm\w*|knife|vandal\w*|trespass\w*|extort\w*|bribe\w*|smuggl\w*)\b", re.I)
+_CRIME_NEG = re.compile(r"\b(?:house fire|home fire|structure fire|apartment fire|brush fire|wildfire|blaze|crash(?:es|ed)?|collision|collided|wreck|storm|flood\w*|tornado\w*|hurricane|weather|outage|cats?|dogs?|pets?|animals?|livestock)\b", re.I)
+_CRIME_STRONG = re.compile(r"\b(?:arson\w*|arrest\w*|charged|charges|suspect\w*|murder\w*|homicide|manslaughter|shot|shooting|shootout|stab\w*|dui|indict\w*|sentenc\w*|robber\w*|burglar\w*|assault\w*|kidnap\w*|gunman|gunmen)\b", re.I)
+
+def _crime_title_ok(title):
+    """A crime-section story must read as a crime or a police matter. The wire's stored 'crime' tag alone is not enough (Dec 5 2026 dry run: 'Multiple cats killed in
+    Spring Hill house fire' carried it). Needs a crime / law-enforcement word, and a fire / crash / weather / animal headline also needs a strong one (arrest, charged,
+    suspect, shooting, arson ...)."""
+    t = title or ""
+    if not _CRIME_POS.search(t): return False
+    if _CRIME_NEG.search(t) and not _CRIME_STRONG.search(t): return False
+    return True
+
+_TZ_OFF = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7, "AKST": -9, "AKDT": -8, "HST": -10, "AST": -4, "UTC": 0, "GMT": 0}
+_UNTIL_RX = re.compile(r"\buntil\s+(?:([A-Z][a-z]{2,8})\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s?([AP]M)\s+([A-Z]{3,4})\b")
+_MON = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
+
+def _alert_expired(title, at):
+    """True when a weather-alert headline ('Tornado Warning issued December 5 at 3:08PM CST until December 5 at 4:15PM CST by NWS ...') names an end time that has already
+    passed at `at`. An expired NWS warning is not news in a morning brief; it is skipped by the 7-story fill. False when the headline has no parseable end time."""
+    try:
+        ms = list(_UNTIL_RX.finditer(title or ""))
+        if not ms: return False
+        m = ms[-1]; mon, day, hh, mm, ap, tz = m.groups()
+        off = _TZ_OFF.get(tz)
+        if off is None: return False
+        hh = int(hh) % 12 + (12 if ap == "PM" else 0); mm = int(mm or 0)
+        base = at.astimezone(timezone(timedelta(hours=off)))
+        if mon and day:
+            mo = _MON.get(mon.lower()) or next((v for k_, v in _MON.items() if k_.startswith(mon.lower()[:3])), None)
+            if not mo: return False
+            end = datetime(base.year, mo, int(day), hh, mm, tzinfo=timezone(timedelta(hours=off)))
+            if end > base + timedelta(days=200): end = end.replace(year=end.year - 1)
+        else:
+            end = base.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if end < base - timedelta(hours=12): end += timedelta(days=1)
+        return end < at
+    except Exception:
+        return False
 
 def _wire_crime_near(sub, at, max_h, km):
     """Live BLACKOUT.NETWORK wire clusters in the Crime category within km of the subscriber's area, dated (by the source) in the last max_h hours."""
@@ -1511,7 +1552,7 @@ def _subscriber_crime(sub, at=None, c=None, issue=None):
     hist_all = set(hist) | here_ids
     fresh, seen = [], []
     for x in fresh_crime_items(pool, at, max_h):
-        if not x.get("title"): continue
+        if not x.get("title") or not _crime_title_ok(x["title"]): continue
         if x.get("cluster_id") and x["cluster_id"] in hist_all: continue
         nt = norm_title(x["title"])
         if any(similar(nt, y) for y in seen + list(sent_titles) + here_titles): continue
@@ -1938,6 +1979,7 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
             it = item_of(r, "main", off) if isinstance(cand, tuple) else cand
             tn = it.get("title_norm") or norm_title(it.get("title") or "")
             if any(similar(tn, x) for x in picked_t): continue
+            if _alert_expired(it.get("title"), at): continue   # an NWS warning whose end time has passed is not news in a brief
             if need_brief and ready is not None and not ready(cid): continue
             picked_t.append(tn); it["section"] = "main"; it["fallback"] = name
             issue.setdefault("main", []).append(it); added.append((cid, it.get("rank"), name)); took += 1
@@ -2028,6 +2070,8 @@ def apply_recency_floor(issue, c=None, accumulate=False):
             lim = dcap if sec == "developing" else cap
             if age is not None and age > lim and not it.get("followed"):
                 dropped.append((sec, it.get("cluster_id"), round(age, 1))); continue
+            if sec != "updates" and not it.get("followed") and _alert_expired(it.get("title"), at):   # Dec 5 2026: a weather warning whose end time passed is not news
+                dropped.append((sec, it.get("cluster_id"), round(age, 1) if age is not None else 0.0)); continue
             kept.append(it)
         if sec in issue: issue[sec] = kept
     issue["stale"] = (list(issue.get("stale") or []) + dropped) if accumulate else dropped
