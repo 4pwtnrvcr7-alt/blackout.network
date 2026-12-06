@@ -362,8 +362,16 @@ def _place_base(item, g):
         prec = g.get("precision") or "point"
         # Nov 21 2026 (pt1682u): a low-confidence match (weak town name, or coordinates that contradict the story's country) is drawn as approximate
         exact = prec in PREC_EXACT and (g.get("confidence") or "") != "low"
+        place = g.get("place") or g.get("country_name") or ""
+        try:
+            import heat3_geo
+            title = item.get("title") or ""
+            if heat3_geo.headline_as_place(place, title):
+                place = heat3_geo.point_label(g["lat"], g["lon"], place, title) or place
+        except Exception:
+            pass
         return {"lat": round(float(g["lat"]), 4), "lon": round(float(g["lon"]), 4), "prec": prec, "tier": "exact" if exact else "approx",
-                "place": g.get("place") or g.get("country_name") or "", "cc": g.get("country") or "", "how": "geo"}
+                "place": place, "cc": g.get("country") or "", "how": "geo"}
     if _ok(item.get("lat"), item.get("lon")):
         cc = ""
         try:
