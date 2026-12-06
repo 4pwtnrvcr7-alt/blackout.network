@@ -1354,7 +1354,7 @@ def release_fast(now=None):
     done = []
     c = _db()
     try:
-        rows = c.execute("SELECT cid, at, row FROM hub_queue WHERE rank >= ? ORDER BY at ASC LIMIT 5", (FAST_RANK,)).fetchall()
+        rows = c.execute("SELECT cid, at, row FROM hub_queue WHERE rank >= ? ORDER BY rank DESC, at ASC LIMIT 5", (FAST_RANK,)).fetchall()
         for cid, at, rj in rows:
             try: row = json.loads(rj)
             except Exception:

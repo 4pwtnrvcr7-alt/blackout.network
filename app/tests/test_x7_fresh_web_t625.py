@@ -59,13 +59,20 @@ class Hub(unittest.TestCase):
         self.assertEqual(self._clusters(), {"h-bbbb": 8})
         self.assertEqual(self._queued(), set())                        # the rejected row is dropped, never retried
 
-    def test_oldest_first_and_accepted_time_returned(self):
+    def test_same_rank_oldest_first_and_accepted_time_returned(self):
         now = time.time()
         self._queue("h-new", 7, now - 2); self._queue("h-old", 7, now - 9)
         with mock.patch.object(H, "_verify", return_value=(None, 1, 1)), mock.patch.object(H, "_place_for", return_value=None):
             done = H.release_fast(now)
         self.assertEqual([d[0] for d in done], ["h-old", "h-new"])
         self.assertAlmostEqual(dict(done)["h-old"], now - 9, places=2)
+
+    def test_burst_releases_highest_rank_first(self):
+        now = time.time()
+        self._queue("h-r7", 7, now - 5); self._queue("h-r9", 9, now - 1); self._queue("h-r8", 8, now - 3)
+        with mock.patch.object(H, "_verify", return_value=(None, 1, 1)), mock.patch.object(H, "_place_for", return_value=None):
+            done = H.release_fast(now)
+        self.assertEqual([d[0] for d in done], ["h-r9", "h-r8", "h-r7"])
 
     def test_off_switch(self):
         self._queue("h-aaaa", 7)
