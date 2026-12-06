@@ -70,6 +70,19 @@ class Bulk(unittest.TestCase):
         r2 = S.rank_cluster(rows, [{"tier": "news", "bulk": True}] * 3 + [{"tier": "news"}], 90, "Medium", 4, False, True, True, {"news"})
         self.assertGreaterEqual(r2, r)
 
+    def test_purge_removes_legacy_offtopic_bulk_items_only(self):
+        import sqlite3
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        c.execute("CREATE TABLE alerts(id TEXT, cluster_id TEXT, title TEXT, extra TEXT)"); c.execute("CREATE TABLE clusters(cluster_id TEXT)")
+        rows = [("a", "k1", "Virtus Bologna, Hackett: orgoglioso di Pajola, Danilovic una leggenda", json.dumps({"bulk": True})),
+                ("b", "k2", "26 killed in smoke-filled tunnel after truck catches fire in China", json.dumps({"bulk": True})),
+                ("c", "k3", "Virtus Bologna wins again", json.dumps({"tier": "news"}))]
+        c.executemany("INSERT INTO alerts VALUES(?,?,?,?)", rows); c.executemany("INSERT INTO clusters VALUES(?)", [("k1",), ("k2",), ("k3",)])
+        with mock.patch.object(S, "rebuild_cluster", lambda c, cid: None):
+            self.assertEqual(S.purge_bulk_offtopic(c), 1)
+        self.assertEqual(sorted(r[0] for r in c.execute("SELECT id FROM alerts")), ["b", "c"])
+        self.assertEqual(sorted(r[0] for r in c.execute("SELECT cluster_id FROM clusters")), ["k2", "k3"])
+
     def test_template_spam_across_domains_is_dropped(self):
         t = "A Nameless Hacker Stole My Therapy Notes and Now My Deepest Secrets Are Online Forever"
         kept = 0
