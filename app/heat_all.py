@@ -382,8 +382,13 @@ def _place_base(item, g):
                     cc = rec.get("cc") or ""
         except Exception:
             cc = ""
+        try:
+            import heat3_geo
+            place = heat3_geo.point_label(item["lat"], item["lon"], item.get("loc") or item.get("location") or "", item.get("title") or "")
+        except Exception:
+            place = item.get("loc") or ""
         return {"lat": round(float(item["lat"]), 4), "lon": round(float(item["lon"]), 4), "prec": "point", "tier": "exact",
-                "place": item.get("loc") or "", "cc": cc, "how": "source coordinates"}
+                "place": place or item.get("loc") or "", "cc": cc, "how": "source coordinates"}
     rc = (g or {}).get("reason_code") or ("archive" if item.get("a") else "pending")
     reason = (g or {}).get("reason_unlocated") or ""
     cands = []

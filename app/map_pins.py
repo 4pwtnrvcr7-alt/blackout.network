@@ -453,6 +453,19 @@ def _alt_in_title(alt, title):
     return False
 
 
+def _alt_is_country_name(alt, cc=""):
+    """True when this admin alias is just the country's own name (Mexico, Luxembourg)."""
+    if not alt or not cc:
+        return False
+    n = _norm(alt)
+    if not n:
+        return False
+    if n == _norm(cc):
+        return True
+    lab = _country_label(cc)
+    return bool(lab) and n == _norm(lab)
+
+
 def _title_admin_codes(title, cc=""):
     """Gazetteer admin-1 codes clearly named in the headline."""
     gaz = _load_gaz()
@@ -464,6 +477,9 @@ def _title_admin_codes(title, cc=""):
         if cc and rec["cc"] != cc:
             continue
         for alt in rec.get("alts") or [rec["name"]]:
+            # "Mexico" in "Mexico airport" is the country, not Estado de México / Mexico City.
+            if _alt_is_country_name(alt, rec.get("cc") or cc):
+                continue
             if _alt_in_title(alt, title):
                 found.add(rec["code"])
                 break

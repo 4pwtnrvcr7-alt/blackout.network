@@ -16,8 +16,9 @@ import heat3_geo
 BASE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE, "blackout.db")
 COLS = ["id", "lat", "lon", "r", "k", "g", "t", "h", "loc", "src", "u", "prec", "fs", "s"]
-GENERIC = re.compile(r"^\s*(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n/?a|none|online|"
-                     r"internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)\s*$", re.I)
+GENERIC = re.compile(r"^\s*(?:the\s+)?(global|worldwide|world|international|earth|planet|multiple|various|several|unknown|unspecified|n/?a|none|online|"
+                     r"internet|cyberspace|space|orbit|nationwide|everywhere|globe|the world|multiple countries|multiple locations)"
+                     r"(?:\s*[\(\[][^)\]]{0,24}[\)\]])?\s*$", re.I)
 _LK = threading.Lock()
 _C = {"src": None, "v": None, "hv": 0, "hr": 0, "older": None, "bt": 0.0}
 
@@ -185,11 +186,9 @@ def admin_of_label(loc):
         cc = heat3_geo._cc_of(parts[1])
         h = HP.from_text(loc) or {}
         if not cc or h.get("level") != "state" or h.get("cc") != cc or not h.get("a1"): return None
-        nm = re.sub(r"\s+(?:State|Province|Region|Oblast|Governorate|Department|District)$", "", parts[0], flags=re.I).strip()
-        if _DIR_REGION.match(parts[0]): return None        # "Eastern Region, Uganda": several countries have one; too weak to pin
-        if _A1_AMBIG.get(nm.lower()) is None:
-            _A1_AMBIG[nm.lower()] = {c[4] for c in geo.gaz().cities if (c[1] or "").lower() == nm.lower() and (c[6] or 0) >= 100000}
-        if _A1_AMBIG[nm.lower()] - {cc}: return None        # "Savannah, Ghana": also a large city elsewhere (Savannah, GA); never guess
+        # The label already names this country's admin ("Eastern Region, Uganda", "Savannah, Ghana"). Use that
+        # admin's centroid (or its most populous town if the admin has no stored point). A same-named city in
+        # another country is not a guess when the country is in the label.
         r = geo.admin_centroid(a1=h["a1"])
         if r and r.get("lat") is not None:
             return (round(float(r["lat"]), 4), round(float(r["lon"]), 4), "state")
@@ -249,17 +248,21 @@ def _wire_row(it, seen, cut):
     iid, t = it.get("id"), it.get("t") or ""
     if not iid or iid in seen or t < cut: return None
     lat, lon, loc, title = it.get("lat"), it.get("lon"), (it.get("loc") or ""), (it.get("h") or "")
+    if heat3_geo.usable_point(lat, lon) and heat3_geo.headline_as_place(loc, title):
+        loc = heat3_geo.point_label(lat, lon, loc, title) or loc
     if not loc or GENERIC.match(loc) or loc.strip().lower() == "not listed":
-        tg = text_place(it)          # CD-109 (Matt t642u): a Wire story whose place is only in its headline or summary still goes on the map
-        if not tg: return None
-        loc, lat, lon = tg
+        if heat3_geo.usable_point(lat, lon):
+            loc = heat3_geo.point_label(lat, lon, loc, title) or loc
+        if not loc or GENERIC.match(loc) or loc.strip().lower() == "not listed":
+            tg = text_place(it)          # CD-109 (Matt t642u): a Wire story whose place is only in its headline or summary still goes on the map
+            if not tg: return None
+            loc, lat, lon = tg
     parts = [x.strip() for x in loc.split(",") if x.strip()]
     first = (parts[0] if parts else "").lower()
     prec = ("county" if re.search(r"\b(county|parish|borough)\b", first) else "state" if len(parts) == 2 and parts[1].lower() in ("usa", "united states")
             else "city" if len(parts) >= 2 else "country")        # the Wire's "City, ST, USA" label says how exact the point is
     if lat is None or lon is None:
         try:
-            import heat3_geo
             g = heat3_geo.resolve(loc)
         except Exception:
             g = None
