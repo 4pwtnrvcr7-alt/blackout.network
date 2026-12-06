@@ -202,5 +202,62 @@ class FreshStories(unittest.TestCase):
         self.assertEqual(N.cfg()["new_max_age_hours"], 24); self.assertEqual(N.cfg()["crime_min_items"], 3); self.assertEqual(N.cfg()["crime_max_items"], 5)
 
 
+
+class HubMerge(unittest.TestCase):
+    """The brief must see the same live wire the public /wire does: blackout.db UNION wire_hub.db (h- ids)."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="nlhub_"); self.src = os.path.join(self.d, "blackout.db"); self.hub = os.path.join(self.d, "wire_hub.db")
+        self.p = mock.patch.dict(N.P, {"src": self.src, "db": os.path.join(self.d, "nl.db"), "log": os.path.join(self.d, "nl.log")}); self.p.start()
+        self.env = mock.patch.dict(os.environ, {"BN_WIRE_HUB_DB": self.hub, "BN_WIRE_HUB_MERGE": "1"}); self.env.start()
+        def _mk(path, cid, title, ev=None):
+            ev = ev or iso(AT - timedelta(hours=3))
+            c = sqlite3.connect(path)
+            if not c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='clusters'").fetchone():
+                c.executescript(SCHEMA)
+            c.execute("INSERT INTO clusters(cluster_id,title,category,location,lat,lon,event_time,first_seen,updated,score,confidence,n_items,n_families,families,links,watchlist,brief,high_at,rising,mentions_3h,eff_families,rank) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (cid, title, "crime", "Houston, TX", None, None, ev, ev, ev, 40, "", 3, 2, "[]", "[]", 0, "", ev, 0, 0, 2, 4))
+            c.commit(); c.close()
+        self._mk = _mk
+    def tearDown(self):
+        self.p.stop(); self.env.stop()
+    def test_src_sees_hub_crime_rows_the_wire_has(self):
+        self._mk(self.src, "classic000000001", "Houston deputies search for suspects after a bank robbery turned into a car chase")
+        self._mk(self.hub, "h-abc123def456", "Cincinnati police investigate a Millvale shooting on Bowling Green Court")
+        ids = {r["cluster_id"] for r in N.src().execute("SELECT cluster_id FROM clusters").fetchall()}
+        self.assertEqual(ids, {"classic000000001", "h-abc123def456"})
+        pool = N._wire_crime_pool(AT, 24)
+        self.assertEqual({x["cluster_id"] for x in pool}, {"classic000000001", "h-abc123def456"})
+    def test_no_hub_file_is_classic_only(self):
+        self._mk(self.src, "classic000000001", "Houston deputies search for suspects after a bank robbery turned into a car chase")
+        os.remove(self.hub) if os.path.exists(self.hub) else None
+        ids = {r["cluster_id"] for r in N.src().execute("SELECT cluster_id FROM clusters").fetchall()}
+        self.assertEqual(ids, {"classic000000001"})
+    def test_crime_floor_fills_from_the_hub(self):
+        self._mk(self.src, "c-sanford", "Sanford police arrest a man after an armed robbery at a downtown gas station")
+        # put the src row in Florida so it is local; hub rows are national
+        c=sqlite3.connect(self.src); c.execute("UPDATE clusters SET location=?, lat=?, lon=? WHERE cluster_id=?", ("Sanford, FL", 28.80, -81.27, "c-sanford")); c.commit(); c.close()
+        self._mk(self.hub, "h-mia001", "Miami detectives investigate a shooting that left two people wounded overnight")
+        self._mk(self.hub, "h-oh001", "Columbus police say a teenager was killed in a drive-by shooting on the east side")
+        self._mk(self.hub, "h-tx001", "Houston deputies search for suspects after a bank robbery turned into a car chase")
+        with mock.patch("newsletter_wx.for_sub", lambda sub, c=None: None), mock.patch("crime.brief_for", return_value=None):
+            cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        self.assertGreaterEqual(len(cr["items"]), 3)
+        self.assertTrue(any(x["cluster_id"].startswith("h-") for x in cr["items"]))
+
+
+
+class CrimeFloorGate(unittest.TestCase):
+    def test_qa_blocks_a_brief_short_of_the_crime_floor(self):
+        iss = {"slot": "morning", "main": [{"cluster_id": f"n{i}", "title": f"Story {i} about a real event somewhere"} for i in range(7)],
+               "notable": [], "politics": [], "quiet": False, "_crime_required": True, "crime": {"items": [{"title": "one"}]}}
+        blockers = N.brief_floor_blockers(iss, N.cfg())
+        self.assertTrue(any("crime section" in b for b in blockers))
+        iss["crime"] = {"items": [{"title": "a"}, {"title": "b"}, {"title": "c"}]}
+        self.assertFalse(any("crime section" in b for b in N.brief_floor_blockers(iss, N.cfg())))
+        iss.pop("_crime_required")
+        iss["crime"] = {"items": []}
+        self.assertFalse(any("crime section" in b for b in N.brief_floor_blockers(iss, N.cfg())))  # readers who did not opt in are unchanged
+
 if __name__ == "__main__":
     unittest.main()

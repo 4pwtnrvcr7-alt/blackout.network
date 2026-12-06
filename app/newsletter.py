@@ -397,7 +397,24 @@ def db():
         return c
 
 def src():
+    """Read-only scanner clusters. On the live web node this is blackout.db PLUS wire_hub.db (cluster ids h-...),
+    the same TEMP VIEW /wire uses (wire_timeline._attach_hub). Without the merge the brief only sees the Mac-pushed
+    blackout.db and misses the hub's live crime (and other) stories — the Dec 5 2026 dry run had 0 crime while /wire
+    showed many new ones. Tests that point NEWSLETTER_SRC_DB at a temp file are unchanged (no sibling wire_hub.db)."""
     c = sqlite3.connect(f"file:{P['src']}?mode=ro", uri=True, timeout=10); c.row_factory = sqlite3.Row
+    try:
+        if os.environ.get("BN_WIRE_HUB_MERGE", "1") == "0": return c
+        src_path = os.path.abspath(P["src"])
+        hub = os.environ.get("BN_WIRE_HUB_DB") or os.path.join(os.path.dirname(src_path), "wire_hub.db")
+        if not os.path.exists(hub) or os.path.abspath(hub) == src_path: return c
+        c.execute("ATTACH DATABASE ? AS hub", (f"file:{hub}?mode=ro",))
+        mc = [r[1] for r in c.execute("PRAGMA main.table_info(clusters)")]
+        hc = {r[1] for r in c.execute("PRAGMA hub.table_info(clusters)")}
+        if mc and hc:
+            sel = ", ".join(('"%s"' % x) if x in hc else ('NULL AS "%s"' % x) for x in mc)
+            c.execute("CREATE TEMP VIEW clusters AS SELECT * FROM main.clusters UNION ALL SELECT " + sel + " FROM hub.clusters")
+    except Exception:
+        pass
     return c
 
 def h(s, n=16): return hashlib.sha256((s or "").encode()).hexdigest()[:n]
@@ -1650,6 +1667,7 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
              "end": at, "slot": slot, "empty": not (main or notable or watch or updates or follow_u or politics or near), "rule": {"rank": rmin, "sources": smin}}
     issue["videos"] = videos_for(issue, c)
     issue["empty"] = issue["empty"] and not issue["videos"]
+    issue["_crime_required"] = bool(sub and _row_get(sub, "crime_brief", 0))
     issue["crime"] = _subscriber_crime(sub, at=at, c=c)   # only when they opted in AND saved an area; never invents a default place
     if not issue["crime"] and sub and _row_get(sub, "crime_brief", 0) and not str(sub.get("loc_label") or "").strip():
         issue["crime"] = _global_crime(issue, sub, at, c, hist, sent_titles)   # Nov 28 (Matt): opted in but no ZIP -> 3-5 major crime stories from the wire, never a made-up place
@@ -1770,6 +1788,12 @@ def brief_floor_blockers(issue, c=None):
         out.append(f"brief has only {n} new stories (floor is {need}); will not send a short brief or quiet filler")
     if issue.get("quiet") or n == 0:
         out.append("quiet filler: no new stories; will not send")
+    # Dec 5 2026 (Matt): every brief carries 3-5 new crime stories when the reader opted in to the crime section.
+    if issue.get("_crime_required"):
+        cn = len((issue.get("crime") or {}).get("items") or [])
+        need_c = int(c.get("crime_min_items") or 3)
+        if cn < need_c:
+            out.append(f"crime section has only {cn} new stories (floor is {need_c}); will not send")
     return out
 
 def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), follows=(), ints=None):
