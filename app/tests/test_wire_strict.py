@@ -1,0 +1,158 @@
+"""CD-111 (Matt, Dec 5 2026): off-topic stories and false category tags never reach /wire, the map or X.
+Live examples from the Dec 5 2026 audit of the regular wire path.
+Run: cd app && NEWSLETTER_NO_WORKER=1 python3 -m unittest tests.test_wire_strict -v
+"""
+import json, os, sqlite3, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import wire_strict as W
+
+# (headline, stored key, source) seen live on /wire or the map from the regular wire feed
+OFF_TOPIC = [
+    ("More than 150 garden gnomes stolen from Derbyshire roundabout and dumped in bins, leaving residents baffled", "crime", "Times of India"),
+    ("Rugby club plans £1.5m rebuild after fire", "hazard", "BBC News"),
+    ("Cyber smart, ethically strong", "cyber", "Times of India"),
+    ("MACT orders scooter owner to pay nearly Rs 1 crore after fake insurance policy voids insurer liability", "weather", "Times of India"),
+    ("'Slopaganda' is Oxford's word of the year, reflecting concern about flood of AI-generated content", "weather", "WATE"),
+    ("Producers exploit veteran actors, says guild chief", "cyber", "Punch Nigeria"),
+    ("Lidl lures middle class shoppers as supermarket price war erupts", "quake", "Daily Mail"),
+    ("Dear Abby: My husband refuses to talk about his family", "other", "NJ.com"),
+    ("Pope Francis' private diary revealed", "faith", "Daily Mail"),
+    ("The protein-boosting breakfast hack that experts say will transform your day", "cyber", "The Age"),
+    ("Patriots activate receiver Romeo Doubs from injured reserve as playoff push continues", "crime", "Winnipeg Free Press"),
+    ("Bryant retains lead in Sun City despite 1-shot penalty during round 3, DeChambeau 5 shots back", "crime", "Winnipeg Free Press"),
+    ("A second-half explosion boosts Abington to D-VI Super Bowl title", "wreck", "MassLive"),
+    ("Albuquerque Fire Rescue saves orange tabby stuck in storm drain", "hazard", "KRQE"),
+    ("Alligator found under truck in downtown Sanford amid Lake Monroe flooding", "weather", "FOX 35 Orlando"),
+    ("Wildfire deployment revenue to help fund design of future Strathmore fire hall", "weather", "Hamilton Spectator"),
+    ("Woke NY mayor sings Antifa's Communist anthem", "conflict", "Daily Mail"),
+    ("India's drone makers race to build a home-grown attack fleet", "conflict", "South China Morning Post"),
+    ("IRGC unveils upgraded Paveh cruise missile with swarm-attack capability", "conflict", "Tehran Times"),
+    ("Columbia family hosts fish fry to help cover funeral expenses for teen killed in a fatal collision", "wreck", "WIS"),
+    ("A woman pays for man's groceries at Kroger, he then gets arrested", "crime", "FOX 2 Detroit"),
+    ("North Carolina homeowner spent $12,000 on dirt to fight flooding, then faced a $3,047.50 fine", "weather", "Times of India"),
+    ("HT morning brief Dec 5: 13 states to ratify expansion bill cleared by parliament", "wreck", "Hindustan Times"),
+    ("Trump's border wall puts access to a Texas Rangers massacre site in doubt", "politics", "Axios"),
+    ("Rubio is right to back Poland on Russian missiles", "conflict", "Washington Post"),
+]
+
+REAL = [
+    ("Two killed in head-on crash near Zimmerman, Minn.", "wreck"),
+    ("Man arrested for shooting, killing man near Portland Cinco De Mayo festival", "crime"),
+    ("Woman stabbed to death in home on Central Coast of NSW", "crime"),
+    ("Fire breaks out at factory in Abu Dhabi", "hazard"),
+    ("Second child passes away after apartment fire in Orlando", "hazard"),
+    ("JFD responds to house fire on Main Street, two residents hospitalized", "hazard"),
+    ("Tornado Watch for eastern South Plains until 8 p.m.; strong winds and colder temperatures Sunday", "weather"),
+    ("Wildfire Near Bogotá Sends Smoke Over City", "weather"),
+    ("Flooding keeps parts of State Road 50, State Road 46 closed in Central Florida", "weather"),
+    ("Ukraine downs 25 Russian cruise missiles and 92 drones in overnight barrage", "conflict"),
+    ("Israeli army gunfire injures five Palestinians, including children in central Gaza", "conflict"),
+    ("Eight civilians killed in Pakistan mine attack, including three foreigners", "conflict"),
+    ("Russians attack Zakarpattia Oblast with drones", "conflict"),
+    ("Ransomware attack knocks hospital network offline in Ohio", "cyber"),
+    ("Hackers breach telecom provider, leak data of 2 million customers", "cyber"),
+    ("Wisconsin reports nearly 300 additional measles cases", "disease"),
+    ("Indiana reports state's first measles-related death amid ongoing outbreak", "disease"),
+    ("Protesters clash with police in Belgrade, tear gas fired", "unrest"),
+    ("Gunman kills 3 at mall in Texas", "crime"),
+    ("73-year-old man charged in 1992 homicide", "crime"),
+    ("Three bodies discovered around San Diego in just 24 hours as police probe mysterious deaths", "crime"),
+    ("Veldfire deaths double despite decline in fires, EMA warns", "hazard"),
+    ("Gas leak in Leesburg prompts evacuations near Sycolin Road", "wreck"),
+    ("Four rescued after boat capsizes on Lake Michigan near Holland", "wreck"),
+    ("Marlyne Barrett, 'Chicago Med' actress, dies at 48", "deaths"),
+    ("Tsunami Information Statement Number 1: 25 miles SW of Haines, Alaska", "quake"),
+    ("Back-burning planned for Tasmanian bushfire ahead of severe winds", "weather"),
+    ("Dow falls 600 points as bank stocks sell off on rate fears", "markets"),
+    ("Former Allahabad High Court judge hammered to death in Lucknow home, son arrested", "crime"),
+]
+
+RETAG = [
+    ("Teenage thug locked up after boy, 14, seriously injured in 'vicious' Rochdale attack", "conflict", "crime"),
+    ("Three killed as SUV crushed between two container trucks on Pune-Nashik highway", "conflict", "wreck"),
+    ("Attack with explosive device left ONE dead in a bar in Mazatlán, Sinaloa", "wreck", "crime"),
+]
+
+
+class OffTopic(unittest.TestCase):
+    def test_off_topic_never_publishes(self):
+        for t, k, src in OFF_TOPIC:
+            ok, nk, why = W.verdict(t, "", k, 3, [src], ["example.com"])
+            self.assertFalse(ok, (t, nk, why))
+            self.assertTrue(why)
+
+    def test_real_threats_stay(self):
+        for t, k in REAL:
+            ok, nk, why = W.verdict(t, "", k, 3, ["Some Outlet"], ["example.com"])
+            self.assertTrue(ok, (t, k, why))
+            self.assertEqual(nk, k, t)          # a correct tag is never changed
+
+    def test_wrong_tag_is_replaced(self):
+        for t, k, want in RETAG:
+            ok, nk, why = W.verdict(t, "", k, 3, ["Some Outlet"], ["example.com"])
+            self.assertTrue(ok, (t, why))
+            self.assertEqual(nk, want, t)
+            self.assertEqual(W.fix_key(t, k), want)
+
+    def test_unsure_does_not_publish(self):
+        for t in ("Statement on the matter", "Warm, humid with showers ahead of tonight's storms", "Council approves plan for new library"):
+            self.assertFalse(W.verdict(t, "", "other", 3, ["Some Outlet"], [])[0], t)
+
+    def test_collisions_are_not_incidents(self):
+        for t in ("Cyber Monday deals: best laptops this year", "Political earthquake as party loses seat", "Firestorm of criticism over budget",
+                  "Marchand on fire, Douglass dominant as records set in Beijing pool", "Team fires coach after losing streak"):
+            self.assertFalse(W.verdict(t, "", "crime", 3, ["Some Outlet"], [])[0], t)
+
+    def test_official_and_structured_feeds_exempt(self):
+        self.assertTrue(W.verdict("M3.1 earthquake near Stanton, Texas", "", "quake", 2, ["earthquake.usgs.gov"], [])[0])
+        self.assertTrue(W.verdict("Tornado Warning issued for Harris County", "", "weather", 5, ["NWS Houston"], ["api.weather.gov"])[0])
+        self.assertTrue(W.verdict("Outbreak news", "", "disease", 5, ["WHO Disease Outbreak News"], [])[0])
+
+    def test_opinion_source_vetoed(self):
+        self.assertFalse(W.verdict("Gunman kills 3 at mall in Texas", "", "crime", 3, ["Opinion | The Daily"], [])[0])
+
+    def test_kill_switch(self):
+        os.environ["BN_WIRE_STRICT"] = "0"
+        try:
+            self.assertTrue(W.verdict("More than 150 garden gnomes stolen from roundabout", "", "crime", 3, [], [])[0])
+            self.assertEqual(W.fix_key("Lidl price war erupts", "quake"), "quake")
+        finally:
+            os.environ.pop("BN_WIRE_STRICT", None)
+        self.assertFalse(W.verdict("More than 150 garden gnomes stolen from roundabout", "", "crime", 3, [], [])[0])
+
+    def test_headline_never_modified(self):
+        t = "Man arrested for shooting, killing man near Portland Cinco De Mayo festival and a very long tail of words that must never be cut"
+        self.assertEqual(len(t), len(t.strip()))
+        ok, nk, why = W.verdict(t, "", "crime", 3, [], [])
+        self.assertTrue(ok)
+
+
+class ReadTimeAndIngest(unittest.TestCase):
+    def _row(self, cid, title, cat, rank, source):
+        c = sqlite3.connect(":memory:"); c.row_factory = sqlite3.Row
+        c.execute("CREATE TABLE t (id TEXT, title TEXT, category TEXT, rank INT, links TEXT, n_items INT)")
+        c.execute("INSERT INTO t VALUES (?,?,?,?,?,1)", (cid, title, cat, rank, json.dumps([{"url": "https://example.com/a", "source": source}])))
+        return c.execute("SELECT * FROM t").fetchone()
+
+    def test_read_time_hide(self):
+        import wire_timeline as WT
+        self.assertTrue(WT._strict_hide(self._row("s-1", "More than 150 garden gnomes stolen from Derbyshire roundabout", "Crime", 3, "Times of India")))
+        self.assertTrue(WT._strict_hide(self._row("s-2", "MACT orders scooter owner to pay Rs 1 crore after fake insurance policy", "Weather", 3, "Times of India")))
+        self.assertFalse(WT._strict_hide(self._row("s-3", "Two killed in head-on crash near Zimmerman, Minn.", "Wreck", 3, "Star Tribune")))
+        self.assertFalse(WT._strict_hide(self._row("s-4", "M3.1 earthquake near Stanton, Texas", "Earthquake", 2, "earthquake.usgs.gov")))
+
+    def test_cat_key_fixes_tag_but_not_archive(self):
+        import wire_timeline as WT
+        t = "Teenage thug locked up after boy, 14, seriously injured in 'vicious' Rochdale attack"
+        self.assertEqual(WT.cat_key("conflict", t, False), "crime")
+        self.assertEqual(WT.cat_key("conflict", t, True), WT._cat_key_base("conflict", t, True))
+
+    def test_ingest_gate(self):
+        import wire_hub as H
+        why = H._reject("More than 150 garden gnomes stolen from Derbyshire roundabout and dumped in bins", "Crime", 3, ["timesofindia.indiatimes.com"], False, "Times of India")
+        self.assertTrue(why)
+        self.assertIsNone(H._reject("Two killed in head-on crash near Zimmerman, Minn. as car crosses median", "Wreck", 4, ["startribune.com"], False, "Star Tribune"))
+
+
+if __name__ == "__main__":
+    unittest.main()

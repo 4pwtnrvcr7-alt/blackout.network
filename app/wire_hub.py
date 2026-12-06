@@ -432,6 +432,19 @@ def _reject(title, cat, rank, hosts, official, source_name=""):
         pass
     dedicated = (cat or "").lower() in ("obituary", "patent", "patents", "financial", "space weather",
                                         "spiritual/religious", "people", "ufo/uap", "political")
+    if not official and not dedicated:
+        # Dec 5 2026 (CD-111, Matt): off-topic stories and false category tags never publish; anything unsure does not publish
+        try:
+            import wire_strict as WSX
+            import wire_timeline as WT2
+            import wire_translate as WTRX
+            if WSX.on() and WSX.is_english(title):      # non-English: judged at read time on its English translation
+                ok, _k, why = WSX.verdict(title, "", WT2.cat_key(cat, title, False), rank or 0,
+                                          [source_name] if source_name else [], list(hosts or []))
+                if not ok:
+                    return "strict gate: " + str(why)
+        except Exception:
+            pass
     if official or dedicated:
         # Dedicated beat feeds (patents, obituaries, finance, space weather, religion, UAP)
         # must be able to publish without a "threat word". Still drop obvious sports/celeb on finance.
@@ -1295,7 +1308,8 @@ def _verify(c, now, cid, row):
     """Release-time re-check (real): the publish gate with the current filters, then duplicates against published hub + Mac rows."""
     hosts = [h for h in (_host(l.get("url")) for l in row.get("links") or []) if h][:3] or ["example.com"]
     official = row.get("confidence") == "High"
-    why = None if official else _reject(row["title"], row.get("category") or "", int(row.get("rank") or 3), hosts, official)
+    why = None if official else _reject(row["title"], row.get("category") or "", int(row.get("rank") or 3), hosts, official,
+                                    next(((l or {}).get("source") for l in row.get("links") or [] if (l or {}).get("source")), "") or "")
     if not why and not official:   # Dec 4 2026 (Matt t527u/t528u): queued press releases are dropped at release time too
         try:
             import wire_block as _WBp
@@ -1458,14 +1472,15 @@ def sweep(now=None):
     c = _db()
     try:
         rows = c.execute("SELECT cluster_id, title, category, rank, links FROM clusters WHERE cluster_id LIKE 'h-%' AND first_seen >= ?",
-                         (_iso(now - 24 * 3600),)).fetchall()
+                         (_iso(now - float(os.environ.get("BN_SWEEP_HOURS", "72")) * 3600),)).fetchall()
         for cid, title, cat, rank, links in rows:
             try: ls = json.loads(links or "[]")
             except Exception: ls = []
             if any(l.get("source") in off for l in ls):
                 continue
             hosts = [h for h in (_host(l.get("url")) for l in ls) if h][:3] or ["example.com"]
-            why = _reject(title or "", cat or "", rank or 3, hosts, False)
+            src0 = next((l.get("source") for l in ls if l.get("source")), "")
+            why = _reject(title or "", cat or "", rank or 3, hosts, False, src0 or "")
             if why:
                 gone.append(cid); _rej("swept: " + why)
         if gone:
