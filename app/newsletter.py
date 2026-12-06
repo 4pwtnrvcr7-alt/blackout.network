@@ -88,7 +88,11 @@ DEFAULTS = {
     "brief_backfill_rank": 4,   # only when fewer than min_main_items cards clear brief_min_rank: Rank 4 may fill up to that count, Rank 2-3 never
     "near_min_rank": 4,
     # Crime near you: only incidents from the last crime_max_age_hours go out; with none, the section is left out (Matt t187u).
-    "crime_max_age_hours": 72,
+    "crime_max_age_hours": 24,   # Dec 5 2026 (Matt): every brief carries 3-5 NEW crime stories, dated by the source (event/publish time), not by when we logged them
+    "crime_min_items": 3, "crime_max_items": 5, "crime_widen_max_hours": 48,
+    # Dec 5 2026 (Matt, "crime story was old"): nothing enters a brief unless the source's own date is within new_max_age_hours of the issue end.
+    # A re-ingested old item (first_seen today, event_time days ago) and anything an earlier brief already carried are rejected.
+    "new_max_age_hours": 24,
     "crime_wire_km": 40,
     "min_main_items": 3,
     "min_brief_stories": 7,   # hard floor: a Morning/Evening Brief never sends with fewer than 7 new stories or with quiet filler. ensure_top_stories fills from the wire (rank 3+ first, then lower, deduped); qa_gate blocks a short or quiet send
@@ -1309,33 +1313,103 @@ def fresh_crime_items(items, at, max_h):
         out.append((a, x))
     return [x for _, x in sorted(out, key=lambda t: t[0])]
 
-def _wire_crime_near(sub, at, max_h, km):
-    """Live BLACKOUT.NETWORK wire clusters in the Crime category within km of the subscriber's area, reported in the last max_h hours."""
-    if not sub or sub.get("loc_lat") is None or sub.get("loc_lon") is None: return []
-    since = iso(at - timedelta(hours=max_h)); out = []
+def _source_time(r):
+    """The source's own date for a scanner row: the event / publish time (event_time), else the moment we first logged it. Never high_at
+    (a rescore) and never `updated`. A future time (more than 30 min ahead) is not trusted -> first_seen."""
+    ev = parse_t(_row_get(r, "event_time")); fs = parse_t(_row_get(r, "first_seen"))
+    return ev if ev else fs
+
+def _is_crime_row(r, _ck=None):
+    try:
+        if _ck is None:
+            from wire_timeline import cat_key as _ck
+        return _ck(r["category"] or "", r["title"] or "", False) == "crime"
+    except Exception:
+        return (r["category"] or "").lower() == "crime"
+
+def _wire_crime_pool(at, hours):
+    """Every live wire Crime cluster whose SOURCE date is inside the last `hours` (not more than 30 min ahead), as dicts with the source time.
+    A row we merely re-ingested (first_seen recent, event_time old) is out. Off-brief topics (gaming etc.) are out (story_gates)."""
+    since = iso(at - timedelta(hours=hours)); out = []
     try:
         from wire_timeline import cat_key as _ck
     except Exception:
         _ck = None
     S = src()
     try:
-        rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND lat IS NOT NULL AND lon IS NOT NULL AND
-                 (first_seen>=? OR high_at>=?) ORDER BY first_seen DESC LIMIT 800""", (since, since)).fetchall()
+        rows = S.execute("""SELECT * FROM clusters WHERE watchlist=0 AND (first_seen>=? OR high_at>=? OR event_time>=?)
+                            ORDER BY first_seen DESC LIMIT 4000""", (since, since, since)).fetchall()
     finally:
         S.close()
+    try:
+        import story_gates as SG
+    except Exception:
+        SG = None
     for r in rows:
-        try:
-            is_crime = _ck(r["category"] or "", r["title"] or "", False) == "crime" if _ck else (r["category"] or "").lower() == "crime"
-        except Exception:
-            is_crime = False
-        if not is_crime: continue
-        d = _km(sub["loc_lat"], sub["loc_lon"], r["lat"], r["lon"])
-        if d > km: continue
-        t = parse_t(r["first_seen"]) or parse_t(r["event_time"])
+        if not _is_crime_row(r, _ck): continue
+        t = _source_time(r)
         if not t: continue
+        age = (at - t).total_seconds() / 3600.0
+        if age > hours or age < -0.5: continue
+        if SG is not None:
+            try:
+                if SG.selection_block_reason({"cluster_id": r["cluster_id"], "title": r["title"] or "", "brief": _row_get(r, "brief") or "",
+                                              "category": r["category"] or "", "location": r["location"] or "", "rank": int(r["rank"] or 0)}): continue
+            except Exception: pass
         out.append({"title": tighten_title(r["title"] or ""), "cluster_id": r["cluster_id"], "date": iso(t), "place": (r["location"] or "").split(",")[0].strip(),
-                    "source": "BLACKOUT.NETWORK wire", "official": False, "wire": True, "km": round(d)})
+                    "source": "BLACKOUT.NETWORK wire", "official": False, "wire": True, "rank": int(r["rank"] or 0), "age_h": round(age, 1),
+                    "lat": r["lat"], "lon": r["lon"], "loc": r["location"] or ""})
     return out
+
+def _wire_crime_near(sub, at, max_h, km):
+    """Live BLACKOUT.NETWORK wire clusters in the Crime category within km of the subscriber's area, dated (by the source) in the last max_h hours."""
+    if not sub or sub.get("loc_lat") is None or sub.get("loc_lon") is None: return []
+    out = []
+    for x in _wire_crime_pool(at, max_h):
+        if x["lat"] is None or x["lon"] is None: continue
+        d = _km(sub["loc_lat"], sub["loc_lon"], x["lat"], x["lon"])
+        if d > km: continue
+        out.append(dict(x, km=round(d)))
+    return out
+
+def crime_floor_fill(sub, at, c, have, hist=(), sent_titles=(), exclude_titles=()):
+    """Per-section floor (Matt, Dec 5 2026): every brief carries at least crime_min_items (3) and at most crime_max_items (5) NEW crime stories.
+    `have` = items already chosen (local reports first). Fill order: local (within crime_wire_km of the subscriber), then the region (400 km),
+    then the country (a US reader: US places), then the world. All dated by the source within crime_max_age_hours (24 h); if still short the
+    window widens to crime_widen_max_hours (48 h), never further. Never a story an earlier brief carried (hist ids / similar titles) and never
+    a duplicate of one already chosen. -> (items, tier_counts)."""
+    need = int(c.get("crime_min_items") or 3); top = int(c.get("crime_max_items") or 5)
+    items = [dict(x, tier=x.get("tier") or "local") for x in have]
+    seen_t = [norm_title(x["title"]) for x in items] + [t for t in exclude_titles if t]
+    seen_id = {x.get("cluster_id") for x in items if x.get("cluster_id")} | set(hist)
+    banned = list(sent_titles)
+    counts = {"local": len(items)}
+    base_h = float(c.get("crime_max_age_hours") or 24); wide_h = max(base_h, float(c.get("crime_widen_max_hours") or 48))
+    lat, lon = (sub or {}).get("loc_lat"), (sub or {}).get("loc_lon"); cc = str((sub or {}).get("loc_cc") or "").upper()
+    wkm = c.get("crime_wire_km"); wkm = 40.0 if wkm is None else float(wkm)
+    def tier_of(x):
+        if lat is not None and lon is not None and x.get("lat") is not None and x.get("lon") is not None:
+            d = _km(lat, lon, x["lat"], x["lon"])
+            if d <= wkm: return 0, d, "local"
+            if d <= 400: return 1, d, "region"
+        if cc in ("", "US") and (_US_RX.search(x.get("loc") or "") or _US_CITY_RX.search(x.get("loc") or "")): return 2, 0, "national"
+        return 3, 0, "world"
+    for hours in (base_h, wide_h) if wide_h > base_h else (base_h,):
+        if len(items) >= need: break
+        pool = _wire_crime_pool(at, hours)
+        ranked = sorted(((tier_of(x), x) for x in pool), key=lambda t: (t[0][0], t[0][1], -int(t[1]["rank"] or 0), t[1]["age_h"]))
+        for (tr, d, label), x in ranked:
+            if len(items) >= top: break
+            if len(items) >= need and tr >= 1: break   # past the floor only the subscriber's own neighbourhood adds more
+            cid = x["cluster_id"]
+            if cid in seen_id: continue
+            tn = norm_title(x["title"])
+            if any(similar(tn, y) for y in seen_t + banned): continue
+            seen_id.add(cid); seen_t.append(tn)
+            it = {k: v for k, v in x.items() if k not in ("lat", "lon", "loc")}; it["tier"] = label
+            if label == "local": it["km"] = round(d)
+            items.append(it); counts[label] = counts.get(label, 0) + 1
+    return items[:top], counts
 
 def _police_feed_near(sub, at, max_h):
     """Serious violent reports from a near-real-time city police open-data feed covering the subscriber (category and hour only)."""
@@ -1371,7 +1445,7 @@ def _subscriber_crime(sub, at=None, c=None):
         return None
     if not str(sub.get("loc_label") or "").strip():
         return None
-    c = c or cfg(); at = at or now(); max_h = float(c.get("crime_max_age_hours") or 72)
+    c = c or cfg(); at = at or now(); max_h = float(c.get("crime_max_age_hours") or 24)
     try:
         import crime as _crime
         cr = _crime.brief_for(dict(sub))
@@ -1383,26 +1457,38 @@ def _subscriber_crime(sub, at=None, c=None):
     try: pool += _wire_crime_near(sub, at, max_h, wkm) if wkm > 0 else []
     except Exception as ex: log(f"crime wire lookup skipped: {type(ex).__name__}: {ex}"[:300], "qa")
     pool += _police_feed_near(sub, at, max_h)
+    hist, sent_titles = _history(sub.get("id"), at, c)   # an earlier brief's crime story is never repeated (crime rows are recorded in sent_items)
     fresh, seen = [], []
     for x in fresh_crime_items(pool, at, max_h):
         if not x.get("title"): continue
+        if x.get("cluster_id") and x["cluster_id"] in hist: continue
         nt = norm_title(x["title"])
-        if any(similar(nt, y) for y in seen): continue
+        if any(similar(nt, y) for y in seen + list(sent_titles)): continue
         seen.append(nt); fresh.append(x)
     dropped = len([x for x in pool if x not in fresh])
+    local_n = len(fresh)
+    try:
+        fresh, tiers = crime_floor_fill(sub, at, c, fresh[:int(c.get("crime_max_items") or 5)], hist=hist, sent_titles=sent_titles)
+    except Exception as ex:
+        log(f"crime floor fill skipped: {type(ex).__name__}: {ex}"[:300], "qa"); tiers = {"local": local_n}
     if not fresh:
-        if pool: log(f"crime section left out for {sub.get('loc_label')}: {len(pool)} report(s), none in the last {int(max_h)} h", "qa")
+        log(f"crime section left out for {sub.get('loc_label')}: no new crime story anywhere on the wire in the last {int(c.get('crime_widen_max_hours') or 48)} h ({len(pool)} local report(s) rejected)", "qa")
         return None
-    if dropped: log(f"crime section for {sub.get('loc_label')}: kept {len(fresh)} report(s) from the last {int(max_h)} h, dropped {dropped} older or duplicate", "qa")
+    log(f"crime section for {sub.get('loc_label')}: {len(fresh)} new report(s) {tiers}, dropped {dropped} older, repeated or duplicate", "qa")
+    if len(fresh) < int(c.get("crime_min_items") or 3):
+        _loud(f"CRIME FLOOR: only {len(fresh)} new crime stories for {sub.get('loc_label')} (floor {int(c.get('crime_min_items') or 3)}); nothing else new qualified")
     if not cr:
         lab = str(sub.get("loc_label") or "").strip()
         cr = {"label": lab, "url": f"{c['base_url'].rstrip('/')}/wire", "lines": [], "rates": [],
               "source": "Local police and news reports"}
-    return dict(cr, items=fresh[:5], fresh_hours=int(max_h))
+    ages = [a_ for a_ in (_crime_age_h(x, at) for x in fresh) if a_ is not None]
+    return dict(cr, items=fresh, fresh_hours=int(max([max_h] + [a_ + 1 for a_ in ages])), tiers=tiers)
 
-def _global_crime(issue):
-    """Short global crime block for readers without a saved area: this issue's own Crime-category stories (real wire clusters), or None."""
+def _global_crime(issue, sub=None, at=None, c=None, hist=(), sent_titles=()):
+    """Short global crime block for readers without a saved area: this issue's own Crime-category stories (real wire clusters), topped up from the
+    wire's new crime stories to the floor (3, at most 5), or None. Dated by the source; never a story an earlier brief carried."""
     try:
+        c = c or cfg(); at = at or issue.get("end") or now()
         seen, its = set(), []
         for sec in ("main", "notable", "updates", "politics", "developing", "follow"):
             for it in issue.get(sec) or []:
@@ -1417,8 +1503,15 @@ def _global_crime(issue):
                 its.append({"title": it["title"], "cluster_id": it["cluster_id"], "date": str(it.get("when") or it.get("first_seen") or ""),
                             "place": it.get("where") or "", "source": "BLACKOUT.NETWORK wire", "rank": it.get("rank") or 0})
         its.sort(key=lambda x: -int(x["rank"] or 0))
+        its = [x for x in its if x["cluster_id"] not in set(hist)]
+        try:
+            its, tiers = crime_floor_fill(sub or {}, at, c, its[:int(c.get("crime_max_items") or 5)], hist=hist, sent_titles=sent_titles)
+        except Exception as ex:
+            log(f"global crime floor fill skipped: {type(ex).__name__}: {ex}"[:300], "qa"); tiers = {}
         if len(its) < 1: return None
-        return {"label": "Major stories", "global": True, "url": "https://blackout.network/wire", "lines": [], "items": its[:5], "rates": [], "source": "BLACKOUT.NETWORK wire"}
+        ages = [a_ for a_ in (_crime_age_h(x, at) for x in its) if a_ is not None]
+        return {"label": "Major stories", "global": True, "url": "https://blackout.network/wire", "lines": [], "items": its[:int(c.get("crime_max_items") or 5)],
+                "rates": [], "source": "BLACKOUT.NETWORK wire", "fresh_hours": int(max([float(c.get("crime_max_age_hours") or 24)] + [a_ + 1 for a_ in ages])), "tiers": tiers}
     except Exception:
         return None
 
@@ -1559,7 +1652,7 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     issue["empty"] = issue["empty"] and not issue["videos"]
     issue["crime"] = _subscriber_crime(sub, at=at, c=c)   # only when they opted in AND saved an area; never invents a default place
     if not issue["crime"] and sub and _row_get(sub, "crime_brief", 0) and not str(sub.get("loc_label") or "").strip():
-        issue["crime"] = _global_crime(issue)   # Nov 28 (Matt): opted in but no ZIP -> 3-5 major crime stories from the wire, never a made-up place
+        issue["crime"] = _global_crime(issue, sub, at, c, hist, sent_titles)   # Nov 28 (Matt): opted in but no ZIP -> 3-5 major crime stories from the wire, never a made-up place
     try:   # pt1754u: weather forecast + major weather alerts (local with a saved area, else US overview); None on any failure
         import newsletter_wx as _WX; issue["weather"] = _WX.for_sub(sub, c)
     except Exception as ex:
@@ -1597,6 +1690,8 @@ def build_issue(sub, at=None, since=None, slot="morning", conn=None, c=None):
     try: ensure_top_stories(issue, at, c, hist=set(hist), sent_titles=sent_titles, collide=set(collide), follows=follows, ints=ints)   # never an empty top section (Dec 3 2026)
     except Exception as ex: _loud(f"TOP SECTION fallback failed: {type(ex).__name__}: {ex}")
     issue.pop("_floor_pool", None)
+    try: apply_recency_floor(issue, c, accumulate=True)   # the fill can never bring back an old story (source date)
+    except Exception as ex: log(f"recency floor (after fill) skipped: {type(ex).__name__}: {ex}"[:300], "analysis")
     issue["bluf"] = bluf(issue)
     if issue.get("notes_lead"):
         issue["bluf"] = MATTERS + ". " + issue["notes_lead"]
@@ -1706,9 +1801,10 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
     picked_t = list(sent_titles); added = []
     skip_ids = lambda: hist | collide | {cid for cid, *_ in added}
     notes_order = {cid: i for i, cid in enumerate(issue.get("notes_ids") or ())}
+    newcap = float(c.get("new_max_age_hours") or 24)   # Dec 5 2026 (Matt): the SOURCE's own date must be inside this, whatever the stage; no 72 h / 7 d fill
     def fresh(it, hours):
         t = _event_time(it)
-        return t is None or (at - t).total_seconds() / 3600.0 <= hours
+        return t is None or (at - t).total_seconds() / 3600.0 <= min(hours, newcap)
     rk = lambda it: int(it["rank"]) if it.get("rank") is not None else -1
     # desk-note stories (one read, 72 h)
     desk = dict(pool)
@@ -1762,7 +1858,8 @@ def ensure_top_stories(issue, at, c=None, hist=(), sent_titles=(), collide=(), f
             elif not on_brief(r):
                 continue
             t = parse_t(r["event_time"]) or parse_t(r["first_seen"])
-            if t and (at - t).total_seconds() / 3600.0 > hours: continue
+            if t and (at - t).total_seconds() / 3600.0 > min(hours, newcap): continue
+            if not t: continue   # an undated row cannot be shown to be new
             out.append((r, off))
         return out
     STAGES = [("1 desk notes R4+ 36h", "desk", 4, 36, False, True, False), ("2 scanner R4+ confirmed 36h", "scan", 4, 36, True, True, False),
@@ -1867,12 +1964,14 @@ def _event_time(it):
     if isinstance(t, str): t = parse_t(t)
     return t if isinstance(t, datetime) else None
 
-def apply_recency_floor(issue, c=None):
+def apply_recency_floor(issue, c=None, accumulate=False):
     """Drop cards whose EVENT is older than story_max_age_hours (36 h; developing rows developing_max_age_hours, also 36 h) before the issue end.
     Followed stories, 'updates' (new information on something the reader already got) and featured desk stories are exempt; items with
     no known event time are kept. Covers stories pulled in by the analyst notes. Returns [(section, cluster_id, age_hours)], also issue["stale"]."""
     c = c or cfg(); at = issue.get("end") or now(); dropped = []
     cap = float(c.get("story_max_age_hours") or 36); dcap = float(c.get("developing_max_age_hours") or 36)
+    ncap = float(c.get("new_max_age_hours") or 0)   # Dec 5 2026 (Matt): the source's own date must be new (24 h), re-ingested old items and old developing rows out
+    if ncap: cap, dcap = min(cap, ncap), min(dcap, ncap)
     for sec in _RECENCY_SECTIONS:
         kept = []
         for it in issue.get(sec) or []:
@@ -1883,7 +1982,7 @@ def apply_recency_floor(issue, c=None):
                 dropped.append((sec, it.get("cluster_id"), round(age, 1))); continue
             kept.append(it)
         if sec in issue: issue[sec] = kept
-    issue["stale"] = dropped
+    issue["stale"] = (list(issue.get("stale") or []) + dropped) if accumulate else dropped
     if dropped:
         ids = {cid for _, cid, _ in dropped}
         an = issue.get("analysis")
@@ -3544,6 +3643,17 @@ def record_sent(k, send_id, sid, issue_or_items, at, kind=None):
                   (send_id, sid, it["cluster_id"], it["title_norm"], it["section"], iso(at), it["rank"], it.get("n_items"), it["eff"],
                    json.dumps(it["families"][:20]), kind or ("update" if it.get("update") else "new")))
 
+def record_crime_sent(k, send_id, sid, issue, at):
+    """The crime section's stories go into sent_items too (section 'crime'), keyed by their wire cluster id (or a hash of the link/title for a local
+    news item), so _history excludes them from every later brief. Rows already recorded for the same send are not doubled."""
+    cr = (issue or {}).get("crime") or {}
+    for x in cr.get("items") or []:
+        cid = x.get("cluster_id") or ("crime:" + h(x.get("url") or x.get("title") or ""))
+        tn = norm_title(x.get("title") or "")
+        if k.execute("SELECT 1 FROM sent_items WHERE send_id=? AND cluster_id=? AND section='crime'", (send_id, cid)).fetchone(): continue
+        k.execute("INSERT INTO sent_items(send_id,subscriber_id,cluster_id,title_norm,section,sent_at,rank,n_items,eff,fams,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                  (send_id, sid, cid, tn, "crime", iso(at), int(x.get("rank") or 0), 1, 0, "[]", "new"))
+
 def _send_one(k, srow, sub, key, slot, at, c):
     """Build + deliver one issue. Caller holds the 'sending' claim on srow."""
     issue = build_issue(dict(sub), at=at, slot=slot, c=c)
@@ -3565,6 +3675,11 @@ def _send_one(k, srow, sub, key, slot, at, c):
                      attempts=attempts+1 WHERE id=?""", (t, mode, f, subj, len(issue["main"]) + len(issue["updates"]) + len(issue["follow"]) + len(issue["politics"]), len(issue["notable"]),
                                                        len(issue["watchlist"]), int(issue["quiet"]), srow["id"]))
         record_sent(k, srow["id"], sub["id"], issue, at)
+        try: record_crime_sent(k, srow["id"], sub["id"], issue, at)   # Dec 5 2026: a crime story one brief carried is never repeated in the next
+        except Exception as ex: log(f"crime sent rows skipped: {type(ex).__name__}: {ex}"[:300], "qa")
+        try:   # Matt pt647u: every picture that went out is recorded in the persistent image ledger, so it is never used again
+            import nl_images as _NI; _NI.commit(issue)
+        except Exception as ex: log(f"image ledger commit skipped: {type(ex).__name__}: {ex}"[:300], "qa")
         k.execute("UPDATE subscribers SET last_sent_at=? WHERE id=?", (iso(at), sub["id"]))
         k.execute("INSERT INTO mail_log(ts,kind,subscriber_id,mode,status,outbox_file,subject) VALUES(?,?,?,?,?,?,?)", (t, "issue", sub["id"], mode, "sent", f, subj))
         k.commit(); return "sent"
@@ -3983,12 +4098,16 @@ def probe_subscriber(email, slot=None):
         d = CR.lookup(q) if q else None
         out["crime_lookup_ok"] = bool(d and d.get("ok")); out["crime_county"] = bool(d and d.get("county")); out["crime_feed"] = bool(d and d.get("feed"))
     except Exception as ex: out["crime_lookup"] = f"EXC {type(ex).__name__}: {ex}"[:160]
-    issue = build_issue(dict(sub), at=at, slot=slot, c=c)
+    import nl_images as _NID
+    with _NID.DryRun():   # a probe never claims or seeds an image
+        issue = build_issue(dict(sub), at=at, slot=slot, c=c)
+        _w = issue.get("weather")
+        L0 = links_for(sub, c); L0["_row"] = sub; _s0, _hb0, _tx0 = render(issue, L0, c)
     w = issue.get("weather"); cr = issue.get("crime")
     out["issue_weather"] = None if not w else {"scope": w.get("scope"), "label": w.get("label"), "forecast_days": len((w.get("fc") or {}).get("days") or []),
                                                "alerts": len(w.get("alerts") or []), "nat_alerts": len(w.get("nat_alerts") or []), "storms": len(w.get("storms") or [])}
     out["issue_crime"] = None if not cr else {"label": cr.get("label"), "lines": len(cr.get("lines") or []), "items": len(cr.get("items") or [])}
-    L = links_for(sub, c); L["_row"] = sub; subj, hb, tx = render(issue, L, c)
+    subj, hb, tx = _s0, _hb0, _tx0
     out["html_bytes"] = len(hb.encode()); out["html_has_weather"] = hb.upper().count("WEATHER · ") + hb.upper().count("WEATHER &MIDDOT; ")
     out["html_has_weather_alerts"] = hb.upper().count("MAJOR WEATHER ALERTS"); out["html_has_crime"] = hb.upper().count("CRIME NEAR YOU")
     out["v5_storm_check"] = "STORM CHECK" in hb.upper(); out["v5_nlwx_img"] = "/nlwx/" in hb
@@ -4004,6 +4123,26 @@ def probe_subscriber(email, slot=None):
     out["text_has_storm_check"] = "STORM CHECK" in tx.upper() or "No major storms" in tx or "Major storm" in tx
     out["stories_main"] = len(issue.get("main") or []); out["layout"] = "v4" if (lambda m: m.on(c))(__import__("newsletter_v4")) else "v2/v1"
     qa = qa_gate(issue, subj, hb, tx, c); out["qa_ok"] = None if qa is None else bool(qa["ok"]); out["qa_blockers"] = [] if not qa else qa["blockers"][:3]
+    try:   # Dec 5 2026 (Matt pt647u): proof facts, read-only. Every picture of the brief, whether the ledger holds it for anything else, the crime
+        # section's stories (tier, source date, age) and how old every story is by the source's own date. No addresses, no HTML.
+        import nl_images as _NI
+        srcs = [u for u in re.findall(r'<img[^>]+src="([^"]+)"', hb) if "/bnt/media/" in u or "/og/card/" in u]
+        IL = _NI._il(); key = lambda u: IL.url_key(u) if IL else u
+        out["images"] = [{"src": u, "unique_in_brief": srcs.count(u) == 1, "ledger_owner": (IL.owner(u) if IL else None)} for u in srcs]
+        out["images_picked"] = _NI.report(issue)
+        out["images_all_unique"] = len({key(u) for u in srcs}) == len(srcs)
+        out["images_none_in_ledger_for_another"] = all(((IL.owner(u) if IL else None) in (None,) or str(IL.owner(u)).startswith("nl:")) for u in srcs)
+        crx = (issue.get("crime") or {}).get("items") or []
+        out["crime_stories"] = len(crx); out["crime_tiers"] = (issue.get("crime") or {}).get("tiers")
+        out["crime_items"] = [{"title": x.get("title"), "tier": x.get("tier"), "date": x.get("date"), "age_h": (round(_crime_age_h(x, issue["end"]), 1) if _crime_age_h(x, issue["end"]) is not None else None)} for x in crx]
+        ages = []
+        for sec in ("near", "main", "politics", "notable", "updates", "follow"):
+            for it in issue.get(sec) or []:
+                t = _event_time(it); ages.append({"sec": sec, "id": it.get("cluster_id"), "age_h": round((issue["end"] - t).total_seconds() / 3600, 1) if t else None})
+        out["story_ages"] = ages
+        out["stories_total"] = brief_story_count(issue)
+        out["all_stories_new"] = all(a_["age_h"] is None or a_["age_h"] <= float(c.get("new_max_age_hours") or 24) for a_ in ages)
+    except Exception as ex: out["proof_error"] = f"{type(ex).__name__}: {ex}"[:200]
     return out
 
 def preview_issue(at=None, c=None):
@@ -4016,7 +4155,8 @@ def preview_issue(at=None, c=None):
     base = c["base_url"].rstrip("/")
     L = {"unsubscribe": f"{base}/newsletter", "manage": f"{base}/newsletter", "categories": f"{base}/newsletter", "sources": f"{base}/newsletter",
          "scoring": f"{base}/wire", "site": f"{base}/#wire", "_row": None}
-    subj, hb, tx = render(issue, L, c)
+    import nl_images as _NID
+    with _NID.DryRun(): subj, hb, tx = render(issue, L, c)
     return issue, subj, hb, tx, nxt
 
 def admin_stats():
