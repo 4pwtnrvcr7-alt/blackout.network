@@ -144,14 +144,38 @@ class CrimeFloor(unittest.TestCase):
             cr = N._subscriber_crime(dict(SUB, id=9), at=AT, c=N.cfg())
         ids = [x["cluster_id"] for x in cr["items"]]
         self.assertNotIn("c-sanford", ids); self.assertNotIn("c-miami", ids); self.assertIn("c-ohio", ids)
-    def test_widens_to_48h_only_when_short_and_never_past_it(self):
-        self.crime("c-a", "Sanford deputies arrest two men after a burglary at a storage facility", "Sanford, FL", 28.80, -81.27, 30, 29)
-        self.crime("c-b", "Orlando police investigate a deadly shooting outside a downtown nightclub", "Orlando, FL", 28.54, -81.38, 40, 39)
-        self.crime("c-c", "Tampa detectives identify a suspect in a string of armed convenience store robberies", "Tampa, FL", None, None, 47, 46)
-        self.crime("c-d", "Atlanta police say a man was stabbed outside a bar early Sunday", "Atlanta, GA", None, None, 60, 59)
+    def test_widens_to_24h_only_when_short_and_never_past_it(self):
+        self.crime("c-a", "Sanford deputies arrest two men after a burglary at a storage facility", "Sanford, FL", 28.80, -81.27, 14, 13)
+        self.crime("c-b", "Orlando police investigate a deadly shooting outside a downtown nightclub", "Orlando, FL", 28.54, -81.38, 20, 19)
+        self.crime("c-c", "Tampa detectives identify a suspect in a string of armed convenience store robberies", "Tampa, FL", None, None, 23, 22)
+        self.crime("c-d", "Atlanta police say a man was stabbed outside a bar early Sunday", "Atlanta, GA", None, None, 30, 29)
         cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
         self.assertEqual({x["cluster_id"] for x in cr["items"]}, {"c-a", "c-b", "c-c"})
-        for x in cr["items"]: self.assertLessEqual(N._crime_age_h(x, AT), 48)
+        for x in cr["items"]: self.assertLessEqual(N._crime_age_h(x, AT), 24)
+    def test_the_brief_window_is_12h_and_older_stories_stay_out_when_the_floor_is_met(self):
+        self.assertEqual(N.cfg()["crime_max_age_hours"], 12)
+        self.crime("c-1", "Sanford police arrest a man after an armed robbery at a downtown gas station", "Sanford, FL", 28.80, -81.27, 2, 1)
+        self.crime("c-2", "Orlando police investigate a deadly shooting outside a downtown nightclub", "Orlando, FL", 28.54, -81.38, 5, 4)
+        self.crime("c-3", "Tampa detectives identify a suspect in a string of armed convenience store robberies", "Tampa, FL", None, None, 9, 8)
+        self.crime("c-4", "Atlanta police say a man was stabbed outside a bar early Sunday morning", "Atlanta, GA", None, None, 13, 12)
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg())
+        self.assertEqual({x["cluster_id"] for x in cr["items"]}, {"c-1", "c-2", "c-3"})
+        for x in cr["items"]: self.assertLessEqual(N._crime_age_h(x, AT), 12)
+    def test_a_story_card_the_same_brief_already_carries_is_not_repeated_in_the_crime_section(self):
+        self.seed()
+        issue = {"main": [{"cluster_id": "c-sanford", "title": "Sanford police arrest a man after an armed robbery at a downtown gas station"}],
+                 "notable": [{"cluster_id": "x", "title": "Miami detectives investigate a shooting that left two people wounded overnight"}]}
+        cr = N._subscriber_crime(SUB, at=AT, c=N.cfg(), issue=issue)
+        ids = {x["cluster_id"] for x in cr["items"]}
+        self.assertNotIn("c-sanford", ids); self.assertNotIn("c-miami", ids); self.assertGreaterEqual(len(ids), 3)
+    def test_one_brief_reads_the_wire_once_per_window_not_once_per_tier(self):
+        self.seed(); N._POOL_CACHE.clear()
+        calls = []; real = N.src
+        def counting(): calls.append(1); return real()
+        with mock.patch.object(N, "src", counting):
+            N._subscriber_crime(SUB, at=AT, c=N.cfg())
+            n1 = len(calls); N._wire_crime_pool(AT, 12); N._wire_crime_pool(AT, 12)
+        self.assertLessEqual(n1, 2); self.assertEqual(len(calls), n1)
     def test_global_block_for_a_reader_without_an_area_also_reaches_three(self):
         self.seed()
         cr = N._global_crime({"end": AT, "main": []}, dict(SUB, loc_label="", loc_lat=None, loc_lon=None, loc_cc=""), AT, N.cfg())
@@ -263,6 +287,16 @@ class CrimeFloorGate(unittest.TestCase):
         iss.pop("_crime_required")
         iss["crime"] = {"items": []}
         self.assertFalse(any("crime section" in b for b in N.brief_floor_blockers(iss, N.cfg())))  # readers who did not opt in are unchanged
+
+class ProbeLedgerCheck(_Ledger):
+    def test_reports_a_picture_the_ledger_already_holds_and_never_writes(self):
+        IL.add("https://blackout.network/bnt/media/a.jpg", "sha-a", "x7:1", 1234, 5678, "x7")
+        n0 = IL.count()
+        out = N.probe_ledger_check([{"url": "https://blackout.network/bnt/media/a.jpg", "sha": "sha-a", "dh": 1234, "ph": 5678},
+                                    {"url": "https://blackout.network/bnt/media/b.jpg", "sha": "sha-b", "dh": 0x7FFFFFFF00000000, "ph": 0x5555555555555555}])
+        self.assertIsNotNone(out["results"][0]["dup"]); self.assertIsNone(out["results"][1]["dup"])
+        self.assertEqual(IL.count(), n0)
+
 
 if __name__ == "__main__":
     unittest.main()

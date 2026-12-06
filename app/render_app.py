@@ -1268,6 +1268,9 @@ class RH(server.H):
             except Exception: d = {}
             if path.endswith("/status"):
                 st = NL.admin_stats()
+                if d.get("ledger_check"):   # Dec 5 2026: read-only "is this picture already used anywhere?" for the dry-run proof; box-signed only
+                    try: return self.send(200, {"ledger_check": NL.probe_ledger_check(d.get("ledger_check"))})
+                    except Exception as ex: return self.send(200, {"ledger_check": {"error": f"{type(ex).__name__}: {ex}"[:200]}})
                 if d.get("probe_email"):   # Nov 28: read-only per-subscriber dry run (no send, no writes to sends/mail_log); box-signed only
                     try: return self.send(200, {"probe": NL.probe_subscriber(d.get("probe_email"), d.get("slot"))})
                     except Exception as ex: traceback.print_exc(); return self.send(200, {"probe": {"error": f"{type(ex).__name__}: {ex}"[:300]}})
