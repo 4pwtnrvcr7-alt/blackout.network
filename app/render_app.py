@@ -1268,6 +1268,10 @@ class RH(server.H):
             except Exception: d = {}
             if path.endswith("/status"):
                 st = NL.admin_stats()
+                if d.get("probe_async"):   # Dec 5 2026: the dry run as a background job (poll with probe_job); box-signed only
+                    return self.send(200, NL.probe_async_start(d.get("probe_async"), d.get("slot"), bool(d.get("profile"))))
+                if d.get("probe_job"):
+                    return self.send(200, NL.probe_async_get(d.get("probe_job")))
                 if d.get("ledger_check"):   # Dec 5 2026: read-only "is this picture already used anywhere?" for the dry-run proof; box-signed only
                     try: return self.send(200, {"ledger_check": NL.probe_ledger_check(d.get("ledger_check"))})
                     except Exception as ex: return self.send(200, {"ledger_check": {"error": f"{type(ex).__name__}: {ex}"[:200]}})
