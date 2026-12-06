@@ -136,7 +136,7 @@ def news_sitemap():
 # Matt t251u: search engines and social-card bots are welcome. AI training / bulk scrapers
 # are disallowed. A crawler that matches a named group ignores the "*" group, so allowed
 # groups repeat the private-path disallows (including /api/).
-_PRIVATE = ["/test", "/internal/", "/api/", "/api/reports/", "/newsletter/confirm", "/newsletter/manage", "/newsletter/unsubscribe", "/report-status", "/alerts/"]
+_PRIVATE = ["/test", "/ops/", "/internal/", "/api/", "/api/reports/", "/newsletter/confirm", "/newsletter/manage", "/newsletter/unsubscribe", "/report-status", "/alerts/"]
 _ALLOW_BOTS = ["*", "Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "Twitterbot", "facebookexternalhit", "LinkedInBot", "Discordbot", "Slackbot"]
 _DENY_BOTS = ["GPTBot", "CCBot", "Bytespider", "ClaudeBot", "Amazonbot", "AhrefsBot", "SemrushBot", "MJ12bot", "DotBot", "PetalBot",
               "BLEXBot", "DataForSeoBot", "OAI-SearchBot", "ChatGPT-User", "PerplexityBot", "Google-Extended", "Applebot-Extended"]

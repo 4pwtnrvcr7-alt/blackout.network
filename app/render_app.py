@@ -1098,6 +1098,9 @@ class RH(server.H):
             sitenav_ui.set_page_path(path)
         except Exception:
             pass
+        if path.startswith("/ops/"):   # private live scanner-log page (ops_log_page.py): slug + password; any other /ops/ path falls through to the normal 404
+            import ops_log_page
+            if ops_log_page.handle(self, path, "GET"): return
         if path == "/test" or path.startswith("/test/"):   # Wire 2.0 test page (Matt 5:02 PM ET Nov 29): unlinked, noindex, data pushed by the engine
             import wire2_test; return wire2_test.handle_get(self, path)
         if path == "/healthz":
@@ -1208,6 +1211,9 @@ class RH(server.H):
         except Exception:
             pass
         path = self.path.split("?", 1)[0]
+        if path.startswith("/ops/"):   # private live scanner-log page: password form POST (ops_log_page.py)
+            import ops_log_page
+            if ops_log_page.handle(self, path, "POST"): return
         if path == "/test/ingest" or path == "/test/ingest/":
             import wire2_test; return wire2_test.handle_post(self, path)
         if path == "/internal/sync/push": return self.send(*handle_push(self))
