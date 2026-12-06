@@ -323,7 +323,7 @@ def register(cid, jpg, credits, meta=None, alt="", kind="", sha=None, env=None):
     return 200, {"ok": True, "sha": real, "url": f"{SITE}/og/story/{cid}.jpg?v={real[:10]}", "w": m["w"], "h": m["h"]}
 
 
-def handle_get(path):
+def handle_get(path, qs=None):
     """/og/story/<cid>.jpg -> (200, jpeg, 'image/jpeg', headers) or (404, ...). The ?v=<sha10> in the URL makes it immutable."""
     m = re.match(r"^/og/story/([0-9a-f]{16}|h-[0-9a-f]{6,40})\.jpg$", path or "")
     if not m: return 404, {"error": "not found"}
