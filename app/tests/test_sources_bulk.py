@@ -174,5 +174,22 @@ class Bulk(unittest.TestCase):
         r2 = S.rank_cluster(rows, [{"tier": "news"}], 5, "Low", 1, False, True, False, {"news"})   # non-bulk rows are unchanged
         self.assertLessEqual(r2, 1)
 
+    def test_rerank_moves_background_bulk_clusters_to_the_wire_list(self):
+        import tempfile
+        tmpdb = os.path.join(tempfile.mkdtemp(), "t.db")
+        with mock.patch.object(S, "DB", tmpdb):
+            c = S.db()
+        self._rerank_body(c)
+
+    def _rerank_body(self, c):
+        it = S.item("ex", "ex.com", "bulk|r1", "Pedestrian fatally struck by SUV on Colonial Drive in Orlando", "other", "https://ex.com/1", S.now(),
+                    base=5, official=False, extra={"tier": "news", "bulk": True})
+        with mock.patch.dict(os.environ, {"BN_BULK_RANK_FLOOR": "0"}):
+            S.ingest_items(c, [it])
+        self.assertEqual(c.execute("SELECT watchlist FROM clusters").fetchone()[0], 2)
+        self.assertEqual(S.rerank_bulk_background(c), 1)
+        self.assertEqual(c.execute("SELECT watchlist FROM clusters").fetchone()[0], 1)
+        self.assertEqual(S.rerank_bulk_background(c), 0)
+
 if __name__ == "__main__":
     unittest.main()
