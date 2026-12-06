@@ -185,6 +185,18 @@ def _wx_hay(t):
 import war_cue as _WAR
 
 def cat_key(category, title, archive):
+    """Display category, then the CD-111 tag check: a stored tag the headline does not support is replaced by the one it does (never for archive rows)."""
+    k = _cat_key_base(category, title, archive)
+    if archive or not title:
+        return k
+    try:
+        import wire_strict as _WSX
+        return _WSX.fix_key(title, k)
+    except Exception:
+        return k
+
+
+def _cat_key_base(category, title, archive):
     """Display category. Title rules run first so a stored war/conflict tag on a quake (or similar mislabel) is corrected."""
     c = (category or "").lower(); t = title or ""
     try:   # Dec 3 2026 (Matt t442u): "Epidemic Sound", "Attack on Titan", "kill ... World of Warcraft character" are names, not disease / war / crime
@@ -790,6 +802,55 @@ def _page_junk(r):
         return True
     return False
 
+_SXH = {}
+_SXH_DEDICATED = ("obituary", "patent", "patents", "financial", "space weather", "spiritual/religious", "people", "ufo/uap", "political")
+
+def _strict_hide(r):
+    """True when wire_strict says the row is off-topic for its category (read-time twin of the ingest gate, so scanner rows
+    and older hub rows are covered on /wire, the map and X). Official agency feeds and dedicated beat feeds are exempt. Cached per row."""
+    try:
+        import wire_strict as WSX
+        if not WSX.on():
+            return False
+        keys = r.keys()
+        title = (r["title"] if "title" in keys else "") or ""
+        raw_cat = ((r["category"] if "category" in keys else "") or "")
+        if raw_cat.lower() in _SXH_DEDICATED:
+            return False
+        lk = r["links"] if "links" in keys else None
+        rank = r["rank"] if "rank" in keys else 0
+        cid = r["id"] if "id" in keys else r["cluster_id"]
+        try:   # a non-English headline is judged on its English translation (the Wire holds it until that exists); no translation yet -> not judged here
+            import wire_translate as _WTRX
+            if not WSX.is_english(title):
+                tr = _WTRX.cached("en", title)
+                if not tr or not tr[0] or not WSX.is_english(tr[0]):
+                    return False
+                title = tr[0]
+        except Exception:
+            pass
+        sig = (title, raw_cat, str(lk)[:600], rank)
+        e = _SXH.get(cid)
+        if e is not None and e[0] == sig:
+            return e[1]
+        ls = _links(lk)
+        srcs = [l["s"] for l in ls if l["s"]]
+        hosts = []
+        for l in ls:
+            m = re.match(r"^https?://([^/]+)", l["u"])
+            if m:
+                hosts.append(m.group(1).lower())
+        k = _cat_key_base(raw_cat, title, False)
+        ok, _nk, _why = WSX.verdict(title, "", k, int(rank or 0), srcs, hosts)
+        hide = not ok
+        if len(_SXH) > 30000:
+            _SXH.clear()
+        _SXH[cid] = (sig, hide)
+        return hide
+    except Exception:
+        return False
+
+
 def _public_row(r, archive, strict=True):
     """Live clusters are held until story_writer has a write-up, tags and card. Archive items stay visible.
     strict (every public path): the item must also have passed the pre-publish validator (wire_check) with its photo card built.
@@ -805,6 +866,8 @@ def _public_row(r, archive, strict=True):
     if _social_junk(r):       # Nov 27 2026 (Matt): Bluesky-only rows reach the Wire only when they clearly report a concrete event
         return False
     if _page_junk(r):         # Nov 28 2026 (COS-75): generic page titles, policy pages, rank-1 hotspot counts
+        return False
+    if _strict_hide(r):       # Dec 5 2026 (CD-111, Matt): off-topic stories and false category tags never reach /wire, the map or X
         return False
     if strict and _QAH:
         cid0 = r["id"] if "id" in r.keys() else r["cluster_id"]

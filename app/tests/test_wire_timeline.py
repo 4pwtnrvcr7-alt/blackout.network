@@ -401,7 +401,7 @@ class Paging(unittest.TestCase):
         ]
         for cid, et, fs in rows:
             c.execute("INSERT INTO clusters VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (cid, "Story " + cid, "natural disaster", "Chad", None, None, et, fs, UPD, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: x.", 4))
+                      (cid, "Earthquake kills " + str(sum(map(ord, cid)) % 90 + 3) + " in Chad village near " + cid, "natural disaster", "Chad", None, None, et, fs, UPD, 10, "High", 1, 1, "[]", "[]", 0, "WHAT: x.", 4))
         c.commit(); c.close()
         W._reset_caches()
         got, cur = [], None

@@ -85,7 +85,7 @@ class Gate(unittest.TestCase):
             import time as _t
             r = {"id": "c0000000000000aa", "title": "Russian forces hit Kyiv with ballistic missiles",
                  "fs": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())}
-            old = {"id": "c0000000000000ab", "title": "Older story", "fs": "2026-01-01T00:00:00Z"}
+            old = {"id": "c0000000000000ab", "title": "Two killed in crash near Boise, police say", "fs": "2026-01-01T00:00:00Z"}
             self.assertTrue(W._public_row(old, False))      # outside the validator window: previous gate only
             W._VR.pop(r["id"], None)
             self.assertFalse(W._public_row(r, False))
