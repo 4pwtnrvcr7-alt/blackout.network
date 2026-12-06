@@ -13,7 +13,7 @@ State (seen keys, queue, per-source ETags) lives in blackout.db, which the deplo
 On by default only on the preview (BN_PREVIEW_TOKEN set); BN_WIRE_HUB=0 turns it off, BN_WIRE_HUB=1 forces it on.
 Never calls a paid API. Hub rows skip the paid write-up, tag and place readers (they carry their own source summary).
 """
-import email.utils, gzip, hashlib, html, json, os, re, sqlite3, threading, time, urllib.request, urllib.error, zlib
+import email.utils, gzip, http.client, hashlib, html, json, os, re, sqlite3, threading, time, urllib.request, urllib.error, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 
@@ -108,6 +108,16 @@ def _fetch(src, etag=None, lm=None, timeout=12):
             elif enc == "deflate":
                 b = zlib.decompress(b)
             return 200, b, r.headers.get("ETag"), r.headers.get("Last-Modified")
+    except http.client.IncompleteRead as e:
+        # CD-115 (Dec 6 2026): Nexstar feeds (WFLA, WGN, KXAN, WATE) end the chunked body early. Keep what arrived;
+        # the lenient parser below reads the complete <item>s. Switch: BN_HUB_PARTIAL=0.
+        if os.environ.get("BN_HUB_PARTIAL", "1") == "0" or not e.partial:
+            raise
+        b = e.partial
+        if b[:2] == b"\x1f\x8b":
+            try: b = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(b)
+            except Exception: raise e
+        return 200, b, None, None
     except urllib.error.HTTPError as e:
         if e.code == 304:
             return 304, b"", etag, lm
@@ -150,7 +160,12 @@ def _rss_items(b):
         root = ET.fromstring(b)
     except ET.ParseError:
         b2 = re.sub(rb"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", b"&amp;", b)
-        root = ET.fromstring(b2)
+        try:
+            root = ET.fromstring(b2)
+        except ET.ParseError:
+            if os.environ.get("BN_HUB_LENIENT_XML", "1") == "0":
+                raise
+            return _rss_items_lenient(b)
     out = []
     for el in root.iter():
         nm = _strip_ns(el.tag)
@@ -194,6 +209,37 @@ def _rss_items(b):
             elif cn == "country" and ch.text: d["country"] = ch.text.strip()
         if d.get("title"):
             out.append(d)
+    return out
+
+_LX_ITEM = re.compile(rb"<(item|entry)\b[^>]*>(.*?)</\1\s*>", re.S | re.I)
+def _lx(blk, *names):
+    for nm in names:
+        m = re.search(rb"<" + nm + rb"\b([^>]*)>(.*?)</" + nm + rb"\s*>", blk, re.S | re.I)
+        if m:
+            v = m.group(2).strip()
+            if v.startswith(b"<![CDATA["): v = v[9:].rsplit(b"]]>", 1)[0]
+            return v.decode("utf-8", "replace").strip()
+    return ""
+def _rss_items_lenient(b):
+    """CD-115 (Dec 6 2026): regex fallback for feeds that are not well-formed XML (KTLA/KDVR stray bytes, truncated
+    Nexstar bodies, bad entities). Only complete <item>/<entry> blocks; same dict shape as _rss_items."""
+    out = []
+    for m in _LX_ITEM.finditer(b or b""):
+        blk = m.group(2)
+        t = html.unescape(_lx(blk, rb"title"))
+        if not t: continue
+        link = _lx(blk, rb"link")
+        if not link:
+            lm = re.search(rb"<link\b[^>]*href=[\"']([^\"']+)", blk, re.I)
+            link = lm.group(1).decode("utf-8", "replace") if lm else ""
+        d = {"cat_tags": [], "title": t, "link": html.unescape(link)}
+        pub = _lx(blk, rb"pubDate", rb"published", rb"updated", rb"dc:date")
+        if pub: d["pub"] = pub
+        desc = _lx(blk, rb"description", rb"summary", rb"content:encoded", rb"content")
+        if desc: d["desc"] = desc
+        g = _lx(blk, rb"guid", rb"id")
+        if g: d["guid"] = g
+        out.append(d)
     return out
 
 # ------------------------------------------------------------------ filters, categories, rank
