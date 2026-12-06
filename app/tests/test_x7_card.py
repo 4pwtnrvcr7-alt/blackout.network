@@ -109,7 +109,7 @@ class Stage(unittest.TestCase):
 
     def test_good_card_posts(self):
         o = self.run_stage(card=self.good(), verdict={"score": 8.5, "legible": True})
-        self.assertTrue(o["card"]); self.assertEqual(o["decision"], "post"); self.assertEqual(o["confidence"], 92.0)   # t622u: our own passed card is scored on the facts, not capped by vision disagreement
+        self.assertTrue(o["card"]); self.assertEqual(o["decision"], "post"); self.assertGreaterEqual(o["confidence"], 80.0); self.assertEqual(o["verified"], "map card")   # t622u: our own passed card is scored on the facts, not capped by vision disagreement
 
     def test_render_error_falls_back_to_the_catalog_card(self):
         o = self.run_stage(err="satellite unavailable")

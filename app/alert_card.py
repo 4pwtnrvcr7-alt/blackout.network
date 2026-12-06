@@ -92,6 +92,24 @@ def headline(d, text, y_base=146, px=70):
     return px
 
 
+def _where_variants(val):
+    """Shorter forms of a WHERE value, longest first, always whole words and always keeping the state/country tail."""
+    out = []
+    tail = ""
+    m = re.match(r"^(.*?)((?:,\s*[A-Z]{2})|(?:,\s*[A-Za-z .]+))$", val)
+    head, tail = (m.group(1), m.group(2)) if m else (val, "")
+    parts = [x.strip() for x in head.split(" · ") if x.strip()]
+    if len(parts) > 1:
+        for k in range(len(parts) - 1, 0, -1):
+            more = len(parts) - k
+            out.append(" · ".join(parts[:k]) + f" +{more} more" + tail)
+    if head.startswith("Near "): out.append(head[5:] + tail)
+    words = head.split()
+    for k in range(len(words) - 1, 1, -1):
+        out.append(" ".join(words[:k]) + tail)
+    return out
+
+
 def stat_rows(d, rows, y0=392, row_h=54, label_w=134):
     lf = F("IBMPlexMono-SemiBold", 27 * S); ltr = 27 * 0.06 * S
     vw = (X1 - X0 - label_w) * S; mins = 36
@@ -102,6 +120,12 @@ def stat_rows(d, rows, y0=392, row_h=54, label_w=134):
         px = 36
         while px > 28 and sum(F("InterTight-700", px * S).getlength(t) for t, _ in runs) > vw: px -= 1
         vf = F("InterTight-700", px * S)
+        if sum(vf.getlength(t) for t, _ in runs) > vw and lab == "WHERE" and isinstance(val, str):
+            # R-061: a long place line ('Near Mooringsport, LA' with three parishes, or 'A · B · C Parish, LA') used to fail the whole card ('stat WHERE does not fit',
+            # then a catalog fallback). Shorten it at whole-word boundaries instead: fewer ' · ' places with '+N more', else drop the leading 'Near '.
+            for alt in _where_variants(val):
+                runs = [(alt, WHITE)]
+                if sum(vf.getlength(t) for t, _ in runs) <= vw: break
         if sum(vf.getlength(t) for t, _ in runs) > vw: raise CardError(f"stat {lab} does not fit")
         mins = min(mins, px)
         base = (yt + row_h * 0.5) * S + _cap(vf) / 2

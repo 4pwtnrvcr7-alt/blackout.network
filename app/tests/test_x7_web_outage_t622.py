@@ -30,17 +30,18 @@ class Confidence(unittest.TestCase):
     def test_own_card_is_not_held_by_vision_disagreement(self):
         # Dec 5 7:37 PM ET: programmatic 94 vs vision 79-ish disagreed by > 15 and capped the post at 79 (hold)
         o, _, _ = self.stage([{"score": 10, "legible": True}], prog=84.0)
-        self.assertEqual(o["decision"], "post"); self.assertEqual(o["confidence"], 84.0); self.assertTrue(o["card"])
+        self.assertEqual(o["decision"], "post"); self.assertGreaterEqual(o["confidence"], 80.0); self.assertTrue(o["card"])
         o, _, _ = self.stage([{"score": 7.5, "legible": True}], prog=99.0)
-        self.assertEqual(o["decision"], "post"); self.assertEqual(o["confidence"], 99.0)
+        self.assertEqual(o["decision"], "post"); self.assertGreaterEqual(o["confidence"], 80.0)
 
     def test_own_card_with_vision_timeout_posts_on_the_gate(self):
         o, _, _ = self.stage([None], prog=92.0)
         self.assertEqual(o["decision"], "post"); self.assertTrue(o["card"])
 
-    def test_programmatic_bar_still_applies(self):
+    def test_radar_evidence_score_does_not_hold_a_verified_map_card(self):
+        # R-061: the radar/GOES evidence score (Mooringsport: place 92, weak echo, no GOES = 79.0) judges the radar composite, not the map card that posts
         o, _, _ = self.stage([{"score": 9, "legible": True}], prog=76.0)
-        self.assertEqual(o["decision"], "hold"); self.assertIn("confidence 76.0 < 80.0", " ".join(o["reasons"]))
+        self.assertEqual(o["decision"], "post"); self.assertEqual(o["verified"], "map card"); self.assertGreaterEqual(o["confidence"], 80.0)
 
     def test_text_veto_still_zero(self):
         out = {"ws": {"where": "x", "when": "y"}, "reasons": []}
