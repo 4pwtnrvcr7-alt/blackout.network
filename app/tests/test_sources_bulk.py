@@ -164,5 +164,15 @@ class Bulk(unittest.TestCase):
         with mock.patch.object(B, "V2_OTHER", False):
             B._SEEN.clear(); B._TITLES.clear(); self.assertEqual(B._items(feed, S.rss_items(rss([t]))), [])
 
+    def test_bulk_only_cluster_gets_rank_floor_so_it_is_not_background(self):
+        rows = [{"title": "Pedestrian fatally struck by SUV on Colonial Drive in Orlando", "category": "other", "family": "f1"}]
+        ex = [{"tier": "news", "bulk": True}]
+        r = S.rank_cluster(rows, ex, 5, "Low", 1, False, True, False, {"news"})
+        self.assertGreaterEqual(r, 2); self.assertLessEqual(r, 6)
+        with mock.patch.dict(os.environ, {"BN_BULK_RANK_FLOOR": "0"}):
+            self.assertLessEqual(S.rank_cluster(rows, ex, 5, "Low", 1, False, True, False, {"news"}), 1)
+        r2 = S.rank_cluster(rows, [{"tier": "news"}], 5, "Low", 1, False, True, False, {"news"})   # non-bulk rows are unchanged
+        self.assertLessEqual(r2, 1)
+
 if __name__ == "__main__":
     unittest.main()

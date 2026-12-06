@@ -796,7 +796,13 @@ def rank_cluster(rows, exs, score, conf, nf, official, news_only, rising, tiers)
     if not official and tiers <= {"news", "social", "aggregate"} and not re.search(BOOST_RX, text, re.I):
         if re.search(TRIVIA_RX, text, re.I): r = 0
         elif not re.search(THREAT_RX, text, re.I): r = min(r, 1)
-    if exs and all(e.get("bulk") for e in exs): r = min(r, 6)   # CD-108: bulk-feed-only clusters never reach rank 7+ / x7 without a core source
+    if exs and all(e.get("bulk") for e in exs):
+        r = min(r, 6)   # CD-108: bulk-feed-only clusters never reach rank 7+ / x7 without a core source
+        # CD-115 step 4 (Dec 6 2026): a bulk item has base 5 -> rank 0 -> stored as watchlist=2 (background) and never reached /wire, the map or a
+        # list, although it already passed the strict gate (bulk_strict v2). Floor at rank 2 (never above 6, so x7 is untouched). BN_BULK_RANK_FLOOR=0 restores the old rank.
+        try: fl = int(os.environ.get("BN_BULK_RANK_FLOOR", "2"))
+        except ValueError: fl = 2
+        if fl > 0: r = max(r, min(fl, 6))
     return max(0, min(10, int(r)))
 
 # ---------------------------------------------------------------- scan
