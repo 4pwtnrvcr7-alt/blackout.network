@@ -225,11 +225,20 @@ class Polling(unittest.TestCase):
     def test_waits_for_cd82_story_page(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp, X7_REQUIRE_S4="1")), mock.patch.object(P, "log_event"), \
                 mock.patch.object(P, "build", self._build()), mock.patch.object(P, "publish") as pub, mock.patch.object(P, "story_page_ready", return_value=False), \
-                mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
+                mock.patch.object(P, "_defer_for_web", return_value=True) as defer, mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
             P.poll_once(items=[], now=NOW)
             out = P.poll_once(items=[mk("h-d4")], now=NOW + 60)
             self.assertEqual(out["posted"], []); pub.assert_not_called()
-            self.assertNotIn("i:h-d4", P.load_state(P.cfg()["state"])["keys"])      # not burned: posts once the page is live
+            # t623u: the card is built while the page is awaited; a page that is not 200 yet DEFERS the built post (retried every poll), it never posts to a dead page
+            self.assertEqual(defer.call_count, 1); self.assertEqual(defer.call_args[0][1]["id"], "h-d4")
+
+    def test_page_never_live_and_too_old_to_defer_posts_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, env(tmp, X7_REQUIRE_S4="1")), mock.patch.object(P, "log_event"), \
+                mock.patch.object(P, "build", self._build()), mock.patch.object(P, "publish") as pub, mock.patch.object(P, "story_page_ready", return_value=False), \
+                mock.patch.object(P, "_defer_for_web", return_value=False), mock.patch("eq_x_poster.creds", return_value=("oauth1", {"k": 1})):
+            P.poll_once(items=[], now=NOW)
+            out = P.poll_once(items=[mk("h-d5")], now=NOW + 60)
+            self.assertEqual(out["posted"], []); pub.assert_not_called()
 
     def test_wire_x_poster_stands_down_when_x7_is_live(self):
         import wire_x_poster as WX

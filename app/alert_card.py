@@ -10,6 +10,7 @@ Anything that cannot be built honestly (no pin, fewer than 3 real stats, a fetch
 story's topic-catalog card (the /wire page's default og:image) instead of posting a weak image.
 Imagery is public domain (NOAA/NASA via GIBS, IEM tiles of Census boundaries); place names from the GeoNames gazetteer (CC BY 4.0)."""
 import base64, io, math, os, re, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
@@ -25,6 +26,9 @@ IEM_TILE = "https://mesonet.agron.iastate.edu/c/tile.py/1.0.0/{layer}/{z}/{x}/{y
 R_EARTH = 6378137.0
 LIC_PD = "Public domain (U.S. Government work)"
 VERSION = "v6.1"
+
+
+TILE_WORKERS = int(os.environ.get("X7_TILE_WORKERS", "16") or 16)   # t623u: concurrent boundary-tile fetches per layer
 
 
 class CardError(Exception):
@@ -234,13 +238,19 @@ def _xyz(layer, bbox, opener=None):
     ty0 = int((math.pi * R_EARTH - y1) // ts); ty1 = int((math.pi * R_EARTH - y0) // ts)
     if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 80: raise CardError("too many tiles")
     mos = Image.new("RGBA", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256), (0, 0, 0, 0))
-    for tx in range(tx0, tx1 + 1):
-        for ty in range(ty0, ty1 + 1):
-            try:
-                t = Image.open(io.BytesIO(_get(IEM_TILE.format(layer=layer, z=z, x=tx % n, y=ty), timeout=20, opener=opener))).convert("RGBA")
-                mos.paste(t, ((tx - tx0) * 256, (ty - ty0) * 256))
-            except Exception:
-                pass
+    # t623u (Dec 5 2026): the 40-70 tiles used to be fetched one at a time, each on a fresh TLS handshake (~14 s of a 17 s card render).
+    # They are independent: fetch them concurrently (a missing tile stays transparent, exactly as before).
+    coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1)]
+
+    def _tile(xy):
+        tx, ty = xy
+        try:
+            return xy, Image.open(io.BytesIO(_get(IEM_TILE.format(layer=layer, z=z, x=tx % n, y=ty), timeout=12, opener=opener))).convert("RGBA")
+        except Exception:
+            return xy, None
+    with ThreadPoolExecutor(max_workers=min(TILE_WORKERS, max(1, len(coords))), thread_name_prefix="card-tile") as ex:
+        for (tx, ty), t in ex.map(_tile, coords):
+            if t is not None: mos.paste(t, ((tx - tx0) * 256, (ty - ty0) * 256))
     ox = tx0 * ts - math.pi * R_EARTH; oy = math.pi * R_EARTH - ty0 * ts
     k = 256 / ts
     crop = mos.crop((int((x0 - ox) * k), int((oy - y1) * k), int((x1 - ox) * k), int((oy - y0) * k)))
@@ -275,6 +285,10 @@ def bg_satellite(ring, when_utc=None, first_city=None, opener=None):
     day = _sun_up(clat, clon, when_utc)
     layers = ([f"{sat}_ABI_Band2_Red_Visible_1km"] if day else []) + [f"{sat}_ABI_GeoColor"]
     base = None; srcs = []; last = ""
+    # t623u: the county / state boundary tiles do not depend on the satellite frame: fetch them while the frame downloads
+    bx = ThreadPoolExecutor(max_workers=2, thread_name_prefix="card-bnd")
+    cty_f = bx.submit(_xyz, "uscounties", bbox, opener); sta_f = bx.submit(_xyz, "usstates", bbox, opener)
+    bx.shutdown(wait=False)
     for layer in layers:
         for back in (10, 20, 30, 45, 60, 90):
             t = datetime.fromtimestamp(when_utc.timestamp() - back * 60 - when_utc.timestamp() % 600, timezone.utc)
@@ -298,8 +312,8 @@ def bg_satellite(ring, when_utc=None, first_city=None, opener=None):
         img = ImageEnhance.Brightness(ImageEnhance.Color(base).enhance(0.75)).enhance(0.9)
     img = img.resize((W * S, H * S), Image.LANCZOS).convert("RGBA")
     try:
-        img = Image.alpha_composite(img, _lines(_xyz("uscounties", bbox, opener), 0.22))
-        img = Image.alpha_composite(img, _lines(_xyz("usstates", bbox, opener), 0.62, 3))
+        img = Image.alpha_composite(img, _lines(cty_f.result(), 0.22))
+        img = Image.alpha_composite(img, _lines(sta_f.result(), 0.62, 3))
         srcs.append({"what": "U.S. Census state and county boundaries (IEM tile cache)", "license": LIC_PD, "url": "https://mesonet.agron.iastate.edu/", "time": ""})
     except Exception:
         pass
