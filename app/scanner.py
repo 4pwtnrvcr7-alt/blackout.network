@@ -834,6 +834,7 @@ def scan(trigger="scheduled"):
         new, ok, bad, fetched, finished = _ingest_results(c, results, trigger, started=started)
         for name, url, why in FAILED_SOURCES:
             c.execute("INSERT OR REPLACE INTO source_health VALUES(?,?,?,?,?,?,?,?)", (name, url, -1, 0, iso(now()), None, why, "disabled after test"))
+        purge_bulk_offtopic(c)
         cut = iso(now() - timedelta(days=HISTORY_D))
         c.execute("DELETE FROM alerts WHERE COALESCE(event_time, first_seen) < ? AND last_seen < ?", (cut, cut))
         c.execute("DELETE FROM clusters WHERE cluster_id NOT IN (SELECT DISTINCT cluster_id FROM alerts WHERE cluster_id IS NOT NULL)")
@@ -852,6 +853,23 @@ def scan(trigger="scheduled"):
         return {"status": "error", "error": str(ex)}
     finally:
         SCAN_LOCK.release()
+
+def purge_bulk_offtopic(c):
+    """CD-108 (Dec 5 2026, Matt: off-topic stories never reach /wire, the map or X): drop stored bulk-feed items whose headline fails
+    the high-confidence bulk publish gate (worker_src/bulk_strict.py), e.g. items ingested before the gate existed. Core items untouched."""
+    try:
+        import bulk_strict as _BS
+    except Exception as ex:
+        print(f"bulk purge: gate unavailable: {type(ex).__name__}: {ex}", flush=True); return 0
+    rows = c.execute("SELECT id, cluster_id, title FROM alerts WHERE extra LIKE '%\"bulk\": true%'").fetchall()
+    bad = [r for r in rows if not _BS.strict(r[2] or "")]
+    if not bad: return 0
+    for r in bad: c.execute("DELETE FROM alerts WHERE id=?", (r[0],))
+    for cid in {r[1] for r in bad if r[1]}:
+        if c.execute("SELECT 1 FROM alerts WHERE cluster_id=? LIMIT 1", (cid,)).fetchone(): rebuild_cluster(c, cid)
+        else: c.execute("DELETE FROM clusters WHERE cluster_id=?", (cid,))
+    print(f"bulk purge: checked={len(rows)} removed={len(bad)} sample={[ (r[2] or '')[:70] for r in bad[:5]]}", flush=True)
+    return len(bad)
 
 def ingest_items(c, allitems):
     """Insert/update normalized items, cluster new ones, rebuild touched clusters. Returns list of new items."""
