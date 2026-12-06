@@ -119,3 +119,73 @@ def named_water(label):
     k = re.sub(r"\s+", " ", (label or "").strip().lower())
     v = _WATERS.get(k)
     return (v[0], v[1], "point") if v else None
+
+
+def usable_point(lat, lon):
+    try:
+        la, lo = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return False
+    return abs(la) <= 90 and abs(lo) <= 180 and not (abs(la) < 0.01 and abs(lo) < 0.01)
+
+
+def headline_as_place(loc, title=""):
+    """True when the place field is empty, generic, or just a pasted headline (GDACS cyclone alerts)."""
+    loc = (loc or "").strip()
+    title = (title or "").strip()
+    if not loc:
+        return True
+    import heat3
+    if heat3.GENERIC.match(loc) or loc.lower() == "not listed":
+        return True
+    if title and (loc == title or (len(loc) >= 80 and loc[:50] in title)):
+        return True
+    if re.match(r"^(?:Green|Orange|Red)\s+(?:notification|alert|warning)\s+for\b", loc, re.I):
+        return True
+    return False
+
+
+def ocean_basin(lat, lon):
+    """A short ocean or basin name for an open-water point, else None. Coarse boxes, offline."""
+    if not usable_point(lat, lon):
+        return None
+    la, lo = float(lat), float(lon)
+    if la >= 66.0:
+        return "Arctic Ocean"
+    if la <= -60.0:
+        return "Southern Ocean"
+    # Indian Ocean (Africa to Western Australia), including the equatorial BERTRAND-27 point at 85.6 E
+    if 20.0 <= lo <= 146.5 and la < 30.0:
+        if lo >= 130.0 and la <= -8.0:
+            return "South Pacific Ocean"
+        return "Indian Ocean" if la >= 0 else "South Indian Ocean"
+    if -80.0 <= lo <= 20.0:
+        return "North Atlantic Ocean" if la >= 0 else "South Atlantic Ocean"
+    return "North Pacific Ocean" if la >= 0 else "South Pacific Ocean"
+
+
+def point_label(lat, lon, loc="", title=""):
+    """A short label for a source point: keep a real loc, else the land country, else the ocean or basin, else a short headline."""
+    loc = (loc or "").strip()
+    title = (title or "").strip()
+    if loc and not headline_as_place(loc, title):
+        return loc
+    if not usable_point(lat, lon):
+        return ""
+    try:
+        import geo
+        cc, _a1 = geo.gaz().pip(float(lat), float(lon))
+        if cc:
+            rec = geo.admin_centroid(cc=cc)
+            if rec and rec.get("name"):
+                return rec["name"]
+    except Exception:
+        pass
+    water = ocean_basin(lat, lon)
+    if water:
+        return water
+    if title and len(title) <= 60:
+        import heat3
+        if not heat3.GENERIC.match(title):
+            return title
+    return ""
