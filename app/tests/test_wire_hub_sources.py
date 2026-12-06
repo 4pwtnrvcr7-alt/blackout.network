@@ -24,7 +24,7 @@ class Catalog(unittest.TestCase):
             self.assertNotRegex((s.get("name") or "") + " " + s["url"], re.compile(r"times\s*now\s*world", re.I))
             self.assertTrue((s.get("kind") or "rss") in KINDS, s)
             self.assertTrue(str(s["url"]).startswith("https://"), s["id"])
-            self.assertGreaterEqual(int(s["every"]), 60)
+            self.assertGreaterEqual(int(s["every"]), 15 if s["id"] == "nws" else 60)   # t625: the NWS alert feed (one URL) is polled every 15 s for the 60 s X rule
             self.assertLessEqual(int(s["every"]), 3600)
 
     def test_sensors_and_beats_present(self):

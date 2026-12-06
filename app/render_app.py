@@ -1235,6 +1235,14 @@ class RH(server.H):
                 import x7_node
                 return self.send(*x7_node.handle(json.loads(raw or b"{}")))
             except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
+        if path == "/internal/x7/fresh":    # Dec 5 2026 (t625): uncached fresh rank 7+ feed + release trace for the x7 poster; scanner-signed
+            raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20000))
+            ok, why = verify_worker(self, "POST", path, hashlib.sha256(raw).hexdigest())
+            if not ok: return self.send(403, {"error": why})
+            try:
+                import x7_fresh
+                return self.send(*x7_fresh.handle(json.loads(raw or b"{}")))
+            except Exception as ex: traceback.print_exc(); return self.send(500, {"error": str(ex)[:200]})
         if path == "/internal/x7/ledger":   # Dec 5 2026 (t615u): no-duplicate-image ledger (check / add); scanner-signed
             raw = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2000000))
             ok, why = verify_worker(self, "POST", path, hashlib.sha256(raw).hexdigest())

@@ -9,7 +9,7 @@ def _a(id, kind, url, every, cat="", official=False, name=None, region=None):
     S.append({"id": id, "kind": kind, "url": url, "every": every, "cat": cat, "official": official, "name": name or id, "region": region})
 
 # ---- existing live feeds (ids preserved; loc3_45 WTVG dropped: HTML, not a feed)
-_a("nws", "nws", "https://api.weather.gov/alerts/active?status=actual&message_type=alert", 90, "natural disaster", True, "weather.gov", None)
+_a("nws", "nws", "https://api.weather.gov/alerts/active?status=actual&message_type=alert", int(__import__("os").environ.get("BN_HUB_NWS_EVERY_S", "15")), "natural disaster", True, "weather.gov", None)
 _a("usgs", "usgs", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_hour.geojson", 60, "natural disaster", True, "earthquake.usgs.gov", None)
 _a("gdacs", "gdacs", "https://www.gdacs.org/xml/rss.xml", 300, "natural disaster", True, "gdacs.org", None)
 _a("cisa", "rss", "https://www.cisa.gov/cybersecurity-advisories/all.xml", 600, "cyber", True, "cisa.gov", None)
